@@ -473,9 +473,9 @@ LOOK_HELP = (
     "refused if one of them would then need a typeface the look no longer has. Typefaces: list_program_components gives font_choices "
     "(system fonts, plus fonts Clipen carries: Chinese handwriting 'Clipen Chenyu' and brush 'Clipen Iansui', Japanese handwriting "
     "'Yusei Magic', 'Yomogi', 'Zen Kurenaido', 'Hachi Maru Pop', Japanese display 'Dela Gothic One', 'RocknRoll One', 'Zen Maru Gothic', "
-    "Latin 'Bebas Neue', 'Anton', 'Caveat', 'Playfair Display'). A character a typeface lacks is drawn by a face of the same feel "
-    "(Japanese kana in Clipen Chenyu fall to Yomogi), so mixed Chinese and Japanese keep one style; prefer a Japanese face for mainly "
-    "Japanese text. At most 8 looks, 3 typefaces and 6 colours each."
+    "Latin 'Bebas Neue', 'Anton', 'Caveat', 'Playfair Display'). When a typeface lacks a Chinese or Japanese character the graphic "
+    "shows, that font key draws all its Chinese and Japanese in the next face of the same feel that has them all (Clipen Chenyu "
+    "showing kana moves to Yomogi), never two faces in one word; pick a face that covers the words to keep the one you chose. At most 8 looks, 3 typefaces and 6 colours each."
 )
 SKILL_TOOLS = (
     schema(

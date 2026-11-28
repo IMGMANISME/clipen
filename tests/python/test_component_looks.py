@@ -48,6 +48,61 @@ class BundledFontTests(unittest.TestCase):
         for name in ("chenyu.ttf", "yomogi.ttf", "iansui.ttf"):
             self.assertIn(name, css)
 
+    def test_a_role_draws_its_chinese_and_japanese_in_one_face(self):
+        from clipen.rendering.custom_components import covered, face_plan, one_face
+
+        self.assertNotIn(ord("ヶ"), covered("Clipen Chenyu"))
+        self.assertIn(ord("ヶ"), covered("Yomogi"))
+        look = {"fonts": [{"key": "hand", "family": "Clipen Chenyu"}, {"key": "en", "family": "Caveat"}], "colors": []}
+        hand, latin = face_plan({"html": "<b>七里ヶ浜</b><i>湘南海岸</i>", "look": look})
+        # Chenyu lacks ヶ and 浜, so the whole name moves to Yomogi instead of mixing two hands.
+        self.assertEqual(one_face(hand, ["七里ヶ浜"]), '"Yomogi", "Clipen Iansui", "PingFang TC", sans-serif')
+        self.assertIsNone(one_face(hand, ["湘南海岸"]))
+        # A Latin face stays first for its letters; the Chinese and Japanese still share one face.
+        self.assertEqual(
+            one_face(latin, ["KAMAKURA 七里ヶ浜"]), '"Caveat", "Yomogi", "Clipen Iansui", "PingFang TC", sans-serif'
+        )
+        self.assertIsNone(one_face(latin, ["KAMAKURA"]))
+        self.assertEqual(face_plan({"html": "<b>DAY 4</b>", "look": look}), [])
+
+
+@unittest.skipUnless(CHROME, "needs Chrome and Playwright")
+class OneFaceRenderTests(unittest.TestCase):
+    def setUp(self):
+        self.temp = tempfile.TemporaryDirectory()
+        self.environment = patch.dict(os.environ, {"CLIPEN_CUSTOM_COMPONENT_CACHE": self.temp.name})
+        self.environment.start()
+
+    def tearDown(self):
+        self.environment.stop()
+        self.temp.cleanup()
+
+    def drawn(self, html, family):
+        from types import SimpleNamespace
+
+        from PIL import Image
+
+        from clipen.rendering import custom_components
+
+        timeline = SimpleNamespace(width=480, height=120, frame_rate=SimpleNamespace(numerator=30, denominator=1))
+        item = SimpleNamespace(start_frame=0, duration_frames=10)
+        look = {"fonts": [{"key": "hand", "family": family}], "colors": []}
+        path = custom_components.frames(timeline, item, {"html": html, "look": look}, [5])[5]
+        with Image.open(path) as image:
+            return image.convert("RGBA").tobytes()
+
+    def test_a_name_the_hand_cannot_finish_is_drawn_whole_in_the_next_hand(self):
+        page = '<div style="font: 64px var(--look-font-hand); color: #fff">{}</div>'
+        # Text a script writes after load counts too.
+        scripted = '<div id="t" style="font: 64px var(--look-font-hand); color: #fff"></div><script>window.clipenFrame = () => { document.getElementById("t").textContent = "七里ヶ浜"; };</script>'
+        whole = self.drawn(page.format("七里ヶ浜"), "Yomogi")
+        self.assertEqual(self.drawn(page.format("七里ヶ浜"), "Clipen Chenyu"), whole)
+        self.assertEqual(self.drawn(scripted, "Clipen Chenyu"), whole)
+        # A name Chenyu draws whole keeps Chenyu.
+        self.assertNotEqual(
+            self.drawn(page.format("湘南海岸"), "Clipen Chenyu"), self.drawn(page.format("湘南海岸"), "Yomogi")
+        )
+
 
 class NormalizeTests(unittest.TestCase):
     def test_a_look_names_known_typefaces_and_real_colours(self):
