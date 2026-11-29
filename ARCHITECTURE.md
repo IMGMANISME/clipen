@@ -292,7 +292,7 @@ provider 的 adapter 核對，不會花另一個帳號的額度。使用者主�
 排序，結構化資料附在 `latest_revision_request.references`）；這輪注記隨之結束，只有
 地點補充留給之後的修改。工作台本身不直接改片，只能還原版本、輸出影片與匯出。
 
-要親手逐格剪輯時，匯出到 DaVinci Resolve（`editing/resolve_export.py`）。使用者選一個
+要親手逐格剪輯時，匯出到 DaVinci Resolve（`editing/resolve_export.py`）。這個選項目前在工作台的「匯出」選單暫時隱藏（`ProductionWorkbench.tsx` 的 `RESOLVE_EXPORT`），後端與 API 保留。使用者選一個
 資料夾，Clipen 在裡面建立新的匯出資料夾：FCPXML 1.10 時間線直接指向原始素材（依檔案
 timecode 對齊來源時間，保留前後餘量），推近與重新構圖轉成 Resolve 的縮放與位置；元件做
 成透明 PNG 放在上層軌道，字幕輸出成可編輯的 `字幕.srt`；配樂放 Clipen 混好的音軌，各段

@@ -14,6 +14,9 @@ import { providerName, useProvider } from './providerContext'
 type Props = { visible: boolean; runProvider?: string; projectId: string; csrf: string; runId: string; revisionId: string; active: boolean; onChanged: () => void; musicId: string; previews: Array<FilmPreview | null | undefined>; onMusicChange: (id: string) => void
   aiReview?: { revision_id: string; total: number; unreviewed_item_ids: string[] } | null }
 const MAX_INSTRUCTION = 8000
+// The DaVinci Resolve export is hidden for now; set this to true to offer it in the 匯出 menu again.
+const RESOLVE_EXPORT = false
+
 /** Review the film: watch, note, reword graphics, and hand the notes to the AI. Everything else waits in menus. */
 export function ProductionWorkbench({ visible, projectId, csrf, runId, revisionId, active, onChanged, musicId, onMusicChange, previews, runProvider, aiReview = null }: Props) {
   const provider = useProvider()
@@ -151,7 +154,7 @@ export function ProductionWorkbench({ visible, projectId, csrf, runId, revisionI
           </li>
         })}</ol></>}</Menu>
         <Menu label={exporting ? '匯出中…' : '匯出'} disabled={!data || exporting}>{(close) => <div className="rv-menu-list">
-          <button type="button" disabled={busy || active} onClick={() => { close(); exportResolve() }}><strong>DaVinci Resolve</strong><span>自己動手細剪，素材、元件和配樂一起帶過去</span></button>
+          {RESOLVE_EXPORT && <button type="button" disabled={busy || active} onClick={() => { close(); exportResolve() }}><strong>DaVinci Resolve</strong><span>自己動手細剪，素材、元件和配樂一起帶過去</span></button>}
           {video && <a href={video.media_url} download onClick={close}><strong>下載這一版影片</strong><span>MP4</span></a>}
           <button type="button" disabled={busy || active} onClick={() => { close(); downloadData() }}><strong>剪輯資料</strong><span>JSON，給開發或備份用</span></button>
         </div>}</Menu>

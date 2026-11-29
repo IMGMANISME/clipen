@@ -52,7 +52,7 @@ clipen claude                   # 或 clipen codex
 - 語音辨識在本機執行，逐字稿與字幕不離開你的 Mac
 - 只有你在畫面上確認後才呼叫 AI，用的是 Claude Code 或 Codex 自己的登入與額度
 - 每次製作與修改都留下版本，可以回到任何一版
-- 下載 MP4、Clipen 剪輯資料，或匯出到 DaVinci Resolve 繼續剪
+- 下載 MP4 或 Clipen 剪輯資料
 
 ## 安裝需求
 
