@@ -33,6 +33,7 @@ from clipen.asr_release import (
     quick_release_is_ready,
     release_root,
 )
+from clipen.own_python import sealed_environment
 
 try:
     import fcntl as _fcntl
@@ -53,9 +54,14 @@ _REMOVABLE_DIRECTORIES = (
     "runtime",  # Legacy source runtime.
     "runtimes",
     "asr",
+    "alignment",
     "models",
     "cache",
     "logs",
+    # What `npx @clipen/clipen-cli` set up: Clipen's own Python and its copies of the program. They go
+    # last, since the uninstaller itself runs from them.
+    "app",
+    "python",
 )
 _REMOVABLE_FILES = (
     "setup.json",  # Legacy setup receipt.
@@ -134,6 +140,9 @@ def _runtime_fingerprint(repo_root: Path, *, project_version: bytes | None) -> s
     digest = hashlib.sha256()
     digest.update(f"schema={_RUNTIME_SCHEMA}\n".encode())
     digest.update(f"python={sys.version_info.major}.{sys.version_info.minor}\n".encode())
+    # The interpreter the runtime is built on: one built on another Python (a person's pyenv or Homebrew)
+    # is rebuilt on Clipen's own, so removing theirs can never break Clipen.
+    digest.update(f"interpreter={Path(sys.base_prefix).resolve()}\n".encode())
     digest.update(f"platform={platform.system()}-{platform.machine()}\n".encode())
     digest.update(f"repo={repo_root.resolve(strict=True)}\n".encode())
     digest.update(f"bootstrap-tools={_PIP_VERSION},{_SETUPTOOLS_VERSION},{_WHEEL_VERSION}\n".encode())
@@ -255,7 +264,7 @@ def _confirm_setup(
         )
         print(LICENSE_NOTICE, file=stdout)
         print("依網路速度可能需要數分鐘；安裝期間會持續顯示目前階段與經過時間。", file=stdout)
-    print("不會修改系統 Python，也不會使用 sudo。", file=stdout)
+    print("不會使用或修改你電腦上原有的 Python，也不會使用 sudo。", file=stdout)
     print("AI（Codex／Claude）登入與模型呼叫不會在設定階段執行。", file=stdout)
     if not stdin.isatty():
         raise BootstrapError("第一次設定需要在互動式 Terminal 中確認。")
@@ -328,7 +337,8 @@ def _command_script(repo_root: Path) -> str:
         raise BootstrapError("Repo 內的 clipen launcher 不存在或不可執行")
     # Run the launcher with the Python that set Clipen up: a Mac's own python3 is too old.
     python = Path(sys.executable).resolve()
-    return f'#!/bin/sh\n{_COMMAND_MARKER}\nexec {shlex.quote(str(python))} {shlex.quote(str(launcher))} "$@"\n'
+    # -I: the person's PYTHONPATH, PYTHONHOME and user site never reach Clipen's Python.
+    return f'#!/bin/sh\n{_COMMAND_MARKER}\nexec {shlex.quote(str(python))} -I {shlex.quote(str(launcher))} "$@"\n'
 
 
 def _shell_profile(home: Path, environment: Mapping[str, str]) -> Path:
@@ -475,11 +485,7 @@ def _run_logged(command: Sequence[str], *, cwd: Path, log: TextIO) -> None:
         stderr=subprocess.STDOUT,
         check=False,
         timeout=15 * 60,
-        env={
-            **os.environ,
-            "PIP_DISABLE_PIP_VERSION_CHECK": "1",
-            "PYTHONNOUSERSITE": "1",
-        },
+        env=sealed_environment(os.environ),
     )
     if completed.returncode != 0:
         raise BootstrapError(f"runtime 安裝命令失敗（結束代碼 {completed.returncode}）")
@@ -578,8 +584,7 @@ def _install_asr_bundle(
                 errors="replace",
                 bufsize=1,
                 env={
-                    **os.environ,
-                    "PYTHONNOUSERSITE": "1",
+                    **sealed_environment(os.environ),
                     "CLIPEN_REPO_ROOT": str(repo_root),
                 },
             )
@@ -717,7 +722,8 @@ def ensure_installation(
             if installed_runtime is None:
                 return None
             runtime = installed_runtime
-        if not asr_ready:
+        # A rebuilt runtime may be on a different Python from the one speech recognition was set up on.
+        if not asr_ready or not runtime_ready:
             log_root = selected_data_root / "logs"
             log_root.mkdir(mode=0o700, parents=True, exist_ok=True)
             if log_root.is_symlink():
@@ -846,7 +852,7 @@ def uninstall_installation(
 
     print("移除 Clipen", file=stdout)
     print("將會移除：", file=stdout)
-    print("  • Clipen runtime 與本機語音辨識模型", file=stdout)
+    print("  • Clipen 專用的 Python、程式、runtime 與本機語音辨識和對齊模型", file=stdout)
     print(f"  • `clipen` 指令：{command_path}", file=stdout)
     print(f"  • PATH 設定：{profile_path}", file=stdout)
     print("會保留 Clipen 作品資料、毛片、參考作品與匯出檔案。", file=stdout)
@@ -893,10 +899,11 @@ def uninstall_installation(
         for name in _REMOVABLE_FILES:
             _validate_removable_path(resolved_data_root / name, resolved_data_root, directory=False)
 
+    program = ("app", "python")
     if selected_data_root.exists():
         for name in _REMOVABLE_DIRECTORIES:
             path = resolved_data_root / name
-            if path.exists():
+            if name not in program and path.exists():
                 shutil.rmtree(path)
         for name in _REMOVABLE_FILES:
             path = resolved_data_root / name
@@ -909,6 +916,10 @@ def uninstall_installation(
             bin_root.rmdir()
     if updated_profile != profile:
         _atomic_write(profile_path, updated_profile, profile_mode)
+    for name in program:
+        path = resolved_data_root / name
+        if selected_data_root.exists() and path.exists():
+            shutil.rmtree(path)
     print("✓ Clipen 已移除", file=stdout)
     print("作品資料與所有毛片均已保留。", file=stdout)
     return True
@@ -965,9 +976,8 @@ def main(repo_root: Path, arguments: Sequence[str]) -> int:
 
     python = runtime_python(runtime)
     environment = {
-        **os.environ,
+        **sealed_environment(os.environ),
         "CLIPEN_REPO_ROOT": str(repo_root.resolve(strict=True)),
-        "PYTHONNOUSERSITE": "1",
     }
     os.execve(
         python,

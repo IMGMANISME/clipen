@@ -93,6 +93,17 @@ class BootstrapTests(unittest.TestCase):
                     output.write(change)
                 self.assertNotEqual(bootstrap.runtime_fingerprint(self.repo), old)
 
+    def test_a_runtime_built_on_another_python_is_not_reused(self) -> None:
+        first = bootstrap.runtime_fingerprint(self.repo)
+        with mock.patch.object(bootstrap.sys, "base_prefix", str(self.root / "someone-elses-pyenv")):
+            self.assertNotEqual(bootstrap.runtime_fingerprint(self.repo), first)
+
+    def test_installing_packages_leaves_the_persons_pip_cache_alone(self) -> None:
+        with mock.patch.object(bootstrap.subprocess, "run", return_value=mock.Mock(returncode=0)) as run:
+            bootstrap._run_logged(("pip", "install"), cwd=self.root, log=io.StringIO())
+        environment = run.call_args.kwargs["env"]
+        self.assertEqual((environment["PIP_NO_CACHE_DIR"], environment["PYTHONNOUSERSITE"]), ("1", "1"))
+
     def test_fingerprint_still_tracks_asr_requirements_and_bootstrap_tools(self) -> None:
         first = bootstrap.runtime_fingerprint(self.repo)
         with mock.patch("clipen.bootstrap._PIP_VERSION", "different"):

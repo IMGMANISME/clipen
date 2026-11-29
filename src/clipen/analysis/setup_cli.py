@@ -50,6 +50,9 @@ def main(arguments: list[str] | None = None) -> int:
     try:
         state = manager.status().state
         if state is ASRSetupState.READY:
+            print("正在確認語音辨識環境使用 Clipen 自己的 Python…", flush=True)
+            if manager.reseat_runtime():
+                print("✓ 已改用 Clipen 自己的 Python 重建語音辨識環境（模型沿用）", flush=True)
             print("✓ 本機語音辨識已準備完成", flush=True)
             return 0
         if state is ASRSetupState.FAILED:
