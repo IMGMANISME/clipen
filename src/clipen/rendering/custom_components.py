@@ -6,9 +6,12 @@ disk by content, and composited like any other programme graphic, so the
 preview, the film and the Resolve export show the same picture.
 """
 
+import functools
 import hashlib
 import json
 import os
+import re
+import struct
 import subprocess
 import sys
 import tempfile
@@ -109,10 +112,106 @@ FALLBACKS = {
 }
 
 
+def _chain(family):
+    return list(dict.fromkeys([family, *FALLBACKS.get(family, []), "PingFang TC"]))
+
+
+def _stack(chain):
+    return ", ".join(f'"{name}"' for name in chain) + ", sans-serif"
+
+
 def font_stack(family):
     """The CSS font list for a typeface: itself, faces of the same feel for missing characters, then PingFang."""
-    chain = [family, *FALLBACKS.get(family, []), "PingFang TC"]
-    return ", ".join(f'"{name}"' for name in dict.fromkeys(chain)) + ", sans-serif"
+    return _stack(_chain(family))
+
+
+# Chinese, Japanese kana and half-width kana: where faces of one feel still differ from one another.
+_CJK = re.compile("[぀-ヿㇰ-ㇿ㐀-䶿一-鿿豈-﫿ｦ-ﾟ]")
+
+
+@functools.lru_cache(maxsize=None)
+def covered(family):
+    """The characters a carried font draws, read from its cmap table."""
+    from importlib.resources import files
+
+    data = files("clipen.rendering").joinpath("fonts", BUNDLED[family]["file"]).read_bytes()
+    tables = {
+        data[12 + 16 * i : 16 + 16 * i]: struct.unpack(">I", data[20 + 16 * i : 24 + 16 * i])[0]
+        for i in range(struct.unpack(">H", data[4:6])[0])
+    }
+    cmap = tables[b"cmap"]
+    subtables = {}
+    for i in range(struct.unpack(">H", data[cmap + 2 : cmap + 4])[0]):
+        platform, encoding, offset = struct.unpack(">HHI", data[cmap + 4 + 8 * i : cmap + 12 + 8 * i])
+        subtables[(platform, encoding)] = cmap + offset
+    points = set()
+    full = subtables.get((3, 10)) or subtables.get((0, 4)) or subtables.get((0, 6))
+    if full is not None and struct.unpack(">H", data[full : full + 2])[0] == 12:
+        for g in range(struct.unpack(">I", data[full + 12 : full + 16])[0]):
+            first, last, _ = struct.unpack(">III", data[full + 16 + 12 * g : full + 28 + 12 * g])
+            points.update(range(first, last + 1))
+        return frozenset(points)
+    base = subtables.get((3, 1)) or subtables.get((0, 3))
+    if base is None or struct.unpack(">H", data[base : base + 2])[0] != 4:
+        return frozenset()
+    segments = struct.unpack(">H", data[base + 6 : base + 8])[0] // 2
+    ends = base + 14
+    starts, deltas, ranges = ends + 2 * segments + 2, ends + 4 * segments + 2, ends + 6 * segments + 2
+
+    def word(at):
+        return struct.unpack(">H", data[at : at + 2])[0]
+
+    for s in range(segments):
+        first, last, delta, offset = (
+            word(starts + 2 * s),
+            word(ends + 2 * s),
+            word(deltas + 2 * s),
+            word(ranges + 2 * s),
+        )
+        for point in range(first, min(last, 0xFFFE) + 1):
+            if offset:
+                glyph = word(ranges + 2 * s + offset + 2 * (point - first))
+                glyph = (glyph + delta) & 0xFFFF if glyph else 0
+            else:
+                glyph = (point + delta) & 0xFFFF
+            if glyph:
+                points.add(point)
+    return frozenset(points)
+
+
+def face_plan(profile):
+    """Per look font role: the carried faces of its chain that lack Chinese or Japanese characters the page holds."""
+    look = profile.get("look")
+    if not look:
+        return []
+    words = "".join(str(v) for v in (_edits(profile).get("texts") or {}).values())
+    needed = set(_CJK.findall(profile["html"] + words))
+    if not needed:
+        return []
+    plan = []
+    for font in look["fonts"]:
+        chain = _chain(font["family"])
+        missing = {f: "".join(sorted(c for c in needed if ord(c) not in covered(f))) for f in chain if f in BUNDLED}
+        plan.append({"key": font["key"], "chain": chain, "missing": missing})
+    return plan
+
+
+def one_face(role, shown):
+    """The stack that draws every Chinese or Japanese character a role shows in one face, or None when its own does.
+
+    Letting each missing character fall to the next face mixes two hands in one word (七里ヶ浜 in two styles);
+    instead the role moves to the first face of the same feel that has them all. Faces that draw none of
+    those characters, such as a Latin display face, stay first for the Latin letters. Fonts Mac carries
+    are taken to draw them all."""
+    chars = set(_CJK.findall("".join(shown)))
+    lacks = {face: chars & set(role["missing"].get(face, "")) for face in role["chain"]}
+    if not chars or not lacks[role["chain"][0]]:
+        return None
+    for index, face in enumerate(role["chain"]):
+        if not lacks[face]:
+            kept = [f for f in role["chain"][:index] if lacks[f] == chars]
+            return _stack(kept + role["chain"][index:])
+    return None
 
 
 def look_css(look):
@@ -142,6 +241,8 @@ def _key(profile, timeline, duration):
             duration,
             _edits(profile),
             look_css(profile.get("look")),
+            # Bumped when the way a role picks one face changes, so old frames are drawn again.
+            "one-face-1",
         ],
         ensure_ascii=False,
         sort_keys=True,
@@ -182,6 +283,7 @@ def frames(timeline, item, profile, wanted, cancel=None):
                 "frame_timeout": FRAME_TIMEOUT_SECONDS,
                 "edits": _edits(profile),
                 "look": look_css(profile.get("look")),
+                "faces": face_plan(profile),
             }
             _run(job, timeout=30 + FRAME_TIMEOUT_SECONDS + len(missing) * 1.5, cancel=cancel)
     return paths

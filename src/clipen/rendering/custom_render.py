@@ -103,6 +103,44 @@ _FIELDS = """
 }
 """
 
+# The words each typeface is asked to draw right now, keyed by the face asked for first.
+_SHOWN = """
+() => {
+  const shown = {};
+  document.querySelectorAll('body *').forEach((el) => {
+    const own = Array.from(el.childNodes).filter((n) => n.nodeType === 3).map((n) => n.textContent).join('').trim();
+    if (!own) return;
+    const first = getComputedStyle(el).fontFamily.split(',')[0].trim().replace(/^["']|["']$/g, '');
+    shown[first] = (shown[first] || '') + own;
+  });
+  return shown;
+}
+"""
+
+
+def one_face_per_role(page, plan, duration, fps):
+    """Give each look role one face for the Chinese and Japanese it shows anywhere in the graphic, before drawing.
+
+    Text a page writes over time is read at a few fixed moments, so every run of the same graphic decides alike."""
+    from clipen.rendering.custom_components import one_face
+
+    if not plan:
+        return
+    shown = {}
+    for frame in sorted({0, duration // 4, duration // 2, duration * 3 // 4, duration - 1}):
+        page.evaluate(_SEEK, [frame, fps])
+        for family, words in page.evaluate(_SHOWN).items():
+            shown.setdefault(family, []).append(words)
+    stacks = {role["key"]: one_face(role, shown.get(role["chain"][0], [])) for role in plan}
+    stacks = {key: stack for key, stack in stacks.items() if stack}
+    if stacks:
+        page.evaluate(
+            "(stacks) => Object.entries(stacks).forEach(([key, stack]) =>"
+            " document.documentElement.style.setProperty('--look-font-' + key, stack))",
+            stacks,
+        )
+
+
 _SEEK = """
 async ([frame, fps]) => {
   const ms = frame / fps * 1000;
@@ -189,6 +227,13 @@ def render(job):
                 (out / "fields.json").write_text(
                     json.dumps(page.evaluate(_FIELDS), ensure_ascii=False), encoding="utf-8"
                 )
+            if job["frames"]:
+                try:
+                    one_face_per_role(page, job.get("faces"), int(job["duration"]), fps)
+                except TimeoutError:
+                    fail("custom_component_frame_timeout", "faces")
+                except Error as error:
+                    fail("custom_component_script_error", problems[0] if problems else str(error))
             for frame in job["frames"]:
                 try:
                     page.evaluate(_SEEK, [int(frame), fps])
