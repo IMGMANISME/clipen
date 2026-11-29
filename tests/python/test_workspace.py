@@ -54,6 +54,40 @@ class WorkspaceTests(unittest.TestCase):
 
             self.assertEqual(inspect_workspace_projects(workspace).project_count, 1)
 
+    def test_a_project_a_read_only_connection_cannot_read_is_checked_without_changing_it(self) -> None:
+        import sqlite3
+
+        with tempfile.TemporaryDirectory() as temporary:
+            workspace = prepare_workspace(Path(temporary))
+            project = ProjectRepository(workspace.projects_root).create_project("request-exfat", "外接硬碟作品")
+            database = workspace.projects_root / project.project_id / "project.sqlite3"
+            before = database.read_bytes()
+            connect, modes = sqlite3.connect, []
+
+            # On exFAT a project closed normally leaves a WAL index a read-only connection cannot rebuild.
+            class Unreadable:
+                def __init__(self, inner):
+                    self.inner = inner
+
+                def execute(self, sql):
+                    if sql.startswith("PRAGMA quick_check"):
+                        raise sqlite3.OperationalError("disk I/O error")
+                    return self.inner.execute(sql)
+
+                def close(self):
+                    self.inner.close()
+
+            def opened(address, **options):
+                modes.append(address.rsplit("mode=", 1)[1])
+                inner = connect(address, **options)
+                return Unreadable(inner) if modes[-1] == "ro" else inner
+
+            with mock.patch("clipen.workspace.sqlite3.connect", side_effect=opened):
+                self.assertEqual(inspect_workspace_projects(workspace).project_count, 1)
+
+            self.assertEqual(modes, ["ro", "rw"])
+            self.assertEqual(database.read_bytes(), before)
+
     def test_inspection_rejects_corrupt_project_without_modifying_it(self) -> None:
         with tempfile.TemporaryDirectory() as temporary:
             workspace = prepare_workspace(Path(temporary))
