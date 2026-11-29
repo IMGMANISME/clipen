@@ -116,6 +116,7 @@ def install_runtime(data_root, cancel, progress=lambda _: None):
                 "pip",
                 "install",
                 "--disable-pip-version-check",
+                "--no-cache-dir",
                 "mlx-audio==0.6.0",
             ],
             cancel,

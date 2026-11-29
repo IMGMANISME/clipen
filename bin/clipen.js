@@ -2,9 +2,9 @@
 // `npx @clipen/clipen-cli`: sets Clipen up on an Apple-silicon Mac with nothing installed beforehand.
 //
 // npx unpacks this package into a cache that may be cleared at any time, so the program is
-// copied into Clipen's own folder first; the `clipen` command then runs from there. A Mac's own
-// python3 is too old, so when no Python 3.10+ is found a fixed standalone build is downloaded and
-// checked. Fonts are not in the package; they are downloaded from the sources pinned in
+// copied into Clipen's own folder first; the `clipen` command then runs from there. Clipen runs on
+// its own fixed standalone Python, downloaded and checked into its folder: a Python the person
+// installed (system, Homebrew, pyenv) is never used, so changing or removing it cannot break Clipen. Fonts are not in the package; they are downloaded from the sources pinned in
 // fonts/manifest.json and checked against their SHA-256. Then the Python installer takes over.
 'use strict'
 const { spawnSync } = require('node:child_process')
@@ -60,22 +60,10 @@ async function download(url, target, expected) {
   fs.renameSync(partial, target)
 }
 
-/** A Python 3.10 or newer already here: one Clipen fetched before, Homebrew's, or one on PATH. */
+/** Clipen's own Python, if it was fetched before. */
 function findPython() {
   const managed = path.join(dataRoot(), 'python', PYTHON.tag, 'bin', 'python3')
-  const candidates = [managed]
-  // CLIPEN_PYTHON_SEARCH (directories, colon-separated) narrows the search, e.g. to try a Mac with no Python.
-  const dirs = process.env.CLIPEN_PYTHON_SEARCH?.split(':') ?? [...(process.env.PATH || '').split(':'), '/opt/homebrew/bin', '/usr/local/bin']
-  for (const dir of dirs) {
-    for (const name of ['python3.13', 'python3.12', 'python3.11', 'python3.10', 'python3']) candidates.push(path.join(dir, name))
-  }
-  for (const candidate of candidates) {
-    if (!fs.existsSync(candidate)) continue
-    const probe = spawnSync(candidate, ['-c', 'import sys; print("%d %d" % sys.version_info[:2])'], { encoding: 'utf8' })
-    const [major, minor] = (probe.stdout || '').trim().split(' ').map(Number)
-    if (probe.status === 0 && major === 3 && minor >= 10) return candidate
-  }
-  return null
+  return fs.existsSync(managed) ? managed : null
 }
 
 async function standalonePython() {
@@ -138,13 +126,13 @@ async function main() {
   let python = findPython()
   const app = path.join(dataRoot(), 'app', VERSION)
   const needs = [
-    ...(python ? [] : [`Python ${PYTHON.tag.split('+')[0]}（約 ${Math.round(PYTHON.bytes / 1e6)} MB，來自 python-build-standalone，下載後核對檢查碼）`]),
+    ...(python ? [] : [`Python ${PYTHON.tag.split('+')[0]}（約 ${Math.round(PYTHON.bytes / 1e6)} MB，Clipen 專用，來自 python-build-standalone，下載後核對檢查碼）`]),
     ...(fs.existsSync(path.join(app, '.clipen-npm')) ? [] : [`Clipen ${VERSION} 程式（放在 ${app}）與內附字型（約 40 MB，開源授權，下載後核對檢查碼）`]),
   ]
   if (needs.length) {
     console.log('Clipen 會先準備：')
     for (const item of needs) console.log(`  • ${item}`)
-    console.log('不會修改系統 Python，也不會使用 sudo。')
+    console.log('全部放在 Clipen 自己的資料夾；不會使用或修改你電腦上原有的 Python，也不會使用 sudo。')
     if (!(await ask('繼續？[Y/n] '))) { console.log('已取消，沒有下載任何東西。'); return }
   }
   if (!python) python = await standalonePython()
