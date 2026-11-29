@@ -35,6 +35,33 @@ def root_for(data_root):
 
 
 def verified_runtime(root):
+    """The runtime's Python and the model, when both are intact and the runtime is on Clipen's own Python."""
+    from clipen.own_python import built_here
+
+    binding = _verified(root)
+    return binding if binding and built_here(Path(root) / "runtime") else None
+
+
+def _build_runtime(destination, cancel):
+    from clipen.finishing.audio import run_process
+
+    venv.EnvBuilder(with_pip=True).create(destination)
+    run_process(
+        [
+            str(destination / "bin/python"),
+            "-m",
+            "pip",
+            "install",
+            "--disable-pip-version-check",
+            "--no-cache-dir",
+            "mlx-audio==0.6.0",
+        ],
+        cancel,
+        timeout=900,
+    )
+
+
+def _verified(root):
     root = Path(root)
     receipt = root / "ready.json"
     model = root / "model"
@@ -71,8 +98,6 @@ def install_runtime(data_root, cancel, progress=lambda _: None):
         raise ProjectError("alignment_unavailable", "本機對齊目錄尚未設定。", status_code=409)
     import fcntl
 
-    from clipen.finishing.audio import run_process
-
     from .production_media import atomic_json
 
     root = root_for(data_root)
@@ -96,6 +121,18 @@ def install_runtime(data_root, cancel, progress=lambda _: None):
                 cancel.wait(0.2)
         if verified_runtime(root):
             return {"ready": True, "model": MODEL, "revision": REVISION, "reused": True}
+        if _verified(root):
+            # Intact, but built on another Python (an older Clipen used the person's own): rebuild only
+            # the runtime on Clipen's, and keep the downloaded model.
+            progress({"phase": "runtime"})
+            staging = root.parent / (".setup-" + uuid.uuid4().hex)
+            staging.mkdir(mode=0o700)
+            _build_runtime(staging / "runtime", cancel)
+            retired = root.parent / (".setup-" + uuid.uuid4().hex)
+            os.replace(root / "runtime", retired)
+            os.replace(staging / "runtime", root / "runtime")
+            shutil.rmtree(retired, ignore_errors=True)
+            return {"ready": True, "model": MODEL, "revision": REVISION, "reused": True}
         if root.exists():
             # An invalid prior environment is preserved for diagnosis. Never
             # silently delete an existing user installation during a retry.
@@ -108,20 +145,7 @@ def install_runtime(data_root, cancel, progress=lambda _: None):
         staging.mkdir(mode=0o700)
         (staging / "model").mkdir(mode=0o700)
         progress({"phase": "runtime"})
-        venv.EnvBuilder(with_pip=True).create(staging / "runtime")
-        run_process(
-            [
-                str(staging / "runtime/bin/python"),
-                "-m",
-                "pip",
-                "install",
-                "--disable-pip-version-check",
-                "--no-cache-dir",
-                "mlx-audio==0.6.0",
-            ],
-            cancel,
-            timeout=900,
-        )
+        _build_runtime(staging / "runtime", cancel)
         total = sum(FILES.values())
         completed = 0
         for name, size in FILES.items():

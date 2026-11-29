@@ -138,7 +138,8 @@ async function main() {
   if (!python) python = await standalonePython()
   const target = await program()
   if (command[0] === 'install') tools()
-  const run = spawnSync(python, [path.join(target, 'clipen'), ...command], { stdio: 'inherit' })
+  // -I: the person's PYTHONPATH, PYTHONHOME and user site never reach Clipen's Python.
+  const run = spawnSync(python, ['-I', path.join(target, 'clipen'), ...command], { stdio: 'inherit' })
   process.exit(run.status ?? 1)
 }
 

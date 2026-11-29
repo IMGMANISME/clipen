@@ -1,6 +1,7 @@
 import hashlib
 import io
 import shutil
+import sys
 import tempfile
 import threading
 import time
@@ -51,6 +52,9 @@ class ASRSetupManagerTests(unittest.TestCase):
         executable.parent.mkdir(parents=True)
         executable.write_text("#!/bin/sh\nexit 0\n", encoding="utf-8")
         executable.chmod(0o700)
+        self.runtimes_built = getattr(self, "runtimes_built", 0) + 1
+        home = Path(getattr(sys, "_base_executable", sys.executable)).parent
+        (destination / "pyvenv.cfg").write_text(f"home = {home}\n", encoding="utf-8")
 
     def _download(
         self,
@@ -127,6 +131,23 @@ class ASRSetupManagerTests(unittest.TestCase):
         self.assertEqual(observed, [ASRSetupState.REMOVING])
         self.assertEqual(outside.read_bytes(), b"never-delete")
         self.assertFalse(release.exists())
+
+    def test_a_runtime_on_another_python_is_rebuilt_and_the_model_kept(self) -> None:
+        manager = self.manager()
+        manager.start_install(NOTICE_VERSION)
+        self._wait(manager, ASRSetupState.READY)
+        self.assertFalse(manager.reseat_runtime())
+        runtime = manager.release / "runtime"
+        (runtime / "pyvenv.cfg").write_text("home = /Users/someone/.pyenv/versions/3.10.0/bin\n", encoding="utf-8")
+        model = manager.release / "model" / "weights.npz"
+        before = (model.stat().st_ino, self.runtimes_built)
+
+        restarted = self.manager()
+        self.assertTrue(restarted.reseat_runtime())
+        self.assertEqual((model.stat().st_ino, self.runtimes_built), (before[0], before[1] + 1))
+        self.assertEqual(restarted.status().state, ASRSetupState.READY)
+        self.assertFalse(restarted.reseat_runtime())
+        self.assertFalse(any(manager.root.glob(".staging-*")))
 
     def test_cancel_removes_only_private_staging(self) -> None:
         entered = threading.Event()

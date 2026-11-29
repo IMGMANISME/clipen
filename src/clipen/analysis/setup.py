@@ -853,6 +853,30 @@ class ASRSetupManager:
             os.fsync(output.fileno())
         os.chmod(path, 0o600)
 
+    def reseat_runtime(self) -> bool:
+        """Rebuild a ready release's runtime on the Python running now when it was built on another one
+        (an older Clipen used the person's own Python). The downloaded model stays where it is."""
+        from clipen.own_python import built_here
+
+        self._read_release()
+        runtime = self.release / "runtime"
+        if built_here(runtime):
+            return False
+        staging = self.root / f".staging-{secrets.token_hex(16)}"
+        retired = self.root / f".staging-{secrets.token_hex(16)}"
+        try:
+            staging.mkdir(mode=0o700)
+            self._runtime_installer(staging / "runtime", self.requirements, self._cancel)
+            os.replace(runtime, retired)
+            os.replace(staging / "runtime", runtime)
+            self._read_release()
+        finally:
+            self._remove_tree(staging, missing_ok=True)
+            self._remove_tree(retired, missing_ok=True)
+        with self._lock:
+            self._status = self._initial_status()
+        return True
+
     def _remove_release(self) -> None:
         self._remove_tree(self.release, missing_ok=True)
 
