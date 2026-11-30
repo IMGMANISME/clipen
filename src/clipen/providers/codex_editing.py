@@ -47,7 +47,9 @@ class CodexEditingAgent(BoundedEditingAgent):
         workspace: Path,
         output_path: Path,
     ) -> tuple[str, ...]:
-        args = mcp_server_arguments(self.projects_root, project_id, run_id, self.local_runtime)
+        args = mcp_server_arguments(
+            self.projects_root, project_id, run_id, self.local_runtime, getattr(self, "_language", "zh-TW")
+        )
         return (
             str(self.binary),
             "--ask-for-approval",

@@ -22,6 +22,7 @@ from typing import Mapping
 
 from clipen.editing.agent import AgentRun, EditAgentRepository
 from clipen.editing.production_catalog import AGENT_NAMES
+from clipen.providers import liveness
 from clipen.providers.recovery import ProviderUsage
 
 from .errors import (
@@ -140,6 +141,32 @@ for rendering, inspection and finish_edit; report concrete incomplete work if bl
 The person reads Traditional Chinese: write the change report and your closing message
 in Traditional Chinese, whatever language these instructions use.
 """
+_ENGLISH = (
+    (
+        "The person reads Traditional Chinese: write the change report and your closing message\n"
+        "in Traditional Chinese, whatever language these instructions use.",
+        "The person reads English: write the change report and your closing message in English.\n"
+        "Write titles, chapter cards, labels and other on-screen text in English too, whatever\n"
+        "language the skill's defaults or examples use; captions keep the language that was spoken.",
+    ),
+    (
+        "The person reads Traditional Chinese: write the change report, every reply to a note and\n"
+        "your closing message in Traditional Chinese, whatever language these instructions use.",
+        "The person reads English: write the change report, every reply to a note and your\n"
+        "closing message in English. Write new on-screen text in English, whatever language the\n"
+        "skill's defaults or examples use; captions keep the language that was spoken.",
+    ),
+    ("Correct subtitles faithfully in Traditional Chinese.", "Correct subtitles faithfully in the language spoken."),
+)
+
+
+def _in_english(prompt):
+    """The prompt for a person who reads English: only the lines about language change."""
+    for chinese, english in _ENGLISH:
+        prompt = prompt.replace(chinese, english)
+    return prompt
+
+
 _MCP_TOOLS = (
     "get_edit_status",
     "search_media",
@@ -282,8 +309,9 @@ def mcp_server_arguments(
     project_id: str,
     run_id: str,
     local_runtime: tuple[Path, Path] | None,
+    language: str = "zh-TW",
 ) -> list[str]:
-    """Arguments that start the Clipen MCP server bound to one edit run."""
+    """Arguments that start the Clipen MCP server bound to one edit run, speaking the run's language."""
     args = [
         "-m",
         "clipen.mcp_editing",
@@ -296,6 +324,8 @@ def mcp_server_arguments(
     ]
     if local_runtime:
         args += ["--data-root", str(local_runtime[0]), "--asr-requirements", str(local_runtime[1])]
+    if language != "zh-TW":
+        args += ["--language", language]
     return args
 
 
@@ -398,6 +428,9 @@ class BoundedEditingAgent:
             raise ValueError("editing timeout must be between 30 and 14400 seconds")
         run = self.repository.get(project_id, run_id)
         self._prompt = _PRODUCTION_PROMPT if session else _PROMPT
+        self._language = (session or {}).get("intent", {}).get("language", "zh-TW")
+        if self._language == "en":
+            self._prompt = _in_english(self._prompt)
         if run.provider != self.provider_id:
             raise ValueError("editing run belongs to another provider")
         attempt_id = "agent-" + uuid.uuid4().hex
@@ -412,8 +445,10 @@ class BoundedEditingAgent:
         self._slept = []
         try:
             try:
+                liveness.watch(run_id, events)
                 returncode = self._run(command, workspace, events, diagnostics, timeout_seconds, cancel)
             finally:
+                liveness.forget(run_id, events)
                 record = getattr(self.repository, "record_machine_sleep", None)
                 if self._slept and record is not None:
                     record(project_id, run_id, self._slept)

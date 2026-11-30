@@ -19,6 +19,8 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Callable
 
+from clipen.i18n import tr
+
 try:
     import fcntl as _fcntl
 except ImportError:  # Windows does not provide POSIX advisory file locks.
@@ -40,6 +42,7 @@ from clipen.projects import ProjectWorkspace
 from clipen.provider_registry import exec_adapter_factory
 from clipen.providers import CodexExecAdapter, ProviderUnavailable
 from clipen.providers.claude import ClaudeCliAdapter
+from clipen.terminal import Terminal, display_width
 
 from .app import (
     ControllerConfig,
@@ -72,7 +75,12 @@ class _InstanceLease:
     @classmethod
     def acquire(cls, root: Path) -> "_InstanceLease | None":
         if _fcntl is None:
-            raise RuntimeError("這個開發版本尚不支援 Windows；本機工作台需要 POSIX 檔案鎖")
+            raise RuntimeError(
+                tr(
+                    "這個開發版本尚不支援 Windows；本機工作台需要 POSIX 檔案鎖",
+                    "This version does not support Windows yet; Clipen needs POSIX file locks",
+                )
+            )
         lock_path = root / ".controller.lock"
         flags = os.O_RDWR | os.O_CREAT | getattr(os, "O_NOFOLLOW", 0)
         descriptor = os.open(lock_path, flags, 0o600)
@@ -232,7 +240,9 @@ def _bind_socket(
         except OSError as error:
             listener.close()
             if port == 0 or error.errno not in (errno.EADDRINUSE, errno.EACCES):
-                raise PortUnavailable("無法取得可用的本機連線埠，請稍後再試") from error
+                raise PortUnavailable(
+                    tr("無法取得可用的本機連線埠，請稍後再試", "No local port is free; try again shortly")
+                ) from error
     raise AssertionError("port allocation must return a listener or raise")
 
 
@@ -306,12 +316,44 @@ def _find_existing_controller(registry_path: Path) -> ExistingController | None:
 
 
 def _print_ui_url(url: str, *, first_connection: bool = False) -> None:
-    label = "首次連線：" if first_connection else "UI："
-    print(label, flush=True)
-    if sys.stdout.isatty():
-        print(f"\033]8;;{url}\033\\{url}\033]8;;\033\\", flush=True)
+    terminal = Terminal()
+    if first_connection:
+        terminal.warn(
+            tr(
+                f"瀏覽器沒有自動開啟，請點這個網址\n{terminal.link(url)}",
+                f"The browser did not open by itself; click this address\n{terminal.link(url)}",
+            )
+        )
     else:
-        print(url, flush=True)
+        terminal.info(tr(f"網址  {terminal.link(url)}", f"Address  {terminal.link(url)}"))
+
+
+def _announce(provider: ProviderStatus, public_url: str, *, opened: bool, interactive: bool) -> None:
+    """The one panel the person sees once Clipen is serving: where to go next and how to stop."""
+    terminal = Terminal()
+    bar = terminal.paint("90", "│")
+    if provider.state is ProviderState.READY:
+        ai = f"{provider.name} {terminal.paint('32', tr('● 已連接', '● connected'))}"
+    else:
+        ai = f"{provider.name} {terminal.paint('33', f'▲ {tr(provider.message)}')}"
+    title = (
+        tr("Clipen 已在瀏覽器開啟，接下來請在瀏覽器操作", "Clipen is open in your browser; carry on there")
+        if opened
+        else tr("Clipen 已啟動，請點下面的網址開啟", "Clipen is running; click the address below to open it")
+    )
+    terminal.write(bar)
+    terminal.write(f"{terminal.paint('32', '◆')}  {terminal.bold(title)}")
+    terminal.write(bar)
+    rows = ((tr("網址", "Address"), terminal.link(public_url)), ("AI", ai))
+    width = max(display_width(name) for name, _ in rows)
+    for name, value in rows:
+        terminal.write(f"{bar}  {terminal.dim(name + ' ' * (width - display_width(name)))}  {value}")
+    keys = (
+        tr("Enter 重新開啟網頁 · Ctrl+C 關閉 Clipen", "Enter reopens the page · Ctrl+C quits Clipen")
+        if interactive
+        else tr("Ctrl+C 關閉 Clipen", "Ctrl+C quits Clipen")
+    )
+    terminal.outro(terminal.dim(keys))
 
 
 def _terminal_reopen_loop(
@@ -331,7 +373,6 @@ def _terminal_reopen_loop(
         except Exception:
             opened = False
         if not opened:
-            print("瀏覽器未自動開啟。", flush=True)
             _print_ui_url(public_url, first_connection=True)
 
 
@@ -430,22 +471,13 @@ async def _serve(
             while not server.started and not server.should_exit:
                 await asyncio.sleep(0.02)
             if server.started:
-                print("Clipen 已啟動", flush=True)
-                if provider.state is ProviderState.READY:
-                    print(f"AI：{provider.name} 可用", flush=True)
-                else:
-                    print(f"AI：{provider.name} 需要處理", flush=True)
-                _print_ui_url(public_url)
-                print("狀態：等待 UI 操作", flush=True)
+                interactive = sys.stdin.isatty()
                 try:
                     opened = browser_open(public_url)
                 except Exception:
                     opened = False
-                if not opened:
-                    print("瀏覽器未自動開啟。", flush=True)
-                    _print_ui_url(public_url, first_connection=True)
-                if sys.stdin.isatty():
-                    print("按 Enter 重新開啟 UI · 按 Ctrl+C 關閉 Clipen", flush=True)
+                _announce(provider, public_url, opened=opened, interactive=interactive)
+                if interactive:
                     threading.Thread(
                         target=_terminal_reopen_loop,
                         args=(
@@ -456,8 +488,6 @@ async def _serve(
                         name="clipen-terminal-reopen",
                         daemon=True,
                     ).start()
-                else:
-                    print("按 Ctrl+C 關閉 Clipen", flush=True)
 
         announcement = asyncio.create_task(announce_when_started())
         previous_hup = None
@@ -500,16 +530,22 @@ def run_server(
     if lease is None:
         existing = _find_existing_controller(instance_root / ".controller.json")
         if existing is None:
-            print("Clipen 無法連接正在啟動的本機工作台。請稍後再試。")
+            Terminal().error(
+                tr(
+                    "Clipen 無法連接正在啟動的本機工作台。請稍後再試。",
+                    "Clipen cannot reach the instance that is starting. Try again shortly.",
+                )
+            )
             return 1
-        print("Clipen 已在執行", flush=True)
+        Terminal().step(
+            tr("Clipen 已在執行，已幫你重新開啟網頁", "Clipen is already running; reopened the page for you")
+        )
         _print_ui_url(existing.public_url)
         try:
             opened = browser_open(existing.public_url)
         except Exception:
             opened = False
         if not opened:
-            print("瀏覽器未自動開啟。", flush=True)
             _print_ui_url(existing.public_url, first_connection=True)
         return 0
     try:
@@ -523,11 +559,13 @@ def run_server(
             )
         )
     except PortUnavailable as error:
-        print(f"Clipen 無法啟動：{error}")
+        Terminal().error(tr(f"Clipen 無法啟動：{error}", f"Clipen could not start: {error}"))
         return 1
     except KeyboardInterrupt:
         pass
     finally:
         lease.close()
-    print("Clipen 已停止", flush=True)
+    terminal = Terminal()
+    terminal.write()
+    terminal.write(tr(f"{terminal.paint('90', '■')}  Clipen 已停止", f"{terminal.paint('90', '■')}  Clipen stopped"))
     return 0

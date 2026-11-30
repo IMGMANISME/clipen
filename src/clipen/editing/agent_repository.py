@@ -8,6 +8,7 @@ import sqlite3
 from typing import Mapping
 
 from clipen.domain import EditTimeline
+from clipen.i18n import english
 from clipen.projects import ProjectError, ProjectRepository
 from clipen.projects.models import validate_project_id, validate_request_id
 from clipen.projects.storage import command_digest, utc_now
@@ -231,6 +232,8 @@ class EditAgentRepository:
                                 "font_style_id": selected_font,
                                 "target_duration_seconds": target,
                                 "music_choice": selected_music,
+                                # The AI writes in the language of the person who asked.
+                                **({"language": "en"} if english() else {}),
                             }
                         ),
                         encoded(skill),
@@ -423,6 +426,11 @@ class EditAgentRepository:
             hand_over(intent)
             if choice is not None:
                 intent["music_choice"] = choice
+            # A revision is written in the language of whoever asked for it.
+            if english():
+                intent["language"] = "en"
+            else:
+                intent.pop("language", None)
             db.execute("UPDATE production_sessions SET intent_json=? WHERE run_id=?", (encoded(intent), normalized))
             self._append_event(
                 db,

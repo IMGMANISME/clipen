@@ -1,3 +1,4 @@
+import { t } from './i18n'
 import type { MusicAsset } from './api'
 
 export function musicChoices(assets: MusicAsset[], selectedId: string) {
@@ -10,9 +11,9 @@ export function musicChoices(assets: MusicAsset[], selectedId: string) {
   const choices = [...groups.values()].map((group) => ({ asset: group.find((a) => a.asset_id === selectedId) ?? group[0], copies: group.length }))
   const names = new Map<string, number>()
   return choices.map(({ asset, copies }) => {
-    const base = `${asset.name}（${Math.round(asset.duration_seconds)} 秒）`
+    const base = t(`${asset.name}（${Math.round(asset.duration_seconds)} 秒）`, `${asset.name} (${Math.round(asset.duration_seconds)} s)`)
     const version = (names.get(base) ?? 0) + 1
     names.set(base, version)
-    return { asset, copies, label: `${base}${version > 1 ? ` · 版本 ${version}` : ''}` }
+    return { asset, copies, label: `${base}${version > 1 ? t(` · 版本 ${version}`, ` · version ${version}`) : ''}` }
   })
 }

@@ -7,6 +7,23 @@ OUTCOMES = {"done": "已處理", "partly": "部分處理", "not_done": "沒有�
 # Work may be left only for one of these: the person has to decide or supply something,
 # or no Clipen tool can do it. Running out of effort is not a reason.
 REASONS = {"needs_you": "需要你決定或提供", "cannot": "Clipen 目前做不到"}
+_OUTCOMES_EN = {"done": "Done", "partly": "Partly done", "not_done": "Not done", "kept": "Kept as you said"}
+_REASONS_EN = {"needs_you": "Needs your decision or a file", "cannot": "Clipen can't do this yet"}
+
+
+def outcome_label(outcome):
+    """How an answer to a note reads to the person, in their language."""
+    from clipen.i18n import english
+
+    return (_OUTCOMES_EN if english() else OUTCOMES).get(outcome, "")
+
+
+def reason_label(reason):
+    from clipen.i18n import english
+
+    return (_REASONS_EN if english() else REASONS).get(reason, "")
+
+
 UNFINISHED = "change_report_unfinished"
 
 

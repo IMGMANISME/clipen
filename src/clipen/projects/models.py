@@ -17,8 +17,19 @@ class ProjectError(RuntimeError):
     def __init__(self, code: str, message: str, *, status_code: int = 400) -> None:
         super().__init__(message)
         self.code = code
-        self.message = message
+        self._message = message
         self.status_code = status_code
+
+    @property
+    def message(self) -> str:
+        """The message in the language of whoever reads it now: the request, or the AI's attempt."""
+        from clipen.i18n import tr
+
+        return tr(self._message)
+
+    @message.setter
+    def message(self, value: str) -> None:
+        self._message = value
 
 
 class DirectoryRole(str, Enum):
@@ -135,6 +146,9 @@ class ProjectSnapshot:
     updated_at: str
     directories: tuple[DirectoryReference, ...] = ()
     last_activity_at: str | None = field(default=None, compare=False)
+    # Where the project stands, for its card on the home page: whether its footage was checked and
+    # how its latest AI production ended. Derived when listing; never stored.
+    standing: Mapping[str, object] | None = field(default=None, compare=False)
 
     def __post_init__(self) -> None:
         validate_project_id(self.project_id)
@@ -170,6 +184,7 @@ class ProjectSnapshot:
             "updated_at": self.updated_at,
             "last_activity_at": self.last_activity_at or self.updated_at,
             "directories": [reference.to_public() for reference in self.directories],
+            **({"standing": dict(self.standing)} if self.standing is not None else {}),
         }
 
     @classmethod

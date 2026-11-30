@@ -20,6 +20,10 @@ def _sha256(value: bytes) -> str:
 
 class ASRSetupManagerTests(unittest.TestCase):
     def setUp(self) -> None:
+        # Entry points speak the system language; these tests read the Chinese text.
+        language = mock.patch.dict("os.environ", {"CLIPEN_LANG": "zh-TW"})
+        language.start()
+        self.addCleanup(language.stop)
         self.temporary = tempfile.TemporaryDirectory()
         self.root = Path(self.temporary.name)
         self.requirements = self.root / "requirements.txt"
@@ -430,7 +434,7 @@ class ASRSetupManagerTests(unittest.TestCase):
         self.assertEqual(result, 0)
         self.assertIn("62%", output.getvalue())
         self.assertIn("200.0 MB / 481.0 MB", output.getvalue())
-        self.assertIn("████", output.getvalue())
+        self.assertIn("━━━━", output.getvalue())
 
 
 if __name__ == "__main__":

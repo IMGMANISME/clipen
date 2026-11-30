@@ -1,3 +1,4 @@
+import { plural, t } from './i18n'
 import { PowerNotice } from './PowerNotice'
 import { useEffect, useRef, useState } from 'react'
 import type { ReactNode } from 'react'
@@ -68,7 +69,7 @@ export function ProductionWorkbench({ visible, projectId, csrf, runId, revisionI
     setBusy(true); setError(''); setMessage('')
     let ok = false
     try { await work(); setMessage(success); ok = true }
-    catch (e) { setError(e instanceof Error ? e.message : '這次操作沒有完成。') }
+    catch (e) { setError(e instanceof Error ? e.message : t('這次操作沒有完成。', 'That did not finish.')) }
     finally {
       try { setData(await getProductionWorkbench(projectId, runId)) } catch { /* Keep the last visible state. */ }
       onChanged(); setBusy(false)
@@ -78,9 +79,10 @@ export function ProductionWorkbench({ visible, projectId, csrf, runId, revisionI
   function send() {
     if (!data) return
     // The notes travel as structured data too, so a very long list can fall back to the overall request.
-    const text = prompt.length <= MAX_INSTRUCTION ? prompt : `${instruction.trim() || '請依審片注記修改目前影片，其他部分保留。'}\n\n（共 ${notes.length} 筆審片注記，詳見附帶的注記資料。）`.slice(0, MAX_INSTRUCTION)
+    const text = prompt.length <= MAX_INSTRUCTION ? prompt : t(`${instruction.trim() || '請依審片注記修改目前影片，其他部分保留。'}\n\n（共 ${notes.length} 筆審片注記，詳見附帶的注記資料。）`,
+      `${instruction.trim() || 'Change the current film as the review notes say; keep everything else.'}\n\n(${notes.length} review notes; see the attached note data.)`).slice(0, MAX_INSTRUCTION)
     setConfirming(false)
-    void action(async () => { await refineProduction(csrf, projectId, runId, data.revision.revision_id, text, musicId || undefined, data.references?.version ?? 0); setInstruction(''); setConsent(false) }, 'AI 開始修改了。')
+    void action(async () => { await refineProduction(csrf, projectId, runId, data.revision.revision_id, text, musicId || undefined, data.references?.version ?? 0); setInstruction(''); setConsent(false) }, t('AI 開始修改了。', 'The AI has started on your changes.'))
   }
   // A hand edit renders its new version right away, so the player shows the change without another click.
   async function renderAfter(edit: Promise<unknown>) {
@@ -89,21 +91,21 @@ export function ProductionWorkbench({ visible, projectId, csrf, runId, revisionI
     if (next) await renderProduction(csrf, projectId, runId, next).catch(() => { /* The render button stays available. */ })
   }
   function render() {
-    if (data) void action(() => renderProduction(csrf, projectId, runId, data.revision.revision_id), '開始輸出這一版，好了就能播放。')
+    if (data) void action(() => renderProduction(csrf, projectId, runId, data.revision.revision_id), t('開始輸出這一版，好了就能播放。', 'Rendering this version; it plays once it is ready.'))
   }
   function exportResolve() {
     setExporting(true)
-    void action(async () => { try { setResolved(await exportToResolve(csrf, projectId, runId)); setTimeline(null) } finally { setExporting(false) } }, '已匯出，Finder 打開了匯出的資料夾。')
+    void action(async () => { try { setResolved(await exportToResolve(csrf, projectId, runId)); setTimeline(null) } finally { setExporting(false) } }, t('已匯出，Finder 打開了匯出的資料夾。', 'Exported. Finder opened the export folder.'))
   }
   function convertTitles() {
     if (!resolved) return
-    void action(async () => { await convertResolveTitles(csrf, projectId, runId, resolved.folder); setTimeline(await getResolveTimelineStatus(csrf, projectId, runId, resolved.folder)) }, '可改字的時間線做好了。')
+    void action(async () => { await convertResolveTitles(csrf, projectId, runId, resolved.folder); setTimeline(await getResolveTimelineStatus(csrf, projectId, runId, resolved.folder)) }, t('可改字的時間線做好了。', 'The timeline with editable text is ready.'))
   }
   function downloadData() {
     void action(async () => {
       const result = await exportProduction(csrf, projectId, runId)
       const link = document.createElement('a'); link.href = result.download_url; link.download = ''; link.click()
-    }, '剪輯資料開始下載。')
+    }, t('剪輯資料開始下載。', 'The edit data is downloading.'))
   }
   // While the Resolve steps are open, keep checking for the .drt saved in Resolve so the person sees it land.
   useEffect(() => {
@@ -118,113 +120,116 @@ export function ProductionWorkbench({ visible, projectId, csrf, runId, revisionI
   function returnTo(version: FilmVersion) {
     if (!data) return
     setReturning(null)
-    void action(() => restoreProduction(csrf, projectId, runId, data.revision.revision_id, version.revision_id), `已回到${when(version.created_at)} 的樣子。`).then((ok) => { if (ok) setCompare(null) })
+    void action(() => restoreProduction(csrf, projectId, runId, data.revision.revision_id, version.revision_id), t(`已回到${when(version.created_at)} 的樣子。`, `Back to ${when(version.created_at)}.`)).then((ok) => { if (ok) setCompare(null) })
   }
   const comparing = compare?.preview_url ? <div className="rv-compare">
-    <video key={compare.preview_url} controls autoPlay preload="metadata" src={compare.preview_url} aria-label={`${when(compare.created_at)} 的影片`} />
-    <div className="rv-compare-bar"><span>正在看<strong>{when(compare.created_at)}</strong>的影片：{versionTitle(compare)}。現在的影片不受影響。</span>
-      <button type="button" className="button secondary" disabled={locked} onClick={() => setReturning(compare)}>回到這裡</button>
-      <button type="button" className="button ghost" onClick={() => setCompare(null)}>回到現在</button></div>
+    <video key={compare.preview_url} controls autoPlay preload="metadata" src={compare.preview_url} aria-label={t(`${when(compare.created_at)} 的影片`, `The film from ${when(compare.created_at)}`)} />
+    <div className="rv-compare-bar"><span>{t('正在看', 'Watching the film from ')}<strong>{when(compare.created_at)}</strong>{t(`的影片：${versionTitle(compare)}。現在的影片不受影響。`, `: ${versionTitle(compare)}. The current film is not affected.`)}</span>
+      <button type="button" className="button secondary" disabled={locked} onClick={() => setReturning(compare)}>{t('回到這裡', 'Go back to this')}</button>
+      <button type="button" className="button ghost" onClick={() => setCompare(null)}>{t('回到現在', 'Back to now')}</button></div>
   </div> : undefined
 
-  return <section className="rv" aria-label="審片修改">
+  return <section className="rv" aria-label={t('審片修改', 'Review')}>
     <header className="rv-bar">
-      <div className="rv-title"><h3>審片</h3>{data && <span>{current ? `已儲存 · ${when(current.created_at)}` : '目前的影片'} · {clock(seconds)}</span>}</div>
+      <div className="rv-title"><h3>{t('審片', 'Review')}</h3>{data && <span>{current ? t(`已儲存 · ${when(current.created_at)}`, `Saved · ${when(current.created_at)}`) : t('目前的影片', 'Current film')} · {clock(seconds)}</span>}</div>
       <div className="rv-tools">
-        {data && !video && !rendering && <button type="button" className="button primary" disabled={locked} onClick={render}>輸出這一版</button>}
-        <Menu label="元件外觀" disabled={!data}>{() => <ComponentLooks looks={data?.component_editing?.looks ?? []} fonts={data?.component_editing?.font_choices ?? []} disabled={locked}
-          onSave={(lookId, change) => action(() => renderAfter(editComponentLook(csrf, projectId, runId, data!.revision.revision_id, { look_id: lookId, ...change })), '外觀換好了，正在輸出新影片。')} />}</Menu>
-        <Menu label="修改紀錄" disabled={!data}>{(close) => <>{data?.ai_usage && <p className="rv-usage-total" title={usageText(data.ai_usage).detail}>這部片 AI 總用量 <strong>{usageText(data.ai_usage).short}</strong><span>{usageText(data.ai_usage).detail}</span></p>}
-          <ol className="rv-versions" aria-label="修改紀錄，最新的在最上面">{data?.history.map((version, index) => {
+        {data && !video && !rendering && <button type="button" className="button primary" disabled={locked} onClick={render}>{t('輸出這一版', 'Render this version')}</button>}
+        <Menu label={t('元件外觀', 'Graphic looks')} disabled={!data}>{() => <ComponentLooks looks={data?.component_editing?.looks ?? []} fonts={data?.component_editing?.font_choices ?? []} disabled={locked}
+          onSave={(lookId, change) => action(() => renderAfter(editComponentLook(csrf, projectId, runId, data!.revision.revision_id, { look_id: lookId, ...change })), t('外觀換好了，正在輸出新影片。', 'Look changed; rendering the new film.'))} />}</Menu>
+        <Menu label={t('修改紀錄', 'History')} disabled={!data}>{(close) => <>{data?.ai_usage && <p className="rv-usage-total" title={usageText(data.ai_usage).detail}>{t('這部片 AI 總用量 ', 'AI usage for this film: ')}<strong>{usageText(data.ai_usage).short}</strong><span>{usageText(data.ai_usage).detail}</span></p>}
+          <ol className="rv-versions" aria-label={t('修改紀錄，最新的在最上面', 'History, newest first')}>{data?.history.map((version, index) => {
           const now = index === 0 && version.revision_id === revision
           const same = !now && version.revision_id === revision
           return <li key={`${version.revision_id}-${version.created_at}`} className={now ? 'is-current' : ''}>
-            <div><span className="rv-version-time">{now && <em>現在</em>}{when(version.created_at)}{version.duration_seconds != null ? ` · ${clock(version.duration_seconds)}` : ''}</span>
+            <div><span className="rv-version-time">{now && <em>{t('現在', 'Now')}</em>}{when(version.created_at)}{version.duration_seconds != null ? ` · ${clock(version.duration_seconds)}` : ''}</span>
               <strong title={versionTitle(version)}>{versionTitle(version)}</strong>
               {version.kind !== 'manual' && version.kind !== 'restore' && version.changes && <small>{version.changes}</small>}
-              {version.report && <button type="button" className="rv-text-button rv-report-open" onClick={() => { close(); setReading(version) }}>看 AI 的修改說明</button>}
+              {version.report && <button type="button" className="rv-text-button rv-report-open" onClick={() => { close(); setReading(version) }}>{t('看 AI 的修改說明', "Read the AI's report")}</button>}
               <small className="rv-usage" title={version.usage ? usageText(version.usage).detail : undefined}>{(version.kind === 'ai_complete' || version.kind === 'ai_partial')
-                ? version.usage ? `AI 用量：${usageText(version.usage).short}` : 'AI 用量沒有記錄'
-                : '手動，不用 AI 額度'}</small></div>
+                ? version.usage ? t(`AI 用量：${usageText(version.usage).short}`, `AI usage: ${usageText(version.usage).short}`) : t('AI 用量沒有記錄', 'AI usage not recorded')
+                : t('手動，不用 AI 額度', 'By hand; no AI usage')}</small></div>
             {!now && <div className="rv-row">
-              {same ? <span className="rv-version-same">和現在一樣</span> : <>
-                {version.preview_url && <button type="button" className="rv-text-button" onClick={() => { setCompare(version); close() }}>看看</button>}
-                <button type="button" className="rv-text-button" disabled={locked} onClick={() => { close(); setReturning(version) }}>回到這裡</button></>}
+              {same ? <span className="rv-version-same">{t('和現在一樣', 'Same as now')}</span> : <>
+                {version.preview_url && <button type="button" className="rv-text-button" onClick={() => { setCompare(version); close() }}>{t('看看', 'Watch')}</button>}
+                <button type="button" className="rv-text-button" disabled={locked} onClick={() => { close(); setReturning(version) }}>{t('回到這裡', 'Go back to this')}</button></>}
             </div>}
           </li>
         })}</ol></>}</Menu>
-        <Menu label={exporting ? '匯出中…' : '匯出'} disabled={!data || exporting}>{(close) => <div className="rv-menu-list">
-          {RESOLVE_EXPORT && <button type="button" disabled={busy || active} onClick={() => { close(); exportResolve() }}><strong>DaVinci Resolve</strong><span>自己動手細剪，素材、元件和配樂一起帶過去</span></button>}
-          {video && <a href={video.media_url} download onClick={close}><strong>下載這一版影片</strong><span>MP4</span></a>}
-          <button type="button" disabled={busy || active} onClick={() => { close(); downloadData() }}><strong>剪輯資料</strong><span>JSON，給開發或備份用</span></button>
+        <Menu label={exporting ? t('匯出中…', 'Exporting…') : t('匯出', 'Export')} disabled={!data || exporting}>{(close) => <div className="rv-menu-list">
+          {RESOLVE_EXPORT && <button type="button" disabled={busy || active} onClick={() => { close(); exportResolve() }}><strong>DaVinci Resolve</strong><span>{t('自己動手細剪，素材、元件和配樂一起帶過去', 'Fine-cut it yourself; footage, graphics and music come along')}</span></button>}
+          {video && <a href={video.media_url} download onClick={close}><strong>{t('下載這一版影片', 'Download this film')}</strong><span>MP4</span></a>}
+          <button type="button" disabled={busy || active} onClick={() => { close(); downloadData() }}><strong>{t('剪輯資料', 'Edit data')}</strong><span>{t('JSON，給開發或備份用', 'JSON, for developers or backup')}</span></button>
         </div>}</Menu>
       </div>
     </header>
-    {fresh?.report && <section className="rv-report" aria-label="AI 這次的修改說明">
-      <div className="rv-report-head"><strong>AI 這次的修改說明</strong><span>{when(fresh.created_at)}</span>
-        <button type="button" className="rv-icon" aria-label="知道了" onClick={() => markRead(fresh.revision_id)}>×</button></div>
+    {fresh?.report && <section className="rv-report" aria-label={t('AI 這次的修改說明', "The AI's report on this change")}>
+      <div className="rv-report-head"><strong>{t('AI 這次的修改說明', "The AI's report on this change")}</strong><span>{when(fresh.created_at)}</span>
+        <button type="button" className="rv-icon" aria-label={t('知道了', 'Got it')} onClick={() => markRead(fresh.revision_id)}>×</button></div>
       <ChangeReportView report={fresh.report} />
-      <div className="rv-row"><button type="button" className="button ghost" onClick={() => markRead(fresh.revision_id)}>知道了</button></div>
+      <div className="rv-row"><button type="button" className="button ghost" onClick={() => markRead(fresh.revision_id)}>{t('知道了', 'Got it')}</button></div>
     </section>}
-    {job && <RenderStatus job={job} playing={playable ? (earlierVersion ? `${when(earlierVersion.created_at)} ` : '上一版') : null} />}
-    {data && !video && !rendering && playable && <p className="rv-stale">現在播的是{earlierVersion ? `${when(earlierVersion.created_at)} ` : '上一版'}的影片，還看不到剛改的地方。按「輸出這一版」更新。</p>}
-    {error && <p className="rv-alert" role="alert">{error}<button type="button" className="rv-icon" aria-label="關閉" onClick={() => setError('')}>×</button></p>}
+    {job && <RenderStatus job={job} playing={playable ? (earlierVersion ? t(`${when(earlierVersion.created_at)} `, when(earlierVersion.created_at)) : t('上一版', 'the previous version')) : null} />}
+    {data && !video && !rendering && playable && <p className="rv-stale">{t(`現在播的是${earlierVersion ? `${when(earlierVersion.created_at)} ` : '上一版'}的影片，還看不到剛改的地方。按「輸出這一版」更新。`,
+      `This plays the film from ${earlierVersion ? when(earlierVersion.created_at) : 'the previous version'}, without your latest change. Press “Render this version” to update it.`)}</p>}
+    {error && <p className="rv-alert" role="alert">{error}<button type="button" className="rv-icon" aria-label={t('關閉', 'Close')} onClick={() => setError('')}>×</button></p>}
     {message && <p className="rv-toast" role="status">{message}</p>}
-    {data && <ReviewNotes unreviewed={aiReview && aiReview.revision_id === revision ? aiReview.unreviewed_item_ids : []} visible={visible} projectId={projectId} csrf={csrf} runId={runId} data={data} video={playable} disabled={busy || active} locked={rendering ? '新影片輸出中，完成後才能再修改元件。' : undefined} stage={comparing}
+    {data && <ReviewNotes unreviewed={aiReview && aiReview.revision_id === revision ? aiReview.unreviewed_item_ids : []} visible={visible} projectId={projectId} csrf={csrf} runId={runId} data={data} video={playable} disabled={busy || active} locked={rendering ? t('新影片輸出中，完成後才能再修改元件。', 'A new film is rendering; graphics can be edited again once it is done.') : undefined} stage={comparing}
       onChanged={(references) => setData((value) => value ? { ...value, references } : value)} onDirty={setNoteOpen}
-      onSaveComponent={(draft) => action(() => renderAfter(editComponent(csrf, projectId, runId, data.revision.revision_id, draft)), '存好了，正在輸出新影片。')}
-      onRemoveComponent={(elementId) => action(() => renderAfter(removeComponent(csrf, projectId, runId, data.revision.revision_id, elementId)), '元件刪掉了，正在輸出新影片。可以從「版本」還原。')} />}
+      onSaveComponent={(draft) => action(() => renderAfter(editComponent(csrf, projectId, runId, data.revision.revision_id, draft)), t('存好了，正在輸出新影片。', 'Saved; rendering the new film.'))}
+      onRemoveComponent={(elementId) => action(() => renderAfter(removeComponent(csrf, projectId, runId, data.revision.revision_id, elementId)), t('元件刪掉了，正在輸出新影片。可以從「版本」還原。', 'Graphic removed; rendering the new film. You can bring it back from History.'))} />}
     {data && <footer className="rv-composer">
-      {active ? <p className="rv-working"><span className="rv-pulse" />AI 正在修改這支片，好了會自動更新。</p>
-        : rendering ? <p className="rv-working"><span className="rv-spinner" aria-hidden="true" />新影片輸出中。完成後就能繼續修改或交給 AI；這段時間可以看片、記注記。</p> : <>
-        <textarea aria-label="這一版還要怎麼改？" rows={1} value={instruction} maxLength={MAX_INSTRUCTION} onChange={(e) => setInstruction(e.target.value)}
-          placeholder={notes.length ? `還有其他想法嗎？（可不填，${notes.length} 筆注記會一起交給 AI）` : '這一版還要怎麼改？例如：節奏再快一點，早餐段落縮短'} />
-        <Menu label="配樂" disabled={busy} up>{() => <div className="rv-music">
-          <ProductionMusicPicker projectId={projectId} csrf={csrf} value={musicId} onChange={onMusicChange} disabled={busy} defaultLabel="沿用目前配樂" /></div>}</Menu>
-        <button type="button" className="button primary" disabled={busy || noteOpen || !prompt} title={noteOpen ? '先記下或取消正在寫的注記' : undefined} onClick={() => setConfirming(true)}>交給 AI 修改</button>
+      {active ? <p className="rv-working"><span className="rv-pulse" />{t('AI 正在修改這支片，好了會自動更新。', 'The AI is changing this film; it updates here when done.')}</p>
+        : rendering ? <p className="rv-working"><span className="rv-spinner" aria-hidden="true" />{t('新影片輸出中。完成後就能繼續修改或交給 AI；這段時間可以看片、記注記。', 'A new film is rendering. Once it is done you can edit or hand it to the AI; meanwhile, watch and take notes.')}</p> : <>
+        <textarea aria-label={t('這一版還要怎麼改？', 'What else should change?')} rows={1} value={instruction} maxLength={MAX_INSTRUCTION} onChange={(e) => setInstruction(e.target.value)}
+          placeholder={notes.length ? t(`還有其他想法嗎？（可不填，${notes.length} 筆注記會一起交給 AI）`, `Anything else? (Optional; your ${notes.length} ${plural(notes.length, 'note goes', 'notes go')} to the AI too)`)
+            : t('這一版還要怎麼改？例如：節奏再快一點，早餐段落縮短', 'What else should change? For example: faster pace, shorter breakfast part')} />
+        <Menu label={t('配樂', 'Music')} disabled={busy} up>{() => <div className="rv-music">
+          <ProductionMusicPicker projectId={projectId} csrf={csrf} value={musicId} onChange={onMusicChange} disabled={busy} defaultLabel={t('沿用目前配樂', 'Keep the current music')} /></div>}</Menu>
+        <button type="button" className="button primary" disabled={busy || noteOpen || !prompt} title={noteOpen ? t('先記下或取消正在寫的注記', 'Save or cancel the note you are writing first') : undefined} onClick={() => setConfirming(true)}>{t('交給 AI 修改', 'Hand to the AI')}</button>
       </>}
     </footer>}
-    <Dialog open={confirming} label="交給 AI 修改" onClose={() => setConfirming(false)}>
-      <h3>交給 {provider.name} 修改</h3>
-      <p>{notes.length ? `${notes.length} 筆注記${instruction.trim() ? '和你的說明' : ''}` : '你的說明'}會交給 {provider.name}，從現在的影片繼續改。現在這版會留在修改紀錄裡，隨時可以回來。</p>
-      {switching && <p className="rv-note">這支片原本由 {providerName(runProvider)} 製作，這次改由 {provider.name} 接手。</p>}
+    <Dialog open={confirming} label={t('交給 AI 修改', 'Hand to the AI')} onClose={() => setConfirming(false)}>
+      <h3>{t(`交給 ${provider.name} 修改`, `Hand to ${provider.name}`)}</h3>
+      <p>{t(`${notes.length ? `${notes.length} 筆注記${instruction.trim() ? '和你的說明' : ''}` : '你的說明'}會交給 ${provider.name}，從現在的影片繼續改。現在這版會留在修改紀錄裡，隨時可以回來。`,
+        `${notes.length ? `Your ${notes.length} ${plural(notes.length, 'note', 'notes')}${instruction.trim() ? ' and your words' : ''}` : 'Your words'} go to ${provider.name}, who carries on from the current film. This version stays in History; you can come back to it any time.`)}</p>
+      {switching && <p className="rv-note">{t(`這支片原本由 ${providerName(runProvider)} 製作，這次改由 ${provider.name} 接手。`, `${providerName(runProvider)} made this film; ${provider.name} takes over this time.`)}</p>}
       <PowerNotice />
-      <label className="consent-check"><input type="checkbox" checked={consent} onChange={(e) => setConsent(e.target.checked)} />同意使用 {provider.name} 的額度</label>
-      <div className="rv-row rv-dialog-actions"><button type="button" className="button ghost" onClick={() => setConfirming(false)}>取消</button>
-        <button type="button" className="button primary" disabled={!consent || busy} onClick={send}>開始修改</button></div>
+      <label className="consent-check"><input type="checkbox" checked={consent} onChange={(e) => setConsent(e.target.checked)} />{t(`同意使用 ${provider.name} 的額度`, `I agree to use my ${provider.name} usage`)}</label>
+      <div className="rv-row rv-dialog-actions"><button type="button" className="button ghost" onClick={() => setConfirming(false)}>{t('取消', 'Cancel')}</button>
+        <button type="button" className="button primary" disabled={!consent || busy} onClick={send}>{t('開始修改', 'Start')}</button></div>
     </Dialog>
-    <Dialog open={Boolean(reading)} label="AI 的修改說明" onClose={() => setReading(null)}>
+    <Dialog open={Boolean(reading)} label={t('AI 的修改說明', "The AI's report")} onClose={() => setReading(null)}>
       {reading?.report && <><h4>{versionTitle(reading)}<small> · {when(reading.created_at)}</small></h4>
         <ChangeReportView report={reading.report} request={reading.detail} />
-        <div className="rv-row"><button type="button" className="button primary" onClick={() => setReading(null)}>關閉</button></div></>}
+        <div className="rv-row"><button type="button" className="button primary" onClick={() => setReading(null)}>{t('關閉', 'Close')}</button></div></>}
     </Dialog>
-    <Dialog open={Boolean(returning)} label="回到較早的樣子" onClose={() => setReturning(null)}>
+    <Dialog open={Boolean(returning)} label={t('回到較早的樣子', 'Go back to an earlier version')} onClose={() => setReturning(null)}>
       {returning && <>
-        <h3>回到{when(returning.created_at)} 的樣子？</h3>
+        <h3>{t(`回到${when(returning.created_at)} 的樣子？`, `Go back to ${when(returning.created_at)}?`)}</h3>
         <p className="rv-return-what">{versionTitle(returning)}</p>
-        <p>影片會變回那時候的樣子。現在這版不會消失，會留在修改紀錄裡，隨時可以再回來。</p>
-        <div className="rv-row rv-dialog-actions"><button type="button" className="button ghost" onClick={() => setReturning(null)}>取消</button>
-          <button type="button" className="button primary" disabled={locked} onClick={() => returnTo(returning)}>回到這裡</button></div>
+        <p>{t('影片會變回那時候的樣子。現在這版不會消失，會留在修改紀錄裡，隨時可以再回來。', 'The film goes back to how it was then. This version is not lost; it stays in History and you can return to it any time.')}</p>
+        <div className="rv-row rv-dialog-actions"><button type="button" className="button ghost" onClick={() => setReturning(null)}>{t('取消', 'Cancel')}</button>
+          <button type="button" className="button primary" disabled={locked} onClick={() => returnTo(returning)}>{t('回到這裡', 'Go back to this')}</button></div>
       </>}
     </Dialog>
-    <Dialog open={Boolean(resolved)} label="到 DaVinci Resolve 繼續剪" onClose={() => setResolved(null)}>
+    <Dialog open={Boolean(resolved)} label={t('到 DaVinci Resolve 繼續剪', 'Continue in DaVinci Resolve')} onClose={() => setResolved(null)}>
       {resolved && <>
-        <h3>到 DaVinci Resolve 繼續剪</h3>
+        <h3>{t('到 DaVinci Resolve 繼續剪', 'Continue in DaVinci Resolve')}</h3>
         <p className="rv-path">{resolved.folder}</p>
         <ol className="rv-steps">
-          <li>在 Resolve 選「檔案 › 匯入 › 時間線…」，選資料夾裡的 .fcpxml。</li>
-          <li>如果說找不到素材，按「Locate」，選毛片資料夾。</li>
-          {resolved.captions > 0 && <li>再選「檔案 › 匯入 › 字幕…」，選「字幕.srt」，拖到字幕軌。</li>}
+          <li>{t('在 Resolve 選「檔案 › 匯入 › 時間線…」，選資料夾裡的 .fcpxml。', 'In Resolve choose File › Import › Timeline… and pick the .fcpxml in the folder.')}</li>
+          <li>{t('如果說找不到素材，按「Locate」，選毛片資料夾。', 'If it cannot find the footage, press Locate and choose the footage folder.')}</li>
+          {resolved.captions > 0 && <li>{t('再選「檔案 › 匯入 › 字幕…」，選「字幕.srt」，拖到字幕軌。', 'Then choose File › Import › Subtitle…, pick 字幕.srt and drag it onto the subtitle track.')}</li>}
         </ol>
-        {resolved.editable_overlays > 0 && <details className="rv-resolve-titles"><summary>也想在 Resolve 改元件的字</summary>
+        {resolved.editable_overlays > 0 && <details className="rv-resolve-titles"><summary>{t('也想在 Resolve 改元件的字', 'To edit the graphics’ text in Resolve too')}</summary>
           <ol className="rv-steps">
-            <li>在 Resolve 選「檔案 › 匯出 › 時間線…」，存成 .drt。</li>
-            <li>Clipen 會做好一份「（可改字）」的 .drt，匯入它就能改字。</li>
+            <li>{t('在 Resolve 選「檔案 › 匯出 › 時間線…」，存成 .drt。', 'In Resolve choose File › Export › Timeline… and save a .drt.')}</li>
+            <li>{t('Clipen 會做好一份「（可改字）」的 .drt，匯入它就能改字。', 'Clipen makes an “(editable text)” .drt; import it to edit the text.')}</li>
           </ol>
           <ResolveTimeline status={timeline} disabled={busy || active} onConvert={convertTitles} />
         </details>}
-        {resolved.notes.length > 0 && <details><summary>要留意的地方（{resolved.notes.length}）</summary><ul>{resolved.notes.map((note) => <li key={note}>{note}</li>)}</ul></details>}
-        <div className="rv-row rv-dialog-actions"><button type="button" className="button primary" onClick={() => setResolved(null)}>好</button></div>
+        {resolved.notes.length > 0 && <details><summary>{t(`要留意的地方（${resolved.notes.length}）`, `Things to watch (${resolved.notes.length})`)}</summary><ul>{resolved.notes.map((note) => <li key={note}>{note}</li>)}</ul></details>}
+        <div className="rv-row rv-dialog-actions"><button type="button" className="button primary" onClick={() => setResolved(null)}>{t('好', 'OK')}</button></div>
       </>}
     </Dialog>
   </section>
@@ -239,13 +244,14 @@ function RenderStatus({ job, playing }: { job: FilmPreview; playing: string | nu
   const elapsed = Number.isFinite(started) ? Math.max(0, (now - started) / 1000) : 0
   // Only guess once there is enough progress to guess from.
   const left = progress > .08 && elapsed > 3 ? Math.max(1, Math.round(elapsed * (1 - progress) / progress)) : null
-  const remaining = left === null ? '正在估算時間' : left < 60 ? `約剩 ${left} 秒` : `約剩 ${Math.ceil(left / 60)} 分鐘`
+  const remaining = left === null ? t('正在估算時間', 'Estimating time') : left < 60 ? t(`約剩 ${left} 秒`, `about ${left}s left`) : t(`約剩 ${Math.ceil(left / 60)} 分鐘`, `about ${Math.ceil(left / 60)} min left`)
   return <div className="rv-render" role="status" aria-live="polite">
     <div className="rv-render-head"><span className="rv-spinner" aria-hidden="true" />
-      <strong>{job.state === 'queued' ? '準備輸出新影片…' : '正在輸出新影片'}</strong>
+      <strong>{job.state === 'queued' ? t('準備輸出新影片…', 'Getting ready to render…') : t('正在輸出新影片', 'Rendering the new film')}</strong>
       {job.state === 'running' && <span>{job.stage ? `${job.stage} · ` : ''}{Math.round(progress * 100)}% · {remaining}</span>}</div>
     <div className="rv-render-bar" aria-hidden="true"><i style={{ width: `${Math.max(3, progress * 100)}%` }} /></div>
-    <p>{playing ? `先播${playing}的影片，` : ''}完成後會自動換成新影片。輸出期間先不能修改影片，可以繼續看片、記注記。</p>
+    <p>{t(`${playing ? `先播${playing}的影片，` : ''}完成後會自動換成新影片。輸出期間先不能修改影片，可以繼續看片、記注記。`,
+      `${playing ? `Playing the film from ${playing} for now; ` : ''}the new film replaces it when done. You cannot change the film while it renders, but you can watch and take notes.`)}</p>
   </div>
 }
 
@@ -283,14 +289,14 @@ function Dialog({ open, label, onClose, children }: { open: boolean; label: stri
 const fileName = (path: string) => path.split('/').pop() ?? path
 /** Whether Clipen has found the .drt saved in Resolve, and where it looks while it has not. */
 function ResolveTimeline({ status, disabled, onConvert }: { status: ResolveTimelineStatus | null; disabled: boolean; onConvert: () => void }) {
-  if (!status) return <p className="rv-hint" role="status">正在找 Resolve 存出的 .drt…</p>
-  if (status.state === 'converted' && status.converted) return <p className="resolve-timeline is-ready" role="status">做好了：「{fileName(status.converted)}」，在匯出的資料夾裡。</p>
+  if (!status) return <p className="rv-hint" role="status">{t('正在找 Resolve 存出的 .drt…', 'Looking for the .drt saved from Resolve…')}</p>
+  if (status.state === 'converted' && status.converted) return <p className="resolve-timeline is-ready" role="status">{t(`做好了：「${fileName(status.converted)}」，在匯出的資料夾裡。`, `Done: “${fileName(status.converted)}” is in the export folder.`)}</p>
   if (status.state === 'found' && status.source) return <div className="resolve-timeline" role="status">
-    <p>找到「{fileName(status.source)}」，正在轉成可改字的版本。沒自動完成的話按這裡：</p>
-    <button type="button" className="button ghost" disabled={disabled} onClick={onConvert}>轉成可改字的版本</button>
+    <p>{t(`找到「${fileName(status.source)}」，正在轉成可改字的版本。沒自動完成的話按這裡：`, `Found “${fileName(status.source)}”; converting it to editable text. If that does not finish by itself, press this:`)}</p>
+    <button type="button" className="button ghost" disabled={disabled} onClick={onConvert}>{t('轉成可改字的版本', 'Convert to editable text')}</button>
   </div>
   return <div className="resolve-timeline" role="status">
-    <p>還沒找到 .drt。存到下面任一個地方就行：</p>
+    <p>{t('還沒找到 .drt。存到下面任一個地方就行：', 'No .drt yet. Save it in any of these places:')}</p>
     <ul>{status.folders.map((folder) => <li key={folder.path}>{folder.label}<small>{folder.path}</small></li>)}</ul>
   </div>
 }

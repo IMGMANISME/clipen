@@ -1,3 +1,4 @@
+import { locale, t } from './i18n'
 export type ProviderState =
   | 'ready'
   | 'login_required'
@@ -34,6 +35,8 @@ export type Project = {
   created_at: string
   updated_at: string
   last_activity_at?: string
+  /** Where the project stands, for its card on the home page. */
+  standing?: { footage_checked: boolean; production: { state: string; error_code: string | null } | null }
   directories: DirectoryReference[]
 }
 
@@ -442,7 +445,7 @@ export type EditAgentStatus = {
     validation: { revision_id: string; valid: boolean; issues: Array<{ code: string; message?: string }> } | null
     /** Texts and graphics of an AI's version that it never looked at in a rendered still. */
     ai_review?: { revision_id: string; total: number; unreviewed_item_ids: string[] } | null
-    progress?: { updated_at: string | null; slept_seconds?: number; ai_message?: string | null; request?: string | null; started_at?: string | null; stages?: string[]; reached?: number; activity: Array<{ sequence: number; kind: string; label: string; tool: string | null; created_at: string; count?: number }> }
+    progress?: { updated_at: string | null; ai_output_at?: string | null; slept_seconds?: number; ai_message?: string | null; request?: string | null; started_at?: string | null; stages?: string[]; reached?: number; activity: Array<{ sequence: number; kind: string; label: string; tool: string | null; created_at: string; count?: number }> }
     local_jobs: Array<{ job_id: string; kind: string; state: string; error_code: string | null; phase?: string; completed_bytes?: number; total_bytes?: number }>
     production_contents: EditAgentResult['production_contents']
     export_url: string | null
@@ -509,23 +512,27 @@ export class ApiError extends Error {
 }
 
 async function request<T>(path: string, options: RequestInit = {}): Promise<T> {
+  // The server answers in the interface language: its messages, activity and the AI's own writing.
+  const headers = new Headers(options.headers)
+  headers.set('X-Clipen-Locale', locale)
   const response = await fetch(path, {
     credentials: 'same-origin',
     cache: 'no-store',
     ...options,
+    headers,
   })
   if (response.status === 204) return null as T
   let payload: unknown
   try {
     payload = await response.json()
   } catch {
-    throw new ApiError('response_invalid', 'Clipen 回傳了無法辨識的資料。', response.status)
+    throw new ApiError('response_invalid', t('Clipen 回傳了無法辨識的資料。', 'Clipen sent back something it could not read.'), response.status)
   }
   if (!response.ok) {
     const error = payload as { error?: { code?: unknown; message?: unknown } }
     throw new ApiError(
       typeof error.error?.code === 'string' ? error.error.code : 'request_failed',
-      typeof error.error?.message === 'string' ? error.error.message : 'Clipen 無法完成這次操作。',
+      typeof error.error?.message === 'string' ? error.error.message : t('Clipen 無法完成這次操作。', 'Clipen could not finish that.'),
       response.status,
     )
   }
@@ -976,18 +983,18 @@ export function getProductionWorkbench(projectId: string, runId: string): Promis
 }
 /** Make an earlier version current again; every other change goes through review notes. */
 export function restoreProduction(csrf: string, projectId: string, runId: string, expectedRevision: string, revisionId: string): Promise<unknown> {
-  return command(`/api/projects/${projectId}/production/${runId}/workbench/edit`, csrf, { tool: 'restore_revision', arguments: { revision_id: revisionId, summary: '使用者還原影片版本' }, expected_revision_id: expectedRevision, mutation_id: crypto.randomUUID() })
+  return command(`/api/projects/${projectId}/production/${runId}/workbench/edit`, csrf, { tool: 'restore_revision', arguments: { revision_id: revisionId, summary: t('使用者還原影片版本', "Restored an earlier version") }, expected_revision_id: expectedRevision, mutation_id: crypto.randomUUID() })
 }
 /** Reword one on-screen graphic; its look, place and timing stay the same. */
 export function editComponent(csrf: string, projectId: string, runId: string, expectedRevision: string, draft: ComponentDraft): Promise<unknown> {
-  return command(`/api/projects/${projectId}/production/${runId}/workbench/edit`, csrf, { tool: 'edit_component', arguments: { ...draft, summary: '使用者修改元件' }, expected_revision_id: expectedRevision, mutation_id: crypto.randomUUID() })
+  return command(`/api/projects/${projectId}/production/${runId}/workbench/edit`, csrf, { tool: 'edit_component', arguments: { ...draft, summary: t('使用者修改元件', "Edited a graphic") }, expected_revision_id: expectedRevision, mutation_id: crypto.randomUUID() })
 }
 /** Other typefaces or colours for a look; every graphic using it follows. */
 export function editComponentLook(csrf: string, projectId: string, runId: string, expectedRevision: string, look: { look_id: string; fonts?: Record<string, string>; colors?: Record<string, string> }): Promise<unknown> {
-  return command(`/api/projects/${projectId}/production/${runId}/workbench/edit`, csrf, { tool: 'edit_component_look', arguments: { ...look, summary: '使用者修改元件外觀' }, expected_revision_id: expectedRevision, mutation_id: crypto.randomUUID() })
+  return command(`/api/projects/${projectId}/production/${runId}/workbench/edit`, csrf, { tool: 'edit_component_look', arguments: { ...look, summary: t('使用者修改元件外觀', "Changed a graphic's look") }, expected_revision_id: expectedRevision, mutation_id: crypto.randomUUID() })
 }
 export function removeComponent(csrf: string, projectId: string, runId: string, expectedRevision: string, elementId: string): Promise<unknown> {
-  return command(`/api/projects/${projectId}/production/${runId}/workbench/edit`, csrf, { tool: 'remove_program_component', arguments: { element_id: elementId, summary: '使用者刪除元件' }, expected_revision_id: expectedRevision, mutation_id: crypto.randomUUID() })
+  return command(`/api/projects/${projectId}/production/${runId}/workbench/edit`, csrf, { tool: 'remove_program_component', arguments: { element_id: elementId, summary: t('使用者刪除元件', "Removed a graphic") }, expected_revision_id: expectedRevision, mutation_id: crypto.randomUUID() })
 }
 export function renderProduction(csrf: string, projectId: string, runId: string, expectedRevision: string): Promise<unknown> {
   return command(`/api/projects/${projectId}/production/${runId}/workbench/render`, csrf, { expected_revision_id: expectedRevision })

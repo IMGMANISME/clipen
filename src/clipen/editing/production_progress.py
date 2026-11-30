@@ -6,6 +6,8 @@ work: an agent revisits steps and has no fixed number of them.
 
 import json
 
+from clipen.i18n import english, tr
+
 _TOOL_GROUPS = (
     (
         "理解製作需求與影片風格",
@@ -111,6 +113,37 @@ _FAILURE_LABELS = {
     "provider_usage_limit": "AI 額度不足，暫停製作",
     "provider_timed_out": "超過製作時間上限，暫停製作",
 }
+# What each label says in English; the Chinese label stays the key that stages are read from.
+_ENGLISH = {
+    "理解製作需求與影片風格": "Reading the brief and the style",
+    "尋找與檢視來源素材": "Finding and viewing footage",
+    "準備本機語音模型": "Preparing the local speech model",
+    "辨識與對齊來源口語": "Recognising and aligning speech",
+    "安排故事與剪輯": "Shaping the story and the cut",
+    "製作字幕與畫面設計": "Making captions and graphics",
+    "尋找與安排配樂、音效": "Finding and placing music and effects",
+    "輸出樣片預覽": "Rendering a preview",
+    "檢查畫面、字幕與聲音": "Checking picture, captions and sound",
+    "等待或處理本機工作結果": "Waiting on local work",
+    "整理交付檔案": "Preparing the delivery",
+    "AI 正在操作剪輯工具": "The AI is using the editing tools",
+    "製作工作已建立": "Production created",
+    "AI 已開始製作": "The AI started",
+    "收到你的修改要求": "Got your change request",
+    "接續上次的草稿": "Continuing the last draft",
+    "換另一個 AI 接手": "Another AI took over",
+    "草稿已儲存": "Draft saved",
+    "已提交預覽合成": "Preview render submitted",
+    "樣片製作已完成，等待你觀看": "The film is ready for you to watch",
+    "AI 這次沒有完成製作": "The AI did not finish this time",
+    "製作已停止": "Production stopped",
+    "製作已中斷": "Production interrupted",
+    "本次工作已達操作上限": "This job reached its operation limit",
+    "AI 做完草稿，但還有項目沒通過檢查": "The AI made a draft, but some checks have not passed",
+    "AI 先停下來了，請看 AI 的說明": "The AI stopped early; read what it says",
+    "AI 額度不足，暫停製作": "Out of AI usage; paused",
+    "超過製作時間上限，暫停製作": "Past the time limit; paused",
+}
 # The furthest stage reached moves only forward. Checking the cut before any
 # preview is part of editing; reviewing only counts once a film was rendered.
 STAGES = ("understand", "sources", "edit", "graphics", "music", "render", "review")
@@ -152,7 +185,9 @@ _SHOWN = 10
 
 def _duration(seconds):
     minutes = max(1, round(seconds / 60))
-    return f"{minutes} 分鐘" if minutes < 60 else f"{minutes // 60} 小時 {minutes % 60} 分鐘"
+    if minutes < 60:
+        return tr(f"{minutes} 分鐘", f"{minutes} min")
+    return tr(f"{minutes // 60} 小時 {minutes % 60} 分鐘", f"{minutes // 60} h {minutes % 60} min")
 
 
 def _provider_name(provider_id):
@@ -202,9 +237,15 @@ def production_activity(database, run_id):
         elif kind == "machine_slept":
             if row["sequence"] >= boundary:
                 slept += payload.get("seconds", 0)
-            label = f"Mac 睡眠約 {_duration(payload.get('seconds', 0))}，製作暫停"
+            label = tr(
+                f"Mac 睡眠約 {_duration(payload.get('seconds', 0))}，製作暫停",
+                f"The Mac slept for about {_duration(payload.get('seconds', 0))}; paused",
+            )
         elif kind == "provider_switched":
-            label = f"改由 {_provider_name(payload.get('to'))} 接手修改"
+            label = tr(
+                f"改由 {_provider_name(payload.get('to'))} 接手修改",
+                f"{_provider_name(payload.get('to'))} took over the revision",
+            )
         else:
             label = _EVENT_LABELS[kind]
         labels.append(label)
@@ -225,6 +266,8 @@ def production_activity(database, run_id):
             }
         )
     activity = activity[-_SHOWN:]
+    if english():
+        activity = [{**entry, "label": _ENGLISH.get(entry["label"], entry["label"])} for entry in activity]
     return {
         "activity": activity,
         "updated_at": activity[-1]["created_at"] if activity else None,

@@ -286,7 +286,9 @@ class ProjectApiTests(unittest.TestCase):
         project = self.create_project()
         status, _, body = self._request("GET", "/api/projects", headers={"cookie": self.cookie})
         self.assertEqual(status, 200)
-        self.assertEqual(self.json_body(body)["projects"], [project])
+        # The listing adds where each project stands, for its card on the home page.
+        standing = {"footage_checked": False, "production": None}
+        self.assertEqual(self.json_body(body)["projects"], [{**project, "standing": standing}])
 
         status, _, body = self._request(
             "POST",

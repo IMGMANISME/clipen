@@ -1,3 +1,4 @@
+import { english, t } from './i18n'
 /** Human explanations describe only known causes; raw codes stay in diagnostics. */
 type ProductionProblem = { title: string; reason: string; next: string }
 const problems: Record<string, ProductionProblem> = {
@@ -20,8 +21,30 @@ const problems: Record<string, ProductionProblem> = {
   root_changed: { title: '素材位置已改變', reason: '原先授權的資料夾已改變。', next: '回到素材頁重新選擇資料夾並完成檢查。' },
   ffmpeg_unavailable: { title: '找不到影片處理工具', reason: '本機無法啟動 FFmpeg。', next: '確認 FFmpeg 已安裝並可使用，再重新製作。' },
 }
+const problemsEn: Record<string, ProductionProblem> = {
+  provider_protocol_error: { title: 'The AI did not finish the production properly', reason: 'What the AI sent back did not complete Clipen\'s delivery steps.', next: 'Look at the draft that was kept, then decide whether to make it again.' },
+  delivery_blocked: { title: 'The film has not passed the delivery checks', reason: 'The AI made a draft, but the items below have not passed Clipen\'s checks yet, so it is not finished.', next: 'The draft is kept and you can watch it. In “Review”, say how to handle what is left, for example: let music carry the fast cuts, keep whole sentences where people talk.' },
+  provider_stopped_early: { title: 'The AI stopped early', reason: 'The AI ended this job before finishing, usually because it needs a file or a decision from you, or was asked for something it cannot do.', next: 'Read the AI\'s explanation below. Do what it asks, then send a revision from “Review”; if it just stopped midway, press “Continue this draft”.' },
+  provider_usage_limit: { title: '{provider} is out of usage for now', reason: 'This AI job stopped at a usage limit.', next: 'The draft is kept. Once {provider} has usage again, press “Continue this draft”; before then it will stop again, and the draft stays safe.' },
+  provider_authentication_required: { title: '{provider} needs you to sign in again', reason: 'The {provider} sign-in expired during the production, so this job stopped.', next: 'Run {login} in Terminal, then press “Continue this draft”. No need to restart Clipen; the draft stays safe.' },
+  provider_network_error: { title: 'The connection to the AI dropped', reason: 'This job lost its network connection to {provider}.', next: 'Check the network is back, then make it again.' },
+  provider_timed_out: { title: 'The AI job ran out of time', reason: 'This job passed its time limit before delivering.', next: 'The draft is kept. Press “Continue this draft” to carry on.' },
+  tool_budget_exhausted: { title: 'This production is not finished', reason: 'The AI used every operation this job allows; the film is not done.', next: 'Look at the result that was kept, then try again with a smaller scope.' },
+  preview_budget_exhausted: { title: 'This film is not finished', reason: 'The AI used every preview render this job allows.', next: 'Watch the current preview, then start a new job with a clear change.' },
+  provider_permission_error: { title: 'The AI could not do what it needed', reason: '{provider} reported a permissions problem.', next: 'Check the details and {provider}\'s permission settings, then make it again.' },
+  provider_unavailable: { title: '{provider} is not available', reason: 'Clipen cannot use the AI right now.', next: 'Check {provider} starts, restart Clipen and try again.' },
+  provider_launch_failed: { title: 'The AI job did not start', reason: 'Clipen could not start the AI.', next: 'Check {provider} starts, restart Clipen and try again.' },
+  provider_mismatch: { title: 'This job belongs to another AI', reason: 'This job was started with another AI, and Clipen will not continue it with the current one.', next: 'Restart Clipen with the AI that started it to continue, or start a new production.' },
+  controller_stopped: { title: 'Clipen closed during the production', reason: 'This job was not finished when Clipen last closed.', next: 'Look at the draft that was kept; making it again starts another job.' },
+  controller_restarted: { title: 'The last production did not finish', reason: 'Clipen found an unfinished job when it restarted.', next: 'Look at the draft that was kept; making it again starts another job.' },
+  root_unavailable: { title: 'The footage drive cannot be read', reason: 'The footage folder this production needs is not available.', next: 'Reconnect the drive, then check the folder and the footage on the Footage page.' },
+  root_changed: { title: 'The footage folder changed', reason: 'The folder Clipen was allowed to use has changed.', next: 'Choose the folder again on the Footage page and check it.' },
+  ffmpeg_unavailable: { title: 'The video tools are missing', reason: 'FFmpeg cannot start on this Mac.', next: 'Make sure FFmpeg is installed and works, then make it again.' },
+}
 export function productionProblem(code?: string | null, provider = 'Codex'): ProductionProblem {
-  const problem = problems[code ?? ''] ?? { title: '這次製作尚未完成', reason: '目前資料不足以確認中斷原因。', next: '可以先查看保留的結果，或稍後重新製作。' }
+  const problem = (english ? problemsEn : problems)[code ?? ''] ?? (english
+    ? { title: 'This production is not finished', reason: 'There is not enough information to tell why it stopped.', next: 'Look at the result that was kept, or make it again later.' }
+    : { title: '這次製作尚未完成', reason: '目前資料不足以確認中斷原因。', next: '可以先查看保留的結果，或稍後重新製作。' })
   const login = provider === 'Claude' ? 'claude auth login' : 'codex login'
   const named = (text: string) => text.replaceAll('{provider}', provider).replaceAll('{login}', login)
   return { title: named(problem.title), reason: named(problem.reason), next: named(problem.next) }
@@ -51,6 +74,30 @@ const issues: Record<string, string> = {
   text_style_missing: '文字缺少可渲染的樣式，需要修復。',
   audio_out_of_bounds: '音樂或音效超出片段範圍，需要調整時間。',
 }
+const issuesEn: Record<string, string> = {
+  subtitle_coverage_incomplete: 'Some speech still has no captions.',
+  subtitle_source_range_unresolved: 'Some speech has not been recognised and timed yet, so its captions cannot be finished.',
+  production_music_required: 'Music is missing: add music with a known source and license.',
+  production_transition_required: 'Transitions are missing between some cuts.',
+  production_editing_required: 'The edit is not done: shots, cuts and sections still need arranging.',
+  program_graphics_missing: 'There are no on-screen graphics yet.',
+  program_component_collision: 'Graphics overlap; move them or change when they appear.',
+  component_anchor_missing: 'A graphic lost its shot and needs linking again.',
+  component_anchor_out_of_bounds: 'A graphic runs past its shot.',
+  program_component_overflow: 'Text runs off the layout; shorten or move it.',
+  text_layout_collision: 'Captions or text cover each other; lay them out again.',
+  source_speech_evidence_missing: 'Some speech has not been recognised, so the captions cannot be checked.',
+  subtitle_alignment_required: 'Caption timing has not been checked, or needs checking again after a text change.',
+  program_subtitles_missing: 'Speech that is kept has no captions.',
+  subtitle_muted_source: 'A caption sits on muted sound; check the sound and captions.',
+  subtitle_source_changed: 'The speech was corrected but its caption was not updated.',
+  retimed_speech_mapping_unavailable: 'Speech in a sped-up or slowed clip cannot be matched to captions reliably.',
+  mix_review_required: 'The preview mix has not been checked.',
+  hdr_preview_unsupported: 'This HDR footage cannot use this preview yet.',
+  program_component_missing_glyph: 'This font cannot draw some of the text; change the text or the font.',
+  text_style_missing: 'Some text has no style it can be drawn with.',
+  audio_out_of_bounds: 'Music or a sound effect runs past its range.',
+}
 export function productionIssue(code: string): string {
-  return issues[code] ?? '有一項聲畫或來源檢查尚未通過；詳細資訊保留了原始檢查內容。'
+  return (english ? issuesEn : issues)[code] ?? t('有一項聲畫或來源檢查尚未通過；詳細資訊保留了原始檢查內容。', 'A picture, sound or source check has not passed; the details keep the original check.')
 }

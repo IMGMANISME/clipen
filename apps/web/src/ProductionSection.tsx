@@ -1,3 +1,4 @@
+import { plural, t } from './i18n'
 import { PowerNotice } from './PowerNotice'
 import { useEffect, useRef, useState } from 'react'
 import { cancelEditAgent, getEditAgent, getProductionSkills, resumeProduction, startProduction } from './api'
@@ -26,7 +27,8 @@ export function ProductionSection({ projectId, csrf, brief, sourceReady }: Props
   const [targetMinutes, setTargetMinutes] = useState('10')
   const targetDuration = Math.round(Number(targetMinutes) * 60)
   const durationValid = targetMinutes.trim() !== '' && Number.isFinite(targetDuration) && targetDuration >= 30 && targetDuration <= 1200
-  const [intent, setIntent] = usePromptDraft(projectId, 'production', brief || '以人物對話與實際體驗串起一段旅遊節目，有清楚故事、節目字幕、配樂、適合的轉場、節目主標、動態大字與有設計感的畫面內動畫。保留人物與現場，不使用獨立字卡代替敘事。')
+  const [intent, setIntent] = usePromptDraft(projectId, 'production', brief || t('以人物對話與實際體驗串起一段旅遊節目，有清楚故事、節目字幕、配樂、適合的轉場、節目主標、動態大字與有設計感的畫面內動畫。保留人物與現場，不使用獨立字卡代替敘事。',
+    'A travel show carried by what people say and do, with a clear story, captions, music, fitting transitions, a show title, bold animated text and well-designed on-screen motion. Keep the people and the places; no title cards in place of the story.'))
   const [status, setStatus] = useState<EditAgentStatus | null>(null)
   const [consent, setConsent] = useState(false)
   const [briefOpen, setBriefOpen] = useState(false)
@@ -81,7 +83,7 @@ export function ProductionSection({ projectId, csrf, brief, sourceReady }: Props
       setStatus(await getEditAgent(projectId)); setConsent(false); setBriefOpen(false); setView('overview')
     } catch (caught) {
       setConnectionError(true)
-      setError(caught instanceof Error ? caught.message : '無法確認是否已啟動，正在重新讀取狀態。')
+      setError(caught instanceof Error ? caught.message : t('無法確認是否已啟動，正在重新讀取狀態。', 'Could not confirm it started; reading the status again.'))
     } finally { setBusy(false); setRefreshKey((value) => value + 1) }
   }
 
@@ -91,7 +93,7 @@ export function ProductionSection({ projectId, csrf, brief, sourceReady }: Props
     try {
       await resumeProduction(csrf, projectId, status.latest_run.run_id)
       setStatus(await getEditAgent(projectId)); setBriefOpen(false); setView('overview')
-    } catch (caught) { setError(caught instanceof Error ? caught.message : '無法接續製作。') }
+    } catch (caught) { setError(caught instanceof Error ? caught.message : t('無法接續製作。', 'Could not continue the production.')) }
     finally { setBusy(false); setRefreshKey((value) => value + 1) }
   }
 
@@ -101,7 +103,7 @@ export function ProductionSection({ projectId, csrf, brief, sourceReady }: Props
     try {
       await cancelEditAgent(csrf, projectId, status.latest_run.run_id)
       setStatus(await getEditAgent(projectId))
-    } catch (caught) { setError(caught instanceof Error ? caught.message : '無法取消製作。') }
+    } catch (caught) { setError(caught instanceof Error ? caught.message : t('無法取消製作。', 'Could not stop the production.')) }
     finally { setBusy(false); setRefreshKey((value) => value + 1) }
   }
 
@@ -126,7 +128,7 @@ export function ProductionSection({ projectId, csrf, brief, sourceReady }: Props
     if (!production) return
     const style = production.skill.selected_visual_style_id ?? 'tpl-travel-vlog'
     const owner = skills.find((s) => s.skill_id === production.skill.skill_id) ?? skills.find((s) => s.visual_styles?.some((v) => v.visual_style_id === style))
-    if (!owner) { setError('目前影片的樣板已無法用於新製作，請選擇其他樣板。'); return }
+    if (!owner) { setError(t('目前影片的樣板已無法用於新製作，請選擇其他樣板。', "This film's template cannot be used for a new film. Choose another.")); return }
     setSkillId(owner.skill_id); setVisualStyleId(style)
     setTemplateId(owner.templates?.find((t) => t.visual_style_id === style)?.template_id ?? '')
     setFontStyleId(production.skill.selected_font_style_id ?? 'default')
@@ -137,15 +139,15 @@ export function ProductionSection({ projectId, csrf, brief, sourceReady }: Props
   return <section className="production-workspace" aria-labelledby="production-heading" onPlayCapture={(event) => {
     event.currentTarget.querySelectorAll('video').forEach((video) => { if (video !== event.target) video.pause() })
   }}>
-    <h2 id="production-heading" className="sr-only">AI 節目製作</h2>
-    {production && <nav className="studio-view-nav" aria-label="製作工作區">{([
-      ['overview', '影片總覽', 'play'], ['edit', '審片修改', 'edit'], ['new', '新片設定', 'plus'],
+    <h2 id="production-heading" className="sr-only">{t('AI 節目製作', 'AI production')}</h2>
+    {production && <nav className="studio-view-nav" aria-label={t('製作工作區', 'Production')}>{([
+      ['overview', t('影片總覽', 'Film'), 'play'], ['edit', t('審片修改', 'Review'), 'edit'], ['new', t('新片設定', 'New film'), 'plus'],
     ] as const).map(([id, label, icon]) => <button key={id} type="button" aria-pressed={view === id} onClick={() => { setView(id); if (id === 'new') setBriefOpen(true) }}><StudioIcon name={icon as StudioIconName} />{label}</button>)}</nav>}
     {error && <p className="inline-message error" role="alert">{error}</p>}
-    {loading && <p role="status">正在讀取製作工作…</p>}
-    {connectionError && <div className="production-connection-notice" role="status"><strong>暫時讀不到最新製作狀態</strong>
-      <p>以下保留上次讀取的資料；這不代表 AI 已停止。正在自動重新連線。</p>
-      <button type="button" className="button secondary" onClick={() => setRefreshKey((value) => value + 1)}>立即重試連線</button>
+    {loading && <p role="status">{t('正在讀取製作工作…', 'Loading the production…')}</p>}
+    {connectionError && <div className="production-connection-notice" role="status"><strong>{t('暫時讀不到最新製作狀態', 'Cannot read the latest status right now')}</strong>
+      <p>{t('以下保留上次讀取的資料；這不代表 AI 已停止。正在自動重新連線。', 'Showing what was last read; this does not mean the AI stopped. Reconnecting automatically.')}</p>
+      <button type="button" className="button secondary" onClick={() => setRefreshKey((value) => value + 1)}>{t('立即重試連線', 'Reconnect now')}</button>
     </div>}
     {status?.production && (view === 'overview' || active || ['failed', 'interrupted'].includes(run?.state ?? '')) && <ProductionStatusPanel status={status} busy={busy} compact={view !== 'overview'}
       onView={() => setView('overview')} onRefine={timeline && timeline.duration_frames > 0 ? () => setView('edit') : undefined} onResume={() => void resume()} onCancel={() => void cancel()} onRefresh={() => setRefreshKey((value) => value + 1)}
@@ -154,79 +156,84 @@ export function ProductionSection({ projectId, csrf, brief, sourceReady }: Props
         window.requestAnimationFrame(() => document.getElementById('production-intent')?.focus())
       }} />}
     {production && <div className="production-output studio-screen" id="production-output" tabIndex={-1} hidden={view !== 'overview'}>
-      <div className="screen-heading"><h3>你的影片</h3><span className="studio-version">{Math.floor(duration / 60)}:{String(Math.round(duration % 60)).padStart(2, '0')}</span></div>
+      <div className="screen-heading"><h3>{t('你的影片', 'Your film')}</h3><span className="studio-version">{Math.floor(duration / 60)}:{String(Math.round(duration % 60)).padStart(2, '0')}</span></div>
       {preview?.state === 'succeeded' ? <>
         {/* One line says which film is playing, why it may not be the newest, and how to switch. */}
         <div className={`film-version-bar ${viewingDraft ? 'is-draft' : ''}`} role="status">
-          <span className="film-version-now">正在看：<strong>{viewingDraft ? `未完成的草稿${draft?.version?.kind === 'ai_partial' ? `（${draft.version.label}）` : ''}`
-            : finished && preview === finished ? `完成的版本${finished.version ? `（${finished.version.label}）` : ''}` : preview.stale || showingPreviousPreview ? '先前的版本' : '目前的預覽'}</strong>
+          <span className="film-version-now">{t('正在看：', 'Watching: ')}<strong>{viewingDraft ? t(`未完成的草稿${draft?.version?.kind === 'ai_partial' ? `（${draft.version.label}）` : ''}`, `unfinished draft${draft?.version?.kind === 'ai_partial' ? ` (${draft.version.label})` : ''}`)
+            : finished && preview === finished ? t(`完成的版本${finished.version ? `（${finished.version.label}）` : ''}`, `finished version${finished.version ? ` (${finished.version.label})` : ''}`)
+              : preview.stale || showingPreviousPreview ? t('先前的版本', 'an earlier version') : t('目前的預覽', 'the current preview')}</strong>
             {shownVersion && <small>{when(shownVersion.created_at)}</small>}</span>
-          <span className="film-version-why">{viewingDraft ? (active ? 'AI 還在製作，畫面可能只改了一部分。' : 'AI 沒做完這一輪的檢查，畫面可能只改了一部分。')
-            : draft ? (active ? 'AI 製作中，有一份新的草稿。' : '有一份比這版新、但還沒做完的草稿。')
-            : showingPreviousPreview ? (latestPreview && ['queued', 'running'].includes(latestPreview.state) ? '新的影片正在輸出。' : '最新一次輸出沒有完成。')
-            : preview.stale ? '之後的修改還沒輸出成影片。' : ''}</span>
-          {viewingDraft && finished && <button type="button" className="button ghost" onClick={() => setShowDraft(false)}>回到完成的版本</button>}
-          {!viewingDraft && draft && <button type="button" className="button ghost" onClick={() => setShowDraft(true)}>看草稿</button>}
+          <span className="film-version-why">{viewingDraft ? (active ? t('AI 還在製作，畫面可能只改了一部分。', 'The AI is still at work; the picture may be only partly changed.') : t('AI 沒做完這一輪的檢查，畫面可能只改了一部分。', 'The AI did not finish checking this round; the picture may be only partly changed.'))
+            : draft ? (active ? t('AI 製作中，有一份新的草稿。', 'The AI is at work and there is a newer draft.') : t('有一份比這版新、但還沒做完的草稿。', 'There is a newer draft that is not finished.'))
+            : showingPreviousPreview ? (latestPreview && ['queued', 'running'].includes(latestPreview.state) ? t('新的影片正在輸出。', 'A new film is rendering.') : t('最新一次輸出沒有完成。', 'The latest render did not finish.'))
+            : preview.stale ? t('之後的修改還沒輸出成影片。', 'Later changes have not been rendered yet.') : ''}</span>
+          {viewingDraft && finished && <button type="button" className="button ghost" onClick={() => setShowDraft(false)}>{t('回到完成的版本', 'Back to the finished version')}</button>}
+          {!viewingDraft && draft && <button type="button" className="button ghost" onClick={() => setShowDraft(true)}>{t('看草稿', 'Watch the draft')}</button>}
         </div>
-        <video ref={overviewPlayer} key={preview.render_id} controls preload="metadata" src={preview.media_url} aria-label="影片預覽" />
-        <div className="screen-actions"><a className="button secondary" href={preview.media_url} download><StudioIcon name="download" />下載這版影片</a><button type="button" className="button primary" onClick={() => setView('edit')}><StudioIcon name="edit" />審片並記下修改</button></div>
-      </> : <p>{preview && ['queued', 'running'].includes(preview.state) ? '正在合成預覽…' : preview?.state === 'failed' ? '這次預覽輸出失敗，草稿仍保留。' : 'AI 尚未產生可觀看預覽。'}</p>}
-      <details className="production-film-info"><summary>影片資訊與配樂來源</summary>
+        <video ref={overviewPlayer} key={preview.render_id} controls preload="metadata" src={preview.media_url} aria-label={t('影片預覽', 'Film preview')} />
+        <div className="screen-actions"><a className="button secondary" href={preview.media_url} download><StudioIcon name="download" />{t('下載這版影片', 'Download this film')}</a><button type="button" className="button primary" onClick={() => setView('edit')}><StudioIcon name="edit" />{t('審片並記下修改', 'Review and note changes')}</button></div>
+      </> : <p>{preview && ['queued', 'running'].includes(preview.state) ? t('正在合成預覽…', 'Rendering a preview…') : preview?.state === 'failed' ? t('這次預覽輸出失敗，草稿仍保留。', 'This preview failed to render; the draft is kept.') : t('AI 尚未產生可觀看預覽。', 'The AI has not made a preview to watch yet.')}</p>}
+      <details className="production-film-info"><summary>{t('影片資訊與配樂來源', 'Film details and music credits')}</summary>
         <p>{production.skill.name} · {production.skill.version}</p>
-        <p>{duration.toFixed(1)} 秒 · {captions} 段字幕 · {components} 個畫面元件</p>
+        <p>{t(`${duration.toFixed(1)} 秒 · ${captions} 段字幕 · ${components} 個畫面元件`, `${duration.toFixed(1)} s · ${captions} ${plural(captions, 'caption', 'captions')} · ${components} ${plural(components, 'graphic', 'graphics')}`)}</p>
         <p>{production.draft.summary}</p>
       {production.production_contents?.music.map((music, index) => <div className="finishing-music-credit" key={`${music.name}-${index}`}>
-        <strong>{music.role === 'music' ? '配樂' : '聲音素材'}：{music.name}</strong>
-        <p>音源使用 {clock(music.source_offset_seconds ?? 0, true)}–{clock((music.source_offset_seconds ?? 0) + music.duration_seconds, true)}{music.source_duration_seconds != null ? `／原曲 ${clock(music.source_duration_seconds, true)}` : ''}</p>
-        <p>{music.provenance.creator ? `作者：${music.provenance.creator} · ` : ''}{music.provenance.license === 'by' ? `CC BY ${music.provenance.license_version ?? ''}` : music.provenance.license === 'cc0' ? 'CC0' : music.provenance.license === 'user_supplied' ? '使用者提供' : music.provenance.license ?? '授權條件尚未取得'}</p>
-        {music.provenance.attribution && <p>署名內容：{music.provenance.attribution}</p>}
-        {music.provenance.changes && <p>使用方式：{music.provenance.changes}</p>}
-        {music.provenance.source_url && <a href={music.provenance.source_url} target="_blank" rel="noreferrer">曲目來源</a>}{' '}
-        {music.provenance.license_url && <a href={music.provenance.license_url} target="_blank" rel="noreferrer">授權條件</a>}
+        <strong>{music.role === 'music' ? t('配樂', 'Music') : t('聲音素材', 'Sound')}{t('：', ': ')}{music.name}</strong>
+        <p>{t('音源使用 ', 'Uses ')}{clock(music.source_offset_seconds ?? 0, true)}–{clock((music.source_offset_seconds ?? 0) + music.duration_seconds, true)}{music.source_duration_seconds != null ? t(`／原曲 ${clock(music.source_duration_seconds, true)}`, ` of ${clock(music.source_duration_seconds, true)}`) : ''}</p>
+        <p>{music.provenance.creator ? t(`作者：${music.provenance.creator} · `, `By ${music.provenance.creator} · `) : ''}{music.provenance.license === 'by' ? `CC BY ${music.provenance.license_version ?? ''}` : music.provenance.license === 'cc0' ? 'CC0' : music.provenance.license === 'user_supplied' ? t('使用者提供', 'Your own') : music.provenance.license ?? t('授權條件尚未取得', 'License not known yet')}</p>
+        {music.provenance.attribution && <p>{t('署名內容：', 'Credit: ')}{music.provenance.attribution}</p>}
+        {music.provenance.changes && <p>{t('使用方式：', 'Changes: ')}{music.provenance.changes}</p>}
+        {music.provenance.source_url && <a href={music.provenance.source_url} target="_blank" rel="noreferrer">{t('曲目來源', 'Track source')}</a>}{' '}
+        {music.provenance.license_url && <a href={music.provenance.license_url} target="_blank" rel="noreferrer">{t('授權條件', 'License')}</a>}
       </div>)}
-      {production.export_url && <a className="button ghost" href={production.export_url} download>下載剪輯資料</a>}
-      {run?.usage && <p>最近一次 AI 執行用量：輸入 {run.usage.input_tokens.toLocaleString()}、快取輸入 {run.usage.cached_input_tokens.toLocaleString()}、輸出 {run.usage.output_tokens.toLocaleString()} Tokens。</p>}
-      {run && !run.usage && <p>實際 AI 用量尚未取得，不代表零用量。</p>}
+      {production.export_url && <a className="button ghost" href={production.export_url} download>{t('下載剪輯資料', 'Download the edit data')}</a>}
+      {run?.usage && <p>{t(`最近一次 AI 執行用量：輸入 ${run.usage.input_tokens.toLocaleString()}、快取輸入 ${run.usage.cached_input_tokens.toLocaleString()}、輸出 ${run.usage.output_tokens.toLocaleString()} Tokens。`,
+        `Latest AI run: ${run.usage.input_tokens.toLocaleString()} input (${run.usage.cached_input_tokens.toLocaleString()} cached), ${run.usage.output_tokens.toLocaleString()} output tokens.`)}</p>}
+      {run && !run.usage && <p>{t('實際 AI 用量尚未取得，不代表零用量。', 'The actual AI usage is not known yet; that does not mean zero.')}</p>}
       </details>
     </div>}
     {production && run && timeline && timeline.duration_frames > 0 && <div hidden={view !== 'edit'}><ProductionWorkbench key={run.run_id} visible={view === 'edit'} runProvider={run.provider} projectId={projectId} csrf={csrf} runId={run.run_id} revisionId={production.draft.revision_id} previews={[latestPreview, draft, finished, production.last_successful_preview]} aiReview={production.ai_review ?? null} active={active} onChanged={() => setRefreshKey((value) => value + 1)} musicId={musicId} onMusicChange={setMusicId} /></div>}
     {!loading && <details className="production-editor" hidden={Boolean(production) && view !== 'new'} open={!production || briefOpen}
       onToggle={(event) => setBriefOpen(event.currentTarget.open)}>
-      <summary>{production ? active ? '本次製作需求' : '製作下一支影片' : '設定你的影片'}</summary>
+      <summary>{production ? active ? t('本次製作需求', 'This production') : t('製作下一支影片', 'Make another film') : t('設定你的影片', 'Set up your film')}</summary>
       <div className="production-brief">
-      {production && !active && <div className="inline-message"><p>這裡設定的是下一支新影片，請確認樣板、片長與需求。</p><button type="button" className="button secondary" disabled={busy} onClick={reuseSettings}>沿用目前影片的設定</button></div>}
-      {active && production ? <p className="skill-picker-active">本次使用的剪輯樣板：<strong>{production.skill.name}</strong></p>
+      {production && !active && <div className="production-reuse"><button type="button" className="button secondary" disabled={busy} onClick={reuseSettings}>{t('沿用目前影片的設定', "Use this film's settings")}</button></div>}
+      <h3 className="production-step"><span>1</span>{t('這次想做什麼影片？', 'What film do you want?')}</h3>
+      <textarea id="production-intent" aria-label={t('這次想做什麼影片？', 'What film do you want?')} value={active ? production?.intent.brief ?? intent : intent} maxLength={8000} rows={4} disabled={Boolean(active) || busy} onChange={(event) => setIntent(event.target.value)} />
+      <p className="production-hint">{t('想要的畫面感覺也寫在這裡，例如日系雜誌、手寫筆記、霓虹街頭。', 'Describe the look here too, for example: Japanese magazine, handwritten notes, neon streets.')}</p>
+      <PromptHistory projectId={projectId} csrf={csrf} kind="production" text={intent} onUse={setIntent} disabled={active || busy} />
+      <h3 className="production-step"><span>2</span>{t('選樣板', 'Template')}</h3>
+      {active && production ? <p className="skill-picker-active">{t('本次使用的剪輯樣板：', 'Template for this film: ')}<strong>{production.skill.name}</strong></p>
         : skills.length > 0 && <SkillPicker skills={skills} skillId={skillId} templateId={templateId} disabled={busy} onChoose={(choice) => {
           setSkillId(choice.skillId); setTemplateId(choice.templateId); setVisualStyleId(choice.visualStyleId); setFontStyleId(choice.fontStyleId)
           if (choice.defaultDurationSeconds && choice.defaultDurationSeconds % 60 === 0) setTargetMinutes(String(choice.defaultDurationSeconds / 60))
         }} />}
-      <label htmlFor="production-duration">預計片長（分鐘）</label>
+      <h3 className="production-step"><span>3</span>{t('片長與配樂', 'Length and music')}</h3>
+      <label htmlFor="production-duration">{t('片長（分鐘）', 'Length (minutes)')}</label>
       <input id="production-duration" type="number" min={0.5} max={20} step="any" inputMode="decimal"
         value={active ? Number(production?.intent.target_duration_seconds ?? 60) / 60 : targetMinutes}
         disabled={active || busy} aria-describedby="production-duration-hint" aria-invalid={!active && !durationValid}
         onChange={(event) => setTargetMinutes(event.target.value)} />
-      <p id="production-duration-hint">可自訂 0.5–20 分鐘，支援小數。{durationValid ? `目標 ${clock(targetDuration)}，以秒為單位安排。` : ''}</p>
-      {!active && !durationValid && <p className="inline-message error" role="alert">請輸入 0.5–20 分鐘。</p>}
-      <p className="inline-message">畫面上的標題、地點與資訊元件，AI 會依這部片自己設計。想要什麼感覺（例如日系雜誌、手寫筆記、霓虹街頭），直接寫在上面的需求裡。</p>
+      <p id="production-duration-hint" className={!active && !durationValid ? 'production-hint is-error' : 'production-hint'} role={!active && !durationValid ? 'alert' : undefined}>
+        {!active && !durationValid ? t('請輸入 0.5–20 分鐘。', 'Enter 0.5 to 20 minutes.') : t('0.5–20 分鐘，可以有小數，例如 1.5。', '0.5 to 20 minutes; decimals are fine, like 1.5.')}</p>
       <ProductionMusicPicker projectId={projectId} csrf={csrf} value={musicId} onChange={setMusicId} disabled={active || busy} />
-      <label htmlFor="production-intent">這次想做什麼影片？</label>
-      <textarea id="production-intent" value={active ? production?.intent.brief ?? intent : intent} maxLength={8000} rows={4} disabled={Boolean(active) || busy} onChange={(event) => setIntent(event.target.value)} />
-      <PromptHistory projectId={projectId} csrf={csrf} kind="production" text={intent} onUse={setIntent} disabled={active || busy} />
-      {!sourceReady && <p className="inline-message" role="status">目前無法使用來源素材。請回到「素材」頁確認磁碟位置與檢查結果，再開始製作。</p>}
-      {!active && <>
-        {production && <p>這會依下方設定製作一支新影片，目前版本會保留。</p>}
-        <p>{durationValid ? `製作約 ${clock(targetDuration)} 的影片；片長越長，分析、字幕與輸出需要的時間和 AI 額度越多。` : '設定片長後即可開始製作。'}</p>
+      {!sourceReady && <p className="inline-message" role="status">{t('讀不到毛片資料夾。回到「素材」確認磁碟有接上，再開始製作。', 'The footage folder cannot be read. Check the drive is connected on the Footage page, then start.')}</p>}
+      {!active && <div className="production-start">
+        <h3 className="production-step"><span>4</span>{t('開始製作', 'Start')}</h3>
+        <p>{production ? t('會另外做一支新影片，目前這支會保留。', 'This makes a separate new film; the current one is kept. ') : ''}{durationValid ? t(`片長約 ${clock(targetDuration)}；越長，需要的時間和 AI 額度越多。`, `About ${clock(targetDuration)} long; longer films take more time and AI usage.`) : ''}</p>
         <PowerNotice />
         <label className="consent-check"><input type="checkbox" checked={consent} onChange={(event) => setConsent(event.target.checked)} />
-          <span>同意使用 {provider.name} 額度分析縮圖與口語、依需要下載本機語音功能，並搜尋及下載有來源與授權資料的配樂。原片與音訊留在本機。</span></label>
-        <button className="button primary" disabled={busy || loading || connectionError || !sourceReady || !consent || !intent.trim() || !durationValid || skills.length === 0} onClick={() => void start()}>{busy ? '正在啟動…' : '開始製作'}</button>
-      </>}
+          <span>{t(`同意使用 ${provider.name} 的額度製作，需要時會下載語音模型和有授權的配樂。影片和聲音都留在你的電腦上。`,
+          `I agree to use my ${provider.name} usage for this. Clipen downloads a speech model and licensed music when needed; your video and sound stay on your computer.`)}</span></label>
+        <button className="button primary" disabled={busy || loading || connectionError || !sourceReady || !consent || !intent.trim() || !durationValid || skills.length === 0} onClick={() => void start()}>{busy ? t('正在啟動…', 'Starting…') : t('開始製作', 'Start')}</button>
+      </div>}
     </div></details>}
     {status?.result && status.result.run_id !== status.latest_run?.run_id && <details className="production-output">
-      <summary>上一次完成的版本</summary>
-      <p>這版已保留供比較，仍需依實際觀看結果驗收。</p>
-      {status.result.preview_url && <video controls preload="metadata" src={status.result.preview_url} aria-label="上一次完成版本" />}
-      {status.result.export_url && <a href={status.result.export_url} download>下載這版可編輯時間軸</a>}
+      <summary>{t('上一次完成的版本', 'The last finished version')}</summary>
+      <p>{t('這版已保留供比較，仍需依實際觀看結果驗收。', 'Kept for comparison; judge it by watching it.')}</p>
+      {status.result.preview_url && <video controls preload="metadata" src={status.result.preview_url} aria-label={t('上一次完成版本', 'The last finished version')} />}
+      {status.result.export_url && <a href={status.result.export_url} download>{t('下載這版可編輯時間軸', 'Download its editable timeline')}</a>}
     </details>}
   </section>
 }
