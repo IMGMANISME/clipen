@@ -204,8 +204,9 @@ def live_page(repository, project_id, run_id, expected_revision_id, component):
     return custom_components.live_page(revision.timeline, draft, profile)
 
 
-def caption_page(repository, project_id, run_id, expected_revision_id, item_id):
-    """A caption as its design draws it, as a page the person's browser plays live."""
+def caption_page(repository, project_id, run_id, expected_revision_id, item_id, draft=None):
+    """A caption as its design draws it, as a page the person's browser plays live; draft holds
+    a person's unsaved words, delivery and emphasis."""
     from clipen.rendering import custom_components
 
     revision = repository.current_revision(project_id, run_id)
@@ -223,6 +224,11 @@ def caption_page(repository, project_id, run_id, expected_revision_id, item_id):
         None,
     )
     profile = styles.get(item.style_id, {}) if item is not None else {}
+    if item is not None and draft:
+        from .workbench import tools_for
+
+        item, edited = tools_for(repository, project_id, run_id)._caption_draft({**draft, "element_id": item_id})
+        profile = edited or profile
     design = styles.get(profile.get("design") or "")
     if design is None:
         raise ProjectError("caption_not_live", "這句字幕不是 AI 設計的樣式，不能即時播放。", status_code=422)
