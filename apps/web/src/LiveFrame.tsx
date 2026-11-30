@@ -14,7 +14,7 @@ type Props = {
   /** A graphic as the person's changes leave it, which they can drag. */
   | { component: ComponentDraft; onMove: (x: number, y: number) => void; limits: { x: number[]; y: number[] }; caption?: undefined }
   /** A caption as its design draws it: watched, not moved. */
-  | { caption: string; component?: undefined; onMove?: undefined; limits?: undefined }
+  | { caption: string; captionDraft?: { text: string; delivery: string; emphasis: string[] }; component?: undefined; onMove?: undefined; limits?: undefined }
 )
 
 const PAD_SECONDS = .5
@@ -37,7 +37,8 @@ export function LiveFrame(props: Props) {
   const fps = timeline.frame_rate.num / timeline.frame_rate.den
   const { width, height } = timeline.canvas
   const base = `/api/projects/${encodeURIComponent(projectId)}/production/${encodeURIComponent(runId)}/live`
-  const wanted = caption ? `${base}/caption?revision=${encodeURIComponent(revisionId)}&item=${encodeURIComponent(caption)}`
+  const draft = 'captionDraft' in props && props.captionDraft ? `&draft=${encode(props.captionDraft as unknown as ComponentDraft)}` : ''
+  const wanted = caption ? `${base}/caption?revision=${encodeURIComponent(revisionId)}&item=${encodeURIComponent(caption)}${draft}`
     : `${base}/page?revision=${encodeURIComponent(revisionId)}&draft=${encode(component!)}`
   const [failed, setFailed] = useState(false)
   // Two frames: the one showing, and the next one loading behind it until it is ready.
@@ -107,8 +108,9 @@ export function LiveFrame(props: Props) {
 
   useEffect(() => { const video = cut.current; if (video) void (playing ? video.play().catch(() => setPlaying(false)) : video.pause()) }, [playing])
 
-  if (failed) return <StillFrame projectId={projectId} csrf={props.csrf} runId={runId} revisionId={revisionId} timeline={timeline} frame={props.frame}
+  if (failed) return <div className="rv-live-fallback"><StillFrame projectId={projectId} csrf={props.csrf} runId={runId} revisionId={revisionId} timeline={timeline} frame={props.frame}
     {...(component ? { component, onMove, limits } : {})} />
+    <div className="rv-motion-badge" role="status"><span>{t('還沒輸出過這一版，先顯示靜態畫面；輸出一次後就能即時看動態', 'Not rendered yet, so this is a still; render once to see it move live')}</span></div></div>
 
   function down(event: PointerEvent<HTMLDivElement>) {
     event.currentTarget.setPointerCapture(event.pointerId)
@@ -141,7 +143,7 @@ export function LiveFrame(props: Props) {
       style={{ left: `${(box.x + x) * 100}%`, top: `${(box.y + y) * 100}%`, width: `${box.width * 100}%`, height: `${box.height * 100}%` }}
       onPointerDown={down} onPointerMove={move} onPointerUp={() => { drag.current = null }} onPointerCancel={() => { drag.current = null }} onKeyDown={nudge} />}
     <div className="rv-motion-badge" role="status">
-      <span>{pages.next && !pages.shown ? t('正在載入…', 'Loading…') : caption ? t('即時預覽 · 只顯示這句字幕', 'Live · this caption only') : t('即時預覽 · 只顯示這個元件', 'Live · this graphic only')}</span>
+      <span>{pages.next && !pages.shown ? t('正在載入…', 'Loading…') : caption ? t('即時預覽 · 只顯示這句字幕，其他字幕與元件暫時隱藏', 'Live · this caption only; others are hidden for now') : t('即時預覽 · 只顯示這個元件，字幕與其他元件暫時隱藏', 'Live · this graphic only; captions and others are hidden for now')}</span>
       <button type="button" onClick={() => setPlaying(!playing)}>{playing ? t('暫停', 'Pause') : t('播放', 'Play')}</button>
     </div>
   </div>

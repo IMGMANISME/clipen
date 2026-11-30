@@ -33,6 +33,22 @@ def current_id(tools):
     return json.loads(path.read_text(encoding="utf-8")).get("design_id")
 
 
+def chosen_id(tools, row):
+    """The design a caption asks for by design_id, or the latest one."""
+    if row.get("design_id"):
+        from .production_media import load_text_styles
+
+        design = load_text_styles(tools.repository.projects, tools.project_id).get(row["design_id"])
+        if not design or design.get("kind") != "caption_design":
+            raise ProjectError(
+                "caption_design_not_found",
+                "沒有這個字幕設計；用 set_caption_design 回傳的 design_id。",
+                status_code=422,
+            )
+        return row["design_id"]
+    return required_id(tools)
+
+
 def required_id(tools):
     design_id = current_id(tools)
     if design_id is None:
@@ -60,19 +76,22 @@ def apply(tools, args):
             "字幕頁面要有一個標了 data-clipen-caption 的元素，Clipen 會把每句字幕放進去。",
             status_code=422,
         )
-    look = component_looks.current(tools).get(args.get("look_id"))
-    if look is None:
-        raise ProjectError(
-            "component_look_not_found",
-            "沒有這個外觀；先用 set_component_look 建立字幕用的外觀，或從 list_program_components 的 looks 選一個。",
-            status_code=422,
-        )
+    look = None
+    if args.get("look_id"):
+        look = component_looks.current(tools).get(args["look_id"])
+        if look is None:
+            raise ProjectError(
+                "component_look_not_found",
+                "沒有這個外觀；先用 set_component_look 建立字幕用的外觀，或從 list_program_components 的 looks 選一個。",
+                status_code=422,
+            )
     design = {
         "kind": "caption_design",
         "html": html,
         "look": look,
         "entry_frames": args.get("entry_frames", 0),
         "exit_frames": args.get("exit_frames", 0),
+        **({"throughout": True} if args.get("throughout") else {}),
     }
     design_id = PREFIX + digest(design)[:24]
     timeline = tools._timeline()
@@ -81,7 +100,6 @@ def apply(tools, args):
     page = custom_components.caption_profile(design, sample["text"], sample["emphasis"], sample["delivery"])
     try:
         custom_components.check(timeline, item, page)
-        custom_components.check_fonts(timeline, item, page)
     except custom_components.CustomRenderError as error:
         raise ProjectError(error.code, _custom_problem(error), status_code=422) from error
     styles = load_text_styles(tools.repository.projects, tools.project_id)
@@ -91,7 +109,11 @@ def apply(tools, args):
         items = []
         for clip in track.items:
             profile = styles.get(clip.style_id, {}) if isinstance(clip, TextClip) else {}
-            if profile.get("kind") == "program_subtitle" and profile.get("design") != design_id:
+            if (
+                args.get("apply_to_existing", True)
+                and profile.get("kind") == "program_subtitle"
+                and profile.get("design") != design_id
+            ):
                 updated = {**profile, "design": design_id}
                 identifier = "agent.text." + digest(updated)[:24]
                 styles[identifier] = updated

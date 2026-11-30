@@ -279,6 +279,78 @@ class ProductionWorkbenchTests(unittest.TestCase):
             state(self.repository, self.project, self.run)["history"][0]["label"], "手動修改：移除節目元件"
         )
 
+    def test_a_person_corrects_a_caption_and_sees_it_live_first(self):
+        from clipen.editing.production_media import load_text_styles
+        from clipen.editing.visual_preview import caption_page
+        from clipen.editing.workbench import _captions
+
+        cue = {
+            "cue_id": "c1",
+            "item_id": "agent-video-0001",
+            "start_frame": 10,
+            "duration_frames": 40,
+            "text": "今天最期待的是吹冷汽",
+            "verification": "asr_draft",
+        }
+        with patch("clipen.editing.production_media.transcript_cues", return_value=([cue], [])):
+            self.f.call(
+                "replace_subtitles",
+                captions=[{"cue_id": "c1", "text": cue["text"]}],
+                allow_asr_draft=True,
+                summary="字幕",
+            )
+        self.stop()
+        current = lambda: self.repository.current_revision(self.project, self.run)
+        caption = next(t for t in current().timeline.tracks if t.track_id == "agent-subtitles").items[0]
+        before = current()
+        self.assertTrue(_captions(self.repository, self.project, before.timeline)[caption.item_id]["live"])
+        # The live page shows the unsaved words before anything is saved.
+        page = caption_page(
+            self.repository,
+            self.project,
+            self.run,
+            before.revision_id,
+            caption.item_id,
+            {"text": "今天最期待的是吹冷氣", "emphasis": ["吹冷氣"], "delivery": "punchline"},
+        )
+        self.assertIn("<em>吹冷氣<\\/em>", page)
+        self.assertEqual(current(), before)
+
+        def correct(arguments, mutation):
+            return edit(
+                self.repository,
+                self.project,
+                self.run,
+                "edit_caption",
+                {"element_id": caption.item_id, **arguments},
+                current().revision_id,
+                mutation,
+            )
+
+        for bad, code in (
+            ({"text": " "}, "caption_text_invalid"),
+            ({"text": "兩\n行"}, "caption_text_invalid"),
+            ({"delivery": "shout"}, "caption_delivery_invalid"),
+            ({}, "caption_unchanged"),
+        ):
+            with self.assertRaises(ProjectError) as refused:
+                correct(bad, "bad-" + code + str(bad))
+            self.assertEqual(refused.exception.code, code)
+        correct({"text": "今天最期待的是吹冷氣", "emphasis": ["吹冷氣", "不在句裡"], "delivery": "punchline"}, "fix")
+        edited = next(t for t in current().timeline.tracks if t.track_id == "agent-subtitles").items[0]
+        styles = load_text_styles(self.f.projects, self.project)
+        profile = styles[edited.style_id]
+        self.assertEqual((edited.text, edited.start_frame), ("今天最期待的是吹冷氣", caption.start_frame))
+        self.assertEqual(
+            (profile["emphasis"], profile["delivery"], profile["wording_authority"]), (["吹冷氣"], "punchline", "user")
+        )
+        self.assertEqual(profile["design"], styles[caption.style_id]["design"])
+        self.assertEqual(state(self.repository, self.project, self.run)["history"][0]["label"], "手動修改：修改字幕")
+        # The AI never sees this tool.
+        with self.assertRaises(ProjectError) as hidden:
+            self.f.call("edit_caption", element_id=caption.item_id, text="AI 改的")
+        self.assertEqual(hidden.exception.code, "tool_not_allowed")
+
     def test_refine_keeps_timeline_and_frozen_style_and_is_idempotent(self):
         before = self.repository.current_revision(self.project, self.run)
         frozen = self.repository.production_session(self.project, self.run)["skill"]

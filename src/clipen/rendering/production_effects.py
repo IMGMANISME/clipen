@@ -46,13 +46,35 @@ def mosaic_filters(filters, label, item, timeline, index):
 
 
 def grade_filters(item):
+    """The clip's colour grade as FFmpeg filters: exposure and contrast, colour temperature and tint,
+    shadow and highlight curves, vignette and film grain; each part only when it is set."""
     grade = next((e.parameters for e in item.effects if e.effect_id == "video.grade"), None)
     if grade is None:
         return ""
     values = (float(grade["contrast"]), float(grade["saturation"]), float(grade["brightness"]))
-    if not (0.5 <= values[0] <= 2 and 0 <= values[1] <= 2 and -0.3 <= values[2] <= 0.3):
+    gamma = float(grade.get("gamma", 1))
+    extra = {k: float(grade.get(k, 0)) for k in ("temperature", "tint", "shadows", "highlights", "vignette", "grain")}
+    if not (
+        0.5 <= values[0] <= 2
+        and 0 <= values[1] <= 2
+        and -0.3 <= values[2] <= 0.3
+        and 0.5 <= gamma <= 2
+        and all(-1 <= extra[k] <= 1 for k in ("temperature", "tint", "shadows", "highlights"))
+        and all(0 <= extra[k] <= 1 for k in ("vignette", "grain"))
+    ):
         raise ValueError("invalid grade")
-    return f",eq=contrast={values[0]:.6f}:saturation={values[1]:.6f}:brightness={values[2]:.6f}"
+    result = f",eq=contrast={values[0]:.6f}:saturation={values[1]:.6f}:brightness={values[2]:.6f}:gamma={gamma:.6f}"
+    if extra["temperature"] or extra["tint"]:
+        warm, green = extra["temperature"] * 0.18, extra["tint"] * 0.18
+        result += f",colorbalance=rm={warm:.4f}:gm={-green:.4f}:bm={-warm:.4f}"
+    if extra["shadows"] or extra["highlights"]:
+        low, high = 0.25 + 0.12 * extra["shadows"], 0.75 + 0.12 * extra["highlights"]
+        result += f",curves=all='0/0 0.25/{low:.4f} 0.75/{high:.4f} 1/1'"
+    if extra["vignette"]:
+        result += f",vignette=a={0.15 + 0.6 * extra['vignette']:.4f}"
+    if extra["grain"]:
+        result += f",noise=alls={round(40 * extra['grain'])}:allf=t"
+    return result
 
 
 def transition_filters(item, following, timeline):

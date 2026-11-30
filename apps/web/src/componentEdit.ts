@@ -16,7 +16,7 @@ export type ComponentEdit = Values & { id: string; saved: Values; shots: Shot[];
 export type Shot = { id: string; start: number; end: number }
 
 /** The component lanes of a film, lowest first. */
-export const lanes = (timeline: EditAgentTimeline) => timeline.tracks.filter((track) => track.track_id === 'program-components' || track.track_id.startsWith('program-components-'))
+export const lanes = (timeline: EditAgentTimeline) => timeline.tracks.filter((track) => track.track_id === 'program-components' || (track.track_id ?? '').startsWith('program-components-'))
 
 /** A graphic starts within one shot and follows that footage when the film is recut; it may run on past the cut. */
 export function shotAt(edit: ComponentEdit, frame = edit.at) {

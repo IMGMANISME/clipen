@@ -1889,3 +1889,11 @@ html:lang(en) .nle-lane.is-new::after { content: 'New lane'; }
 .rv-caption-facts { display: grid; grid-template-columns: auto 1fr; gap: 6px 12px; margin: 0; font-size: 13px; }
 .rv-caption-facts dt { color: var(--text-3); }
 .rv-caption-facts dd { margin: 0; }
+.rv-caption-input { width: 100%; box-sizing: border-box; resize: vertical; font: inherit; font-size: 15px; line-height: 1.5; padding: 8px 10px; border-radius: 8px; border: 1px solid var(--line); background: var(--surface-0); color: var(--text); }
+@media (max-width: 600px) {
+  /* On a phone the top bar keeps one line: the AI's name shortens, the language switch narrows. */
+  .topbar-end { gap: 6px; min-width: 0; }
+  .provider-badge > summary { max-width: 42vw; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .language-switch button { min-width: 30px; padding: 0 6px; }
+}
+.rv-live-fallback { position: relative; width: 100%; display: grid; place-items: center; }

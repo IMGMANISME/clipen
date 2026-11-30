@@ -52,6 +52,7 @@ _MANUAL = {
     "update_custom_component": "修改自由設計元件",
     "set_component_text": "元件文字",
     "edit_component": "修改元件",
+    "edit_caption": "修改字幕",
     "edit_component_look": "元件外觀",
 }
 
@@ -77,6 +78,7 @@ _MANUAL_EN = {
     "update_custom_component": "changed a custom graphic",
     "set_component_text": "graphic text",
     "edit_component": "edited a graphic",
+    "edit_caption": "edited a caption",
     "edit_component_look": "graphic look",
 }
 

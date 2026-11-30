@@ -750,7 +750,16 @@ def create_app(
                 from clipen.editing.visual_preview import caption_page
 
                 item = request.query_params.get("item", "")
-                page = await run_in_threadpool(caption_page, coordinator.repository, project, run, revision, item)
+                draft = None
+                if request.query_params.get("draft"):
+                    try:
+                        padded = request.query_params["draft"]
+                        draft = json.loads(base64.urlsafe_b64decode(padded + "=" * (-len(padded) % 4)))
+                    except (ValueError, UnicodeDecodeError) as error:
+                        raise ProjectError("caption_text_invalid", "字幕設定格式不正確。", status_code=422) from error
+                page = await run_in_threadpool(
+                    caption_page, coordinator.repository, project, run, revision, item, draft
+                )
                 return Response(page, media_type="text/html; charset=utf-8", headers={"Cache-Control": "no-store"})
             if request.path_params["part"] != "page":
                 raise ProjectError("not_found", "找不到這個項目。", status_code=404)
@@ -771,9 +780,17 @@ def create_app(
         from clipen.rendering.custom_render import FONTS
 
         name = request.path_params["name"]
-        if name not in FONTS:
+        if name.startswith("fetched/"):
+            from clipen.rendering.fetched_fonts import root
+
+            base = root().resolve()
+            path = (base / name[len("fetched/") :]).resolve()
+            if not (path.is_relative_to(base) and path.is_file() and path.suffix.lower() in {".ttf", ".otf"}):
+                return Response(status_code=404)
+        elif name in FONTS:
+            path = Path(str(files("clipen.rendering").joinpath("fonts", name)))
+        else:
             return Response(status_code=404)
-        path = Path(str(files("clipen.rendering").joinpath("fonts", name)))
         return FileResponse(
             path, media_type="font/ttf", headers={"Access-Control-Allow-Origin": "*", "Cache-Control": "max-age=86400"}
         )
@@ -1525,7 +1542,7 @@ def create_app(
             Route("/api/projects/{project_id}/production/music", production_music, methods=["GET", "POST"]),
             Route("/api/projects/{project_id}/production/{run_id}/workbench", production_workbench, methods=["GET"]),
             Route("/api/projects/{project_id}/production/{run_id}/live/{part}", workbench_live, methods=["GET"]),
-            Route("/component-fonts/{name}", component_font, methods=["GET"]),
+            Route("/component-fonts/{name:path}", component_font, methods=["GET"]),
             Route(
                 "/api/projects/{project_id}/production/{run_id}/workbench/{operation}",
                 production_workbench,

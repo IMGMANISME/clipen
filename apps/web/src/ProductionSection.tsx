@@ -13,6 +13,8 @@ import { forgetTemplateChoice, storedTemplateChoice } from './templateChoice'
 import { StudioIcon } from './StudioIcon'
 import type { StudioIconName } from './StudioIcon'
 import { usePromptDraft } from './usePromptDraft'
+import { useConsent } from './useConsent'
+import { askToNotify, doneTitles, notifyDone } from './notice'
 import { useProvider } from './providerContext'
 import { clock, when } from './reviewModel'
 
@@ -34,7 +36,8 @@ export function ProductionSection({ projectId, csrf, brief, sourceReady, viewSlo
   const [intent, setIntent] = usePromptDraft(projectId, 'production', brief || t('以人物對話與實際體驗串起一段旅遊節目，有清楚故事、節目字幕、配樂、適合的轉場、節目主標、動態大字與有設計感的畫面內動畫。保留人物與現場，不使用獨立字卡代替敘事。',
     'A travel show carried by what people say and do, with a clear story, captions, music, fitting transitions, a show title, bold animated text and well-designed on-screen motion. Keep the people and the places; no title cards in place of the story.'))
   const [status, setStatus] = useState<EditAgentStatus | null>(null)
-  const [consent, setConsent] = useState(false)
+  // Asked once per AI and remembered; the person can untick it any time.
+  const [consent, setConsent] = useConsent(provider.id)
   const [briefOpen, setBriefOpen] = useState(false)
   const [view, setView] = useState<'overview' | 'edit' | 'new'>('overview')
   const [showDraft, setShowDraft] = useState(false)
@@ -45,6 +48,15 @@ export function ProductionSection({ projectId, csrf, brief, sourceReady, viewSlo
   const [connectionError, setConnectionError] = useState(false)
   const [refreshKey, setRefreshKey] = useState(0)
   const active = Boolean(status?.latest_run && ['queued', 'running'].includes(status.latest_run.state))
+  // When the AI finishes while the person is on another tab, tell them.
+  const wasActive = useRef(active)
+  useEffect(() => {
+    if (wasActive.current && !active && status?.latest_run) {
+      const done = status.latest_run.state === 'succeeded'
+      notifyDone(done ? doneTitles.film() : doneTitles.stopped(), done ? t('回到 Clipen 看看、記下要改的地方。', 'Come back to watch it and note what to change.') : t('回到 Clipen 看看發生了什麼。', 'Come back to see what happened.'))
+    }
+    wasActive.current = active
+  }, [active, status])
   useEffect(() => {
     let disposed = false
     void getProductionSkills().then((value) => { if (!disposed) setSkills(value) })
@@ -81,11 +93,12 @@ export function ProductionSection({ projectId, csrf, brief, sourceReady, viewSlo
 
   async function start() {
     if (busy || loading || connectionError || active || !consent || !sourceReady || !intent.trim() || !durationValid) return
+    askToNotify()
     setBusy(true); setError(null)
     try {
       await startProduction(csrf, projectId, skillId, intent, visualStyleId, fontStyleId, targetDuration, musicId || undefined, templateId || undefined)
       forgetTemplateChoice(projectId)
-      setStatus(await getEditAgent(projectId)); setConsent(false); setBriefOpen(false); setView('overview')
+      setStatus(await getEditAgent(projectId)); setBriefOpen(false); setView('overview')
     } catch (caught) {
       setConnectionError(true)
       setError(caught instanceof Error ? caught.message : t('無法確認是否已啟動，正在重新讀取狀態。', 'Could not confirm it started; reading the status again.'))
@@ -138,7 +151,7 @@ export function ProductionSection({ projectId, csrf, brief, sourceReady, viewSlo
     setTemplateId(owner.templates?.find((t) => t.visual_style_id === style)?.template_id ?? '')
     setFontStyleId(production.skill.selected_font_style_id ?? 'default')
     setTargetMinutes(String(Number(((production.intent.target_duration_seconds ?? 60) / 60).toFixed(3))))
-    setIntent(production.intent.brief); setMusicId(production.intent.music_choice?.asset_id ?? ''); setConsent(false)
+    setIntent(production.intent.brief); setMusicId(production.intent.music_choice?.asset_id ?? '')
   }
 
   return <section className="production-workspace" aria-labelledby="production-heading" onPlayCapture={(event) => {
@@ -160,7 +173,7 @@ export function ProductionSection({ projectId, csrf, brief, sourceReady, viewSlo
     {status?.production && (view === 'overview' || active || ['failed', 'interrupted'].includes(run?.state ?? '')) && <ProductionStatusPanel status={status} busy={busy} compact={view !== 'overview'}
       onView={() => setView('overview')} onRefine={timeline && timeline.duration_frames > 0 ? () => setView('edit') : undefined} onResume={() => void resume()} onCancel={() => void cancel()} onRefresh={() => setRefreshKey((value) => value + 1)}
       onEdit={() => {
-        setConsent(false); setBriefOpen(true); setView('new')
+        setBriefOpen(true); setView('new')
         window.requestAnimationFrame(() => document.getElementById('production-intent')?.focus())
       }} />}
     {production && <div className="production-output studio-screen" id="production-output" tabIndex={-1} hidden={view !== 'overview'}>

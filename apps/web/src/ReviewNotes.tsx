@@ -2,9 +2,9 @@ import { t } from './i18n'
 import { useEffect, useRef, useState } from 'react'
 import type { ReactNode } from 'react'
 import { getProductionWorkbench, updateProductionReference } from './api'
-import type { ComponentDraft, FilmPreview, ProductionWorkbenchState, RefinementReference, ReferenceState } from './api'
+import type { CaptionDraft, ComponentDraft, FilmPreview, ProductionWorkbenchState, RefinementReference, ReferenceState } from './api'
 import { ComponentInspector, StillFrame } from './ComponentEditor'
-import { SHIFT, componentDraft, openComponent, retime } from './componentEdit'
+import { SHIFT, componentDraft, lanes, openComponent, retime } from './componentEdit'
 import type { ComponentEdit } from './componentEdit'
 import { readNoteDraft } from './reviewDraft'
 import { ReviewTimeline } from './ReviewTimeline'
@@ -17,8 +17,9 @@ type Props = {
   /** Why the film cannot be changed right now (for example, a new version is being rendered). */
   locked?: string
   onChanged: (state: ReferenceState) => void; onDirty: (dirty: boolean) => void
-  /** Save or remove a graphic; each resolves true once done. */
+  /** Save or remove a graphic, or correct a caption; each resolves true once done. */
   onSaveComponent: (draft: ComponentDraft) => Promise<boolean>
+  onSaveCaption: (draft: CaptionDraft) => Promise<boolean>
   onRemoveComponent: (elementId: string) => Promise<boolean>
   /** Shown in place of the player, e.g. an older version being compared. */
   stage?: ReactNode
@@ -33,7 +34,7 @@ type Props = {
 }
 
 /** Watch the film, note what to change, and edit its graphics: player, side panel and timeline. */
-export function ReviewNotes({ visible, projectId, csrf, runId, data, video, disabled, locked, onChanged, onDirty, onSaveComponent, onRemoveComponent, stage, unreviewed = [], side = true, report, composer }: Props) {
+export function ReviewNotes({ visible, projectId, csrf, runId, data, video, disabled, locked, onChanged, onDirty, onSaveComponent, onSaveCaption, onRemoveComponent, stage, unreviewed = [], side = true, report, composer }: Props) {
   const timeline = data.revision.timeline
   const fps = timeline.frame_rate.num / timeline.frame_rate.den
   const state = data.references ?? { version: 0, items: [] }
@@ -48,6 +49,8 @@ export function ReviewNotes({ visible, projectId, csrf, runId, data, video, disa
   const [selection, setSelection] = useState<ComponentEdit | null>(null)
   // A caption being watched live; captions change only through notes and the AI.
   const [watching, setWatching] = useState<string | null>(null)
+  // The caption being corrected: its words, delivery and emphasised words, before it is saved.
+  const [caption, setCaption] = useState<{ text: string; delivery: string; emphasis: string } | null>(null)
   const captions = data.captions ?? {}
   const watched = watching ? timeline.tracks.find((track) => track.track_id === 'agent-subtitles')?.items.find((item) => item.item_id === watching) : undefined
   const editing = data.component_editing
@@ -90,6 +93,8 @@ export function ReviewNotes({ visible, projectId, csrf, runId, data, video, disa
     if (!item) return
     player.current?.pause()
     setError(''); setSelection(null); setWatching(id)
+    const facts = (data.captions ?? {})[id]
+    setCaption({ text: item.text ?? '', delivery: facts?.delivery ?? 'dialogue', emphasis: (facts?.emphasis ?? []).join('、') })
     seek((item.start_frame + item.duration_frames / 2) / fps)
   }
   function select(id: string) {
@@ -201,17 +206,30 @@ export function ReviewNotes({ visible, projectId, csrf, runId, data, video, disa
   if (selection && settings && editing) panel = <ComponentInspector edit={selection} settings={settings} editing={editing} fps={fps} busy={busy} disabled={disabled || Boolean(locked)} locked={locked}
     onChange={setSelection} onCancel={() => setSelection(null)} onSave={() => void finish(() => onSaveComponent(componentDraft(selection)), true)}
     onRemove={() => void finish(() => onRemoveComponent(selection.id))} />
-  else if (watched && captions[watched.item_id]) panel = <div className="rv-inspector">
-    <div className="rv-panel-head"><h4>{t('字幕', 'Caption')}</h4><span className="rv-time">{clock(watched.start_frame / fps)}</span>
-      <button type="button" className="rv-icon" aria-label={t('關閉', 'Close')} onClick={() => setWatching(null)}>×</button></div>
-    <p className="rv-caption-text">{watched.text}</p>
-    <dl className="rv-caption-facts">
-      <dt>{t('語氣', 'Delivery')}</dt><dd>{{ dialogue: t('一般對話', 'Dialogue'), punchline: t('重點句', 'Punchline'), quiet: t('小聲帶過', 'Quiet') }[captions[watched.item_id].delivery] ?? captions[watched.item_id].delivery}</dd>
-      {captions[watched.item_id].emphasis.length > 0 && <><dt>{t('強調', 'Emphasis')}</dt><dd>{captions[watched.item_id].emphasis.join('、')}</dd></>}
-    </dl>
-    <p className="rv-hint">{t('字幕的樣子是 AI 設計的，所有字幕共用同一套；這裡播的是它進場、停留、退場的實際樣子。想改字或改樣子，記一筆注記或在下方寫給 AI。', 'The AI designed how captions look, one design for them all; this plays how it enters, holds and leaves. To change the words or the look, leave a note or tell the AI below.')}</p>
-    <div className="rv-row"><button type="button" className="button secondary" onClick={() => { const at = watched.start_frame / fps; setWatching(null); seek(at); mark() }}>{t('記一筆', 'Add note')}</button></div>
-  </div>
+  else if (watched && captions[watched.item_id] && caption) {
+    const facts = captions[watched.item_id]
+    const draft = { element_id: watched.item_id, text: caption.text.trim(), delivery: caption.delivery, emphasis: caption.emphasis.split(/[、,，\s]+/).filter(Boolean) }
+    const changed = draft.text !== watched.text || draft.delivery !== facts.delivery || draft.emphasis.join('、') !== facts.emphasis.join('、')
+    const valid = draft.text.length > 0 && draft.text.length <= 80
+    panel = <div className="rv-inspector">
+      <div className="rv-panel-head"><h4>{t('字幕', 'Caption')}</h4><span className="rv-time">{clock(watched.start_frame / fps)}</span>
+        <button type="button" className="rv-icon" aria-label={t('關閉', 'Close')} onClick={() => setWatching(null)}>×</button></div>
+      <label>{t('文字', 'Words')}<textarea className="rv-caption-input" rows={2} maxLength={80} value={caption.text} disabled={disabled || busy}
+        onChange={(e) => setCaption({ ...caption, text: e.target.value.replace(/\n/g, '') })} /></label>
+      <label>{t('語氣', 'Delivery')}<select value={caption.delivery} disabled={disabled || busy} onChange={(e) => setCaption({ ...caption, delivery: e.target.value })}>
+        <option value="dialogue">{t('一般對話', 'Dialogue')}</option><option value="punchline">{t('重點句', 'Punchline')}</option><option value="quiet">{t('小聲帶過', 'Quiet')}</option></select></label>
+      <label>{t('強調的字', 'Emphasised words')}<input value={caption.emphasis} placeholder={t('用頓號分開，例如：雷門、最熱門', 'Separate with commas')} disabled={disabled || busy}
+        onChange={(e) => setCaption({ ...caption, emphasis: e.target.value })} /></label>
+      <p className="rv-hint">{facts.live ? t('改字、語氣或強調，畫面會即時更新；字幕的樣子由 AI 設計，想改樣子就寫給 AI。', 'Change the words, delivery or emphasis and the picture follows at once; to change how captions look, tell the AI.')
+        : t('這句是較早的字幕樣式，存檔後會在新影片裡看到。', 'This caption uses the earlier style; you will see the change in the new film.')}</p>
+      <div className="rv-row">
+        <button type="button" className="button primary" disabled={disabled || busy || !changed || !valid}
+          onClick={() => { setBusy(true); void onSaveCaption(draft).finally(() => setBusy(false)) }}>{busy ? t('儲存中…', 'Saving…') : t('儲存', 'Save')}</button>
+        <button type="button" className="button ghost" onClick={() => setWatching(null)}>{t('取消', 'Cancel')}</button>
+        <button type="button" className="rv-text-button" onClick={() => { const at = watched.start_frame / fps; setWatching(null); seek(at); mark() }}>{t('記一筆給 AI', 'Note it for the AI')}</button>
+      </div>
+    </div>
+  }
   else if (form) panel = <fieldset className="rv-note-form" disabled={disabled || busy}>
     <div className="rv-panel-head"><h4>{form.referenceId ? t('修改注記', 'Edit note') : t('記一筆', 'New note')}</h4><span className="rv-time">{clock(form.at, true)}</span>
       <button type="button" className="rv-icon" aria-label={t('取消', 'Cancel')} onClick={() => setForm(null)}>×</button></div>
@@ -260,9 +278,12 @@ export function ReviewNotes({ visible, projectId, csrf, runId, data, video, disa
       {stage ?? (selection
         ? <LiveFrame projectId={projectId} csrf={csrf} runId={runId} revisionId={data.revision.revision_id} timeline={timeline} frame={editFrame}
           component={componentDraft(selection)} at={selection.at} duration={selection.duration} limits={SHIFT} onMove={(x, y) => setSelection({ ...selection, x, y })} />
-        : watched && captions[watched.item_id]
+        : watched && captions[watched.item_id]?.live
         ? <LiveFrame projectId={projectId} csrf={csrf} runId={runId} revisionId={data.revision.revision_id} timeline={timeline} frame={editFrame}
-          caption={watched.item_id} at={watched.start_frame} duration={watched.duration_frames} />
+          caption={watched.item_id} at={watched.start_frame} duration={watched.duration_frames}
+          captionDraft={caption ? { text: caption.text.trim() || (watched.text ?? ''), delivery: caption.delivery, emphasis: caption.emphasis.split(/[、,，\s]+/).filter(Boolean) } : undefined} />
+        : watched
+        ? <StillFrame projectId={projectId} csrf={csrf} runId={runId} revisionId={data.revision.revision_id} timeline={timeline} frame={Math.round(watched.start_frame + watched.duration_frames / 2)} />
         : !video
         ? <StillFrame projectId={projectId} csrf={csrf} runId={runId} revisionId={data.revision.revision_id} timeline={timeline} frame={editFrame} />
         : <video ref={player} controls preload="metadata" src={video.media_url} aria-label={t('審片用影片', 'Film under review')} onLoadedMetadata={(e) => { e.currentTarget.currentTime = now }} onTimeUpdate={(e) => setNow(e.currentTarget.currentTime)} onSeeked={(e) => setNow(e.currentTarget.currentTime)} />)}
@@ -277,6 +298,7 @@ export function ReviewNotes({ visible, projectId, csrf, runId, data, video, disa
     </aside>}
     {composer}
     <ReviewTimeline unreviewed={unreviewed} timeline={timeline} now={now} video={video?.media_url ?? null} selected={selection?.id ?? watching ?? null} onSelect={form ? undefined : select} liveCaptions={Object.keys(captions)} onSelectCaption={form ? undefined : watchCaption}
+      hidden={lanes(timeline).flatMap((track) => track.items).filter((item) => !editing?.components[item.item_id]).map((item) => item.item_id)}
       draft={selection ? { id: selection.id, start: selection.at, end: selection.at + selection.duration, lane: selection.lane } : null}
       onPlace={form || disabled || locked || busy ? undefined : place}
       looks={Object.fromEntries(Object.entries(editing?.components ?? {}).flatMap(([id, settings]) => {
