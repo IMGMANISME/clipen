@@ -358,7 +358,7 @@ function DirectoryCard({
               <strong>{reference.display_name}</strong>
               <span title={reference.display_path}>{reference.display_path}</span>
             </div>
-            <p className="directory-help">{copy?.help}</p>
+            {reference.availability !== 'available' && <p className="directory-help">{copy?.help}</p>}
             <div className="directory-actions">
               <button className="text-button" onClick={onChoose} disabled={busy}>
                 {busy ? '等待選擇…' : '重新選擇'}
@@ -373,6 +373,40 @@ function DirectoryCard({
         )}
       </div>
     </article>
+  )
+}
+
+const nextSteps = ['選毛片資料夾', '檢查素材', '開始 AI 製作']
+
+/** Three steps to a first film; the card names the one to do now and holds its button. */
+function NextStep({ step, usable, busy, checking, onChoose, onInspect, onStart }: {
+  step: 1 | 2 | 3
+  usable: number | null
+  busy: boolean
+  checking: boolean
+  onChoose: () => void
+  onInspect: () => void
+  onStart: () => void
+}) {
+  const [title, detail, button, act] = step === 1
+    ? ['選擇放毛片的資料夾', '例如旅行時手機、相機拍的那一整個資料夾。', '選擇毛片資料夾', onChoose]
+    : step === 2
+      ? [checking ? '正在檢查素材…' : '檢查素材', checking ? '進度在下方，完成後就能開始製作。' : '大約幾十秒，看看哪些檔案能用。', '檢查素材', onInspect]
+      : ['素材準備好了', usable !== null ? `${usable.toLocaleString()} 段影音可以用，接著讓 AI 剪第一版。` : '接著讓 AI 剪第一版。', '開始 AI 製作', onStart]
+  return (
+    <section className={`next-step is-step-${step}`} aria-label="下一步">
+      <ol className="next-step-track">
+        {nextSteps.map((name, index) => (
+          <li key={name} className={index + 1 < step ? 'is-done' : index + 1 === step ? 'is-now' : ''} aria-current={index + 1 === step ? 'step' : undefined}>
+            <span aria-hidden="true">{index + 1 < step ? <StudioIcon name="check" size={12} /> : index + 1}</span>{name}
+          </li>
+        ))}
+      </ol>
+      <div className="next-step-body">
+        <div><strong>{title}</strong><p>{detail}</p></div>
+        {!(step === 2 && checking) && <button type="button" className="button primary" disabled={busy} onClick={act}>{button}</button>}
+      </div>
+    </section>
   )
 }
 
@@ -410,37 +444,34 @@ function InventorySection({
     <section className="inventory-section" aria-labelledby="inventory-title">
       <div className="inventory-heading">
         <div>
-          <p className="eyebrow">下一步</p>
-          <h2 id="inventory-title">檢查素材是否可用</h2>
-          <p>Clipen 會讀取媒體格式、長度與影音軌資訊。這次不會呼叫 AI，也不會修改或複製任何素材。</p>
+          <h2 id="inventory-title">檢查素材</h2>
+          <p>讀取每段影片的格式與長度，不用 AI、不改檔案。</p>
         </div>
-        {!active && (
-          <button className="button primary" onClick={onStart} disabled={!canStart}>
-            {actionBusy ? '正在準備…' : latest ? '重新檢查素材' : '檢查素材'}
+        {/* The first check starts from the next-step card above; here it can be run again. */}
+        {!active && latest && (
+          <button className="button secondary" onClick={onStart} disabled={!canStart}>
+            {actionBusy ? '正在準備…' : '重新檢查素材'}
           </button>
         )}
       </div>
 
       {!sourceReady && (
         <div className="inventory-empty muted-state">
-          <strong>{current ? '重新確認毛片資料夾' : '先選擇可使用的毛片資料夾'}</strong>
-          <p>{current
-            ? '先前的檢查結果已暫時隱藏，重新選擇並檢查後才會用於後續分析。'
-            : '完成上方的毛片位置設定後，就能開始檢查。'}</p>
+          <strong>{current ? '重新確認毛片資料夾' : '先選擇毛片資料夾'}</strong>
         </div>
       )}
 
       {sourceReady && loading && !summary && (
         <div className="inventory-empty" role="status">
           <span className="small-spinner" aria-hidden="true" />
-          <div><strong>正在讀取上次檢查狀態</strong><p>素材尚未被重新讀取。</p></div>
+          <div><strong>正在讀取上次檢查狀態</strong></div>
         </div>
       )}
 
       {sourceReady && !loading && !latest && (
         <div className="inventory-empty">
           <span className="inventory-mark" aria-hidden="true" />
-          <div><strong>尚未檢查素材</strong><p>按下「檢查素材」後，這裡會即時顯示進度與需要處理的檔案。</p></div>
+          <div><strong>尚未檢查素材</strong></div>
         </div>
       )}
 
@@ -492,7 +523,7 @@ function InventorySection({
           {page && page.total > 0 && (
             <details className="asset-list">
               <summary className="asset-list-heading">
-                <div><strong>查看媒體清單</strong><span>只有需要找特定檔案時才需要展開</span></div>
+                <div><strong>查看媒體清單</strong></div>
                 <span>顯示 {resultItems.length.toLocaleString()} 個媒體 · 已讀取 {page.items.length.toLocaleString()} / {page.total.toLocaleString()} 筆</span>
               </summary>
               <div className="asset-list-content">
@@ -1136,9 +1167,7 @@ function MaterialsWorkspace({
         <section className="materials-panel" aria-label="作品工作區">
           {activeStage === 'materials' && <div className="panel-heading">
             <div>
-              <p className="eyebrow">01 · 素材</p>
               <h1 id="materials-title">準備這次剪輯</h1>
-              <p>先告訴 Clipen 毛片在哪裡並檢查素材，就能開始 AI 節目製作。檢查與本機分析都不會呼叫 AI；只有明確同意後才會用到 AI 額度。</p>
             </div>
             <div className={`save-state ${dirty ? 'unsaved' : ''}`} aria-live="polite">
               <span aria-hidden="true" />{saving ? '保存中' : dirty ? '尚未保存' : '已保存'}
@@ -1153,9 +1182,14 @@ function MaterialsWorkspace({
 
           {activeStage === 'materials' && <div className="stage-view">
 
+          <NextStep step={!source || source.availability !== 'available' ? 1 : currentInventoryId ? 3 : 2}
+            usable={inventory?.current?.counts.usable ?? null} busy={Boolean(busyRole) || inventoryActionBusy}
+            checking={Boolean(inventory?.latest && ['queued', 'running', 'cancelling'].includes(inventory.latest.state))}
+            onChoose={() => void choose('source')} onInspect={() => void inspectMedia()} onStart={() => selectStage('production')} />
+
           <div className="directory-section">
             <div className="section-title-row">
-              <div><h2>素材位置</h2><p>macOS 會讓你親自選擇資料夾；Clipen 不接受手動輸入路徑。</p></div>
+              <div><h2>素材位置</h2></div>
             </div>
             <DirectoryCard
               role="source"
@@ -1173,11 +1207,6 @@ function MaterialsWorkspace({
             />
           </div>
 
-          <div className="scope-note">
-            <span className="lock-icon" aria-hidden="true" />
-            <div><strong>目前只保存位置</strong><p>Clipen 不會複製、搬移、重新命名或修改毛片。只有按下下方的「檢查素材」才會開始讀取媒體資訊。</p></div>
-          </div>
-
           <InventorySection
             summary={inventory}
             page={visibleInventoryPage}
@@ -1190,7 +1219,8 @@ function MaterialsWorkspace({
             loadingMore={inventoryMoreLoading}
             loadMoreError={inventoryMoreError}
           />
-          {currentInventoryId && <div className="stage-next"><span>素材已經整理完成</span><button className="button primary" type="button" onClick={() => selectStage('production')}>開始 AI 節目製作</button></div>}
+          <details className="project-settings">
+          <summary>作品名稱、需求與刪除</summary>
           <form className="project-form" aria-labelledby="project-details-title" onSubmit={(event) => event.preventDefault()}>
             <h2 id="project-details-title">作品資料</h2>
             <label htmlFor="workspace-name">作品名稱</label>
@@ -1200,7 +1230,7 @@ function MaterialsWorkspace({
               value={name}
               onChange={(event) => { setName(event.target.value); setDirty(true); setNotice(null) }}
             />
-            <label htmlFor="workspace-brief">剪輯需求<small>選填，開始製作時還能再改</small></label>
+            <label htmlFor="workspace-brief">剪輯需求<small>選填</small></label>
             <textarea
               id="workspace-brief"
               maxLength={8000}
@@ -1218,7 +1248,7 @@ function MaterialsWorkspace({
           <section className="danger-zone" aria-labelledby="delete-project-title">
             <div>
               <h2 id="delete-project-title">刪除作品</h2>
-              <p>刪除縮圖、逐字稿、分析與剪輯計畫。毛片、參考作品及工作區其他檔案不會被刪除。</p>
+              <p>只刪 Clipen 的作品資料，毛片不會被刪除。</p>
             </div>
             <label htmlFor="delete-project-confirmation">
               輸入作品名稱「{project.name}」以確認
@@ -1240,7 +1270,7 @@ function MaterialsWorkspace({
                 {deleting ? '正在刪除…' : '永久刪除作品'}
               </button>
             </div>
-          </section></div>}
+          </section></details></div>}
           {activeStage === 'production' && currentInventoryId && <ProductionSection key={project.project_id} projectId={project.project_id} csrf={csrf} brief={project.brief} sourceReady={source?.availability === 'available'} />}
           {activeStage === 'analysis' && currentInventoryId && <div className="stage-view">
             <EvidenceSection key={`${project.project_id}:${currentInventoryId}`} projectId={project.project_id} csrf={csrf} inventoryId={currentInventoryId} />
@@ -1255,7 +1285,7 @@ function MaterialsWorkspace({
               onResume={(run) => void continueAnalysis(run)}
               onRemoveRuntime={() => void removeLocalASR()}
             />
-            <div className="stage-next"><span>逐字稿與片段補充會交給 AI 節目製作參考</span><button className="button primary" type="button" onClick={() => selectStage('production')}>回到 AI 節目製作</button></div>
+            <div className="stage-next"><span>AI 製作時會參考這裡的逐字稿</span><button className="button primary" type="button" onClick={() => selectStage('production')}>回到 AI 節目製作</button></div>
           </div>}
         </section>
       </div>

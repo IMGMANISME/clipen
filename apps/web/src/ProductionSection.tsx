@@ -194,33 +194,35 @@ export function ProductionSection({ projectId, csrf, brief, sourceReady }: Props
       onToggle={(event) => setBriefOpen(event.currentTarget.open)}>
       <summary>{production ? active ? '本次製作需求' : '製作下一支影片' : '設定你的影片'}</summary>
       <div className="production-brief">
-      {production && !active && <div className="inline-message"><p>這裡設定的是下一支新影片，請確認樣板、片長與需求。</p><button type="button" className="button secondary" disabled={busy} onClick={reuseSettings}>沿用目前影片的設定</button></div>}
+      {production && !active && <div className="production-reuse"><button type="button" className="button secondary" disabled={busy} onClick={reuseSettings}>沿用目前影片的設定</button></div>}
+      <h3 className="production-step"><span>1</span>這次想做什麼影片？</h3>
+      <textarea id="production-intent" aria-label="這次想做什麼影片？" value={active ? production?.intent.brief ?? intent : intent} maxLength={8000} rows={4} disabled={Boolean(active) || busy} onChange={(event) => setIntent(event.target.value)} />
+      <p className="production-hint">想要的畫面感覺也寫在這裡，例如日系雜誌、手寫筆記、霓虹街頭。</p>
+      <PromptHistory projectId={projectId} csrf={csrf} kind="production" text={intent} onUse={setIntent} disabled={active || busy} />
+      <h3 className="production-step"><span>2</span>選樣板</h3>
       {active && production ? <p className="skill-picker-active">本次使用的剪輯樣板：<strong>{production.skill.name}</strong></p>
         : skills.length > 0 && <SkillPicker skills={skills} skillId={skillId} templateId={templateId} disabled={busy} onChoose={(choice) => {
           setSkillId(choice.skillId); setTemplateId(choice.templateId); setVisualStyleId(choice.visualStyleId); setFontStyleId(choice.fontStyleId)
           if (choice.defaultDurationSeconds && choice.defaultDurationSeconds % 60 === 0) setTargetMinutes(String(choice.defaultDurationSeconds / 60))
         }} />}
-      <label htmlFor="production-duration">預計片長（分鐘）</label>
+      <h3 className="production-step"><span>3</span>片長與配樂</h3>
+      <label htmlFor="production-duration">片長（分鐘）</label>
       <input id="production-duration" type="number" min={0.5} max={20} step="any" inputMode="decimal"
         value={active ? Number(production?.intent.target_duration_seconds ?? 60) / 60 : targetMinutes}
         disabled={active || busy} aria-describedby="production-duration-hint" aria-invalid={!active && !durationValid}
         onChange={(event) => setTargetMinutes(event.target.value)} />
-      <p id="production-duration-hint">可自訂 0.5–20 分鐘，支援小數。{durationValid ? `目標 ${clock(targetDuration)}，以秒為單位安排。` : ''}</p>
-      {!active && !durationValid && <p className="inline-message error" role="alert">請輸入 0.5–20 分鐘。</p>}
-      <p className="inline-message">畫面上的標題、地點與資訊元件，AI 會依這部片自己設計。想要什麼感覺（例如日系雜誌、手寫筆記、霓虹街頭），直接寫在上面的需求裡。</p>
+      <p id="production-duration-hint" className={!active && !durationValid ? 'production-hint is-error' : 'production-hint'} role={!active && !durationValid ? 'alert' : undefined}>
+        {!active && !durationValid ? '請輸入 0.5–20 分鐘。' : '0.5–20 分鐘，可以有小數，例如 1.5。'}</p>
       <ProductionMusicPicker projectId={projectId} csrf={csrf} value={musicId} onChange={setMusicId} disabled={active || busy} />
-      <label htmlFor="production-intent">這次想做什麼影片？</label>
-      <textarea id="production-intent" value={active ? production?.intent.brief ?? intent : intent} maxLength={8000} rows={4} disabled={Boolean(active) || busy} onChange={(event) => setIntent(event.target.value)} />
-      <PromptHistory projectId={projectId} csrf={csrf} kind="production" text={intent} onUse={setIntent} disabled={active || busy} />
-      {!sourceReady && <p className="inline-message" role="status">目前無法使用來源素材。請回到「素材」頁確認磁碟位置與檢查結果，再開始製作。</p>}
-      {!active && <>
-        {production && <p>這會依下方設定製作一支新影片，目前版本會保留。</p>}
-        <p>{durationValid ? `製作約 ${clock(targetDuration)} 的影片；片長越長，分析、字幕與輸出需要的時間和 AI 額度越多。` : '設定片長後即可開始製作。'}</p>
+      {!sourceReady && <p className="inline-message" role="status">讀不到毛片資料夾。回到「素材」確認磁碟有接上，再開始製作。</p>}
+      {!active && <div className="production-start">
+        <h3 className="production-step"><span>4</span>開始製作</h3>
+        <p>{production ? '會另外做一支新影片，目前這支會保留。' : ''}{durationValid ? `片長約 ${clock(targetDuration)}；越長，需要的時間和 AI 額度越多。` : ''}</p>
         <PowerNotice />
         <label className="consent-check"><input type="checkbox" checked={consent} onChange={(event) => setConsent(event.target.checked)} />
-          <span>同意使用 {provider.name} 額度分析縮圖與口語、依需要下載本機語音功能，並搜尋及下載有來源與授權資料的配樂。原片與音訊留在本機。</span></label>
+          <span>同意使用 {provider.name} 的額度製作，需要時會下載語音模型和有授權的配樂。影片和聲音都留在你的電腦上。</span></label>
         <button className="button primary" disabled={busy || loading || connectionError || !sourceReady || !consent || !intent.trim() || !durationValid || skills.length === 0} onClick={() => void start()}>{busy ? '正在啟動…' : '開始製作'}</button>
-      </>}
+      </div>}
     </div></details>}
     {status?.result && status.result.run_id !== status.latest_run?.run_id && <details className="production-output">
       <summary>上一次完成的版本</summary>
