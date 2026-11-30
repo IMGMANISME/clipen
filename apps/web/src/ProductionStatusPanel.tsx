@@ -144,7 +144,7 @@ export function ProductionStatusPanel({ status, busy, onResume, onCancel, onRefr
     {(active || failed) && !mismatch && progress?.stages && <StageBar stages={progress.stages} reached={progress.reached ?? -1} active={active} />}
     <p className="production-now">{failed ? problem.next : active ? <>{run.state === 'queued' ? t('排隊中，馬上開始。', 'Queued; starting shortly.') : current}{steps > 1 && !job && !previewRunning ? <small>{t(`這一步做了 ${steps} 次操作`, `${steps} actions in this step`)}</small> : null}</>
       : run.state === 'cancelled' ? t('草稿已保留。可以先看影片，或到「審片修改」交給 AI 接著改。', 'The draft is kept. Watch it, or hand it back to the AI from “Review”.')
-        : t('下一步：播放影片，看到要改的地方就到「審片修改」記下來。', 'Next: play the film, and note anything to change in “Review”.')}</p>
+        : t('滿意就按「下載影片」存到電腦；想改的話按「審片並交給 AI 修改」。', 'Happy with it? Press “Download the film”. To change it, press “Review and have the AI change it”.')}</p>
     {beat && <p className={`production-pulse is-${beat.tone}`}>{beat.text}{beat.hint && <small>{beat.hint}</small>}</p>}
     {active && previewRunning && <div className="production-job"><progress aria-label={t('輸出影片進度', 'Render progress')} value={production.preview?.progress ?? 0} max={1} /><span>{t('輸出影片', 'Rendering')} {Math.round((production.preview?.progress ?? 0) * 100)}%{production.preview?.stage ? ` · ${production.preview.stage}` : ''}</span></div>}
     {slept >= 60 && <p className="production-slept" role="note">{t(`這次製作期間 Mac 睡眠了約 ${sleptLabel}，製作在這段時間暫停${failed ? '，這可能是沒有完成的原因' : ''}。製作時請接上電源，或不要闔上螢幕。`,

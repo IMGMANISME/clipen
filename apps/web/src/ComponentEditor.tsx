@@ -1,7 +1,7 @@
 import { t } from './i18n'
 import { useEffect, useRef, useState } from 'react'
 import type { KeyboardEvent, PointerEvent } from 'react'
-import { getEditingFrame } from './api'
+import { ApiError, getEditingClip, getEditingFrame } from './api'
 import type { ComponentDraft, ComponentEditing, ComponentSettings, EditAgentTimeline } from './api'
 import { X, Y, clamp, componentChanged, retime, shotAt } from './componentEdit'
 import type { ComponentEdit, Values } from './componentEdit'
@@ -109,6 +109,32 @@ export function StillFrame({ projectId, csrf, runId, revisionId, timeline, frame
   const [shown, setShown] = useState<{ key: string; image: string; error: string; box: { x: number; y: number; width: number; height: number } | null; at: { x: number; y: number } | null }>({ key: '', image: '', error: '', box: null, at: null })
   const surface = useRef<HTMLDivElement>(null)
   const drag = useRef<{ x: number; y: number; clientX: number; clientY: number } | null>(null)
+  // The graphic moving as it will in the film: a short clip made once the person stops changing it.
+  const motionKey = draftKey ? `${revisionId}:${draftKey}` : ''
+  const [motion, setMotion] = useState<{ key: string; url: string; note: string }>({ key: '', url: '', note: '' })
+  const [dragging, setDragging] = useState(false)
+  const [still, setStill] = useState(false)
+  useEffect(() => {
+    if (!motionKey || dragging) return
+    const abort = new AbortController()
+    const timer = window.setTimeout(() => {
+      setMotion((last) => ({ ...last, note: '' }))
+      void getEditingClip(csrf, projectId, runId, revisionId, JSON.parse(draftKey) as ComponentDraft, abort.signal)
+        .then((value) => {
+          if (abort.signal.aborted) return
+          // The page plays only blob: media, so the clip's bytes become one.
+          const bytes = Uint8Array.from(atob(value.video_data_url.split(',', 2)[1]), (c) => c.charCodeAt(0))
+          setMotion({ key: motionKey, url: URL.createObjectURL(new Blob([bytes], { type: 'video/mp4' })), note: '' })
+        })
+        .catch((e) => {
+          if (abort.signal.aborted || (e instanceof ApiError && e.code === 'clip_superseded')) return
+          setMotion((last) => ({ ...last, note: e instanceof Error ? e.message : t('暫時無法產生動態預覽。', 'The moving preview cannot be made right now.') }))
+        })
+    }, 500)
+    return () => { window.clearTimeout(timer); abort.abort() }
+  }, [csrf, projectId, runId, revisionId, draftKey, motionKey, dragging])
+  useEffect(() => () => { if (motion.url) URL.revokeObjectURL(motion.url) }, [motion.url])
+  const moving = Boolean(motionKey) && motion.key === motionKey && !dragging && !still
   useEffect(() => {
     const abort = new AbortController()
     const timer = window.setTimeout(() => {
@@ -116,9 +142,10 @@ export function StillFrame({ projectId, csrf, runId, revisionId, timeline, frame
       void getEditingFrame(csrf, projectId, runId, revisionId, frame, abort.signal, draft)
         .then((value) => { if (!abort.signal.aborted) setShown({ key, image: value.image_data_url, error: '', box: value.component_box ?? null, at: draft ? { x: draft.x ?? 0, y: draft.y ?? 0 } : null }) })
         .catch((e) => { if (!abort.signal.aborted) setShown((last) => ({ ...last, key, error: e instanceof Error ? e.message : t('暫時無法讀取畫面。', 'The picture cannot be read right now.') })) })
-    }, 300)
+    // Away from a drag the moving preview asks first, so a free design starts Chrome once for both.
+    }, draftKey && !dragging ? 700 : 300)
     return () => { window.clearTimeout(timer); abort.abort() }
-  }, [csrf, projectId, runId, revisionId, frame, draftKey, key])
+  }, [csrf, projectId, runId, revisionId, frame, draftKey, key, dragging])
   const { image, error, box, at } = shown
   // The box follows the pointer at once; the picture catches up when the new still arrives.
   const place = box && at && component && onMove ? { left: box.x + (component.x ?? at.x) - at.x, top: box.y + (component.y ?? at.y) - at.y } : null
@@ -126,6 +153,7 @@ export function StillFrame({ projectId, csrf, runId, revisionId, timeline, frame
     if (!component || !onMove) return
     event.currentTarget.setPointerCapture(event.pointerId)
     drag.current = { x: component.x ?? 0, y: component.y ?? 0, clientX: event.clientX, clientY: event.clientY }
+    setDragging(true)
   }
   function move(event: PointerEvent<HTMLDivElement>) {
     const start = drag.current, rect = surface.current?.getBoundingClientRect()
@@ -141,12 +169,20 @@ export function StillFrame({ projectId, csrf, runId, revisionId, timeline, frame
     onMove(clamp((component.x ?? 0) + delta[0], limits.x), clamp((component.y ?? 0) + delta[1], limits.y))
   }
   const ratio = timeline.canvas.width / timeline.canvas.height
-  return <div className={`rv-still${shown.key !== key && image ? ' is-loading' : ''}`} ref={surface}
-    style={{ aspectRatio: `${timeline.canvas.width}/${timeline.canvas.height}`, width: `min(100%, calc(max(220px, 100vh - 480px) * ${ratio}))` }}>
+  const release = () => { drag.current = null; setDragging(false) }
+  return <div className={`rv-still${shown.key !== key && image ? ' is-loading' : ''}${moving ? ' is-moving' : ''}`} ref={surface}
+    style={{ aspectRatio: `${timeline.canvas.width}/${timeline.canvas.height}`, width: `min(100%, calc(max(300px, 100vh - 350px) * ${ratio}))` }}>
     {image ? <img src={image} alt={t(`${clock(frame / fps)} 的畫面`, `The picture at ${clock(frame / fps)}`)} draggable={false} /> : <span className="rv-still-wait">{t('正在取得畫面…', 'Getting the picture…')}</span>}
     {place && box && <div className="rv-grab" role="slider" tabIndex={0} aria-label={t('元件位置，拖曳或用方向鍵移動', 'Graphic position; drag or use the arrow keys')} aria-valuetext={t(`水平 ${Math.round((component?.x ?? 0) * 100)}%，垂直 ${Math.round((component?.y ?? 0) * 100)}%`, `${Math.round((component?.x ?? 0) * 100)}% across, ${Math.round((component?.y ?? 0) * 100)}% down`)}
       style={{ left: `${place.left * 100}%`, top: `${place.top * 100}%`, width: `${box.width * 100}%`, height: `${box.height * 100}%` }}
-      onPointerDown={down} onPointerMove={move} onPointerUp={() => { drag.current = null }} onPointerCancel={() => { drag.current = null }} onKeyDown={nudge} />}
+      onPointerDown={down} onPointerMove={move} onPointerUp={release} onPointerCancel={release} onKeyDown={nudge} />}
+    {moving && <video className="rv-still-motion" src={motion.url} autoPlay muted loop playsInline aria-label={t('元件動態預覽', 'The graphic, moving')} />}
+    {motionKey && <div className="rv-motion-badge" role="status">
+      {motion.note ? <span>{motion.note}</span>
+        : motion.key !== motionKey || dragging ? <span><i className="rv-spinner" aria-hidden="true" />{t('正在產生動態預覽…', 'Making the moving preview…')}</span>
+          : <><span>{still ? t('靜態畫面', 'Still') : t('動態預覽，和成片一樣', 'Moving, as in the film')}</span>
+            <button type="button" onClick={() => setStill(!still)}>{still ? t('看動態', 'Show it moving') : t('看靜態並拖曳位置', 'Show the still to drag it')}</button></>}
+    </div>}
     {error && <p className="rv-still-error" role="alert">{error}</p>}
   </div>
 }

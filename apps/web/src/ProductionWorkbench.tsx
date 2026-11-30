@@ -9,6 +9,8 @@ import { usePromptDraft } from './usePromptDraft'
 import { ReviewNotes } from './ReviewNotes'
 import { ComponentLooks } from './ComponentLooks'
 import { ChangeReportView } from './ChangeReportView'
+import { StudioIcon } from './StudioIcon'
+import type { StudioIconName } from './StudioIcon'
 import { clock, composePrompt, usageText, versionTitle, when } from './reviewModel'
 import { providerName, useProvider } from './providerContext'
 
@@ -37,6 +39,9 @@ export function ProductionWorkbench({ visible, projectId, csrf, runId, revisionI
   const [compare, setCompare] = useState<FilmVersion | null>(null)
   const [returning, setReturning] = useState<FilmVersion | null>(null)
   const [reading, setReading] = useState<FilmVersion | null>(null)
+  // The side panel with the AI's report and the notes folds away so the film can take the width.
+  const [side, setSide] = useState(() => { try { return localStorage.getItem('clipen:review-side') !== 'closed' } catch { return true } })
+  function showSide(open: boolean) { setSide(open); try { localStorage.setItem('clipen:review-side', open ? 'open' : 'closed') } catch { /* Opens again next time. */ } }
   // The AI's report on its latest change shows until it has been read, once per version.
   const readKey = `clipen:report-read:${projectId}:${runId}`
   const [read, setRead] = useState<string | null>(() => { try { return localStorage.getItem(readKey) } catch { return null } })
@@ -52,8 +57,8 @@ export function ProductionWorkbench({ visible, projectId, csrf, runId, revisionI
   const video = previews.find((preview) => preview?.state === 'succeeded' && preview.revision_id === revision) ?? null
   const job = previews.find((preview) => preview && preview.revision_id === revision && ['queued', 'running'].includes(preview.state)) ?? null
   const rendering = Boolean(job)
-  // Changing the film while its new version renders would make that render stale at once, so wait.
-  const locked = busy || active || rendering
+  // A change while a render runs simply replaces that render with one of the newer version.
+  const locked = busy || active
   const notes = data?.references?.items ?? []
   const prompt = data ? composePrompt(instruction, notes, data.revision.timeline) : ''
   const current = data?.history.find((version) => version.revision_id === revision)
@@ -133,6 +138,7 @@ export function ProductionWorkbench({ visible, projectId, csrf, runId, revisionI
     <header className="rv-bar">
       <div className="rv-title"><h3>{t('審片', 'Review')}</h3>{data && <span>{current ? t(`已儲存 · ${when(current.created_at)}`, `Saved · ${when(current.created_at)}`) : t('目前的影片', 'Current film')} · {clock(seconds)}</span>}</div>
       <div className="rv-tools">
+        <button type="button" className="button secondary rv-side-toggle" aria-pressed={side} onClick={() => showSide(!side)}><StudioIcon name="sidebar" size={16} />{side ? t('收起側欄', 'Hide panel') : t(`顯示側欄${notes.length ? `（${notes.length}）` : ''}`, `Show panel${notes.length ? ` (${notes.length})` : ''}`)}</button>
         {data && !video && !rendering && <button type="button" className="button primary" disabled={locked} onClick={render}>{t('輸出這一版', 'Render this version')}</button>}
         <Menu label={t('元件外觀', 'Graphic looks')} disabled={!data}>{() => <ComponentLooks looks={data?.component_editing?.looks ?? []} fonts={data?.component_editing?.font_choices ?? []} disabled={locked}
           onSave={(lookId, change) => action(() => renderAfter(editComponentLook(csrf, projectId, runId, data!.revision.revision_id, { look_id: lookId, ...change })), t('外觀換好了，正在輸出新影片。', 'Look changed; rendering the new film.'))} />}</Menu>
@@ -155,31 +161,26 @@ export function ProductionWorkbench({ visible, projectId, csrf, runId, revisionI
             </div>}
           </li>
         })}</ol></>}</Menu>
-        <Menu label={exporting ? t('匯出中…', 'Exporting…') : t('匯出', 'Export')} disabled={!data || exporting}>{(close) => <div className="rv-menu-list">
+        <Menu label={exporting ? t('匯出中…', 'Exporting…') : t('下載影片', 'Download')} icon="download" primary disabled={!data || exporting}>{(close) => <div className="rv-menu-list">
           {RESOLVE_EXPORT && <button type="button" disabled={busy || active} onClick={() => { close(); exportResolve() }}><strong>DaVinci Resolve</strong><span>{t('自己動手細剪，素材、元件和配樂一起帶過去', 'Fine-cut it yourself; footage, graphics and music come along')}</span></button>}
           {video && <a href={video.media_url} download onClick={close}><strong>{t('下載這一版影片', 'Download this film')}</strong><span>MP4</span></a>}
           <button type="button" disabled={busy || active} onClick={() => { close(); downloadData() }}><strong>{t('剪輯資料', 'Edit data')}</strong><span>{t('JSON，給開發或備份用', 'JSON, for developers or backup')}</span></button>
         </div>}</Menu>
       </div>
     </header>
-    {fresh?.report && <section className="rv-report" aria-label={t('AI 這次的修改說明', "The AI's report on this change")}>
-      <div className="rv-report-head"><strong>{t('AI 這次的修改說明', "The AI's report on this change")}</strong><span>{when(fresh.created_at)}</span>
-        <button type="button" className="rv-icon" aria-label={t('知道了', 'Got it')} onClick={() => markRead(fresh.revision_id)}>×</button></div>
-      <ChangeReportView report={fresh.report} />
-      <div className="rv-row"><button type="button" className="button ghost" onClick={() => markRead(fresh.revision_id)}>{t('知道了', 'Got it')}</button></div>
-    </section>}
     {job && <RenderStatus job={job} playing={playable ? (earlierVersion ? t(`${when(earlierVersion.created_at)} `, when(earlierVersion.created_at)) : t('上一版', 'the previous version')) : null} />}
     {data && !video && !rendering && playable && <p className="rv-stale">{t(`現在播的是${earlierVersion ? `${when(earlierVersion.created_at)} ` : '上一版'}的影片，還看不到剛改的地方。按「輸出這一版」更新。`,
       `This plays the film from ${earlierVersion ? when(earlierVersion.created_at) : 'the previous version'}, without your latest change. Press “Render this version” to update it.`)}</p>}
     {error && <p className="rv-alert" role="alert">{error}<button type="button" className="rv-icon" aria-label={t('關閉', 'Close')} onClick={() => setError('')}>×</button></p>}
     {message && <p className="rv-toast" role="status">{message}</p>}
-    {data && <ReviewNotes unreviewed={aiReview && aiReview.revision_id === revision ? aiReview.unreviewed_item_ids : []} visible={visible} projectId={projectId} csrf={csrf} runId={runId} data={data} video={playable} disabled={busy || active} locked={rendering ? t('新影片輸出中，完成後才能再修改元件。', 'A new film is rendering; graphics can be edited again once it is done.') : undefined} stage={comparing}
-      onChanged={(references) => setData((value) => value ? { ...value, references } : value)} onDirty={setNoteOpen}
-      onSaveComponent={(draft) => action(() => renderAfter(editComponent(csrf, projectId, runId, data.revision.revision_id, draft)), t('存好了，正在輸出新影片。', 'Saved; rendering the new film.'))}
-      onRemoveComponent={(elementId) => action(() => renderAfter(removeComponent(csrf, projectId, runId, data.revision.revision_id, elementId)), t('元件刪掉了，正在輸出新影片。可以從「版本」還原。', 'Graphic removed; rendering the new film. You can bring it back from History.'))} />}
-    {data && <footer className="rv-composer">
+    {data && <ReviewNotes side={side} report={fresh?.report && <section className="rv-report" aria-label={t('AI 這次的修改說明', "The AI's report on this change")}>
+      <div className="rv-report-head"><strong>{t('AI 這次的修改說明', "The AI's report on this change")}</strong><span>{when(fresh.created_at)}</span>
+        <button type="button" className="rv-icon" aria-label={t('知道了', 'Got it')} onClick={() => markRead(fresh.revision_id)}>×</button></div>
+      <ChangeReportView report={fresh.report} />
+      <div className="rv-row"><button type="button" className="button ghost" onClick={() => markRead(fresh.revision_id)}>{t('知道了', 'Got it')}</button></div>
+    </section>} composer={<footer className="rv-composer">
       {active ? <p className="rv-working"><span className="rv-pulse" />{t('AI 正在修改這支片，好了會自動更新。', 'The AI is changing this film; it updates here when done.')}</p>
-        : rendering ? <p className="rv-working"><span className="rv-spinner" aria-hidden="true" />{t('新影片輸出中。完成後就能繼續修改或交給 AI；這段時間可以看片、記注記。', 'A new film is rendering. Once it is done you can edit or hand it to the AI; meanwhile, watch and take notes.')}</p> : <>
+        : rendering ? <p className="rv-working"><span className="rv-spinner" aria-hidden="true" />{t('新影片輸出中，好了就能交給 AI；元件和注記可以繼續改。', 'A new film is rendering; hand it to the AI once it is done. Graphics and notes can still be changed.')}</p> : <>
         <textarea aria-label={t('這一版還要怎麼改？', 'What else should change?')} rows={1} value={instruction} maxLength={MAX_INSTRUCTION} onChange={(e) => setInstruction(e.target.value)}
           placeholder={notes.length ? t(`還有其他想法嗎？（可不填，${notes.length} 筆注記會一起交給 AI）`, `Anything else? (Optional; your ${notes.length} ${plural(notes.length, 'note goes', 'notes go')} to the AI too)`)
             : t('這一版還要怎麼改？例如：節奏再快一點，早餐段落縮短', 'What else should change? For example: faster pace, shorter breakfast part')} />
@@ -187,7 +188,10 @@ export function ProductionWorkbench({ visible, projectId, csrf, runId, revisionI
           <ProductionMusicPicker projectId={projectId} csrf={csrf} value={musicId} onChange={onMusicChange} disabled={busy} defaultLabel={t('沿用目前配樂', 'Keep the current music')} /></div>}</Menu>
         <button type="button" className="button primary" disabled={busy || noteOpen || !prompt} title={noteOpen ? t('先記下或取消正在寫的注記', 'Save or cancel the note you are writing first') : undefined} onClick={() => setConfirming(true)}>{t('交給 AI 修改', 'Hand to the AI')}</button>
       </>}
-    </footer>}
+    </footer>} unreviewed={aiReview && aiReview.revision_id === revision ? aiReview.unreviewed_item_ids : []} visible={visible} projectId={projectId} csrf={csrf} runId={runId} data={data} video={playable} disabled={busy || active} stage={comparing}
+      onChanged={(references) => setData((value) => value ? { ...value, references } : value)} onDirty={setNoteOpen}
+      onSaveComponent={(draft) => action(() => renderAfter(editComponent(csrf, projectId, runId, data.revision.revision_id, draft)), t('存好了，正在輸出新影片。', 'Saved; rendering the new film.'))}
+      onRemoveComponent={(elementId) => action(() => renderAfter(removeComponent(csrf, projectId, runId, data.revision.revision_id, elementId)), t('元件刪掉了，正在輸出新影片。可以從「版本」還原。', 'Graphic removed; rendering the new film. You can bring it back from History.'))} />}
     <Dialog open={confirming} label={t('交給 AI 修改', 'Hand to the AI')} onClose={() => setConfirming(false)}>
       <h3>{t(`交給 ${provider.name} 修改`, `Hand to ${provider.name}`)}</h3>
       <p>{t(`${notes.length ? `${notes.length} 筆注記${instruction.trim() ? '和你的說明' : ''}` : '你的說明'}會交給 ${provider.name}，從現在的影片繼續改。現在這版會留在修改紀錄裡，隨時可以回來。`,
@@ -245,18 +249,19 @@ function RenderStatus({ job, playing }: { job: FilmPreview; playing: string | nu
   // Only guess once there is enough progress to guess from.
   const left = progress > .08 && elapsed > 3 ? Math.max(1, Math.round(elapsed * (1 - progress) / progress)) : null
   const remaining = left === null ? t('正在估算時間', 'Estimating time') : left < 60 ? t(`約剩 ${left} 秒`, `about ${left}s left`) : t(`約剩 ${Math.ceil(left / 60)} 分鐘`, `about ${Math.ceil(left / 60)} min left`)
-  return <div className="rv-render" role="status" aria-live="polite">
-    <div className="rv-render-head"><span className="rv-spinner" aria-hidden="true" />
-      <strong>{job.state === 'queued' ? t('準備輸出新影片…', 'Getting ready to render…') : t('正在輸出新影片', 'Rendering the new film')}</strong>
-      {job.state === 'running' && <span>{job.stage ? `${job.stage} · ` : ''}{Math.round(progress * 100)}% · {remaining}</span>}</div>
+  // One slim line: editing carries on while the film renders, and a newer save simply starts it again.
+  return <div className="rv-render" role="status" aria-live="polite"
+    title={t(`${playing ? `先播${playing}的影片，` : ''}完成後會自動換成新影片。`, `${playing ? `Playing the film from ${playing} for now; ` : ''}the new film replaces it when done.`)}>
+    <span className="rv-spinner" aria-hidden="true" />
+    <strong>{job.state === 'queued' ? t('準備輸出新影片…', 'Getting ready to render…') : t('輸出新影片', 'Rendering')}</strong>
     <div className="rv-render-bar" aria-hidden="true"><i style={{ width: `${Math.max(3, progress * 100)}%` }} /></div>
-    <p>{t(`${playing ? `先播${playing}的影片，` : ''}完成後會自動換成新影片。輸出期間先不能修改影片，可以繼續看片、記注記。`,
-      `${playing ? `Playing the film from ${playing} for now; ` : ''}the new film replaces it when done. You cannot change the film while it renders, but you can watch and take notes.`)}</p>
+    {job.state === 'running' && <span>{Math.round(progress * 100)}% · {remaining}</span>}
+    <span className="rv-render-note">{t('可以繼續調整', 'You can keep editing')}</span>
   </div>
 }
 
 /** A button that opens a small panel, closed by clicking outside or pressing Escape. */
-function Menu({ label, disabled, up, children }: { label: string; disabled?: boolean; up?: boolean; children: (close: () => void) => ReactNode }) {
+function Menu({ label, icon, primary, disabled, up, children }: { label: string; icon?: StudioIconName; primary?: boolean; disabled?: boolean; up?: boolean; children: (close: () => void) => ReactNode }) {
   const [open, setOpen] = useState(false)
   const root = useRef<HTMLDivElement>(null)
   useEffect(() => {
@@ -267,7 +272,7 @@ function Menu({ label, disabled, up, children }: { label: string; disabled?: boo
     return () => { document.removeEventListener('mousedown', away); document.removeEventListener('keydown', escape) }
   }, [open])
   return <div className="rv-menu" ref={root}>
-    <button type="button" className="button secondary" aria-expanded={open} disabled={disabled} onClick={() => setOpen(!open)}>{label}<span className="rv-caret" aria-hidden="true" /></button>
+    <button type="button" className={`button ${primary ? 'primary' : 'secondary'}`} aria-expanded={open} disabled={disabled} onClick={() => setOpen(!open)}>{icon && <StudioIcon name={icon} size={16} />}{label}<span className="rv-caret" aria-hidden="true" /></button>
     {open && <div className={`rv-menu-panel${up ? ' is-up' : ''}`}>{children(() => setOpen(false))}</div>}
   </div>
 }

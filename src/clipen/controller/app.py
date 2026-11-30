@@ -3,8 +3,10 @@
 from __future__ import annotations
 
 import asyncio
+import base64
 import hashlib
 import json
+import re
 import secrets
 import threading
 from dataclasses import dataclass
@@ -42,6 +44,7 @@ from clipen.projects.models import validate_request_id
 
 _SESSION_COOKIE = "clipen_session"
 _CSRF_HEADER = "x-clipen-csrf"
+_LIVE_PAGE = re.compile(r"/api/projects/[^/]+/production/[^/]+/live/page")
 _INSTANCE_HEADER = "x-clipen-instance"
 _SESSION_LIFETIME_SECONDS = 12 * 60 * 60
 _MUTATING_METHODS = frozenset({"POST", "PUT", "PATCH", "DELETE"})
@@ -198,12 +201,16 @@ class LocalRequestGuard:
             return
 
         supplied_origin = headers.get("origin")
+        method = str(scope.get("method", "GET")).upper()
+        path = str(scope.get("path", ""))
+        # A live design runs in a sealed frame with no origin; it may only fetch the fonts Clipen carries.
+        if path.startswith("/component-fonts/") and method == "GET" and supplied_origin == "null":
+            await self.app(scope, receive, self._secure_send(scope, send))
+            return
         if supplied_origin is not None and supplied_origin != self.origin:
             await self._reject(scope, receive, send, 403, "invalid_origin")
             return
 
-        method = str(scope.get("method", "GET")).upper()
-        path = str(scope.get("path", ""))
         credentials = None
         if path.startswith("/api/") and path not in {
             "/api/health",
@@ -243,6 +250,17 @@ class LocalRequestGuard:
                 headers["cross-origin-resource-policy"] = "same-origin"
                 headers["permissions-policy"] = "camera=(), microphone=(), geolocation=(), payment=(), usb=()"
                 path = str(scope.get("path", ""))
+                if _LIVE_PAGE.fullmatch(path.split("?", 1)[0]):
+                    # The design an AI wrote runs sealed: no origin, no network, nothing but Clipen's fonts,
+                    # inside Clipen's own page only.
+                    headers["content-security-policy"] = (
+                        "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; "
+                        f"font-src {self.origin}; img-src data: blob:; base-uri 'none'; form-action 'none'; "
+                        "frame-ancestors 'self'; sandbox allow-scripts"
+                    )
+                    headers["x-frame-options"] = "SAMEORIGIN"
+                elif path.startswith("/component-fonts/"):
+                    headers["cross-origin-resource-policy"] = "cross-origin"
                 if path.startswith("/api/") or path in {"", "/", "/index.html"}:
                     headers["cache-control"] = "no-store"
                 elif path.startswith("/assets/"):
@@ -717,6 +735,43 @@ def create_app(
         except ProjectError as error:
             return await project_error_response(error)
 
+    async def workbench_live(request: Request) -> Response:
+        # A free design playing in the person's browser, and the cut it plays over.
+        try:
+            from clipen.editing.visual_preview import kept_cut, live_page
+
+            coordinator = require_edit_agents()
+            project, run = request.path_params["project_id"], request.path_params["run_id"]
+            revision = request.query_params.get("revision", "")
+            if request.path_params["part"] == "cut":
+                path = await run_in_threadpool(kept_cut, coordinator.repository, project, run, revision)
+                return FileResponse(path, media_type="video/mp4", headers={"Cache-Control": "private, no-store"})
+            if request.path_params["part"] != "page":
+                raise ProjectError("not_found", "找不到這個項目。", status_code=404)
+            try:
+                padded = request.query_params.get("draft", "")
+                draft = json.loads(base64.urlsafe_b64decode(padded + "=" * (-len(padded) % 4)))
+            except (ValueError, UnicodeDecodeError) as error:
+                raise ProjectError("component_invalid", "元件設定格式不正確。", status_code=422) from error
+            page = await run_in_threadpool(live_page, coordinator.repository, project, run, revision, draft)
+            return Response(page, media_type="text/html; charset=utf-8", headers={"Cache-Control": "no-store"})
+        except ProjectError as error:
+            return await project_error_response(error)
+
+    async def component_font(request: Request) -> Response:
+        # The fonts Clipen carries, for a live design in its sealed frame (which has no origin of its own).
+        from importlib.resources import files
+
+        from clipen.rendering.custom_render import FONTS
+
+        name = request.path_params["name"]
+        if name not in FONTS:
+            return Response(status_code=404)
+        path = Path(str(files("clipen.rendering").joinpath("fonts", name)))
+        return FileResponse(
+            path, media_type="font/ttf", headers={"Access-Control-Allow-Origin": "*", "Cache-Control": "max-age=86400"}
+        )
+
     async def project_cover(request: Request) -> Response:
         # A still cut from the project's own footage for its card on the home page.
         try:
@@ -1013,6 +1068,18 @@ def create_app(
                     payload["expected_revision_id"],
                     payload["frame"],
                     payload.get("component"),
+                )
+            elif operation == "clip":
+                require_fields(payload, {"expected_revision_id", "component"})
+                from clipen.editing.visual_preview import clip
+
+                result = await run_in_threadpool(
+                    clip,
+                    coordinator.repository,
+                    project,
+                    run,
+                    payload["expected_revision_id"],
+                    payload["component"],
                 )
             elif operation == "render":
                 require_fields(payload, {"expected_revision_id"})
@@ -1481,6 +1548,8 @@ def create_app(
             ),
             Route("/api/projects/{project_id}/production/music", production_music, methods=["GET", "POST"]),
             Route("/api/projects/{project_id}/production/{run_id}/workbench", production_workbench, methods=["GET"]),
+            Route("/api/projects/{project_id}/production/{run_id}/live/{part}", workbench_live, methods=["GET"]),
+            Route("/component-fonts/{name}", component_font, methods=["GET"]),
             Route(
                 "/api/projects/{project_id}/production/{run_id}/workbench/{operation}",
                 production_workbench,

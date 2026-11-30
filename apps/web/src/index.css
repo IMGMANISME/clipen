@@ -1256,12 +1256,6 @@ legend { color: var(--text-2); font-size: 12px; font-weight: 600; padding-inline
 .template-dialog-copy > .button { flex-shrink: 0; }
 .template-sample-chapters { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; margin-top: 12px; }
 .template-sample-chapters span { padding-top: 8px; border-top: 2px solid var(--line); color: var(--text-2); font-size: 11px; }
-.template-references { margin-top: 20px; padding-top: 16px; border-top: 1px solid var(--line); font-size: 12px; }
-.template-references summary { cursor: pointer; color: var(--text-2); font-weight: 650; }
-.template-references p { color: var(--text-2); line-height: 1.7; }
-.template-references ul { padding-left: 18px; }
-.template-references li { margin-top: 14px; }
-.template-references a { color: var(--info); text-underline-offset: 3px; }
 @media (max-width: 1180px) { .template-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 @media (max-width: 600px) {
   .template-library-heading h3 { font-size: 21px; }
@@ -1565,7 +1559,10 @@ video { background: #000; }
 .rv-hint { margin: 0; color: var(--text-3); font-size: 12px; line-height: 1.6; }
 .rv-time { color: var(--accent); font: 500 12px var(--mono); font-variant-numeric: tabular-nums; }
 .rv-stale { display: flex; align-items: center; gap: 10px; margin: 0; padding: 8px 12px; border-radius: 10px; color: var(--text-2); background: var(--warn-soft); font-size: 13px; }
-.rv-render { display: grid; gap: 8px; padding: 12px 14px; border-radius: 12px; background: var(--accent-soft); color: var(--text); }
+.rv-render { display: flex; align-items: center; gap: 10px; padding: 6px 12px; border-radius: 10px; background: var(--accent-soft); color: var(--text); font-size: 13px; }
+.rv-render > span:not(.rv-spinner) { color: var(--text-2); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.rv-render .rv-render-bar { flex: 1; min-width: 60px; }
+.rv-render-note { margin-left: 4px; }
 .rv-render-head { display: flex; align-items: center; gap: 10px; font-size: 14px; }
 .rv-render-head span:last-child { margin-left: auto; color: var(--text-2); font-variant-numeric: tabular-nums; font-size: 13px; }
 .rv-render-bar { height: 6px; border-radius: 99px; background: color-mix(in srgb, var(--accent) 18%, transparent); overflow: hidden; }
@@ -1579,15 +1576,29 @@ video { background: #000; }
 .rv-toast { position: fixed; left: 50%; bottom: 104px; z-index: 40; margin: 0; padding: 8px 16px; border: 1px solid var(--line-strong); border-radius: 999px; color: var(--text); background: var(--surface-3); box-shadow: 0 10px 30px rgba(0, 0, 0, .45); font-size: 13px; transform: translateX(-50%); animation: rv-rise .2s ease-out; }
 @keyframes rv-rise { from { opacity: 0; transform: translate(-50%, 6px); } }
 
-.rv-studio { display: grid; grid-template-columns: minmax(0, 1fr) 340px; grid-template-areas: 'stage panel' 'timeline timeline'; gap: 14px; min-width: 0; }
+.rv-studio { display: grid; grid-template-columns: minmax(0, 1fr) 340px; grid-template-rows: auto auto auto; grid-template-areas: 'stage panel' 'composer panel' 'timeline timeline'; gap: 12px 14px; min-width: 0; }
+.rv-studio.is-wide { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto auto auto; grid-template-areas: 'stage' 'composer' 'timeline'; }
 .rv-stage { grid-area: stage; display: grid; place-items: center; min-width: 0; overflow: hidden; border-radius: 12px; background: #000; }
-/* The player gives way so the film, the notes and the timeline fit one screen; 70vh - 370px is the
-   room left by the page header, the capped timeline below and the composer. */
-.rv-stage > video, .rv-compare video { display: block; width: 100%; max-height: max(240px, calc(70vh - 370px)); min-height: 220px; aspect-ratio: 16 / 9; object-fit: contain; background: #000; }
+/* The film takes the screen; 100vh - 300px leaves the page header, the project bar and the review's own
+   row above it, and the top of the timeline in view below. */
+.rv-stage > video, .rv-compare video { display: block; width: 100%; max-height: max(300px, calc(100vh - 350px)); min-height: 220px; aspect-ratio: 16 / 9; object-fit: contain; background: #000; }
 .rv-still { position: relative; display: grid; place-items: center; width: 100%; touch-action: none; }
 .rv-still img { width: 100%; height: 100%; object-fit: contain; display: block; transition: opacity .15s; user-select: none; }
 .rv-still.is-loading img { opacity: .55; }
 .rv-still-wait { color: var(--text-3); font-size: 13px; }
+/* A free design plays live: its own page, shrunk from film size, over the film without its text. */
+.rv-live { position: relative; overflow: hidden; background: #000; touch-action: none; }
+.rv-live > video { display: block; width: 100%; height: 100%; object-fit: contain; }
+.rv-live-page { position: absolute; left: 0; top: 0; transform-origin: 0 0; pointer-events: none; overflow: hidden; }
+.rv-live-page iframe { position: absolute; border: 0; background: transparent; color-scheme: normal; }
+.rv-live .rv-grab { z-index: 2; background: transparent; box-shadow: none; }
+/* The moving preview lies over the still; the drag box under it stays live, so a drag goes back to the still. */
+.rv-still-motion { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; pointer-events: none; background: #000; }
+.rv-still.is-moving .rv-grab { opacity: 0; z-index: 2; }
+.rv-motion-badge { position: absolute; top: 10px; right: 10px; z-index: 3; display: flex; align-items: center; gap: 10px; padding: 5px 6px 5px 12px; border-radius: 999px; color: var(--text); background: rgba(10, 10, 12, .78); font-size: 12px; backdrop-filter: blur(6px); }
+.rv-motion-badge span { display: inline-flex; align-items: center; gap: 8px; }
+.rv-motion-badge span:only-child { padding-right: 6px; }
+.rv-motion-badge button { padding: 3px 10px; border: 1px solid var(--line-strong); border-radius: 999px; color: var(--text); background: transparent; font: inherit; cursor: pointer; }
 .rv-still-error { position: absolute; left: 12px; right: 12px; bottom: 12px; margin: 0; padding: 8px 12px; border-radius: 8px; color: var(--danger); background: rgba(20, 8, 8, .85); font-size: 12px; }
 .rv-compare { display: grid; width: 100%; }
 .rv-compare-bar { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; padding: 10px 12px; background: var(--surface-2); font-size: 13px; color: var(--text-2); }
@@ -1671,7 +1682,7 @@ video { background: #000; }
 .nle-lane.is-new { outline: 1px dashed var(--line); outline-offset: -1px; border-radius: 4px; }
 .nle-lane.is-new::after { content: '放到新的一軌'; position: absolute; left: 8px; top: 7px; font-size: 11px; color: var(--text-3); pointer-events: none; }
 
-.rv-composer { position: sticky; bottom: 12px; z-index: 20; display: flex; align-items: flex-end; gap: 8px; padding: 8px; border: 1px solid var(--line-strong); border-radius: 14px; background: var(--surface-2); box-shadow: 0 12px 32px rgba(0, 0, 0, .45); }
+.rv-composer { grid-area: composer; display: flex; align-items: flex-end; gap: 8px; padding: 6px 6px 6px 8px; border: 1px solid var(--line-strong); border-radius: 12px; background: var(--surface-2); }
 .rv-composer textarea { flex: 1; min-width: 0; min-height: 34px; max-height: 140px; padding: 6px 8px; border: 0; color: var(--text); background: transparent; font: inherit; font-size: 14px; line-height: 1.55; resize: none; outline: none; field-sizing: content; }
 .rv-composer textarea::placeholder { color: var(--text-3); }
 .rv-working { display: flex; align-items: center; gap: 10px; margin: 0; padding: 6px 8px; color: var(--text-2); font-size: 13px; }
@@ -1729,7 +1740,7 @@ video { background: #000; }
 .rv-resolve-titles[open] > summary { margin-bottom: 10px; }
 
 @media (max-width: 1000px) {
-  .rv-studio { grid-template-columns: minmax(0, 1fr); grid-template-areas: 'stage' 'timeline' 'panel'; }
+  .rv-studio, .rv-studio.is-wide { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto; grid-template-areas: 'stage' 'composer' 'timeline' 'panel'; }
   .rv-panel { height: auto; min-height: 0; max-height: none; }
   .rv-stage > video, .rv-compare video { max-height: 56vh; min-height: 0; }
 }
@@ -1755,7 +1766,14 @@ video { background: #000; }
 .rv-look-font select { font-size: 15px; }
 
 /* The AI's account of a change. */
-.rv-report { margin: 0 0 14px; padding: 14px 16px; border: 1px solid var(--line); border-left: 3px solid var(--accent); border-radius: 10px; background: var(--surface-1); display: grid; gap: 10px; }
+.rv-report { flex: none; margin: 0; padding: 0; display: grid; gap: 10px; }
+/* In the panel the tab already says what this is; the heading keeps only its time and close. */
+.rv-panel .rv-report-head strong { display: none; }
+.rv-tabs { display: flex; gap: 2px; flex: none; padding: 3px; border-radius: 9px; background: var(--surface-0); }
+.rv-tabs button { flex: 1; display: inline-flex; align-items: center; justify-content: center; gap: 6px; height: 28px; border: 0; border-radius: 7px; color: var(--text-2); background: transparent; font: inherit; font-size: 13px; cursor: pointer; }
+.rv-tabs button[aria-selected='true'] { color: var(--text); background: var(--surface-3); }
+.rv-tabs button i { width: 6px; height: 6px; border-radius: 50%; background: var(--accent); }
+.rv-panel.has-tabs .rv-panel-head > h4, .rv-panel.has-tabs .rv-panel-head > .rv-count { display: none; }
 .rv-report-head { display: flex; align-items: center; gap: 10px; }
 .rv-report-head span { color: var(--text-3); font-size: 12px; }
 .rv-report-head .rv-icon { margin-left: auto; }
@@ -1849,3 +1867,32 @@ video { background: #000; }
 .language-switch button:hover { color: var(--text); }
 .language-switch button[aria-pressed='true'] { color: var(--text); background: var(--surface-3); }
 html:lang(en) .nle-lane.is-new::after { content: 'New lane'; }
+
+/* The production's views join the project steps in the bar, in place of the one step they belong to. */
+.workspace-views { display: contents; }
+.workspace-bar:has(.workspace-views .studio-view-nav) [data-stage='production'] { display: none; }
+.workspace-views .studio-view-nav { display: flex; gap: 2px; padding: 0; background: none; border: 0; margin: 0; }
+.workspace-views .studio-view-nav button { height: 28px; padding: 0 14px; font-size: 13px; color: var(--text-2); border-radius: 7px; }
+.workspace-views .studio-view-nav button[aria-pressed='true'] { color: var(--text); background: var(--surface-3); }
+.workspace-views .studio-view-nav button svg { width: 15px; height: 15px; color: inherit; }
+.rv-side-toggle { gap: 6px; }
+/* The finished film fits the screen under the project bar. */
+/* The finished film fits the screen under the project bar, the status line and the actions above it. */
+.production-output video { max-height: max(300px, calc(100vh - 340px)); object-fit: contain; background: #000; }
+.film-version-actions { display: flex; align-items: center; gap: 8px; margin-left: auto; }
+.film-version-bar .film-version-actions .button { padding: 7px 14px; font-size: 13px; }
+.rv-composer > .button, .rv-composer > .rv-menu .button { flex: none; white-space: nowrap; }
+@media (max-width: 720px) {
+  /* On a phone the project bar scrolls sideways rather than cutting off the views. */
+  .workspace-bar { gap: 6px; padding: 0 10px; overflow-x: auto; scrollbar-width: none; }
+  .workspace-name { display: none; }
+  .workspace-steps { flex: none; margin-left: 0; }
+  .workspace-steps button, .workspace-views .studio-view-nav button, .workspace-tool { padding: 0 10px; white-space: nowrap; }
+  .workspace-views .studio-view-nav button svg { display: none; }
+  .workspace-tool { flex: none; }
+  .film-version-actions { flex-basis: 100%; flex-wrap: wrap; }
+  .film-version-actions .studio-version { display: none; }
+  .film-version-actions .button { flex: 1; justify-content: center; white-space: nowrap; }
+  .rv-tools { flex-wrap: wrap; }
+  .rv-tools .button { white-space: nowrap; }
+}

@@ -1037,6 +1037,11 @@ export function saveProductionPrompt(csrf: string, projectId: string, kind: 'pro
 
 type EditingFrame = { revision_id: string; frame: number; source_item_id: string; image_data_url: string; scope: string; component_box?: { x: number; y: number; width: number; height: number } | null }
 /** One still of the current version; with a component draft it shows that graphic's unsaved settings and where it sits. */
+type EditingClip = { revision_id: string; start_frame: number; end_frame: number; video_data_url: string }
+/** A few seconds around one graphic, moving, with the unsaved changes applied. */
+export function getEditingClip(csrf: string, projectId: string, runId: string, revisionId: string, component: ComponentDraft, signal?: AbortSignal): Promise<EditingClip> {
+  return request(`/api/projects/${projectId}/production/${runId}/workbench/clip`, { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Clipen-CSRF': csrf }, body: JSON.stringify({ expected_revision_id: revisionId, component }), signal })
+}
 export function getEditingFrame(csrf: string, projectId: string, runId: string, revisionId: string, frame: number, signal?: AbortSignal, component?: ComponentDraft): Promise<EditingFrame> {
   return request(`/api/projects/${projectId}/production/${runId}/workbench/frame`, { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Clipen-CSRF': csrf }, body: JSON.stringify({ expected_revision_id: revisionId, frame, ...(component ? { component } : {}) }), signal })
 }

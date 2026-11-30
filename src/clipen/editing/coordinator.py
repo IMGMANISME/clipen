@@ -382,6 +382,10 @@ class EditAgentCoordinator:
     def workbench_render(self, project_id, run_id, expected_revision_id):
         from .workbench import idle, tools_for
 
+        # A person tuning a graphic saves again and again; the newest version replaces a render still under way.
+        earlier = self._user_previews.get((project_id, run_id))
+        if earlier is not None:
+            self._stop_user_renders(project_id, earlier)
         with self._lock:
             run = idle(self.repository, project_id, run_id)
             if run.current_revision_id != expected_revision_id:
@@ -394,6 +398,16 @@ class EditAgentCoordinator:
             if hasattr(tools, "_session_cache"):
                 del tools._session_cache
             return tools.production_call("render_preview", {}).payload
+
+    def _stop_user_renders(self, project_id, tools):
+        from clipen.rendering import PreviewRenderRepository
+
+        store = PreviewRenderRepository(self.repository.projects)
+        for render_id, (cancel, thread) in list(getattr(tools, "_preview_jobs", {}).items()):
+            if thread.is_alive():
+                store.request_cancel(project_id, render_id)
+                cancel.set()
+                thread.join(timeout=30)
 
     def resume(self, project_id: str, run_id: str, consent: object) -> AgentRun:
         if consent is not True:
