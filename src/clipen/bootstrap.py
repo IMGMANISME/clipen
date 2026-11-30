@@ -29,6 +29,7 @@ from clipen.asr_release import (
     quick_release_is_ready,
     release_root,
 )
+from clipen.i18n import current, normalize, save_language, saved_language, speaking, system_language, tr
 from clipen.own_python import sealed_environment
 from clipen.terminal import FRAME_OPEN, Terminal
 
@@ -77,7 +78,12 @@ class BootstrapError(RuntimeError):
 
 def _require_posix_file_locking() -> ModuleType:
     if _fcntl is None:
-        raise BootstrapError("這個開發版本尚不支援 Windows；第一次設定需要 POSIX 檔案鎖")
+        raise BootstrapError(
+            tr(
+                "這個開發版本尚不支援 Windows；第一次設定需要 POSIX 檔案鎖",
+                "This version does not support Windows yet; first-time setup needs POSIX file locks",
+            )
+        )
     return _fcntl
 
 
@@ -153,7 +159,9 @@ def _runtime_fingerprint(repo_root: Path, *, project_version: bytes | None) -> s
     ):
         path = repo_root / relative
         if not path.is_file() or path.is_symlink():
-            raise BootstrapError(f"缺少必要的 runtime 定義：{relative}")
+            raise BootstrapError(
+                tr(f"缺少必要的 runtime 定義：{relative}", f"A required runtime definition is missing: {relative}")
+            )
         digest.update(relative.encode())
         contents = path.read_bytes()
         if relative == "pyproject.toml" and project_version is not None:
@@ -235,19 +243,41 @@ def _confirm_setup(
     download = (_RUNTIME_DOWNLOAD_BYTES if include_runtime else 0) + (DOWNLOAD_BYTES if asr_root is not None else 0)
     if not _chrome_ready(Path.home()):
         download += _CHROMIUM_DOWNLOAD_BYTES
-    lines = [f"需要下載約 {terminal.bold(_size(download))}"]
+    lines = [tr(f"需要下載約 {terminal.bold(_size(download))}", f"Downloads about {terminal.bold(_size(download))}")]
     if asr_root is not None:
-        lines[0] += "（大部分是語音辨識模型）"
-        lines.append("依網路速度大約 5–15 分鐘")
+        lines[0] += tr("（大部分是語音辨識模型）", " (mostly the speech recognition model)")
+        lines.append(tr("依網路速度大約 5–15 分鐘", "About 5–15 minutes, depending on your connection"))
     if command_path is not None and profile_path is not None:
-        lines.append(f"會新增 {terminal.bold('clipen')} 指令，之後直接輸入 clipen codex 就能開始")
-    fine_print = ["不會動到你原本的 Python，也不需要 sudo"]
+        lines.append(
+            tr(
+                f"會新增 {terminal.bold('clipen')} 指令，之後直接輸入 clipen codex 就能開始",
+                f"Adds the {terminal.bold('clipen')} command; afterwards just type clipen codex to start",
+            )
+        )
+    fine_print = [tr("不會動到你原本的 Python，也不需要 sudo", "Leaves your own Python alone and needs no sudo")]
     if asr_root is not None:
-        fine_print.insert(0, f"語音辨識模型 {MODEL_NAME} 採 Apache-2.0，執行程式 MLX Speech 採 {ASR_SOFTWARE_LICENSE}")
-    terminal.note("安裝 Clipen" if include_runtime else "Clipen 需要完成設定", lines, fine_print)
+        fine_print.insert(
+            0,
+            tr(
+                f"語音辨識模型 {MODEL_NAME} 採 Apache-2.0，執行程式 MLX Speech 採 {ASR_SOFTWARE_LICENSE}",
+                f"Speech model {MODEL_NAME} is Apache-2.0; the MLX Speech runtime is {ASR_SOFTWARE_LICENSE}",
+            ),
+        )
+    terminal.note(
+        tr("安裝 Clipen", "Install Clipen")
+        if include_runtime
+        else tr("Clipen 需要完成設定", "Clipen needs to finish setting up"),
+        lines,
+        fine_print,
+    )
     if not stdin.isatty():
-        raise BootstrapError("第一次設定需要在互動式 Terminal 中確認。")
-    return terminal.confirm("開始安裝？", stdin)
+        raise BootstrapError(
+            tr(
+                "第一次設定需要在互動式 Terminal 中確認。",
+                "First-time setup needs confirming in an interactive Terminal.",
+            )
+        )
+    return terminal.confirm(tr("開始安裝？", "Start the install?"), stdin)
 
 
 def _size(count: int) -> str:
@@ -280,13 +310,18 @@ def ensure_web_build(repo_root: Path, stream: TextIO = sys.stdout) -> None:
         return
     npm = shutil.which("npm")
     if npm is None:
-        raise BootstrapError("從原始碼執行 Clipen 需要 Node.js 18 以上來建立操作介面：https://nodejs.org")
+        raise BootstrapError(
+            tr(
+                "從原始碼執行 Clipen 需要 Node.js 18 以上來建立操作介面：https://nodejs.org",
+                "Running Clipen from source needs Node.js 18 or later to build the interface: https://nodejs.org",
+            )
+        )
     quiet = {"cwd": web, "check": True, "stdout": subprocess.DEVNULL}
-    with Terminal(stream).spinner("正在建立 Clipen 操作介面") as spinner:
+    with Terminal(stream).spinner(tr("正在建立 Clipen 操作介面", "Building the Clipen interface")) as spinner:
         if not (web / "node_modules").is_dir():
             subprocess.run([npm, "ci", "--no-audit", "--no-fund"], **quiet)
         subprocess.run([npm, "run", "build"], **quiet)
-        spinner.done("操作介面建立完成")
+        spinner.done(tr("操作介面建立完成", "Interface built"))
 
 
 def _install_hint(repo_root: Path) -> str:
@@ -306,17 +341,24 @@ def _ensure_chrome(runtime: Path, data_root: Path, home: Path, stdout: TextIO) -
     log_root = data_root / "logs"
     log_root.mkdir(mode=0o700, parents=True, exist_ok=True)
     with (
-        Terminal(stdout).spinner("正在下載繪製畫面用的瀏覽器（Chromium）") as spinner,
+        Terminal(stdout).spinner(
+            tr("正在下載繪製畫面用的瀏覽器（Chromium）", "Downloading the browser used to draw graphics (Chromium)")
+        ) as spinner,
         (log_root / "bootstrap-chromium.log").open("w", encoding="utf-8") as log,
     ):
         _run_logged((str(runtime_python(runtime)), "-m", "playwright", "install", "chromium"), cwd=runtime, log=log)
-        spinner.done("瀏覽器就緒")
+        spinner.done(tr("瀏覽器就緒", "Browser ready"))
 
 
 def _command_script(repo_root: Path) -> str:
     launcher = repo_root.resolve(strict=True) / "clipen"
     if launcher.is_symlink() or not launcher.is_file() or not os.access(launcher, os.X_OK):
-        raise BootstrapError("Repo 內的 clipen launcher 不存在或不可執行")
+        raise BootstrapError(
+            tr(
+                "Repo 內的 clipen launcher 不存在或不可執行",
+                "The clipen launcher in the repository is missing or not executable",
+            )
+        )
     # Run the launcher with the Python that set Clipen up: a Mac's own python3 is too old.
     python = Path(sys.executable).resolve()
     # -I: the person's PYTHONPATH, PYTHONHOME and user site never reach Clipen's Python.
@@ -329,7 +371,12 @@ def _shell_profile(home: Path, environment: Mapping[str, str]) -> Path:
         return home / ".zshrc"
     if shell == "bash":
         return home / (".bash_profile" if sys.platform == "darwin" else ".bashrc")
-    raise BootstrapError("目前只能自動設定 zsh 或 bash；請將 Clipen 的 bin 目錄手動加入 PATH")
+    raise BootstrapError(
+        tr(
+            "目前只能自動設定 zsh 或 bash；請將 Clipen 的 bin 目錄手動加入 PATH",
+            "Only zsh and bash can be set up automatically; add Clipen's bin folder to PATH yourself",
+        )
+    )
 
 
 def _profile_block(bin_root: Path) -> str:
@@ -338,11 +385,21 @@ def _profile_block(bin_root: Path) -> str:
 
 def _replace_profile_block(contents: str, block: str) -> str:
     if contents.count(_PROFILE_START) > 1 or contents.count(_PROFILE_END) > 1:
-        raise BootstrapError("shell 設定中有重複的 Clipen PATH 區塊，請先保留並回報問題")
+        raise BootstrapError(
+            tr(
+                "shell 設定中有重複的 Clipen PATH 區塊，請先保留並回報問題",
+                "Your shell settings have a duplicate Clipen PATH block; keep it and report the problem",
+            )
+        )
     start = contents.find(_PROFILE_START)
     end = contents.find(_PROFILE_END)
     if (start < 0) != (end < 0) or (start >= 0 and end < start):
-        raise BootstrapError("shell 設定中的 Clipen PATH 區塊不完整，請先保留並回報問題")
+        raise BootstrapError(
+            tr(
+                "shell 設定中的 Clipen PATH 區塊不完整，請先保留並回報問題",
+                "The Clipen PATH block in your shell settings is incomplete; keep it and report the problem",
+            )
+        )
     if start >= 0:
         end += len(_PROFILE_END)
         updated = contents[:start] + block + contents[end:]
@@ -354,11 +411,21 @@ def _replace_profile_block(contents: str, block: str) -> str:
 
 def _remove_profile_block(contents: str) -> str:
     if contents.count(_PROFILE_START) > 1 or contents.count(_PROFILE_END) > 1:
-        raise BootstrapError("shell 設定中有重複的 Clipen PATH 區塊，未進行移除")
+        raise BootstrapError(
+            tr(
+                "shell 設定中有重複的 Clipen PATH 區塊，未進行移除",
+                "Your shell settings have a duplicate Clipen PATH block, so nothing was removed",
+            )
+        )
     start = contents.find(_PROFILE_START)
     end = contents.find(_PROFILE_END)
     if (start < 0) != (end < 0) or (start >= 0 and end < start):
-        raise BootstrapError("shell 設定中的 Clipen PATH 區塊不完整，未進行移除")
+        raise BootstrapError(
+            tr(
+                "shell 設定中的 Clipen PATH 區塊不完整，未進行移除",
+                "The Clipen PATH block in your shell settings is incomplete, so nothing was removed",
+            )
+        )
     if start < 0:
         return contents
     end += len(_PROFILE_END)
@@ -391,28 +458,44 @@ def _install_command(
 ) -> tuple[Path, Path]:
     bin_root = data_root / "bin"
     if bin_root.exists() and (bin_root.is_symlink() or not bin_root.is_dir()):
-        raise BootstrapError("Clipen bin 目錄不是安全的實體目錄")
+        raise BootstrapError(tr("Clipen bin 目錄不是安全的實體目錄", "Clipen's bin folder is not a safe, real folder"))
     bin_root.mkdir(mode=0o700, parents=True, exist_ok=True)
     command_path = bin_root / "clipen"
     script = _command_script(repo_root)
     if command_path.exists() or command_path.is_symlink():
         if command_path.is_symlink() or not command_path.is_file():
-            raise BootstrapError("Clipen 指令位置已被不安全的檔案占用")
+            raise BootstrapError(
+                tr("Clipen 指令位置已被不安全的檔案占用", "An unsafe file is in the way of the clipen command")
+            )
         try:
             existing_command = command_path.read_text(encoding="utf-8")
         except (OSError, UnicodeError) as error:
-            raise BootstrapError("無法安全讀取既有的 Clipen 指令") from error
+            raise BootstrapError(
+                tr("無法安全讀取既有的 Clipen 指令", "The existing clipen command cannot be read safely")
+            ) from error
         if _COMMAND_MARKER not in existing_command:
-            raise BootstrapError("Clipen 指令位置已有其他程式，未進行覆寫")
+            raise BootstrapError(
+                tr(
+                    "Clipen 指令位置已有其他程式，未進行覆寫",
+                    "Another program already uses the clipen command, so it was not overwritten",
+                )
+            )
 
     profile_path = _shell_profile(home, environment)
     if profile_path.exists() or profile_path.is_symlink():
         if profile_path.is_symlink() or not profile_path.is_file():
-            raise BootstrapError("shell 設定檔不是安全的實體檔案，未進行修改")
+            raise BootstrapError(
+                tr(
+                    "shell 設定檔不是安全的實體檔案，未進行修改",
+                    "Your shell settings file is not a safe, real file, so it was not changed",
+                )
+            )
         try:
             profile = profile_path.read_text(encoding="utf-8")
         except (OSError, UnicodeError) as error:
-            raise BootstrapError("無法安全讀取 shell 設定檔") from error
+            raise BootstrapError(
+                tr("無法安全讀取 shell 設定檔", "Your shell settings file cannot be read safely")
+            ) from error
         profile_mode = stat.S_IMODE(profile_path.stat().st_mode)
     else:
         profile = ""
@@ -470,14 +553,19 @@ def _run_logged(command: Sequence[str], *, cwd: Path, log: TextIO) -> None:
         env=sealed_environment(os.environ),
     )
     if completed.returncode != 0:
-        raise BootstrapError(f"runtime 安裝命令失敗（結束代碼 {completed.returncode}）")
+        raise BootstrapError(
+            tr(
+                f"runtime 安裝命令失敗（結束代碼 {completed.returncode}）",
+                f"The runtime install command failed (exit code {completed.returncode})",
+            )
+        )
 
 
 def _install_runtime(staging: Path, repo_root: Path, fingerprint: str, log_path: Path) -> None:
     venv.EnvBuilder(with_pip=True, clear=False, symlinks=False).create(staging)
     python = runtime_python(staging)
     if not python.is_file():
-        raise BootstrapError("無法建立 Clipen Python runtime")
+        raise BootstrapError(tr("無法建立 Clipen Python runtime", "Could not create Clipen's Python runtime"))
 
     with log_path.open("w", encoding="utf-8") as log:
         _run_logged(
@@ -576,7 +664,9 @@ def _install_asr_bundle(
                 captured += len(line.encode("utf-8"))
                 if captured > 4 * 1024 * 1024:
                     process.terminate()
-                    raise BootstrapError("語音辨識設定輸出超過安全上限")
+                    raise BootstrapError(
+                        tr("語音辨識設定輸出超過安全上限", "The speech recognition setup printed more than allowed")
+                    )
                 is_progress = line.startswith(PROGRESS_RECORD_PREFIX)
                 visible_line = line[len(PROGRESS_RECORD_PREFIX) :].rstrip("\r\n") if is_progress else line
                 log.write(f"{visible_line}\n" if is_progress else visible_line)
@@ -610,7 +700,12 @@ def _install_asr_bundle(
                 process.wait(timeout=5)
         raise
     if returncode != 0:
-        raise BootstrapError(f"本機語音辨識設定失敗；診斷紀錄：{log_path}")
+        raise BootstrapError(
+            tr(
+                f"本機語音辨識設定失敗；診斷紀錄：{log_path}",
+                f"Setting up local speech recognition failed; log: {log_path}",
+            )
+        )
 
 
 def _progress_display(terminal: Terminal, line: str, frame: int) -> str:
@@ -635,7 +730,9 @@ def ensure_runtime(
     root = (data_root or clipen_data_root()) / "runtimes"
     root.mkdir(mode=0o700, parents=True, exist_ok=True)
     if root.is_symlink():
-        raise BootstrapError("Clipen runtime 根目錄不能是 symbolic link")
+        raise BootstrapError(
+            tr("Clipen runtime 根目錄不能是 symbolic link", "Clipen's runtime folder cannot be a symbolic link")
+        )
     runtime = root / fingerprint
 
     with _bootstrap_lock(root):
@@ -643,9 +740,14 @@ def ensure_runtime(
         if ready is not None:
             return ready
         if runtime.exists():
-            raise BootstrapError(f"Clipen runtime 不完整，請先保留此目錄並回報問題：{runtime}")
+            raise BootstrapError(
+                tr(
+                    f"Clipen runtime 不完整，請先保留此目錄並回報問題：{runtime}",
+                    f"Clipen's runtime is incomplete; keep this folder and report the problem: {runtime}",
+                )
+            )
         if not confirmed and not _confirm_setup(stdin, stdout):
-            Terminal(stdout).outro("已取消，沒有建立 Clipen runtime。")
+            Terminal(stdout).outro(tr("已取消，沒有建立 Clipen runtime。", "Cancelled; no Clipen runtime was created."))
             return None
 
         staging = root / f".{fingerprint}.staging-{uuid.uuid4().hex}"
@@ -653,11 +755,11 @@ def ensure_runtime(
         log_root.mkdir(mode=0o700, parents=True, exist_ok=True)
         log_path = log_root / f"bootstrap-{fingerprint}.log"
         try:
-            with Terminal(stdout).spinner("正在準備 Clipen 執行環境") as spinner:
+            with Terminal(stdout).spinner(tr("正在準備 Clipen 執行環境", "Preparing Clipen's runtime")) as spinner:
                 staging.mkdir(mode=0o700)
                 _install_runtime(staging, repo_root, fingerprint, log_path)
                 staging.rename(runtime)
-                spinner.done("執行環境就緒")
+                spinner.done(tr("執行環境就緒", "Runtime ready"))
         except Exception:
             if staging.exists() and not staging.is_symlink():
                 shutil.rmtree(staging)
@@ -679,7 +781,7 @@ def ensure_installation(
     selected_home = home or Path.home()
     selected_environment = environment if environment is not None else os.environ
     if platform.system() != "Darwin" or platform.machine() != "arm64":
-        raise BootstrapError("目前完整設定只支援 Apple 晶片的 macOS")
+        raise BootstrapError(tr("目前完整設定只支援 Apple 晶片的 macOS", "Full setup supports only Apple silicon Macs"))
     fingerprint = runtime_fingerprint(repo_root)
     ready = _ready_runtime(selected_data_root / "runtimes", fingerprint, repo_root)
     runtime = ready or selected_data_root / "runtimes" / fingerprint
@@ -699,7 +801,9 @@ def ensure_installation(
             asr_root=None if asr_ready else release_root(selected_data_root),
             include_runtime=not runtime_ready,
         ):
-            Terminal(stdout).outro("已取消，既有 Clipen 資料沒有變動。")
+            Terminal(stdout).outro(
+                tr("已取消，既有 Clipen 資料沒有變動。", "Cancelled; your Clipen data is unchanged.")
+            )
             return None
         if not runtime_ready:
             installed_runtime = ensure_runtime(
@@ -717,7 +821,9 @@ def ensure_installation(
             log_root = selected_data_root / "logs"
             log_root.mkdir(mode=0o700, parents=True, exist_ok=True)
             if log_root.is_symlink():
-                raise BootstrapError("Clipen log 目錄不能是 symbolic link")
+                raise BootstrapError(
+                    tr("Clipen log 目錄不能是 symbolic link", "Clipen's log folder cannot be a symbolic link")
+                )
             asr_log = log_root / f"bootstrap-asr-{fingerprint}.log"
             Terminal(stdout).write(Terminal(stdout).paint("90", "│"))
             _install_asr_bundle(
@@ -728,13 +834,16 @@ def ensure_installation(
                 stdout,
             )
             if not quick_release_is_ready(selected_data_root, asr_requirements):
-                raise BootstrapError(f"語音辨識安裝未通過啟動檢查；診斷紀錄：{asr_log}")
+                raise BootstrapError(
+                    tr(
+                        f"語音辨識安裝未通過啟動檢查；診斷紀錄：{asr_log}",
+                        f"The speech recognition install failed its start-up check; log: {asr_log}",
+                    )
+                )
         _ensure_chrome(runtime, selected_data_root, selected_home, stdout)
         if not command_ready:
-            _install_command(
-                repo_root, selected_data_root, selected_home, selected_environment
-            )
-            Terminal(stdout).step("已新增 clipen 指令")
+            _install_command(repo_root, selected_data_root, selected_home, selected_environment)
+            Terminal(stdout).step(tr("已新增 clipen 指令", "Added the clipen command"))
         return runtime
 
     if stdin.isatty():
@@ -746,16 +855,25 @@ def ensure_installation(
         terminal = Terminal(stdout)
         profile_path = _shell_profile(selected_home, selected_environment)
         terminal.note(
-            "Clipen 需要完成一次指令設定",
-            [f"將建立：{selected_data_root / 'bin' / 'clipen'}", f"將更新 PATH：{profile_path}"],
+            tr("Clipen 需要完成一次指令設定", "Clipen needs to set up its command once"),
+            [
+                tr(
+                    f"將建立：{selected_data_root / 'bin' / 'clipen'}",
+                    f"Creates: {selected_data_root / 'bin' / 'clipen'}",
+                ),
+                tr(f"將更新 PATH：{profile_path}", f"Updates PATH in: {profile_path}"),
+            ],
         )
-        if not terminal.confirm("完成設定？", stdin):
-            terminal.warn(f"已略過；可再次執行 {_install_hint(repo_root)} 完成指令設定。")
+        if not terminal.confirm(tr("完成設定？", "Finish setting up?"), stdin):
+            terminal.warn(
+                tr(
+                    f"已略過；可再次執行 {_install_hint(repo_root)} 完成指令設定。",
+                    f"Skipped; run {_install_hint(repo_root)} again to set up the command.",
+                )
+            )
             return runtime
-        _install_command(
-            repo_root, selected_data_root, selected_home, selected_environment
-        )
-        Terminal(stdout).step("已新增 clipen 指令")
+        _install_command(repo_root, selected_data_root, selected_home, selected_environment)
+        Terminal(stdout).step(tr("已新增 clipen 指令", "Added the clipen command"))
     return runtime
 
 
@@ -765,14 +883,17 @@ def completed_runtime(repo_root: Path, *, data_root: Path | None = None) -> Path
     repo_root = repo_root.resolve(strict=True)
     selected_data_root = data_root or clipen_data_root()
     if platform.system() != "Darwin" or platform.machine() != "arm64":
-        raise BootstrapError("目前只支援 Apple 晶片的 macOS")
+        raise BootstrapError(tr("目前只支援 Apple 晶片的 macOS", "Supports only Apple silicon Macs"))
     fingerprint = runtime_fingerprint(repo_root)
     runtime = _ready_runtime(selected_data_root / "runtimes", fingerprint, repo_root)
     requirements = repo_root / "requirements" / "asr-runtime.txt"
     if runtime is None or not quick_release_is_ready(selected_data_root, requirements):
         raise BootstrapError(
-            f"Clipen 尚未完成安裝；第一次請執行 {_install_hint(repo_root)}，"
-            "已有 clipen 指令時可執行 clipen install 修復"
+            tr(
+                f"Clipen 尚未完成安裝；第一次請執行 {_install_hint(repo_root)}，已有 clipen 指令時可執行 clipen install 修復",
+                f"Clipen is not fully installed. The first time, run {_install_hint(repo_root)}; "
+                "if you have the clipen command, clipen install repairs it",
+            )
         )
     return runtime
 
@@ -786,11 +907,13 @@ def _controller_is_running(data_root: Path) -> bool:
     try:
         descriptor = os.open(lock_path, flags)
     except OSError as error:
-        raise BootstrapError("無法安全檢查 Clipen 是否仍在執行") from error
+        raise BootstrapError(
+            tr("無法安全檢查 Clipen 是否仍在執行", "Cannot safely check whether Clipen is still running")
+        ) from error
     try:
         info = os.fstat(descriptor)
         if not stat.S_ISREG(info.st_mode):
-            raise BootstrapError("Clipen 執行鎖不是安全的實體檔案")
+            raise BootstrapError(tr("Clipen 執行鎖不是安全的實體檔案", "Clipen's run lock is not a safe, real file"))
         try:
             locking.flock(descriptor, locking.LOCK_EX | locking.LOCK_NB)
         except BlockingIOError:
@@ -805,17 +928,28 @@ def _validate_removable_path(path: Path, data_root: Path, *, directory: bool) ->
     if not path.exists() and not path.is_symlink():
         return
     if path.is_symlink() or path.parent.resolve(strict=True) != data_root:
-        raise BootstrapError(f"拒絕移除不安全的 Clipen 路徑：{path}")
+        raise BootstrapError(
+            tr(f"拒絕移除不安全的 Clipen 路徑：{path}", f"Refused to remove an unsafe Clipen path: {path}")
+        )
     if directory:
         if not path.is_dir() or path.is_mount():
-            raise BootstrapError(f"拒絕移除非一般目錄：{path}")
+            raise BootstrapError(
+                tr(f"拒絕移除非一般目錄：{path}", f"Refused to remove something that is not a plain folder: {path}")
+            )
         for current, directories, _files in os.walk(path, followlinks=False):
             for name in directories:
                 candidate = Path(current) / name
                 if not candidate.is_symlink() and candidate.is_mount():
-                    raise BootstrapError(f"拒絕移除包含 mount point 的目錄：{candidate}")
+                    raise BootstrapError(
+                        tr(
+                            f"拒絕移除包含 mount point 的目錄：{candidate}",
+                            f"Refused to remove a folder containing a mount point: {candidate}",
+                        )
+                    )
     elif not path.is_file():
-        raise BootstrapError(f"拒絕移除非一般檔案：{path}")
+        raise BootstrapError(
+            tr(f"拒絕移除非一般檔案：{path}", f"Refused to remove something that is not a plain file: {path}")
+        )
 
 
 def uninstall_installation(
@@ -838,22 +972,44 @@ def uninstall_installation(
     terminal = Terminal(stdout)
     terminal.intro("Clipen")
     terminal.note(
-        "移除 Clipen",
-        [f"會移除 Clipen 程式、語音辨識模型和 {terminal.bold('clipen')} 指令"],
-        ["你的作品、毛片、參考作品和匯出檔都會保留"],
+        tr("移除 Clipen", "Remove Clipen"),
+        [
+            tr(
+                f"會移除 Clipen 程式、語音辨識模型和 {terminal.bold('clipen')} 指令",
+                f"Removes the Clipen program, the speech model and the {terminal.bold('clipen')} command",
+            )
+        ],
+        [
+            tr(
+                "你的作品、毛片、參考作品和匯出檔都會保留",
+                "Your projects, footage, reference work and exports are all kept",
+            )
+        ],
     )
     if not stdin.isatty():
-        raise BootstrapError("移除 Clipen 需要在互動式 Terminal 中確認")
-    if not terminal.confirm("確定移除？", stdin, default=False):
-        terminal.outro("已取消，沒有移除任何內容。")
+        raise BootstrapError(
+            tr(
+                "移除 Clipen 需要在互動式 Terminal 中確認",
+                "Removing Clipen needs confirming in an interactive Terminal",
+            )
+        )
+    if not terminal.confirm(tr("確定移除？", "Remove it?"), stdin, default=False):
+        terminal.outro(tr("已取消，沒有移除任何內容。", "Cancelled; nothing was removed."))
         return False
 
     if selected_data_root.exists() or selected_data_root.is_symlink():
         if selected_data_root.is_symlink() or not selected_data_root.is_dir():
-            raise BootstrapError("Clipen 資料根目錄不安全，未進行移除")
+            raise BootstrapError(
+                tr("Clipen 資料根目錄不安全，未進行移除", "Clipen's data folder is not safe, so nothing was removed")
+            )
         resolved_data_root = selected_data_root.resolve(strict=True)
         if _controller_is_running(resolved_data_root):
-            raise BootstrapError("Clipen 仍在執行；請先在啟動它的 Terminal 按 Ctrl+C")
+            raise BootstrapError(
+                tr(
+                    "Clipen 仍在執行；請先在啟動它的 Terminal 按 Ctrl+C",
+                    "Clipen is still running; press Ctrl+C in the Terminal that started it",
+                )
+            )
     else:
         resolved_data_root = selected_data_root
 
@@ -862,20 +1018,37 @@ def uninstall_installation(
     profile_mode = 0o600
     if profile_path.exists() or profile_path.is_symlink():
         if profile_path.is_symlink() or not profile_path.is_file():
-            raise BootstrapError("shell 設定檔不是安全的實體檔案，未進行移除")
+            raise BootstrapError(
+                tr(
+                    "shell 設定檔不是安全的實體檔案，未進行移除",
+                    "Your shell settings file is not a safe, real file, so nothing was removed",
+                )
+            )
         profile = profile_path.read_text(encoding="utf-8")
         updated_profile = _remove_profile_block(profile)
         profile_mode = stat.S_IMODE(profile_path.stat().st_mode)
 
     if bin_root.exists() or bin_root.is_symlink():
         if bin_root.is_symlink() or not bin_root.is_dir():
-            raise BootstrapError("Clipen bin 目錄不安全，未進行移除")
+            raise BootstrapError(
+                tr("Clipen bin 目錄不安全，未進行移除", "Clipen's bin folder is not safe, so nothing was removed")
+            )
     if command_path.exists() or command_path.is_symlink():
         if command_path.is_symlink() or not command_path.is_file():
-            raise BootstrapError("clipen 指令位置不是安全的實體檔案，未進行移除")
+            raise BootstrapError(
+                tr(
+                    "clipen 指令位置不是安全的實體檔案，未進行移除",
+                    "The clipen command is not a safe, real file, so nothing was removed",
+                )
+            )
         command = command_path.read_text(encoding="utf-8")
         if not any(line.startswith(_MANAGED_COMMAND_PREFIX) for line in command.splitlines()[:3]):
-            raise BootstrapError("clipen 指令不是由 Clipen 管理，未進行移除")
+            raise BootstrapError(
+                tr(
+                    "clipen 指令不是由 Clipen 管理，未進行移除",
+                    "The clipen command is not managed by Clipen, so nothing was removed",
+                )
+            )
 
     if selected_data_root.exists():
         for name in _REMOVABLE_DIRECTORIES:
@@ -904,19 +1077,64 @@ def uninstall_installation(
         path = resolved_data_root / name
         if selected_data_root.exists() and path.exists():
             shutil.rmtree(path)
-    terminal.step("Clipen 已移除")
-    terminal.outro("作品資料與所有毛片均已保留。")
+    terminal.step(tr("Clipen 已移除", "Clipen removed"))
+    terminal.outro(tr("作品資料與所有毛片均已保留。", "Your projects and all your footage are kept."))
     return True
 
 
 def _print_usage(stream: TextIO, repo_root: Path | None = None) -> None:
     npm = repo_root is not None and (repo_root / ".clipen-npm").is_file()
-    print(f"第一次安裝：{'npx @clipen/clipen-cli' if npm else './clipen install'}", file=stream)
-    print("啟動 Clipen：clipen codex 或 clipen claude", file=stream)
-    print(f"移除 Clipen：{'clipen uninstall' if npm else './clipen uninstall'}", file=stream)
+    print(
+        tr(
+            f"第一次安裝：{'npx @clipen/clipen-cli' if npm else './clipen install'}",
+            f"First install: {'npx @clipen/clipen-cli' if npm else './clipen install'}",
+        ),
+        file=stream,
+    )
+    print(tr("啟動 Clipen：clipen codex 或 clipen claude", "Start Clipen: clipen codex or clipen claude"), file=stream)
+    print(
+        tr(
+            f"移除 Clipen：{'clipen uninstall' if npm else './clipen uninstall'}",
+            f"Remove Clipen: {'clipen uninstall' if npm else './clipen uninstall'}",
+        ),
+        file=stream,
+    )
+    print(tr("介面語言：clipen language en｜zh-TW｜auto", "Language: clipen language en | zh-TW | auto"), file=stream)
+
+
+def _language(arguments: Sequence[str]) -> int:
+    """`clipen language` shows the language Clipen speaks; with en, zh-TW or auto it changes it."""
+    terminal = Terminal()
+    if len(arguments) == 2:
+        choice = arguments[1].strip().lower()
+        if choice == "auto":
+            save_language(None)
+        elif normalize(choice):
+            save_language(normalize(choice))
+        else:
+            Terminal(sys.stderr).error(tr("請選 en、zh-TW 或 auto", "Choose en, zh-TW or auto"))
+            return 2
+    with speaking(system_language()):
+        names = {"en": "English", "zh-TW": "繁體中文"}
+        chosen = saved_language()
+        terminal.step(
+            tr(f"Clipen 使用 {names[current()]}", f"Clipen speaks {names[current()]}")
+            + terminal.dim(
+                tr("（手動設定）", " (set by you)") if chosen else tr("（跟著系統）", " (following the system)")
+            )
+        )
+    return 0
 
 
 def main(repo_root: Path, arguments: Sequence[str]) -> int:
+    if arguments and arguments[0] == "language" and len(arguments) <= 2:
+        return _language(arguments)
+    # The installer speaks the language of the Mac, or the one chosen with `clipen language`.
+    with speaking(system_language()):
+        return _main(repo_root, arguments)
+
+
+def _main(repo_root: Path, arguments: Sequence[str]) -> int:
     if list(arguments) in (["--help"], ["-h"]):
         _print_usage(sys.stdout, repo_root)
         return 0
@@ -932,20 +1150,31 @@ def main(repo_root: Path, arguments: Sequence[str]) -> int:
             terminal = Terminal()
             # Installed through npx, the launcher has already drawn the logo and opened the frame.
             if not os.environ.get(FRAME_OPEN):
-                terminal.logo(f"v{__version__} · AI 剪輯工作台")
+                terminal.logo(tr(f"v{__version__} · AI 剪輯工作台", f"v{__version__} · AI video editing studio"))
                 terminal.intro(f"Clipen {__version__}")
             ensure_web_build(repo_root)
             runtime = ensure_installation(repo_root)
             if runtime is not None:
                 terminal.note(
-                    "安裝完成，接下來這樣開始",
+                    tr("安裝完成，接下來這樣開始", "Installed. Here is how to start"),
                     [
-                        f"{terminal.brand('1')}  開一個新的 Terminal 視窗",
-                        f"{terminal.brand('2')}  cd 到你想放作品的資料夾",
-                        f"{terminal.brand('3')}  輸入 {terminal.bold('clipen codex')}",
+                        tr(
+                            f"{terminal.brand('1')}  開一個新的 Terminal 視窗",
+                            f"{terminal.brand('1')}  Open a new Terminal window",
+                        ),
+                        tr(
+                            f"{terminal.brand('2')}  cd 到你想放作品的資料夾",
+                            f"{terminal.brand('2')}  cd to the folder for your projects",
+                        ),
+                        tr(
+                            f"{terminal.brand('3')}  輸入 {terminal.bold('clipen codex')}",
+                            f"{terminal.brand('3')}  Type {terminal.bold('clipen codex')}",
+                        ),
                     ],
                 )
-                terminal.outro(terminal.dim("想改用 Claude Code？輸入 clipen claude"))
+                terminal.outro(
+                    terminal.dim(tr("想改用 Claude Code？輸入 clipen claude", "Prefer Claude Code? Type clipen claude"))
+                )
             return 0
         if list(arguments) == ["uninstall"]:
             uninstall_installation()
@@ -953,15 +1182,19 @@ def main(repo_root: Path, arguments: Sequence[str]) -> int:
         ensure_web_build(repo_root)
         runtime = completed_runtime(repo_root)
     except KeyboardInterrupt:
-        action = "移除" if list(arguments) == ["uninstall"] else "設定"
-        Terminal(sys.stderr).error(f"Clipen {action}已取消")
+        removing = list(arguments) == ["uninstall"]
+        Terminal(sys.stderr).error(
+            tr(
+                f"Clipen {'移除' if removing else '設定'}已取消",
+                f"Clipen {'removal' if removing else 'setup'} cancelled",
+            )
+        )
         return 130
     except (BootstrapError, OSError, subprocess.SubprocessError) as error:
-        action = {
-            "install": "安裝",
-            "uninstall": "移除",
-        }.get(list(arguments)[0], "啟動")
-        Terminal(sys.stderr).error(f"Clipen {action}失敗：{error}")
+        action = {"install": ("安裝", "install"), "uninstall": ("移除", "removal")}.get(
+            list(arguments)[0], ("啟動", "start")
+        )
+        Terminal(sys.stderr).error(tr(f"Clipen {action[0]}失敗：{error}", f"Clipen {action[1]} failed: {error}"))
         return 1
     if runtime is None:
         return 0

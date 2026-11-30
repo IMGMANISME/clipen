@@ -11,6 +11,7 @@ from dataclasses import dataclass
 from enum import Enum
 from http.cookies import SimpleCookie
 from pathlib import Path
+from urllib.parse import parse_qs
 
 from starlette.applications import Starlette
 from starlette.concurrency import run_in_threadpool
@@ -30,6 +31,7 @@ from clipen.analysis import (
 from clipen.analysis.evidence_service import EvidenceService
 from clipen.annotations import AnnotationRepository
 from clipen.editing import EditAgentCoordinator
+from clipen.i18n import english, speaking, tr
 from clipen.media import InventoryCoordinator, MediaPreviewRepository
 from clipen.projects import (
     DirectoryRole,
@@ -258,7 +260,7 @@ class LocalRequestGuard:
         code: str,
     ) -> None:
         response = JSONResponse(
-            {"error": {"code": code, "message": "無法驗證本機工作台連線。"}},
+            {"error": {"code": code, "message": tr("無法驗證本機工作台連線。")}},
             status_code=status_code,
         )
         await response(scope, receive, self._secure_send(scope, send))
@@ -308,7 +310,7 @@ def create_app(
                 {
                     "error": {
                         "code": "session_required",
-                        "message": "請從 Clipen Terminal 重新開啟工作台。",
+                        "message": tr("請從 Clipen Terminal 重新開啟工作台。"),
                     }
                 },
                 status_code=401,
@@ -320,7 +322,7 @@ def create_app(
                     "id": provider.provider_id,
                     "name": provider.name,
                     "state": provider.state.value,
-                    "message": provider.message,
+                    "message": tr(provider.message),
                 },
                 "session": {"csrf_token": credentials.csrf_token},
             }
@@ -330,7 +332,7 @@ def create_app(
         # Which model runs and how much quota is left; read-only, never calls a model.
         if authority.authenticate(_cookie_value(request.headers, _SESSION_COOKIE)) is None:
             return JSONResponse(
-                {"error": {"code": "session_required", "message": "請從 Clipen Terminal 重新開啟工作台。"}},
+                {"error": {"code": "session_required", "message": tr("請從 Clipen Terminal 重新開啟工作台。")}},
                 status_code=401,
             )
         details = (
@@ -344,7 +346,7 @@ def create_app(
         # Lets the UI warn before production: on battery a closed lid still sleeps the Mac.
         if authority.authenticate(_cookie_value(request.headers, _SESSION_COOKIE)) is None:
             return JSONResponse(
-                {"error": {"code": "session_required", "message": "請從 Clipen Terminal 重新開啟工作台。"}},
+                {"error": {"code": "session_required", "message": tr("請從 Clipen Terminal 重新開啟工作台。")}},
                 status_code=401,
             )
         from clipen.power import power_status
@@ -356,7 +358,7 @@ def create_app(
         expected = config.instance_secret
         if expected is None or supplied is None or not secrets.compare_digest(supplied, expected):
             return JSONResponse(
-                {"error": {"code": "instance_invalid", "message": "找不到 Clipen instance。"}},
+                {"error": {"code": "instance_invalid", "message": tr("找不到 Clipen instance。")}},
                 status_code=404,
             )
         return JSONResponse({"running": True})
@@ -481,16 +483,16 @@ def create_app(
 
     async def asr_setup_error_response(error: ASRSetupError) -> JSONResponse:
         messages = {
-            "asr_setup_busy": "本機語音辨識正在安裝或移除，請稍候。",
-            "asr_release_unsafe": "語音辨識安裝位置不安全，Clipen 沒有進行刪除。",
-            "asr_remove_failed": "無法移除本機語音辨識，毛片與分析成果沒有變動。",
-            "asr_pre_remove_failed": "無法先安全停止素材分析，語音辨識沒有被移除。",
+            "asr_setup_busy": tr("本機語音辨識正在安裝或移除，請稍候。"),
+            "asr_release_unsafe": tr("語音辨識安裝位置不安全，Clipen 沒有進行刪除。"),
+            "asr_remove_failed": tr("無法移除本機語音辨識，毛片與分析成果沒有變動。"),
+            "asr_pre_remove_failed": tr("無法先安全停止素材分析，語音辨識沒有被移除。"),
         }
         return JSONResponse(
             {
                 "error": {
                     "code": error.code,
-                    "message": messages.get(error.code, "Clipen 無法安全完成語音辨識設定。"),
+                    "message": messages.get(error.code, tr("Clipen 無法安全完成語音辨識設定。")),
                 }
             },
             status_code=409,
@@ -888,7 +890,7 @@ def create_app(
             payload = await read_json(request)
             require_fields(payload, {"request_id"})
             validate_request_id(payload["request_id"])
-            folder = await run_in_threadpool(require_workspace().picker.choose_folder, "選擇要匯入的 Skill 資料夾")
+            folder = await run_in_threadpool(require_workspace().picker.choose_folder, tr("選擇要匯入的 Skill 資料夾"))
             if folder is None:
                 return Response(status_code=204)
             package = await run_in_threadpool(skill_library().import_folder, folder)
@@ -915,7 +917,7 @@ def create_app(
                 offset = int(request.query_params.get("offset", "0"))
                 limit = int(request.query_params.get("limit", "30"))
                 if not 0 <= offset <= 100000 or not 1 <= limit <= 100:
-                    raise ValueError("分頁參數無效。")
+                    raise ValueError(tr("分頁參數無效。"))
                 return JSONResponse(
                     await run_in_threadpool(history, repository, request.query_params.get("project_id"), offset, limit)
                 )
@@ -1294,9 +1296,9 @@ def create_app(
                     "state": "ready" if preparations is not None else "setup_required",
                     "phase": "ready" if preparations is not None else "not_installed",
                     "message": (
-                        "本機語音辨識可用"
+                        tr("本機語音辨識可用")
                         if preparations is not None
-                        else "需要約 1.6 GB 空間安裝隔離的本機語音辨識環境與模型"
+                        else tr("需要約 1.6 GB 空間安裝隔離的本機語音辨識環境與模型")
                     ),
                     "error_code": None,
                     "completed_units": 3 if preparations is not None else 0,
@@ -1376,7 +1378,7 @@ def create_app(
                 payload["request_id"],
                 payload["expected_revision"],
                 payload["scope_id"],
-                payload.get("language", "zh"),
+                payload.get("language", "en" if english() else "zh"),
                 payload.get("vocabulary", []),
             )
             return JSONResponse({"analysis": run.to_public()}, status_code=202)
@@ -1631,11 +1633,29 @@ def create_app(
         ],
     )
     return LocalRequestGuard(
-        app,
+        _Speaking(app),
         authority=authority,
         origin=config.origin,
         allowed_hosts=config.allowed_hosts,
     )
+
+
+class _Speaking:
+    """Answer each request in the language its page names, so messages and labels match the page."""
+
+    def __init__(self, app: ASGIApp) -> None:
+        self.app = app
+
+    async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
+        if scope["type"] != "http":
+            await self.app(scope, receive, send)
+            return
+        asked = next((value.decode("latin-1") for name, value in scope["headers"] if name == b"x-clipen-locale"), None)
+        if asked is None:
+            # EventSource cannot set headers; the page then names its language in the address.
+            asked = parse_qs(scope.get("query_string", b"").decode("latin-1")).get("lang", [None])[0]
+        with speaking(asked):
+            await self.app(scope, receive, send)
 
 
 def _query_integer(

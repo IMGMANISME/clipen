@@ -1,0 +1,89 @@
+{
+  "_about": "English names and descriptions for the built-in skill and templates, shown when the interface reads English. Display only: not part of the frozen skill content.",
+  "skills": {
+    "travel-program": {
+      "name": "People-and-experience travel show",
+      "description": "A travel show made from real people, conversation and experience, with consistent captions, info labels, motion and sound."
+    }
+  },
+  "references": {
+    "旅遊行程的地名標示、激動句子放大、資訊寫進字幕；轉成 Clipen 原創版面。": "Place names along the route, excited lines made big, facts written into captions; turned into Clipen's own layouts.",
+    "左上角地點小標、店名與評價的小字標示、收斂的畫面質感；轉成 Clipen 原創版面。": "A small place label top left, small shop-name and rating tags, a restrained look; turned into Clipen's own layouts.",
+    "描邊字幕與黃色重點、貼在人物旁的反應字；轉成 Clipen 原創版面。": "Outlined captions with yellow highlights and reaction words beside people; turned into Clipen's own layouts.",
+    "YouTube 頻道": "YouTube channel"
+  },
+  "templates": {
+    "travel-vlog": {
+      "name": "Travel vlog", "category": "Travel",
+      "description": "Take viewers along in first person: setting off, on the way, arriving, and how it felt.",
+      "editorial_direction": "Follow your itinerary and keep the real conversations and reactions on the way; label places, transport and costs only when they help.",
+      "design_direction": "Outlined handwritten titles, tape-style “place | English” labels, yellow sticker words only for funny or surprising moments.",
+      "music_direction": "Light acoustic guitar or lo-fi beats that step back when people talk.",
+      "tags": ["First person", "Itinerary order", "Place labels"]
+    },
+    "product-unboxing": {
+      "name": "Unboxing", "category": "Products",
+      "description": "From the box and what is inside to first impressions, so viewers know what they would get.",
+      "editorial_direction": "In unboxing order: box, accessories, the product, first use. Specs and prices only from the footage or from you.",
+      "design_direction": "A slanted colour-block title to open, specs as black tags beside the product, a starburst reaction only for real surprise.",
+      "music_direction": "Clean electronic beats, turned down while unboxing and explaining.",
+      "tags": ["Unboxing order", "Spec labels", "First impressions"]
+    },
+    "travel-highlight": {
+      "name": "Travel highlights", "category": "Travel",
+      "description": "The whole trip in under three minutes, carried by picture and music.",
+      "editorial_direction": "Pick the trip's best and most telling moments and cut to the music; keep only the one or two lines that land.",
+      "design_direction": "A widely spaced serif title and thin-line place labels, no stickers, everything fading in slowly so the scenery has the frame.",
+      "music_direction": "Music with rises and falls sets the pace; cuts fall on the beat.",
+      "tags": ["Music first", "Best shots", "Restrained titles"]
+    },
+    "food-review": {
+      "name": "Food spot", "category": "Travel",
+      "description": "Take viewers to one place to eat: why you came, what you ordered, the first bite.",
+      "editorial_direction": "Say why you came and what you ordered; keep the first bite and the real reaction whole. Prices and names need a source.",
+      "design_direction": "A rounded capsule shop name, price tags beside the food, speech bubbles only when it is really good or surprising.",
+      "music_direction": "Light beats, lower while eating and talking.",
+      "tags": ["First bite", "Shop and price", "Real reactions"]
+    },
+    "daily-vlog": {
+      "name": "Daily vlog", "category": "Life",
+      "description": "The little things in a day, like chatting with a friend.",
+      "editorial_direction": "In the order of the day, keep the fun conversations and small moments; pass quickly over empty shots and travel.",
+      "design_direction": "A handwritten title with a wavy underline that appears as if written; cute reaction words, but not too many.",
+      "music_direction": "Warm lo-fi or acoustic guitar that steps back when people talk.",
+      "tags": ["Everyday feel", "Time order", "Easy conversation"]
+    },
+    "product-demo": {
+      "name": "Product demo", "category": "Products",
+      "description": "Show step by step how to use a product so viewers can follow and learn.",
+      "editorial_direction": "One step at a time in the order you use it; each step says what to do, then shows a clear close-up.",
+      "design_direction": "Dark interface-panel titles, keycap “STEP” labels, straight arrows pointing at buttons and screens.",
+      "music_direction": "Quiet electronic beats, clearly lower while explaining.",
+      "tags": ["Step by step", "Close-ups", "Order of use"]
+    },
+    "product-review": {
+      "name": "Product review", "category": "Products",
+      "description": "What it is like after real use: pros, cons, and who it suits.",
+      "editorial_direction": "Say what was tested and how, then the pros and the cons, then who it suits. Judgements come only from what the speaker actually experienced in the footage.",
+      "design_direction": "Highlighter titles, a tick for each pro and a cross for each con, the verdict as a stamp.",
+      "music_direction": "Steady beats, lower while explaining and comparing.",
+      "tags": ["Pros and cons", "Real testing", "Verdict"]
+    },
+    "event-recap": {
+      "name": "Event recap", "category": "Events",
+      "description": "The highlights of a wedding, party or exhibition, keeping the feel of being there.",
+      "editorial_direction": "Follow the event: the opening, the main moments, people's reactions and the close. Keep the key lines of speeches or vows whole.",
+      "design_direction": "A gold calligraphic title with fine lines, small time and place labels, names with a thin underline, all fading in elegantly.",
+      "music_direction": "Warm piano or strings that stop or drop well down during speeches.",
+      "tags": ["Event order", "Key moments", "Atmosphere"]
+    },
+    "shorts-highlight": {
+      "name": "Shorts highlight", "category": "Shorts",
+      "description": "A vertical 30–60 second highlight that grabs attention in the first second.",
+      "editorial_direction": "Open on the funniest or most striking moment, then quickly give the context; something new every two or three seconds.",
+      "design_direction": "Big vertical text with a red and black double outline, neon block labels, key words popping with the lines, large captions.",
+      "music_direction": "Brisk music; cuts fall on the beat.",
+      "tags": ["Vertical 9:16", "Hook in 1 second", "Fast pace"]
+    }
+  }
+}

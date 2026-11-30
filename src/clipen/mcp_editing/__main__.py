@@ -6,6 +6,7 @@ import argparse
 from pathlib import Path
 
 from clipen.editing import EditAgentRepository, EditAgentTools
+from clipen.i18n import speaking
 from clipen.projects import ProjectRepository
 
 from .server import EditingMcpServer, run_stdio
@@ -18,7 +19,14 @@ def main() -> int:
     parser.add_argument("--run-id", required=True)
     parser.add_argument("--data-root")
     parser.add_argument("--asr-requirements")
+    parser.add_argument("--language", default="zh-TW")
     arguments = parser.parse_args()
+    # Tool messages read in the language of the person the AI works for.
+    with speaking(arguments.language):
+        return _serve(arguments)
+
+
+def _serve(arguments: argparse.Namespace) -> int:
     projects = ProjectRepository(Path(arguments.projects_root))
     repository = EditAgentRepository(projects)
     tools = EditAgentTools(repository, arguments.project_id, arguments.run_id)

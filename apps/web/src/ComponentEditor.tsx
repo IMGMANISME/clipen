@@ -1,3 +1,4 @@
+import { t } from './i18n'
 import { useEffect, useRef, useState } from 'react'
 import type { KeyboardEvent, PointerEvent } from 'react'
 import { getEditingFrame } from './api'
@@ -6,7 +7,7 @@ import { X, Y, clamp, componentChanged, retime, shotAt } from './componentEdit'
 import type { ComponentEdit, Values } from './componentEdit'
 import { clock, parseClock } from './reviewModel'
 
-const colorNames: Array<['accent' | 'paper' | 'ink', string]> = [['accent', '主色'], ['paper', '亮色'], ['ink', '暗色']]
+const colorNames: Array<['accent' | 'paper' | 'ink', string]> = [['accent', t('主色', 'Accent')], ['paper', t('亮色', 'Light')], ['ink', t('暗色', 'Dark')]]
 
 /** A text field that commits a parsed value on Enter or leaving it, so typing is never clamped mid-word. */
 function Field({ label, value, format, parse, onCommit, disabled, suffix }: { label: string; value: number; format: (value: number) => string; parse: (text: string) => number; onCommit: (value: number) => void; disabled: boolean; suffix?: string }) {
@@ -34,62 +35,62 @@ export function ComponentInspector({ edit, settings, editing, fps, busy, disable
   const palette = editing.visual_styles.find((style) => style.id === edit.visual)?.colors ?? { accent: '#e9b44c', paper: '#ffffff', ink: '#111111' }
   return <div className="rv-inspector">
     <div className="rv-panel-head"><h4>{settings.name}</h4><span className="rv-time">{clock(edit.at / fps)}</span>
-      <button type="button" className="rv-icon" aria-label="關閉" onClick={onCancel}>×</button></div>
+      <button type="button" className="rv-icon" aria-label={t('關閉', 'Close')} onClick={onCancel}>×</button></div>
     {locked && <p className="rv-locked" role="status"><span className="rv-spinner" aria-hidden="true" />{locked}</p>}
     {edit.custom ? <>
       {(settings.fields?.texts ?? []).map((field) => <label key={field.key}>{field.label}
         <input value={edit.words[field.key] ?? ''} maxLength={120} disabled={disabled || busy} onChange={(e) => update({ words: { ...edit.words, [field.key]: e.target.value } })} onKeyDown={enter} /></label>)}
-      {(settings.fields?.colors.length ?? 0) > 0 && <div className="rv-colors" role="group" aria-label="顏色">
+      {(settings.fields?.colors.length ?? 0) > 0 && <div className="rv-colors" role="group" aria-label={t('顏色', 'Colours')}>
         {settings.fields?.colors.map((field) => <label key={field.key} className="rv-swatch" title={field.label}>
           <input type="color" value={edit.paints[field.key] ?? field.value} disabled={disabled || busy} aria-label={field.label}
             onChange={(e) => update({ paints: { ...edit.paints, [field.key]: e.target.value } })} />
           <span style={{ background: edit.paints[field.key] ?? field.value }} />{field.label}</label>)}
       </div>}
-      {designChanged && <button type="button" className="rv-link" onClick={() => update(designDefaults)}>恢復 AI 的設計</button>}
-      {(editing.looks?.length ?? 0) > 0 && <label>外觀<select value={edit.look} disabled={disabled || busy} onChange={(e) => update({ look: e.target.value })}>
-        {!edit.saved.look && <option value="">（較早的元件，沒有外觀）</option>}
+      {designChanged && <button type="button" className="rv-link" onClick={() => update(designDefaults)}>{t('恢復 AI 的設計', "Back to the AI's design")}</button>}
+      {(editing.looks?.length ?? 0) > 0 && <label>{t('外觀', 'Look')}<select value={edit.look} disabled={disabled || busy} onChange={(e) => update({ look: e.target.value })}>
+        {!edit.saved.look && <option value="">{t('（較早的元件，沒有外觀）', '(older graphic, no look)')}</option>}
         {editing.looks?.map((look) => <option key={look.look_id} value={look.look_id}>{look.name}</option>)}</select></label>}
       <p className="rv-hint">{(settings.fields?.texts.length ?? 0) + (settings.fields?.colors.length ?? 0) > 0
-        ? '這是 AI 自由設計的元件。想改版面或動畫，在下方寫給 AI 修改。'
-        : '這是 AI 自由設計的元件，沒有標出可以直接改的文字或顏色。想改它，在下方寫給 AI 修改。'}</p>
+        ? t('這是 AI 自由設計的元件。想改版面或動畫，在下方寫給 AI 修改。', 'The AI designed this graphic freely. To change its layout or animation, tell the AI below.')
+        : t('這是 AI 自由設計的元件，沒有標出可以直接改的文字或顏色。想改它，在下方寫給 AI 修改。', 'The AI designed this graphic freely and marked no text or colours to edit directly. To change it, tell the AI below.')}</p>
     </> : <>
-      <label>主要文字<span className={`rv-counter${edit.text.trim().length > settings.max_characters ? ' is-over' : ''}`}>{edit.text.trim().length}/{settings.max_characters}</span>
+      <label>{t('主要文字', 'Main text')}<span className={`rv-counter${edit.text.trim().length > settings.max_characters ? ' is-over' : ''}`}>{edit.text.trim().length}/{settings.max_characters}</span>
         <input value={edit.text} maxLength={48} autoFocus disabled={disabled || busy} onChange={(e) => update({ text: e.target.value })} onKeyDown={enter} /></label>
-      <label>補充文字<input value={edit.detail} maxLength={48} placeholder="可不填" disabled={disabled || busy} onChange={(e) => update({ detail: e.target.value })} onKeyDown={enter} /></label>
+      <label>{t('補充文字', 'Supporting text')}<input value={edit.detail} maxLength={48} placeholder={t('可不填', 'Optional')} disabled={disabled || busy} onChange={(e) => update({ detail: e.target.value })} onKeyDown={enter} /></label>
       <div className="rv-pair">
-        {editing.visual_styles.length > 1 && <label>樣式<select value={edit.visual} disabled={disabled || busy} onChange={(e) => update({ visual: e.target.value })}>
+        {editing.visual_styles.length > 1 && <label>{t('樣式', 'Style')}<select value={edit.visual} disabled={disabled || busy} onChange={(e) => update({ visual: e.target.value })}>
           {editing.visual_styles.map((style) => <option key={style.id} value={style.id}>{style.name}</option>)}</select></label>}
-        {editing.font_styles.length > 1 && <label>字體<select value={edit.font} disabled={disabled || busy} onChange={(e) => update({ font: e.target.value })}>
+        {editing.font_styles.length > 1 && <label>{t('字體', 'Fonts')}<select value={edit.font} disabled={disabled || busy} onChange={(e) => update({ font: e.target.value })}>
           {editing.font_styles.map((font) => <option key={font.id} value={font.id}>{font.name}</option>)}</select></label>}
       </div>
       <div className="rv-look">
-        <label className="rv-scale">大小<span className="rv-counter">{Math.round(edit.scale * 100)}%</span>
-          <input type="range" min={60} max={160} step={5} value={Math.round(edit.scale * 100)} disabled={disabled || busy} aria-label="元件大小"
+        <label className="rv-scale">{t('大小', 'Size')}<span className="rv-counter">{Math.round(edit.scale * 100)}%</span>
+          <input type="range" min={60} max={160} step={5} value={Math.round(edit.scale * 100)} disabled={disabled || busy} aria-label={t('元件大小', 'Graphic size')}
             onChange={(e) => update({ scale: Number(e.target.value) / 100 })} /></label>
-        <div className="rv-colors" role="group" aria-label="顏色">
+        <div className="rv-colors" role="group" aria-label={t('顏色', 'Colours')}>
           {colorNames.map(([name, label]) => <label key={name} className="rv-swatch" title={label}>
             <input type="color" value={edit.colors[name] ?? palette[name]} disabled={disabled || busy} aria-label={label}
               onChange={(e) => update({ colors: { ...edit.colors, [name]: e.target.value } })} />
             <span style={{ background: edit.colors[name] ?? palette[name] }} />{label}</label>)}
-          {(Object.keys(edit.colors).length > 0 || edit.scale !== 1) && <button type="button" className="rv-link" onClick={() => update({ colors: {}, scale: 1 })}>恢復樣式原樣</button>}
+          {(Object.keys(edit.colors).length > 0 || edit.scale !== 1) && <button type="button" className="rv-link" onClick={() => update({ colors: {}, scale: 1 })}>{t('恢復樣式原樣', 'Reset the style')}</button>}
         </div>
       </div>
     </>}
     <div className="rv-pair">
-      <Field label="出現" value={edit.at / fps} format={(value) => clock(value, true)} parse={parseClock} disabled={disabled || busy}
+      <Field label={t('出現', 'Starts')} value={edit.at / fps} format={(value) => clock(value, true)} parse={parseClock} disabled={disabled || busy}
         onCommit={(seconds) => update(retime(edit, seconds * fps, edit.duration))} />
-      <Field label="長度" suffix="秒" value={edit.duration / fps} format={(value) => value.toFixed(1)} parse={Number} disabled={disabled || busy}
+      <Field label={t('長度', 'Length')} suffix={t('秒', 's')} value={edit.duration / fps} format={(value) => value.toFixed(1)} parse={Number} disabled={disabled || busy}
         onCommit={(seconds) => update(retime(edit, edit.at, Math.min(seconds * fps, edit.total - edit.at)))} />
     </div>
-    <p className="rv-hint">在畫面上拖曳元件就能移動，方向鍵可以微調；在下方時間線拖曳可以改出現時間或換軌，拉兩端可以改長度。
-      元件從 {clock(shotAt(edit).start / fps, true)} 開始的鏡頭出現，重剪時會跟著這段素材走，長度可以跨過剪接點。
-      {moved && <button type="button" className="rv-link" onClick={() => update({ x: edit.saved.x, y: edit.saved.y })}>回到原位</button>}
+    <p className="rv-hint">{t('在畫面上拖曳元件就能移動，方向鍵可以微調；在下方時間線拖曳可以改出現時間或換軌，拉兩端可以改長度。', 'Drag the graphic on the picture to move it; arrow keys nudge it. On the timeline below, drag to change when it appears or its lane, and pull an end to change its length.')}
+      {t(`元件從 ${clock(shotAt(edit).start / fps, true)} 開始的鏡頭出現，重剪時會跟著這段素材走，長度可以跨過剪接點。`, ` It sits on the shot starting at ${clock(shotAt(edit).start / fps, true)} and follows that footage when the film is recut; it may run past a cut.`)}
+      {moved && <button type="button" className="rv-link" onClick={() => update({ x: edit.saved.x, y: edit.saved.y })}>{t('回到原位', 'Back to where it was')}</button>}
       {(edit.at !== edit.saved.at || edit.duration !== edit.saved.duration || edit.lane !== edit.saved.lane) &&
-        <button type="button" className="rv-link" onClick={() => update({ at: edit.saved.at, duration: edit.saved.duration, lane: edit.saved.lane })}>恢復原本的時間</button>}</p>
+        <button type="button" className="rv-link" onClick={() => update({ at: edit.saved.at, duration: edit.saved.duration, lane: edit.saved.lane })}>{t('恢復原本的時間', 'Back to its original timing')}</button>}</p>
     <div className="rv-row">
-      <button type="button" className="button primary" disabled={disabled || busy || !changed || !valid} onClick={onSave}>{busy ? '儲存中…' : '儲存'}</button>
-      <button type="button" className="button ghost" onClick={onCancel}>取消</button>
-      <button type="button" className="rv-text-button is-danger" disabled={disabled || busy} onClick={onRemove}>刪除元件</button>
+      <button type="button" className="button primary" disabled={disabled || busy || !changed || !valid} onClick={onSave}>{busy ? t('儲存中…', 'Saving…') : t('儲存', 'Save')}</button>
+      <button type="button" className="button ghost" onClick={onCancel}>{t('取消', 'Cancel')}</button>
+      <button type="button" className="rv-text-button is-danger" disabled={disabled || busy} onClick={onRemove}>{t('刪除元件', 'Delete graphic')}</button>
     </div>
   </div>
 }
@@ -114,7 +115,7 @@ export function StillFrame({ projectId, csrf, runId, revisionId, timeline, frame
       const draft = draftKey ? JSON.parse(draftKey) as ComponentDraft : undefined
       void getEditingFrame(csrf, projectId, runId, revisionId, frame, abort.signal, draft)
         .then((value) => { if (!abort.signal.aborted) setShown({ key, image: value.image_data_url, error: '', box: value.component_box ?? null, at: draft ? { x: draft.x ?? 0, y: draft.y ?? 0 } : null }) })
-        .catch((e) => { if (!abort.signal.aborted) setShown((last) => ({ ...last, key, error: e instanceof Error ? e.message : '暫時無法讀取畫面。' })) })
+        .catch((e) => { if (!abort.signal.aborted) setShown((last) => ({ ...last, key, error: e instanceof Error ? e.message : t('暫時無法讀取畫面。', 'The picture cannot be read right now.') })) })
     }, 300)
     return () => { window.clearTimeout(timer); abort.abort() }
   }, [csrf, projectId, runId, revisionId, frame, draftKey, key])
@@ -142,8 +143,8 @@ export function StillFrame({ projectId, csrf, runId, revisionId, timeline, frame
   const ratio = timeline.canvas.width / timeline.canvas.height
   return <div className={`rv-still${shown.key !== key && image ? ' is-loading' : ''}`} ref={surface}
     style={{ aspectRatio: `${timeline.canvas.width}/${timeline.canvas.height}`, width: `min(100%, calc(max(220px, 100vh - 480px) * ${ratio}))` }}>
-    {image ? <img src={image} alt={`${clock(frame / fps)} 的畫面`} draggable={false} /> : <span className="rv-still-wait">正在取得畫面…</span>}
-    {place && box && <div className="rv-grab" role="slider" tabIndex={0} aria-label="元件位置，拖曳或用方向鍵移動" aria-valuetext={`水平 ${Math.round((component?.x ?? 0) * 100)}%，垂直 ${Math.round((component?.y ?? 0) * 100)}%`}
+    {image ? <img src={image} alt={t(`${clock(frame / fps)} 的畫面`, `The picture at ${clock(frame / fps)}`)} draggable={false} /> : <span className="rv-still-wait">{t('正在取得畫面…', 'Getting the picture…')}</span>}
+    {place && box && <div className="rv-grab" role="slider" tabIndex={0} aria-label={t('元件位置，拖曳或用方向鍵移動', 'Graphic position; drag or use the arrow keys')} aria-valuetext={t(`水平 ${Math.round((component?.x ?? 0) * 100)}%，垂直 ${Math.round((component?.y ?? 0) * 100)}%`, `${Math.round((component?.x ?? 0) * 100)}% across, ${Math.round((component?.y ?? 0) * 100)}% down`)}
       style={{ left: `${place.left * 100}%`, top: `${place.top * 100}%`, width: `${box.width * 100}%`, height: `${box.height * 100}%` }}
       onPointerDown={down} onPointerMove={move} onPointerUp={() => { drag.current = null }} onPointerCancel={() => { drag.current = null }} onKeyDown={nudge} />}
     {error && <p className="rv-still-error" role="alert">{error}</p>}

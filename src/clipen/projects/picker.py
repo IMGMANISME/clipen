@@ -43,7 +43,9 @@ class MacOSDirectoryPicker(NativeDirectoryPicker):
     }
 
     def choose(self, role: DirectoryRole) -> Path | None:
-        return self.choose_folder(self._PROMPTS[role])
+        from clipen.i18n import tr
+
+        return self.choose_folder(tr(self._PROMPTS[role]))
 
     def choose_folder(self, prompt: str) -> Path | None:
         if sys.platform != "darwin":

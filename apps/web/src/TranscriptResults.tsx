@@ -1,3 +1,4 @@
+import { t } from './i18n'
 import { useEffect, useState } from 'react'
 import { getAnalysisResults, getMaterialAnnotation, getTranscriptSegments } from './api'
 import { MaterialAnnotationEditor } from './MaterialAnnotationEditor'
@@ -10,55 +11,55 @@ import type {
 } from './api'
 
 const statusCopy: Record<AnalysisResultItem['status'], string> = {
-  pending: '尚未處理',
-  prepared: '等待辨識',
-  transcribed: '有逐字稿',
-  needs_review: '辨識不確定',
-  no_audio: '沒有音軌',
-  no_speech: '未偵測到人聲',
-  failed: '需要處理',
+  pending: t('尚未處理', 'Not done'),
+  prepared: t('等待辨識', 'Waiting'),
+  transcribed: t('有逐字稿', 'Transcribed'),
+  needs_review: t('辨識不確定', 'Unsure'),
+  no_audio: t('沒有音軌', 'No audio'),
+  no_speech: t('未偵測到人聲', 'No speech'),
+  failed: t('需要處理', 'Needs attention'),
 }
 
 const issueCopy: Record<string, string> = {
-  root_changed: '外接磁碟重新掛載後的素材位置無法確認，這個項目沒有進行辨識。',
-  root_unavailable: '目前無法讀取素材磁碟，這個項目沒有進行辨識。',
-  source_changed: '分析期間素材有變動，這份結果未被採用。',
-  audio_decode_failed: '無法從這個素材讀取音訊。',
-  audio_decode_timeout: '音訊準備時間過長，已安全停止這個項目。',
-  audio_output_missing: '沒有取得可供辨識的音訊。',
-  audio_artifact_too_large: '音訊衍生成果超過安全大小限制。',
-  audio_time_mapping_invalid: '無法把音訊時間可靠地對回原始素材。',
-  normalized_audio_invalid: '轉換後的音訊格式無法驗證。',
-  ffmpeg_unavailable: '找不到 FFmpeg，無法準備音訊。',
-  ffmpeg_unsupported: '目前的 FFmpeg 版本不支援這個素材。',
-  ffmpeg_output_too_large: '音訊轉換輸出超過安全大小限制。',
-  asr_failed: '本機語音辨識沒有完成這個項目。',
-  asr_timeout: '語音辨識時間過長，已安全停止這個項目。',
-  asr_result_invalid: '語音辨識結果格式無法驗證。',
-  asr_result_too_large: '逐字稿結果超過安全大小限制。',
-  asr_output_too_large: '語音辨識輸出超過安全大小限制。',
-  asr_model_changed: '辨識期間模型內容有變動，結果未被採用。',
-  asr_model_unavailable: '本機語音辨識模型暫時無法使用。',
-  asr_runtime_unavailable: '本機語音辨識環境暫時無法使用。',
-  asr_runtime_unsupported: '目前的語音辨識環境不受支援。',
-  transcript_low_confidence: '原始收音與有限的增強比對沒有得到穩定結果，或無法確認人聲是否屬於拍攝主體。這份逐字稿不會被當成可信口語，請搭配畫面與原音確認。',
-  transcript_quality_unverified: '這是舊版產生的逐字稿，品質尚未驗證，請先核對。',
-  preparation_item_internal_error: '處理這個項目時發生未預期的本機錯誤。',
+  root_changed: t('外接磁碟重新掛載後的素材位置無法確認，這個項目沒有進行辨識。', 'The footage could not be confirmed after the drive was remounted, so this was not transcribed.'),
+  root_unavailable: t('目前無法讀取素材磁碟，這個項目沒有進行辨識。', 'The footage drive cannot be read, so this was not transcribed.'),
+  source_changed: t('分析期間素材有變動，這份結果未被採用。', 'The clip changed during analysis, so this result was not used.'),
+  audio_decode_failed: t('無法從這個素材讀取音訊。', 'Could not read audio from this clip.'),
+  audio_decode_timeout: t('音訊準備時間過長，已安全停止這個項目。', 'Preparing the audio took too long and was stopped.'),
+  audio_output_missing: t('沒有取得可供辨識的音訊。', 'No audio to recognise was produced.'),
+  audio_artifact_too_large: t('音訊衍生成果超過安全大小限制。', 'The prepared audio is larger than allowed.'),
+  audio_time_mapping_invalid: t('無法把音訊時間可靠地對回原始素材。', 'The audio timing could not be mapped back to the clip reliably.'),
+  normalized_audio_invalid: t('轉換後的音訊格式無法驗證。', 'The converted audio could not be verified.'),
+  ffmpeg_unavailable: t('找不到 FFmpeg，無法準備音訊。', 'FFmpeg was not found, so the audio could not be prepared.'),
+  ffmpeg_unsupported: t('目前的 FFmpeg 版本不支援這個素材。', 'This FFmpeg version does not support this clip.'),
+  ffmpeg_output_too_large: t('音訊轉換輸出超過安全大小限制。', 'The audio conversion output is larger than allowed.'),
+  asr_failed: t('本機語音辨識沒有完成這個項目。', 'Local speech recognition did not finish this one.'),
+  asr_timeout: t('語音辨識時間過長，已安全停止這個項目。', 'Speech recognition took too long and was stopped.'),
+  asr_result_invalid: t('語音辨識結果格式無法驗證。', 'The recognition result could not be verified.'),
+  asr_result_too_large: t('逐字稿結果超過安全大小限制。', 'The transcript is larger than allowed.'),
+  asr_output_too_large: t('語音辨識輸出超過安全大小限制。', 'The recognition output is larger than allowed.'),
+  asr_model_changed: t('辨識期間模型內容有變動，結果未被採用。', 'The model changed during recognition, so the result was not used.'),
+  asr_model_unavailable: t('本機語音辨識模型暫時無法使用。', 'The local speech model is not available right now.'),
+  asr_runtime_unavailable: t('本機語音辨識環境暫時無法使用。', 'Local speech recognition is not available right now.'),
+  asr_runtime_unsupported: t('目前的語音辨識環境不受支援。', 'This speech recognition setup is not supported.'),
+  transcript_low_confidence: t('原始收音與有限的增強比對沒有得到穩定結果，或無法確認人聲是否屬於拍攝主體。這份逐字稿不會被當成可信口語，請搭配畫面與原音確認。', 'The original sound and a limited enhanced pass did not agree, or the voice may not be the person filmed. This transcript is not treated as reliable speech; check it against the picture and sound.'),
+  transcript_quality_unverified: t('這是舊版產生的逐字稿，品質尚未驗證，請先核對。', 'An older version made this transcript and its quality is not verified. Check it first.'),
+  preparation_item_internal_error: t('處理這個項目時發生未預期的本機錯誤。', 'An unexpected local error happened on this one.'),
 }
 
 const usageCopy = {
-  normal: '一般素材',
-  must_use: '優先使用',
-  exclude: '不要使用',
-  ambient_only: '只取畫面／環境音',
+  normal: t('一般素材', 'Normal'),
+  must_use: t('優先使用', 'Use it'),
+  exclude: t('不要使用', "Don't use"),
+  ambient_only: t('只取畫面／環境音', 'Picture and ambient sound only'),
 } as const
 
 const userStateCopy: Record<AnalysisResultItem['user_state'], string> = {
-  pending: '尚未處理',
-  reviewed: '已看過',
-  confirmed: '已核對',
-  priority: '優先使用',
-  excluded: '不要使用',
+  pending: t('尚未處理', 'Not done'),
+  reviewed: t('已看過', 'Seen'),
+  confirmed: t('已核對', 'Checked'),
+  priority: t('優先使用', 'Use it'),
+  excluded: t('不要使用', "Don't use"),
 }
 
 type TranscriptView = {
@@ -101,7 +102,7 @@ function formatSourceTime(pts: string, timeBase: { num: number; den: number }): 
       : `${minutes}:${seconds.toString().padStart(2, '0')}`
     return `${negative ? '−' : ''}${main}.${millis.toString().padStart(3, '0')}`
   } catch {
-    return '時間未知'
+    return t('時間未知', 'time unknown')
   }
 }
 
@@ -127,7 +128,7 @@ export function TranscriptResults({
   const currentResults = results?.requestKey === requestKey ? results : null
   const page = currentResults?.state === 'ready' ? currentResults.page ?? null : null
   const loading = currentResults === null
-  const error = currentResults?.state === 'failed' ? currentResults.message ?? '無法讀取逐字稿清單。' : null
+  const error = currentResults?.state === 'failed' ? currentResults.message ?? t('無法讀取逐字稿清單。', 'Could not read the transcript list.') : null
 
   useEffect(() => {
     let mounted = true
@@ -140,7 +141,7 @@ export function TranscriptResults({
           setResults({
             requestKey,
             state: 'failed',
-            message: caught instanceof Error ? caught.message : '無法讀取逐字稿清單。',
+            message: caught instanceof Error ? caught.message : t('無法讀取逐字稿清單。', 'Could not read the transcript list.'),
           })
         }
       })
@@ -156,7 +157,7 @@ export function TranscriptResults({
         .then((annotation) => setAnnotations((current) => ({ ...current, [key]: { state: 'ready', annotation } })))
         .catch((caught) => setAnnotations((current) => ({ ...current, [key]: {
           state: 'failed',
-          message: caught instanceof Error ? caught.message : '無法讀取素材資訊。',
+          message: caught instanceof Error ? caught.message : t('無法讀取素材資訊。', 'Could not read the clip details.'),
         } })))
     }
     if (!['transcribed', 'needs_review'].includes(item.status) || transcripts[key]) return
@@ -173,7 +174,7 @@ export function TranscriptResults({
           ...current,
           [key]: {
             state: 'failed',
-            message: caught instanceof Error ? caught.message : '無法讀取這份逐字稿。',
+            message: caught instanceof Error ? caught.message : t('無法讀取這份逐字稿。', 'Could not read this transcript.'),
           },
         }))
       })
@@ -210,7 +211,7 @@ export function TranscriptResults({
           [key]: {
             ...current,
             loadingMore: false,
-            message: caught instanceof Error ? caught.message : '無法讀取更多逐字稿。',
+            message: caught instanceof Error ? caught.message : t('無法讀取更多逐字稿。', 'Could not load more of the transcript.'),
           },
         }))
       })
@@ -223,41 +224,41 @@ export function TranscriptResults({
     <section className="transcript-results" aria-labelledby="transcript-results-title">
       <div className="transcript-results-heading">
         <div>
-          <h3 id="transcript-results-title">挑重要素材，補充剪輯線索</h3>
-          <p>只處理想放進成片、或 AI 容易誤解的片段，其餘交給 AI 判斷。</p>
+          <h3 id="transcript-results-title">{t('挑重要素材，補充剪輯線索', 'Pick the clips that matter and add clues')}</h3>
+          <p>{t('只處理想放進成片、或 AI 容易誤解的片段，其餘交給 AI 判斷。', 'Only touch clips you want in the film or the AI could misread; leave the rest to the AI.')}</p>
         </div>
-        {page && <span>共 {page.total.toLocaleString()} 支素材</span>}
+        {page && <span>{t(`共 ${page.total.toLocaleString()} 支素材`, `${page.total.toLocaleString()} clips`)}</span>}
       </div>
 
       {page && (
-        <div className="review-filters" aria-label="篩選素材">
+        <div className="review-filters" aria-label={t('篩選素材', 'Filter clips')}>
           <label>
-            <span>旅行日</span>
+            <span>{t('旅行日', 'Trip day')}</span>
             <select value={tripDay ?? ''} onChange={(event) => { setOffset(0); setTripDay(event.target.value ? Number(event.target.value) : null) }}>
-              <option value="">全部日期</option>
-              {(page.filters?.trip_days ?? []).map((item) => <option key={item.day} value={item.day}>第 {item.day} 天（{item.count}）</option>)}
+              <option value="">{t('全部日期', 'All days')}</option>
+              {(page.filters?.trip_days ?? []).map((item) => <option key={item.day} value={item.day}>{t(`第 ${item.day} 天（${item.count}）`, `Day ${item.day} (${item.count})`)}</option>)}
             </select>
           </label>
           <label>
-            <span>處理狀態</span>
+            <span>{t('處理狀態', 'Status')}</span>
             <select value={reviewState} onChange={(event) => { setOffset(0); setReviewState(event.target.value as 'all' | 'pending' | 'reviewed') }}>
-              <option value="all">全部狀態</option>
-              <option value="pending">尚未處理</option>
-              <option value="reviewed">已處理</option>
+              <option value="all">{t('全部狀態', 'All')}</option>
+              <option value="pending">{t('尚未處理', 'Not done')}</option>
+              <option value="reviewed">{t('已處理', 'Done')}</option>
             </select>
           </label>
-          {(tripDay !== null || reviewState !== 'all') && <span>符合條件：{page.total.toLocaleString()} 支</span>}
+          {(tripDay !== null || reviewState !== 'all') && <span>{t(`符合條件：${page.total.toLocaleString()} 支`, `${page.total.toLocaleString()} match`)}</span>}
         </div>
       )}
 
-      {loading && <p className="transcript-list-state" role="status">正在讀取分析結果…</p>}
+      {loading && <p className="transcript-list-state" role="status">{t('正在讀取分析結果…', 'Reading the results…')}</p>}
       {error && <p className="transcript-list-state has-error" role="alert">{error}</p>}
 
       {page && !loading && (
         <>
           <div className="transcript-list">
             {page.items.length === 0 && (
-              <p className="transcript-list-state">這次分析沒有可顯示的項目。</p>
+              <p className="transcript-list-state">{t('這次分析沒有可顯示的項目。', 'Nothing to show from this analysis.')}</p>
             )}
             {page.items.map((item) => {
               const key = itemKey(item)
@@ -271,8 +272,8 @@ export function TranscriptResults({
                 : null
               const sourceTime = startTime === '0:00.000' ? null : startTime
               const origin = [
-                item.role === 'reference' ? '參考作品' : null,
-                item.stream_index > 1 ? `音軌 ${item.stream_index}` : null,
+                item.role === 'reference' ? t('參考作品', 'Reference') : null,
+                item.stream_index > 1 ? t(`音軌 ${item.stream_index}`, `Track ${item.stream_index}`) : null,
               ].filter(Boolean).join(' · ')
               return (
                 <details
@@ -287,19 +288,19 @@ export function TranscriptResults({
                       {annotation?.state === 'ready' && annotation.annotation && (
                         <div className="annotation-summary">
                           {annotation.annotation.material.usage !== 'normal' && <span>{usageCopy[annotation.annotation.material.usage]}</span>}
-                          {annotation.annotation.material.trip_day && <span>第 {annotation.annotation.material.trip_day} 天</span>}
+                          {annotation.annotation.material.trip_day && <span>{t(`第 ${annotation.annotation.material.trip_day} 天`, `Day ${annotation.annotation.material.trip_day}`)}</span>}
                           {annotation.annotation.material.location && <span>{annotation.annotation.material.location}</span>}
                           {annotation.annotation.material.people.map((person) => <span key={person}>{person}</span>)}
-                          {annotation.annotation.transcript?.discarded && <span>逐字稿已移除</span>}
-                          {annotation.annotation.transcript?.confirmed && <span>逐字稿已核對</span>}
+                          {annotation.annotation.transcript?.discarded && <span>{t('逐字稿已移除', 'Transcript removed')}</span>}
+                          {annotation.annotation.transcript?.confirmed && <span>{t('逐字稿已核對', 'Transcript checked')}</span>}
                         </div>
                       )}
                       {item.preview_text && <p>{item.preview_text}{item.preview_truncated ? '…' : ''}</p>}
                     </div>
                     <div className="transcript-item-meta">
-                      {sourceTime && <span>{sourceTime} 起</span>}
-                      {item.trip_day && <span className="trip-day-badge">第 {item.trip_day} 天</span>}
-                      {item.transcript_discarded && <span className="user-state state-discarded">逐字稿已移除</span>}
+                      {sourceTime && <span>{t(`${sourceTime} 起`, `from ${sourceTime}`)}</span>}
+                      {item.trip_day && <span className="trip-day-badge">{t(`第 ${item.trip_day} 天`, `Day ${item.trip_day}`)}</span>}
+                      {item.transcript_discarded && <span className="user-state state-discarded">{t('逐字稿已移除', 'Transcript removed')}</span>}
                       {userState !== 'pending' && <span className={`user-state state-${userState}`}>{userStateCopy[userState]}</span>}
                       <span className="transcript-status">{statusCopy[item.status]}</span>
                     </div>
@@ -307,16 +308,16 @@ export function TranscriptResults({
 
                   <div className="transcript-item-body">
                     {item.status === 'failed' && (
-                      <p className="transcript-issue">{item.issue_code ? issueCopy[item.issue_code] ?? '這個項目沒有產生可靠逐字稿，可以重新分析後再確認。' : '這個項目沒有產生可靠逐字稿。'}</p>
+                      <p className="transcript-issue">{item.issue_code ? issueCopy[item.issue_code] ?? t('這個項目沒有產生可靠逐字稿，可以重新分析後再確認。', 'No reliable transcript came out of this; analyse it again to check.') : t('這個項目沒有產生可靠逐字稿。', 'No reliable transcript came out of this.')}</p>
                     )}
-                    {item.status === 'no_speech' && <p>這段有音軌，但本機辨識沒有找到可轉錄的人聲。</p>}
-                    {item.status === 'no_audio' && <p>這個素材沒有可供語音辨識的音軌。</p>}
+                    {item.status === 'no_speech' && <p>{t('這段有音軌，但本機辨識沒有找到可轉錄的人聲。', 'This has audio, but local recognition found no speech to transcribe.')}</p>}
+                    {item.status === 'no_audio' && <p>{t('這個素材沒有可供語音辨識的音軌。', 'This clip has no audio track to recognise.')}</p>}
                     {item.status === 'needs_review' && (
                       <p className="transcript-issue">{item.issue_code ? issueCopy[item.issue_code] ?? issueCopy.transcript_low_confidence : issueCopy.transcript_low_confidence}</p>
                     )}
-                    {hasTranscript && transcript?.state === 'loading' && <p role="status">正在載入逐字稿…</p>}
+                    {hasTranscript && transcript?.state === 'loading' && <p role="status">{t('正在載入逐字稿…', 'Loading the transcript…')}</p>}
                     {hasTranscript && transcript?.state === 'failed' && <p role="alert" className="transcript-issue">{transcript.message}</p>}
-                    {annotation?.state === 'loading' && <p role="status">正在載入素材資訊…</p>}
+                    {annotation?.state === 'loading' && <p role="status">{t('正在載入素材資訊…', 'Loading the clip details…')}</p>}
                     {annotation?.state === 'failed' && <p role="alert" className="transcript-issue">{annotation.message}</p>}
                     {annotation?.state === 'ready' && annotation.annotation && (!hasTranscript || transcript?.state === 'ready') && (
                       <MaterialAnnotationEditor
@@ -335,7 +336,7 @@ export function TranscriptResults({
                     )}
                     {hasTranscript && transcript?.state === 'ready' && transcript.page?.next_offset !== null && (
                       <button className="button secondary load-transcript" onClick={() => loadMore(item)} disabled={transcript.loadingMore}>
-                        {transcript.loadingMore ? '正在載入…' : '載入更多逐字稿'}
+                        {transcript.loadingMore ? t('正在載入…', 'Loading…') : t('載入更多逐字稿', 'Load more')}
                       </button>
                     )}
                     {transcript?.message && <p role="alert" className="transcript-issue">{transcript.message}</p>}
@@ -345,18 +346,18 @@ export function TranscriptResults({
             })}
           </div>
 
-          <nav className="transcript-pagination" aria-label="逐字稿結果分頁">
+          <nav className="transcript-pagination" aria-label={t('逐字稿結果分頁', 'Transcript pages')}>
             <button
               className="button secondary"
               disabled={page.offset === 0 || loading}
               onClick={() => setOffset(Math.max(0, page.offset - page.limit))}
-            >上一頁</button>
-            <span>第 {pageNumber} / {pageCount} 頁</span>
+            >{t('上一頁', 'Previous')}</button>
+            <span>{t(`第 ${pageNumber} / ${pageCount} 頁`, `Page ${pageNumber} of ${pageCount}`)}</span>
             <button
               className="button secondary"
               disabled={page.next_offset === null || loading}
               onClick={() => page.next_offset !== null && setOffset(page.next_offset)}
-            >下一頁</button>
+            >{t('下一頁', 'Next')}</button>
           </nav>
         </>
       )}

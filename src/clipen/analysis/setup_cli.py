@@ -8,6 +8,7 @@ import time
 from pathlib import Path
 
 from clipen.asr_release import NOTICE_VERSION, PROGRESS_RECORD_PREFIX
+from clipen.i18n import speaking, system_language, tr
 
 from .setup import ASRSetupError, ASRSetupManager, ASRSetupState, ASRSetupStatus
 
@@ -30,10 +31,19 @@ def _progress_line(status: ASRSetupStatus, elapsed: int) -> str:
     detail = ""
     if status.detail_total_bytes > 0:
         detail = f" · {_format_bytes(status.detail_completed_bytes)} / {_format_bytes(status.detail_total_bytes)}"
-    return f"{bar} {percent:3d}%  {status.message}{detail} · {elapsed // 60} 分 {elapsed % 60} 秒"
+    return tr(
+        f"{bar} {percent:3d}%  {status.message}{detail} · {elapsed // 60} 分 {elapsed % 60} 秒",
+        f"{bar} {percent:3d}%  {tr(status.message)}{detail} · {elapsed // 60}m {elapsed % 60}s",
+    )
 
 
 def main(arguments: list[str] | None = None) -> int:
+    # The installer runs this in its own process; it speaks the same language.
+    with speaking(system_language()):
+        return _main(arguments)
+
+
+def _main(arguments: list[str] | None) -> int:
     parser = argparse.ArgumentParser(add_help=False)
     parser.add_argument("--data-root", required=True)
     parser.add_argument("--requirements", required=True)
@@ -44,21 +54,44 @@ def main(arguments: list[str] | None = None) -> int:
             Path(options.requirements),
         )
     except (OSError, ValueError, ASRSetupError) as error:
-        print(f"無法準備本機語音辨識：{error}", file=sys.stderr, flush=True)
+        print(
+            tr(f"無法準備本機語音辨識：{error}", f"Cannot prepare local speech recognition: {error}"),
+            file=sys.stderr,
+            flush=True,
+        )
         return 1
 
     try:
         state = manager.status().state
         if state is ASRSetupState.READY:
-            print("正在確認語音辨識環境使用 Clipen 自己的 Python…", flush=True)
+            print(
+                tr(
+                    "正在確認語音辨識環境使用 Clipen 自己的 Python…",
+                    "Checking speech recognition runs on Clipen's own Python…",
+                ),
+                flush=True,
+            )
             if manager.reseat_runtime():
-                print("✓ 已改用 Clipen 自己的 Python 重建語音辨識環境（模型沿用）", flush=True)
-            print("✓ 本機語音辨識已準備完成", flush=True)
+                print(
+                    tr(
+                        "✓ 已改用 Clipen 自己的 Python 重建語音辨識環境（模型沿用）",
+                        "✓ Rebuilt speech recognition on Clipen's own Python (model kept)",
+                    ),
+                    flush=True,
+                )
+            print(tr("✓ 本機語音辨識已準備完成", "✓ Local speech recognition is ready"), flush=True)
             return 0
         if state is ASRSetupState.FAILED:
             removed = manager.remove()
             if removed.state is not ASRSetupState.SETUP_REQUIRED:
-                print("無法安全清除不完整的語音辨識安裝", file=sys.stderr, flush=True)
+                print(
+                    tr(
+                        "無法安全清除不完整的語音辨識安裝",
+                        "Cannot safely clear the incomplete speech recognition install",
+                    ),
+                    file=sys.stderr,
+                    flush=True,
+                )
                 return 1
         manager.start_install(NOTICE_VERSION)
         last_phase = None
@@ -81,26 +114,39 @@ def main(arguments: list[str] | None = None) -> int:
                 last_percent = status.progress_percent
                 last_reported_at = now
             if status.state is ASRSetupState.READY:
-                print("✓ 本機語音辨識與固定模型安裝完成", flush=True)
+                print(
+                    tr(
+                        "✓ 本機語音辨識與固定模型安裝完成",
+                        "✓ Local speech recognition and its pinned model are installed",
+                    ),
+                    flush=True,
+                )
                 return 0
             if status.state is not ASRSetupState.INSTALLING:
                 diagnostics = manager.diagnostic_lines()
                 if diagnostics:
-                    print("安裝器最後訊息：", file=sys.stderr, flush=True)
+                    print(tr("安裝器最後訊息：", "Last installer output:"), file=sys.stderr, flush=True)
                     for line in diagnostics:
                         print(f"  {line}", file=sys.stderr, flush=True)
                 print(
-                    f"本機語音辨識設定失敗：{status.error_code or status.phase}",
+                    tr(
+                        f"本機語音辨識設定失敗：{status.error_code or status.phase}",
+                        f"Setting up local speech recognition failed: {status.error_code or status.phase}",
+                    ),
                     file=sys.stderr,
                     flush=True,
                 )
                 return 1
             time.sleep(0.1)
     except KeyboardInterrupt:
-        print("正在取消本機語音辨識設定…", flush=True)
+        print(tr("正在取消本機語音辨識設定…", "Cancelling the speech recognition setup…"), flush=True)
         return 130
     except ASRSetupError as error:
-        print(f"本機語音辨識設定失敗：{error.code}", file=sys.stderr, flush=True)
+        print(
+            tr(f"本機語音辨識設定失敗：{error.code}", f"Setting up local speech recognition failed: {error.code}"),
+            file=sys.stderr,
+            flush=True,
+        )
         return 1
     finally:
         manager.close(timeout=10)

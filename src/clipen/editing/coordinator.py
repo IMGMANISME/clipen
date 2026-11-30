@@ -7,6 +7,7 @@ import queue
 import threading
 from pathlib import Path
 
+from clipen.i18n import tr
 from clipen.projects import ProjectError
 from clipen.providers.codex import ProviderCancelled
 
@@ -150,6 +151,9 @@ class EditAgentCoordinator:
                     from .production_progress import production_activity
 
                     progress = production_activity(db, latest.run_id)
+                from clipen.providers import liveness
+
+                progress["ai_output_at"] = liveness.last_output(latest.run_id)
                 validation = next(
                     (
                         value
@@ -194,6 +198,8 @@ class EditAgentCoordinator:
                         from clipen.rendering.stage import read_stage
 
                         render["stage"] = read_stage(store.output_path(project_id, entry["render_id"], prepare=False))
+                        if render["stage"]:
+                            render["stage"] = tr(render["stage"])
                     return {
                         **render,
                         "revision_id": entry["revision_id"],

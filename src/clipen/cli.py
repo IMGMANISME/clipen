@@ -10,6 +10,7 @@ from typing import Sequence
 from clipen import __version__
 from clipen.controller import LocalSessionAuthority
 from clipen.controller.server import ServerPaths, probe_claude, probe_codex, run_server
+from clipen.i18n import speaking, system_language, tr
 from clipen.provider_registry import PROVIDERS
 from clipen.terminal import Terminal
 from clipen.workspace import (
@@ -24,7 +25,12 @@ def _repo_root() -> Path:
     root = Path(configured) if configured else Path(__file__).resolve().parents[2]
     resolved = root.resolve(strict=True)
     if not (resolved / "apps" / "web" / "dist" / "index.html").is_file():
-        raise RuntimeError("找不到 Clipen 操作介面，請重新安裝（npx @clipen/clipen-cli 或 ./clipen install）。")
+        raise RuntimeError(
+            tr(
+                "找不到 Clipen 操作介面，請重新安裝（npx @clipen/clipen-cli 或 ./clipen install）。",
+                "The Clipen interface is missing. Install again (npx @clipen/clipen-cli or ./clipen install).",
+            )
+        )
     return resolved
 
 
@@ -36,9 +42,15 @@ def _data_root() -> Path:
 
 
 def main(arguments: Sequence[str] | None = None) -> int:
+    # The terminal and the page's first look speak the Mac's language, or the one chosen with `clipen language`.
+    with speaking(system_language()):
+        return _main(arguments)
+
+
+def _main(arguments: Sequence[str] | None) -> int:
     selected = list(sys.argv[1:] if arguments is None else arguments)
     if len(selected) != 1 or selected[0] not in PROVIDERS:
-        Terminal(sys.stderr).error("用法：clipen " + "｜".join(PROVIDERS))
+        Terminal(sys.stderr).error(tr("用法：clipen ", "Usage: clipen ") + tr("｜", " | ").join(PROVIDERS))
         return 2
     descriptor = PROVIDERS[selected[0]]
     # Resolved at call time so each probe stays a module attribute.
@@ -48,16 +60,23 @@ def main(arguments: Sequence[str] | None = None) -> int:
         repo_root = _repo_root()
         data_root = _data_root()
         workspace = prepare_workspace(Path.cwd())
-        terminal.logo(f"v{__version__} · AI 剪輯工作台")
+        terminal.logo(tr(f"v{__version__} · AI 剪輯工作台", f"v{__version__} · AI video editing studio"))
         terminal.intro(f"Clipen {__version__}")
-        with terminal.spinner("正在啟動 Clipen") as spinner:
+        with terminal.spinner(tr("正在啟動 Clipen", "Starting Clipen")) as spinner:
             inspection = inspect_workspace_projects(workspace)
             attempt_root = data_root / "provider-attempts"
             attempt_root.mkdir(mode=0o700, parents=True, exist_ok=True)
-            spinner.update(f"正在連接 {descriptor.display_name}")
+            spinner.update(tr(f"正在連接 {descriptor.display_name}", f"Connecting to {descriptor.display_name}"))
             provider = probe(attempt_root)
             folder = str(workspace.root).replace(str(Path.home()), "~", 1)
-            count = f"{inspection.project_count} 個作品" if inspection.project_count else "還沒有作品"
+            count = (
+                tr(
+                    f"{inspection.project_count} 個作品",
+                    f"{inspection.project_count} {'project' if inspection.project_count == 1 else 'projects'}",
+                )
+                if inspection.project_count
+                else tr("還沒有作品", "no projects yet")
+            )
             spinner.done(f"{folder} {terminal.dim(f'· {count}')}")
         return run_server(
             ServerPaths(
@@ -72,10 +91,12 @@ def main(arguments: Sequence[str] | None = None) -> int:
         )
     except KeyboardInterrupt:
         terminal.write()
-        terminal.write(f"{terminal.paint('90', '■')}  Clipen 已停止")
+        terminal.write(
+            tr(f"{terminal.paint('90', '■')}  Clipen 已停止", f"{terminal.paint('90', '■')}  Clipen stopped")
+        )
         return 130
     except (OSError, RuntimeError, ValueError, WorkspaceError) as error:
-        Terminal(sys.stderr).error(f"Clipen 無法啟動：{error}")
+        Terminal(sys.stderr).error(tr(f"Clipen 無法啟動：{error}", f"Clipen could not start: {error}"))
         return 1
 
 

@@ -1,3 +1,4 @@
+import { t } from './i18n'
 import { useEffect, useRef, useState } from 'react'
 import type { ReactNode } from 'react'
 import { getProductionWorkbench, updateProductionReference } from './api'
@@ -70,7 +71,7 @@ export function ReviewNotes({ visible, projectId, csrf, runId, data, video, disa
   function select(id: string) {
     if (form) return
     const edit = openComponent(timeline, editing, id)
-    if (!edit) { setError('這個元件不能直接編輯，請記一筆注記交給 AI。'); return }
+    if (!edit) { setError(t('這個元件不能直接編輯，請記一筆注記交給 AI。', 'This graphic cannot be edited directly. Leave a note for the AI instead.')); return }
     player.current?.pause()
     setError(''); setSelection(edit)
     seek((edit.at + edit.duration / 2) / fps)
@@ -79,7 +80,7 @@ export function ReviewNotes({ visible, projectId, csrf, runId, data, video, disa
   function place(id: string, at: number, duration: number, lane: number) {
     if (form) return
     const base = selection?.id === id ? selection : openComponent(timeline, editing, id)
-    if (!base) { setError('這個元件不能直接編輯，請記一筆注記交給 AI。'); return }
+    if (!base) { setError(t('這個元件不能直接編輯，請記一筆注記交給 AI。', 'This graphic cannot be edited directly. Leave a note for the AI instead.')); return }
     if (selection?.id !== id) { player.current?.pause(); setError('') }
     setSelection({ ...base, ...retime(base, at, duration), lane })
   }
@@ -112,7 +113,7 @@ export function ReviewNotes({ visible, projectId, csrf, runId, data, video, disa
   function edit(item: RefinementReference) {
     if (draft) return
     const range = item.current_range
-    if (!range) { setError('這筆注記的畫面已被改動，請刪除後在新的位置重新記一筆。'); return }
+    if (!range) { setError(t('這筆注記的畫面已被改動，請刪除後在新的位置重新記一筆。', 'The picture under this note has changed. Delete it and add a new one where it belongs.')); return }
     const at = (range.at_frame ?? range.start_frame) / fps
     setSelection(null); seek(at); setError('')
     setForm({ referenceId: item.reference_id, at, end: item.explicit_range ? clock((range.start_frame + range.duration_frames) / fps, true) : '', kind: item.kind, target: item.element_id ?? '', note: item.note, gain: item.source_gain_db ?? -12, fill: item.fill_music ?? true, layer: item.audio_layer_id ?? '' })
@@ -124,7 +125,7 @@ export function ReviewNotes({ visible, projectId, csrf, runId, data, video, disa
       onChanged(await updateProductionReference(csrf, projectId, runId, data.revision.revision_id, state.version, change))
       if ('reference' in change) setForm(null)
     } catch (e) {
-      setError(e instanceof Error ? e.message : '無法儲存注記。')
+      setError(e instanceof Error ? e.message : t('無法儲存注記。', 'Could not save the note.'))
       try { const latest = await getProductionWorkbench(projectId, runId); if (latest.references) onChanged(latest.references) } catch { /* Keep the draft on failure. */ }
     } finally { setBusy(false) }
   }
@@ -138,9 +139,9 @@ export function ReviewNotes({ visible, projectId, csrf, runId, data, video, disa
   const target = targets.find((entry) => entry.id === form?.target)
   let problem = ''
   if (form) {
-    if (!shot) problem = '這個時間點沒有畫面，請換個位置。'
-    else if (endSeconds !== null && !(endSeconds > form.at)) problem = '結束時間要晚於標記的時間，例如 2:55。'
-    else if (!selfExplained.includes(form.kind) && !form.note.trim()) problem = '寫下要怎麼改。'
+    if (!shot) problem = t('這個時間點沒有畫面，請換個位置。', 'There is no picture at this moment; pick another.')
+    else if (endSeconds !== null && !(endSeconds > form.at)) problem = t('結束時間要晚於標記的時間，例如 2:55。', 'The end must come after the marked moment, for example 2:55.')
+    else if (!selfExplained.includes(form.kind) && !form.note.trim()) problem = t('寫下要怎麼改。', 'Say what to change.')
   }
   function save() {
     if (!form || !shot || problem) return
@@ -165,49 +166,49 @@ export function ReviewNotes({ visible, projectId, csrf, runId, data, video, disa
     onChange={setSelection} onCancel={() => setSelection(null)} onSave={() => void finish(() => onSaveComponent(componentDraft(selection)))}
     onRemove={() => void finish(() => onRemoveComponent(selection.id))} />
   else if (form) panel = <fieldset className="rv-note-form" disabled={disabled || busy}>
-    <div className="rv-panel-head"><h4>{form.referenceId ? '修改注記' : '記一筆'}</h4><span className="rv-time">{clock(form.at, true)}</span>
-      <button type="button" className="rv-icon" aria-label="取消" onClick={() => setForm(null)}>×</button></div>
-    <div className="review-chips" role="radiogroup" aria-label="要怎麼處理">{noteKinds.map(([value, label]) => <button type="button" role="radio" aria-checked={form.kind === value} key={value} className={`review-chip is-${value}`} onClick={() => setForm({ ...form, kind: value })}>{label}</button>)}</div>
-    {targets.length > 1 && <div className="review-chips" role="radiogroup" aria-label="指的是">{targets.map((entry, index) => <button type="button" role="radio" key={entry.id} aria-checked={index === 0 ? !target?.text : form.target === entry.id} className="review-chip" onClick={() => setForm({ ...form, target: index === 0 ? '' : entry.id })}>{entry.label}</button>)}</div>}
-    <textarea aria-label="注記說明" rows={3} maxLength={2000} value={form.note} placeholder={placeholders[form.kind]} onChange={(e) => setForm({ ...form, note: e.target.value })} autoFocus
+    <div className="rv-panel-head"><h4>{form.referenceId ? t('修改注記', 'Edit note') : t('記一筆', 'New note')}</h4><span className="rv-time">{clock(form.at, true)}</span>
+      <button type="button" className="rv-icon" aria-label={t('取消', 'Cancel')} onClick={() => setForm(null)}>×</button></div>
+    <div className="review-chips" role="radiogroup" aria-label={t('要怎麼處理', 'What to do')}>{noteKinds.map(([value, label]) => <button type="button" role="radio" aria-checked={form.kind === value} key={value} className={`review-chip is-${value}`} onClick={() => setForm({ ...form, kind: value })}>{label}</button>)}</div>
+    {targets.length > 1 && <div className="review-chips" role="radiogroup" aria-label={t('指的是', 'About')}>{targets.map((entry, index) => <button type="button" role="radio" key={entry.id} aria-checked={index === 0 ? !target?.text : form.target === entry.id} className="review-chip" onClick={() => setForm({ ...form, target: index === 0 ? '' : entry.id })}>{entry.label}</button>)}</div>}
+    <textarea aria-label={t('注記說明', 'Note')} rows={3} maxLength={2000} value={form.note} placeholder={placeholders[form.kind]} onChange={(e) => setForm({ ...form, note: e.target.value })} autoFocus
       onKeyDown={(e) => { if (e.key === 'Enter' && (e.metaKey || e.ctrlKey) && !problem) save() }} />
     {form.kind === 'audio' && <>
-      {layers.length > 0 && <label>哪個聲音<select value={form.layer} onChange={(e) => setForm({ ...form, layer: e.target.value })}><option value="">這段素材的原音</option>{layers.map((layer) => <option key={String(layer.layer_id)} value={String(layer.layer_id)}>{data.audio_assets.find((asset) => asset.asset_id === layer.asset_id)?.name ?? '配樂／音效'}</option>)}</select></label>}
-      <label>降低音量 {form.gain} dB<input aria-label="希望降低音量" type="range" min={-60} max={0} step={1} value={form.gain} onChange={(e) => setForm({ ...form, gain: Number(e.target.value) })} /></label>
-      <label className="consent-check"><input type="checkbox" checked={form.fill} onChange={(e) => setForm({ ...form, fill: e.target.checked })} />讓配樂補滿這段</label>
+      {layers.length > 0 && <label>{t('哪個聲音', 'Which sound')}<select value={form.layer} onChange={(e) => setForm({ ...form, layer: e.target.value })}><option value="">{t('這段素材的原音', "This clip's own sound")}</option>{layers.map((layer) => <option key={String(layer.layer_id)} value={String(layer.layer_id)}>{data.audio_assets.find((asset) => asset.asset_id === layer.asset_id)?.name ?? t('配樂／音效', 'Music or effect')}</option>)}</select></label>}
+      <label>{t(`降低音量 ${form.gain} dB`, `Lower to ${form.gain} dB`)}<input aria-label={t('希望降低音量', 'How much quieter')} type="range" min={-60} max={0} step={1} value={form.gain} onChange={(e) => setForm({ ...form, gain: Number(e.target.value) })} /></label>
+      <label className="consent-check"><input type="checkbox" checked={form.fill} onChange={(e) => setForm({ ...form, fill: e.target.checked })} />{t('讓配樂補滿這段', 'Let the music fill in')}</label>
     </>}
-    <details className="rv-range" open={Boolean(form.end)}><summary>只改其中一段</summary>
-      <div className="rv-row"><input aria-label="結束時間" value={form.end} placeholder="到 2:55" onChange={(e) => setForm({ ...form, end: e.target.value })} />
-        {video && <button type="button" className="button ghost" onClick={() => setForm({ ...form, end: clock(player.current?.currentTime ?? now, true) })}>到目前時間</button>}</div>
+    <details className="rv-range" open={Boolean(form.end)}><summary>{t('只改其中一段', 'Only part of it')}</summary>
+      <div className="rv-row"><input aria-label={t('結束時間', 'End time')} value={form.end} placeholder={t('到 2:55', 'to 2:55')} onChange={(e) => setForm({ ...form, end: e.target.value })} />
+        {video && <button type="button" className="button ghost" onClick={() => setForm({ ...form, end: clock(player.current?.currentTime ?? now, true) })}>{t('到目前時間', 'To now')}</button>}</div>
     </details>
     {problem && form.note && <p className="rv-hint">{problem}</p>}
-    <div className="rv-row"><button type="button" className="button primary" disabled={Boolean(problem)} onClick={save}>{busy ? '儲存中…' : '記下'}</button>
-      <button type="button" className="button ghost" onClick={() => setForm(null)}>取消</button></div>
+    <div className="rv-row"><button type="button" className="button primary" disabled={Boolean(problem)} onClick={save}>{busy ? t('儲存中…', 'Saving…') : t('記下', 'Save note')}</button>
+      <button type="button" className="button ghost" onClick={() => setForm(null)}>{t('取消', 'Cancel')}</button></div>
   </fieldset>
   else panel = <>
-    <div className="rv-panel-head"><h4>注記</h4>{notes.length > 0 && <span className="rv-count">{notes.length}</span>}
-      <button type="button" className="button secondary rv-mark" disabled={disabled || busy} onClick={mark}>記一筆<kbd>M</kbd></button></div>
-    {outdated && <div className="rv-outdated" role="status"><p>上一版有一筆沒記下的注記：「{outdated.note}」</p>
-      <button type="button" className="button ghost" onClick={() => setForm(null)}>不要了</button></div>}
+    <div className="rv-panel-head"><h4>{t('注記', 'Notes')}</h4>{notes.length > 0 && <span className="rv-count">{notes.length}</span>}
+      <button type="button" className="button secondary rv-mark" disabled={disabled || busy} onClick={mark}>{t('記一筆', 'Add note')}<kbd>M</kbd></button></div>
+    {outdated && <div className="rv-outdated" role="status"><p>{t(`上一版有一筆沒記下的注記：「${outdated.note}」`, `An unsaved note from the previous version: “${outdated.note}”`)}</p>
+      <button type="button" className="button ghost" onClick={() => setForm(null)}>{t('不要了', 'Discard')}</button></div>}
     {notes.length ? <ol className="rv-notes">{notes.map(({ item, at, time, target: label }) => <li key={item.reference_id} className={`is-${item.kind}`}>
-      <button type="button" className="rv-note-jump" disabled={at === null} onClick={() => { if (at !== null) seek(at) }} aria-label={`跳到 ${time}`}>
+      <button type="button" className="rv-note-jump" disabled={at === null} onClick={() => { if (at !== null) seek(at) }} aria-label={t(`跳到 ${time}`, `Go to ${time}`)}>
         <span className="rv-time">{time}</span><span className={`review-kind is-${item.kind}`}>{kindLabel[item.kind]}</span>
         <span className="rv-note-target">{label}</span>
         {item.note && <span className="rv-note-text">{item.note}</span>}
-        {(item.current_range?.element_present === false || !item.current_range) && <small>畫面已經改過，AI 會依原始素材找回位置。</small>}
+        {(item.current_range?.element_present === false || !item.current_range) && <small>{t('畫面已經改過，AI 會依原始素材找回位置。', 'The picture has changed; the AI finds the spot again from the original footage.')}</small>}
       </button>
-      <div className="rv-note-actions"><button type="button" className="rv-text-button" disabled={disabled || busy || Boolean(draft)} onClick={() => edit(item)}>修改</button>
-        <button type="button" className="rv-text-button" disabled={disabled || busy} onClick={() => void mutate({ delete_id: item.reference_id })}>刪除</button></div>
+      <div className="rv-note-actions"><button type="button" className="rv-text-button" disabled={disabled || busy || Boolean(draft)} onClick={() => edit(item)}>{t('修改', 'Edit')}</button>
+        <button type="button" className="rv-text-button" disabled={disabled || busy} onClick={() => void mutate({ delete_id: item.reference_id })}>{t('刪除', 'Delete')}</button></div>
     </li>)}</ol>
-      : <div className="rv-empty"><p>看到要改的地方，按 <kbd>M</kbd> 記一筆。</p><p>想改畫面上的字，點時間線上紫色的元件；拖曳它可以改時間或換軌，拉兩端可以改長度。</p></div>}
+      : <div className="rv-empty"><p>{t('看到要改的地方，按 ', 'See something to change? Press ')}<kbd>M</kbd>{t(' 記一筆。', ' to add a note.')}</p><p>{t('想改畫面上的字，點時間線上紫色的元件；拖曳它可以改時間或換軌，拉兩端可以改長度。', 'To change on-screen text, click a purple graphic on the timeline; drag it to move it or change lanes, pull an end to change its length.')}</p></div>}
   </>
 
-  return <section className="rv-studio" aria-label="審片">
+  return <section className="rv-studio" aria-label={t('審片', 'Review')}>
     <div className="rv-stage">
       {stage ?? (selection || !video
         ? <StillFrame projectId={projectId} csrf={csrf} runId={runId} revisionId={data.revision.revision_id} timeline={timeline} frame={editFrame}
           component={selection ? componentDraft(selection) : undefined} limits={selection ? bounds(selection) : undefined} onMove={selection ? (x, y) => setSelection({ ...selection, x, y }) : undefined} />
-        : <video ref={player} controls preload="metadata" src={video.media_url} aria-label="審片用影片" onLoadedMetadata={(e) => { e.currentTarget.currentTime = now }} onTimeUpdate={(e) => setNow(e.currentTarget.currentTime)} onSeeked={(e) => setNow(e.currentTarget.currentTime)} />)}
+        : <video ref={player} controls preload="metadata" src={video.media_url} aria-label={t('審片用影片', 'Film under review')} onLoadedMetadata={(e) => { e.currentTarget.currentTime = now }} onTimeUpdate={(e) => setNow(e.currentTarget.currentTime)} onSeeked={(e) => setNow(e.currentTarget.currentTime)} />)}
     </div>
     <aside className="rv-panel">
       {error && <p role="alert" className="rv-error">{error}</p>}

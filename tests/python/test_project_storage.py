@@ -177,6 +177,35 @@ class ProjectStorageTests(unittest.TestCase):
         self.assertEqual((listed[0].revision, listed[0].updated_at), (first.revision, first.updated_at))
         self.assertEqual(self.repository.get_project(first.project_id), first)
 
+    def test_listing_says_where_each_project_stands(self):
+        fresh = self.repository.create_project("request-standing-fresh", "剛建立的作品")
+        stopped = self.repository.create_project("request-standing-stopped", "停下來的作品")
+        with self.repository.connect(stopped.project_id) as db:
+            db.execute(
+                "INSERT INTO edit_agent_runs(run_id,project_id,request_id,state,phase,max_tool_calls,"
+                "max_preview_renders,provider,error_code,created_at) VALUES(?,?,?,?,?,?,?,?,?,?)",
+                (
+                    "run-standing",
+                    stopped.project_id,
+                    "request-standing-run",
+                    "failed",
+                    "failed",
+                    100,
+                    5,
+                    "claude",
+                    "provider_usage_limit",
+                    "2099-01-01T00:00:00+00:00",
+                ),
+            )
+            db.commit()
+        standing = {p.project_id: p.to_public()["standing"] for p in self.repository.list_projects()}
+        self.assertEqual(standing[fresh.project_id], {"footage_checked": False, "production": None})
+        self.assertEqual(
+            standing[stopped.project_id]["production"], {"state": "failed", "error_code": "provider_usage_limit"}
+        )
+        # A project read on its own carries no standing; only the home listing derives it.
+        self.assertNotIn("standing", self.repository.get_project(fresh.project_id).to_public())
+
     def test_rejects_invalid_project_id_and_symlinked_project(self) -> None:
         with self.assertRaises(ProjectError):
             self.repository.get_project("../../raw-footage")

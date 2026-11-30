@@ -48,7 +48,9 @@ class ClaudeEditingAgent(BoundedEditingAgent):
         server = {
             "type": "stdio",
             "command": str(self.python),
-            "args": mcp_server_arguments(self.projects_root, project_id, run_id, self.local_runtime),
+            "args": mcp_server_arguments(
+                self.projects_root, project_id, run_id, self.local_runtime, getattr(self, "_language", "zh-TW")
+            ),
         }
         return (
             str(self.binary),
