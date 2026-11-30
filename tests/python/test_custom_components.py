@@ -224,6 +224,7 @@ class CustomComponentToolTests(unittest.TestCase):
         self.environment = patch.dict(os.environ, {"CLIPEN_CUSTOM_COMPONENT_CACHE": self.temp.name})
         self.environment.start()
         self.f = fixtures.SkillProductionTests()
+        self.f.chrome = True
         self.f.setUp()
         self.f.cut()
         self.f.call(
@@ -315,7 +316,7 @@ class CustomComponentToolTests(unittest.TestCase):
         draft, moved, _ = self.f.tools._component_draft({"element_id": "free", "x": 0.1, "y": -0.05})
         self.assertEqual((moved["x"], moved["y"], moved["html"]), (0.1, -0.05, SLIDE))
         editing = self.f.tools._component_editing()["components"]["free"]
-        self.assertEqual((editing["custom"], editing["name"]), (True, "手繪標題"))
+        self.assertEqual(editing["name"], "手繪標題")
 
 
 if __name__ == "__main__":

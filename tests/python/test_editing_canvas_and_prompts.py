@@ -12,12 +12,11 @@ from unittest.mock import patch
 import test_skill_production as fixtures
 from PIL import Image
 
-from clipen.editing import EditAgentCoordinator, EditAgentRepository, visual_preview
+from clipen.editing import EditAgentCoordinator, EditAgentRepository
 from clipen.editing.prompt_history import history, save
-from clipen.editing.visual_preview import clip, frame
+from clipen.editing.visual_preview import frame, kept_cut
 from clipen.projects import ProjectError
 from clipen.rendering.renderer import FfmpegPreviewRenderer
-from clipen.rendering.titles import TitleCardRenderer
 
 
 class CanvasAndPromptTests(unittest.TestCase):
@@ -108,29 +107,19 @@ class CanvasAndPromptTests(unittest.TestCase):
         self.f.component(element_id="live-label", start_offset_frames=0, duration_frames=60, text="原標註")
         self.f.real_media()
         before = self.repository.current_revision(self.project, self.run)
-        drawn = []
-        original = TitleCardRenderer._draw_card
-
-        def record(renderer, draw, font_module, font, timeline, item, offset):
-            drawn.append(item.text)
-            return original(renderer, draw, font_module, font, timeline, item, offset)
-
-        with (
-            patch("clipen.editing.visual_preview.MediaPreviewRepository", return_value=self.f.tools.media),
-            patch.object(TitleCardRenderer, "_draw_card", record),
-        ):
+        with patch("clipen.editing.visual_preview.MediaPreviewRepository", return_value=self.f.tools.media):
             moved = frame(
                 self.repository,
                 self.project,
                 self.run,
                 before.revision_id,
                 30,
-                {"element_id": "live-label", "text": "新標註", "x": 0.3, "y": 0.3},
+                {"element_id": "live-label", "texts": {"title": "新標註"}, "x": 0.3, "y": 0.3},
             )
             still = frame(self.repository, self.project, self.run, before.revision_id, 30, {"element_id": "live-label"})
             for invalid in (
-                {"element_id": "live-label", "text": " "},
-                {"element_id": "live-label", "x": 0.9},
+                {"element_id": "live-label", "texts": {"title": " "}},
+                {"element_id": "live-label", "x": 2},
                 {"element_id": "missing"},
                 "text",
             ):
@@ -147,14 +136,27 @@ class CanvasAndPromptTests(unittest.TestCase):
                     {"element_id": "live-label", "duration_frames": 20},
                 )["component_box"]
             )
-        self.assertTrue(any(text.startswith("新標註") for text in drawn))
-        self.assertAlmostEqual(moved["component_box"]["x"], 0.3, places=2)
-        self.assertGreater(moved["component_box"]["x"], still["component_box"]["x"])
+        self.assertAlmostEqual(moved["component_box"]["x"] - still["component_box"]["x"], 0.3, places=2)
+        self.assertAlmostEqual(moved["component_box"]["y"] - still["component_box"]["y"], 0.3, places=2)
         # Previewing never saves anything.
         self.assertEqual(self.repository.current_revision(self.project, self.run), before)
 
+    def test_the_live_player_plays_over_the_cut_kept_from_the_last_render(self):
+        self.f.component(element_id="live-label", start_offset_frames=30, duration_frames=60)
+        self.f.real_media()
+        before = self.repository.current_revision(self.project, self.run)
+        with patch("clipen.editing.visual_preview.MediaPreviewRepository", return_value=self.f.tools.media):
+            with self.assertRaises(ProjectError) as raised:
+                kept_cut(self.repository, self.project, self.run, before.revision_id)
+            self.assertEqual(raised.exception.code, "clip_needs_render")
+            self._kept_cut()
+            self.assertTrue(kept_cut(self.repository, self.project, self.run, before.revision_id).is_file())
+            with self.assertRaises(ProjectError) as raised:
+                kept_cut(self.repository, self.project, self.run, "stale")
+            self.assertEqual(raised.exception.code, "revision_conflict")
+
     def _kept_cut(self):
-        """The cut without text that the last render leaves behind, which a moving preview builds on."""
+        """The cut without text that the last render leaves behind, which the live player plays."""
         revision = self.repository.current_revision(self.project, self.run)
         path = FfmpegPreviewRenderer(self.f.tools.media).media_cache_path(self.project, revision.timeline)
         path.parent.mkdir(parents=True, exist_ok=True)
@@ -180,65 +182,6 @@ class CanvasAndPromptTests(unittest.TestCase):
             check=True,
         )
         return revision
-
-    def test_a_moving_preview_lays_the_unsaved_graphic_over_the_kept_cut(self):
-        self.f.component(element_id="live-label", start_offset_frames=30, duration_frames=60, text="原標註")
-        self.f.real_media()
-        before = self._kept_cut()
-        budget = self.repository.get(self.project, self.run)
-        drawn = []
-        original = TitleCardRenderer._draw_card
-
-        def record(renderer, draw, font_module, font, timeline, item, offset):
-            drawn.append(item.text)
-            return original(renderer, draw, font_module, font, timeline, item, offset)
-
-        with (
-            patch("clipen.editing.visual_preview.MediaPreviewRepository", return_value=self.f.tools.media),
-            patch.object(TitleCardRenderer, "_draw_card", record),
-        ):
-            moving = clip(
-                self.repository,
-                self.project,
-                self.run,
-                before.revision_id,
-                {"element_id": "live-label", "text": "新標註"},
-            )
-        self.assertTrue(any(text.startswith("新標註") for text in drawn))
-        self.assertFalse(any(text.startswith("原標註") for text in drawn))
-        # Half a second either side of the graphic, as a muted MP4.
-        self.assertEqual((moving["start_frame"], moving["end_frame"]), (15, 105))
-        self.assertTrue(moving["video_data_url"].startswith("data:video/mp4;base64,"))
-        probe = subprocess.run(
-            ["ffprobe", "-v", "error", "-show_entries", "stream=codec_type:format=duration", "-of", "json", "-"],
-            input=base64.b64decode(moving["video_data_url"].split(",", 1)[1]),
-            capture_output=True,
-            check=True,
-        )
-        described = json.loads(probe.stdout)
-        self.assertEqual([s["codec_type"] for s in described["streams"]], ["video"])
-        self.assertAlmostEqual(float(described["format"]["duration"]), 3.0, delta=0.1)
-        # Previewing never saves anything or spends the AI's render budget.
-        self.assertEqual(self.repository.current_revision(self.project, self.run), before)
-        self.assertEqual(self.repository.get(self.project, self.run), budget)
-
-    def test_a_moving_preview_waits_for_a_render_and_stops_an_older_one(self):
-        self.f.component(element_id="live-label", start_offset_frames=30, duration_frames=60, text="原標註")
-        self.f.real_media()
-        before = self.repository.current_revision(self.project, self.run)
-        with patch("clipen.editing.visual_preview.MediaPreviewRepository", return_value=self.f.tools.media):
-            with self.assertRaises(ProjectError) as raised:
-                clip(self.repository, self.project, self.run, before.revision_id, {"element_id": "live-label"})
-            self.assertEqual(raised.exception.code, "clip_needs_render")
-            self._kept_cut()
-            with self.assertRaises(ProjectError) as raised:
-                clip(self.repository, self.project, self.run, "stale", {"element_id": "live-label"})
-            self.assertEqual(raised.exception.code, "revision_conflict")
-            older = threading.Event()
-            visual_preview._clip_jobs[(self.project, self.run)] = older
-            clip(self.repository, self.project, self.run, before.revision_id, {"element_id": "live-label"})
-        self.assertTrue(older.is_set())
-        self.assertNotIn((self.project, self.run), visual_preview._clip_jobs)
 
     def test_a_newer_save_stops_the_render_still_under_way(self):
         from types import SimpleNamespace
@@ -354,14 +297,5 @@ class CanvasAndPromptTests(unittest.TestCase):
                 )
                 self.assertEqual(code, 200, body)
                 self.assertEqual(render.call_args.args[3:6], (current.revision_id, 30, None))
-            clip_path = f"/api/projects/{self.project}/production/{self.run}/workbench/clip"
-            self.assertEqual(request("POST", clip_path, {}, auth)[0], 403)
-            with patch("clipen.editing.visual_preview.clip", return_value={"start_frame": 0}) as make:
-                draft = {"element_id": "live-label", "text": "新標註"}
-                code, _, body = request(
-                    "POST", clip_path, {"expected_revision_id": current.revision_id, "component": draft}, mutation
-                )
-                self.assertEqual(code, 200, body)
-                self.assertEqual(make.call_args.args[3:5], (current.revision_id, draft))
         finally:
             coordinator.close()

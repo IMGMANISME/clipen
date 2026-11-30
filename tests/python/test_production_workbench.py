@@ -8,7 +8,7 @@ from pathlib import Path
 from unittest.mock import patch
 
 import test_skill_production as fixtures
-from legacy_components import place
+from free_designs import place
 
 from clipen.editing.workbench import edit, import_music, state
 from clipen.projects import ProjectError
@@ -29,19 +29,19 @@ class ProductionWorkbenchTests(unittest.TestCase):
     def stop(self):
         self.repository.cancel(self.project, self.run)
 
-    def test_identity_renderer_changes_invalidate_preview_recipe(self):
+    def test_graphics_renderer_changes_invalidate_preview_recipe(self):
         import tempfile
 
         from clipen.editing.production_preview import render_recipe_id
-        from clipen.rendering import program_identities
+        from clipen.rendering import program_components
 
         before = render_recipe_id()
         with tempfile.TemporaryDirectory() as directory:
-            changed = Path(directory) / "program_identities.py"
+            changed = Path(directory) / "program_components.py"
             changed.write_bytes(
-                Path(program_identities.__file__).read_bytes() + b"\n# new identity renderer revision\n"
+                Path(program_components.__file__).read_bytes() + b"\n# new graphics renderer revision\n"
             )
-            with patch.object(program_identities, "__file__", str(changed)):
+            with patch.object(program_components, "__file__", str(changed)):
                 self.assertNotEqual(render_recipe_id(), before)
         self.assertEqual(render_recipe_id(), before)
 
@@ -195,142 +195,76 @@ class ProductionWorkbenchTests(unittest.TestCase):
         )
         self.assertEqual(json.loads(path.read_text())["timeline"], current.timeline.to_payload())
 
-    def test_user_rewords_a_component_and_keeps_its_look(self):
-        place(
-            self.f.tools,
-            element_id="header",
-            item_id="agent-video-0001",
-            component_id="headline",
-            start_offset_frames=0,
-            duration_frames=60,
-            text="原來的標題",
-            x=0.08,
-            y=0.25,
-            evidence="測試畫面標註",
-            summary="元件",
-        )
+    def test_user_rewords_moves_retimes_and_removes_a_graphic(self):
+        from clipen.editing.production_media import load_text_styles
+
+        for element_id, start in (("header", 0), ("later", 70)):
+            place(
+                self.f.tools,
+                element_id=element_id,
+                item_id="agent-video-0001",
+                start_offset_frames=start,
+                duration_frames=60 if start == 0 else 30,
+                text="原來的標題",
+                x=0.08,
+                y=0.25,
+            )
         before = self.repository.current_revision(self.project, self.run)
         budget = self.repository.get(self.project, self.run).tool_calls
         self.stop()
-
-        def reword(arguments, mutation, expected=None):
-            return edit(
-                self.repository,
-                self.project,
-                self.run,
-                "set_component_text",
-                arguments,
-                expected or self.repository.current_revision(self.project, self.run).revision_id,
-                mutation,
-            )
-
-        for arguments, code in (
-            ({"element_id": "header", "text": "  "}, "component_text_empty"),
-            ({"element_id": "header", "text": "兩\n行"}, "component_text_overflow"),
-            ({"element_id": "header", "text": "長" * 80}, "component_text_overflow"),
-            ({"element_id": "header", "text": "原來的標題"}, "component_unchanged"),
-            ({"element_id": "agent-video-0001", "text": "鏡頭"}, "component_not_found"),
-        ):
-            with self.assertRaises(ProjectError) as rejected:
-                reword(arguments, "bad-" + code + str(len(arguments["text"])))
-            self.assertEqual(rejected.exception.code, code)
-        reword({"element_id": "header", "text": " 我改好的標題 ", "detail": "補充一行"}, "user-reword")
-        current = self.repository.current_revision(self.project, self.run)
-        item = lambda revision: next(i for t in revision.timeline.tracks for i in t.items if i.item_id == "header")
-        self.assertEqual(item(current).text, "我改好的標題\n補充一行")
-        self.assertEqual(
-            (item(current).style_id, item(current).start_frame, item(current).duration_frames),
-            (item(before).style_id, item(before).start_frame, item(before).duration_frames),
-        )
-        self.assertEqual(self.repository.get(self.project, self.run).tool_calls, budget)
-        self.assertEqual(state(self.repository, self.project, self.run)["history"][0]["label"], "手動修改：元件文字")
-        # Changing it back gives the same picture as before, yet it is a new step at the top of the history.
-        reword({"element_id": "header", "text": "原來的標題", "detail": ""}, "user-reword-back")
-        history = state(self.repository, self.project, self.run)["history"]
-        self.assertEqual(self.repository.current_revision(self.project, self.run).revision_id, before.revision_id)
-        self.assertEqual(history[0]["revision_id"], before.revision_id)
-        self.assertEqual(history[0]["number"], history[1]["number"] + 1)
-        # A stale version is refused rather than overwriting what changed since.
-        with self.assertRaises(ProjectError):
-            reword({"element_id": "header", "text": "再改"}, "stale", current.revision_id)
-        # The AI never sees this tool; it revises graphics through its own component tools.
-        with self.assertRaises(ProjectError) as hidden:
-            self.f.call("set_component_text", element_id="header", text="AI 改的")
-        self.assertEqual(hidden.exception.code, "tool_not_allowed")
-
-    def test_user_moves_restyles_retimes_and_removes_a_component(self):
-        from clipen.editing.production_media import load_text_styles
-
-        place(
-            self.f.tools,
-            element_id="header",
-            item_id="agent-video-0001",
-            component_id="headline",
-            start_offset_frames=0,
-            duration_frames=60,
-            text="原來的標題",
-            x=0.08,
-            y=0.25,
-            evidence="測試畫面標註",
-            summary="元件",
-        )
-        place(
-            self.f.tools,
-            element_id="later",
-            item_id="agent-video-0001",
-            component_id="headline",
-            start_offset_frames=70,
-            duration_frames=30,
-            text="後面的標題",
-            x=0.08,
-            y=0.25,
-            evidence="測試畫面標註",
-            summary="元件",
-        )
-        self.stop()
         current = lambda: self.repository.current_revision(self.project, self.run)
         item = lambda key: next(i for t in current().timeline.tracks for i in t.items if i.item_id == key)
+        profile = lambda: load_text_styles(self.f.projects, self.project)[item("header").style_id]
 
-        def change(arguments, mutation):
+        def change(arguments, mutation, expected=None):
             return edit(
                 self.repository,
                 self.project,
                 self.run,
                 "edit_component",
                 {"element_id": "header", **arguments},
-                current().revision_id,
+                expected or current().revision_id,
                 mutation,
             )
 
         editing = state(self.repository, self.project, self.run)["component_editing"]
         self.assertEqual((editing["components"]["header"]["x"], editing["components"]["header"]["y"]), (0.08, 0.25))
-        self.assertTrue(editing["visual_styles"])
-        self.assertTrue(editing["font_styles"])
-        before = item("header")
-        change({"x": 0.3, "y": 0.4}, "move")
-        profile = load_text_styles(self.f.projects, self.project)[item("header").style_id]
-        self.assertEqual((profile["x"], profile["y"], item("header").text), (0.3, 0.4, "原來的標題"))
-        other = next(v["id"] for v in editing["visual_styles"] if v["id"] != profile["visual_style_id"])
-        change({"visual_style_id": other}, "restyle")
-        self.assertEqual(
-            load_text_styles(self.f.projects, self.project)[item("header").style_id]["visual_style_id"], other
-        )
+        self.assertEqual(editing["components"]["header"]["fields"]["texts"][0]["value"], "原來的標題")
+        change({"texts": {"title": "我改好的標題"}}, "reword")
+        self.assertEqual(profile()["edits"], {"texts": {"title": "我改好的標題"}})
+        self.assertEqual((item("header").start_frame, item("header").duration_frames), (0, 60))
+        self.assertEqual(self.repository.get(self.project, self.run).tool_calls, budget)
+        self.assertEqual(state(self.repository, self.project, self.run)["history"][0]["label"], "手動修改：修改元件")
+        # Changing it back gives the same picture as before, yet it is a new step at the top of the history.
+        change({"texts": {"title": "原來的標題"}}, "reword-back")
+        history = state(self.repository, self.project, self.run)["history"]
+        self.assertEqual(current().revision_id, before.revision_id)
+        self.assertEqual(history[0]["number"], history[1]["number"] + 1)
+        change({"x": 0.3, "y": -0.1}, "move")
+        self.assertEqual((profile()["x"], profile()["y"]), (0.3, -0.1))
         # Moving it later so it overlaps the next graphic puts them on separate lanes.
         change({"start_offset_frames": 50, "duration_frames": 40}, "retime")
-        self.assertEqual((item("header").start_frame, item("header").duration_frames), (before.start_frame + 50, 40))
+        self.assertEqual((item("header").start_frame, item("header").duration_frames), (50, 40))
         lanes = [t for t in current().timeline.tracks if t.track_id.startswith("program-components")]
         self.assertEqual(len(lanes), 2)
         for arguments, code in (
             ({"x": 1.2}, "component_unsafe_position"),
+            ({"texts": {"title": "  "}}, "component_field_invalid"),
+            ({"texts": {"subtitle": "沒有這欄"}}, "component_field_invalid"),
             ({"start_offset_frames": 0, "duration_frames": 10**6}, "component_time_out_of_bounds"),
             ({"duration_frames": 2}, "component_time_out_of_bounds"),
-            ({"visual_style_id": "nope"}, "visual_style_unavailable"),
-            ({"font_style_id": "nope"}, "font_style_unavailable"),
             ({}, "component_unchanged"),
         ):
             with self.assertRaises(ProjectError) as rejected:
                 change(arguments, "bad-" + code + str(arguments))
             self.assertEqual(rejected.exception.code, code)
+        # A stale version is refused rather than overwriting what changed since.
+        with self.assertRaises(ProjectError):
+            change({"x": 0.5}, "stale", before.revision_id)
+        # The AI never sees this tool; it revises graphics through its own component tools.
+        with self.assertRaises(ProjectError) as hidden:
+            self.f.call("edit_component", element_id="header", x=0.5)
+        self.assertEqual(hidden.exception.code, "tool_not_allowed")
         edit(
             self.repository,
             self.project,
@@ -341,81 +275,9 @@ class ProductionWorkbenchTests(unittest.TestCase):
             "remove",
         )
         self.assertFalse(any(i.item_id == "header" for t in current().timeline.tracks for i in t.items))
-        labels = [v["label"] for v in state(self.repository, self.project, self.run)["history"][:4]]
         self.assertEqual(
-            labels, ["手動修改：移除節目元件", "手動修改：修改元件", "手動修改：修改元件", "手動修改：修改元件"]
+            state(self.repository, self.project, self.run)["history"][0]["label"], "手動修改：移除節目元件"
         )
-
-    def test_user_resizes_and_recolours_a_component(self):
-        from PIL import Image, ImageDraw
-
-        from clipen.editing.production_media import load_text_styles
-        from clipen.rendering.program_components import component_bounds, draw_program_component
-        from clipen.rendering.titles import TitleCardRenderer
-
-        place(
-            self.f.tools,
-            element_id="header",
-            item_id="agent-video-0001",
-            component_id="headline",
-            start_offset_frames=0,
-            duration_frames=60,
-            text="標題",
-            x=0.08,
-            y=0.2,
-            evidence="測試畫面標註",
-            summary="元件",
-        )
-        self.stop()
-        current = lambda: self.repository.current_revision(self.project, self.run)
-        item = lambda: next(i for t in current().timeline.tracks for i in t.items if i.item_id == "header")
-        original = item().style_id
-
-        def change(arguments, mutation):
-            return edit(
-                self.repository,
-                self.project,
-                self.run,
-                "edit_component",
-                {"element_id": "header", **arguments},
-                current().revision_id,
-                mutation,
-            )
-
-        font = TitleCardRenderer._font_path()
-        timeline = current().timeline
-        box = lambda profile: component_bounds(
-            ImageDraw.Draw(Image.new("RGBA", (1, 1))), font, timeline, item(), profile
-        )[0]
-        designed = box(load_text_styles(self.f.projects, self.project)[original])
-        change({"scale": 1.4, "colors": {"accent": "#FF0000"}}, "bigger-red")
-        profile = load_text_styles(self.f.projects, self.project)[item().style_id]
-        self.assertEqual(
-            (profile["scale"], profile["colors"], profile["presets"]["palette"]["accent"][:3]),
-            (1.4, {"accent": "#ff0000"}, [255, 0, 0]),
-        )
-        bigger = box(profile)
-        # It grows from its top-left corner.
-        self.assertEqual(bigger[:2], designed[:2])
-        self.assertGreater(bigger[2] - bigger[0], (designed[2] - designed[0]) * 1.3)
-        picture = Image.new("RGBA", (timeline.width, timeline.height), (0, 0, 0, 0))
-        draw_program_component(ImageDraw.Draw(picture), font, timeline, item(), profile, 20)
-        self.assertIsNotNone(picture.getbbox())
-        # Back to the designed size and the style's colours gives the graphic its original identity.
-        change({"scale": 1, "colors": {}}, "reset")
-        self.assertEqual(item().style_id, original)
-        for arguments, code in (
-            ({"scale": 3}, "component_scale_invalid"),
-            ({"colors": {"accent": "red"}}, "component_color_invalid"),
-            ({"colors": {"shadow": "#000000"}}, "component_color_invalid"),
-            ({"x": 0.6, "scale": 1.6}, "program_component_overflow"),
-        ):
-            with self.assertRaises(ProjectError) as rejected:
-                change(arguments, "bad-" + code + str(arguments))
-            self.assertEqual(rejected.exception.code, code)
-        editing = state(self.repository, self.project, self.run)["component_editing"]
-        self.assertEqual(set(editing["visual_styles"][0]["colors"]), {"accent", "paper", "ink"})
-        self.assertEqual((editing["components"]["header"]["scale"], editing["components"]["header"]["colors"]), (1, {}))
 
     def test_refine_keeps_timeline_and_frozen_style_and_is_idempotent(self):
         before = self.repository.current_revision(self.project, self.run)

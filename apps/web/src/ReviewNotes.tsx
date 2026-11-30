@@ -4,7 +4,7 @@ import type { ReactNode } from 'react'
 import { getProductionWorkbench, updateProductionReference } from './api'
 import type { ComponentDraft, FilmPreview, ProductionWorkbenchState, RefinementReference, ReferenceState } from './api'
 import { ComponentInspector, StillFrame } from './ComponentEditor'
-import { bounds, componentDraft, openComponent, retime } from './componentEdit'
+import { SHIFT, componentDraft, openComponent, retime } from './componentEdit'
 import type { ComponentEdit } from './componentEdit'
 import { readNoteDraft } from './reviewDraft'
 import { ReviewTimeline } from './ReviewTimeline'
@@ -233,12 +233,11 @@ export function ReviewNotes({ visible, projectId, csrf, runId, data, video, disa
   const showing = tabs ? tab : 'notes'
   return <section className={`rv-studio${panelShown ? '' : ' is-wide'}`} aria-label={t('審片', 'Review')}>
     <div className="rv-stage">
-      {stage ?? (selection?.custom
+      {stage ?? (selection
         ? <LiveFrame projectId={projectId} csrf={csrf} runId={runId} revisionId={data.revision.revision_id} timeline={timeline} frame={editFrame}
-          component={componentDraft(selection)} at={selection.at} duration={selection.duration} limits={bounds(selection)} onMove={(x, y) => setSelection({ ...selection, x, y })} />
-        : selection || !video
-        ? <StillFrame projectId={projectId} csrf={csrf} runId={runId} revisionId={data.revision.revision_id} timeline={timeline} frame={editFrame}
-          component={selection ? componentDraft(selection) : undefined} limits={selection ? bounds(selection) : undefined} onMove={selection ? (x, y) => setSelection({ ...selection, x, y }) : undefined} />
+          component={componentDraft(selection)} at={selection.at} duration={selection.duration} limits={SHIFT} onMove={(x, y) => setSelection({ ...selection, x, y })} />
+        : !video
+        ? <StillFrame projectId={projectId} csrf={csrf} runId={runId} revisionId={data.revision.revision_id} timeline={timeline} frame={editFrame} />
         : <video ref={player} controls preload="metadata" src={video.media_url} aria-label={t('審片用影片', 'Film under review')} onLoadedMetadata={(e) => { e.currentTarget.currentTime = now }} onTimeUpdate={(e) => setNow(e.currentTarget.currentTime)} onSeeked={(e) => setNow(e.currentTarget.currentTime)} />)}
     </div>
     {panelShown && <aside className={`rv-panel${tabs ? ' has-tabs' : ''}`}>

@@ -2,8 +2,8 @@ import { plural, t } from './i18n'
 import { PowerNotice } from './PowerNotice'
 import { useEffect, useRef, useState } from 'react'
 import type { ReactNode } from 'react'
-import { convertResolveTitles, exportProduction, getResolveTimelineStatus, exportToResolve, getProductionWorkbench, refineProduction, renderProduction, restoreProduction, editComponent, editComponentLook, removeComponent } from './api'
-import type { FilmPreview, FilmVersion, ProductionWorkbenchState, ResolveExport, ResolveTimelineStatus } from './api'
+import { exportProduction, exportToResolve, getProductionWorkbench, refineProduction, renderProduction, restoreProduction, editComponent, editComponentLook, removeComponent } from './api'
+import type { FilmPreview, FilmVersion, ProductionWorkbenchState, ResolveExport } from './api'
 import { ProductionMusicPicker } from './ProductionMusicPicker'
 import { usePromptDraft } from './usePromptDraft'
 import { ReviewNotes } from './ReviewNotes'
@@ -34,7 +34,6 @@ export function ProductionWorkbench({ visible, projectId, csrf, runId, revisionI
   const [confirming, setConfirming] = useState(false)
   const [noteOpen, setNoteOpen] = useState(false)
   const [resolved, setResolved] = useState<ResolveExport | null>(null)
-  const [timeline, setTimeline] = useState<ResolveTimelineStatus | null>(null)
   const [exporting, setExporting] = useState(false)
   const [compare, setCompare] = useState<FilmVersion | null>(null)
   const [returning, setReturning] = useState<FilmVersion | null>(null)
@@ -100,11 +99,7 @@ export function ProductionWorkbench({ visible, projectId, csrf, runId, revisionI
   }
   function exportResolve() {
     setExporting(true)
-    void action(async () => { try { setResolved(await exportToResolve(csrf, projectId, runId)); setTimeline(null) } finally { setExporting(false) } }, t('已匯出，Finder 打開了匯出的資料夾。', 'Exported. Finder opened the export folder.'))
-  }
-  function convertTitles() {
-    if (!resolved) return
-    void action(async () => { await convertResolveTitles(csrf, projectId, runId, resolved.folder); setTimeline(await getResolveTimelineStatus(csrf, projectId, runId, resolved.folder)) }, t('可改字的時間線做好了。', 'The timeline with editable text is ready.'))
+    void action(async () => { try { setResolved(await exportToResolve(csrf, projectId, runId)) } finally { setExporting(false) } }, t('已匯出，Finder 打開了匯出的資料夾。', 'Exported. Finder opened the export folder.'))
   }
   function downloadData() {
     void action(async () => {
@@ -112,15 +107,6 @@ export function ProductionWorkbench({ visible, projectId, csrf, runId, revisionI
       const link = document.createElement('a'); link.href = result.download_url; link.download = ''; link.click()
     }, t('剪輯資料開始下載。', 'The edit data is downloading.'))
   }
-  // While the Resolve steps are open, keep checking for the .drt saved in Resolve so the person sees it land.
-  useEffect(() => {
-    if (!resolved || !resolved.editable_overlays || !visible) return
-    let disposed = false
-    const check = () => void getResolveTimelineStatus(csrf, projectId, runId, resolved.folder).then((next) => { if (!disposed) setTimeline(next) }).catch(() => { /* Keep the last status. */ })
-    check()
-    const timer = window.setInterval(check, 3000)
-    return () => { disposed = true; window.clearInterval(timer) }
-  }, [resolved, visible, csrf, projectId, runId])
 
   function returnTo(version: FilmVersion) {
     if (!data) return
@@ -225,13 +211,6 @@ export function ProductionWorkbench({ visible, projectId, csrf, runId, revisionI
           <li>{t('如果說找不到素材，按「Locate」，選毛片資料夾。', 'If it cannot find the footage, press Locate and choose the footage folder.')}</li>
           {resolved.captions > 0 && <li>{t('再選「檔案 › 匯入 › 字幕…」，選「字幕.srt」，拖到字幕軌。', 'Then choose File › Import › Subtitle…, pick 字幕.srt and drag it onto the subtitle track.')}</li>}
         </ol>
-        {resolved.editable_overlays > 0 && <details className="rv-resolve-titles"><summary>{t('也想在 Resolve 改元件的字', 'To edit the graphics’ text in Resolve too')}</summary>
-          <ol className="rv-steps">
-            <li>{t('在 Resolve 選「檔案 › 匯出 › 時間線…」，存成 .drt。', 'In Resolve choose File › Export › Timeline… and save a .drt.')}</li>
-            <li>{t('Clipen 會做好一份「（可改字）」的 .drt，匯入它就能改字。', 'Clipen makes an “(editable text)” .drt; import it to edit the text.')}</li>
-          </ol>
-          <ResolveTimeline status={timeline} disabled={busy || active} onConvert={convertTitles} />
-        </details>}
         {resolved.notes.length > 0 && <details><summary>{t(`要留意的地方（${resolved.notes.length}）`, `Things to watch (${resolved.notes.length})`)}</summary><ul>{resolved.notes.map((note) => <li key={note}>{note}</li>)}</ul></details>}
         <div className="rv-row rv-dialog-actions"><button type="button" className="button primary" onClick={() => setResolved(null)}>{t('好', 'OK')}</button></div>
       </>}
@@ -289,19 +268,4 @@ function Dialog({ open, label, onClose, children }: { open: boolean; label: stri
   return <dialog ref={ref} className="rv-dialog" aria-label={label} onClose={onClose} onClick={(event) => { if (event.target === event.currentTarget) onClose() }}>
     <div className="rv-dialog-body">{open && children}</div>
   </dialog>
-}
-
-const fileName = (path: string) => path.split('/').pop() ?? path
-/** Whether Clipen has found the .drt saved in Resolve, and where it looks while it has not. */
-function ResolveTimeline({ status, disabled, onConvert }: { status: ResolveTimelineStatus | null; disabled: boolean; onConvert: () => void }) {
-  if (!status) return <p className="rv-hint" role="status">{t('正在找 Resolve 存出的 .drt…', 'Looking for the .drt saved from Resolve…')}</p>
-  if (status.state === 'converted' && status.converted) return <p className="resolve-timeline is-ready" role="status">{t(`做好了：「${fileName(status.converted)}」，在匯出的資料夾裡。`, `Done: “${fileName(status.converted)}” is in the export folder.`)}</p>
-  if (status.state === 'found' && status.source) return <div className="resolve-timeline" role="status">
-    <p>{t(`找到「${fileName(status.source)}」，正在轉成可改字的版本。沒自動完成的話按這裡：`, `Found “${fileName(status.source)}”; converting it to editable text. If that does not finish by itself, press this:`)}</p>
-    <button type="button" className="button ghost" disabled={disabled} onClick={onConvert}>{t('轉成可改字的版本', 'Convert to editable text')}</button>
-  </div>
-  return <div className="resolve-timeline" role="status">
-    <p>{t('還沒找到 .drt。存到下面任一個地方就行：', 'No .drt yet. Save it in any of these places:')}</p>
-    <ul>{status.folders.map((folder) => <li key={folder.path}>{folder.label}<small>{folder.path}</small></li>)}</ul>
-  </div>
 }

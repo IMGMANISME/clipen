@@ -124,6 +124,7 @@ class ComponentLookTests(unittest.TestCase):
         self.environment = patch.dict(os.environ, {"CLIPEN_CUSTOM_COMPONENT_CACHE": self.temp.name})
         self.environment.start()
         self.f = fixtures.SkillProductionTests()
+        self.f.chrome = True
         self.f.setUp()
         self.f.cut()
 

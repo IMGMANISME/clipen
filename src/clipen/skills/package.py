@@ -35,7 +35,7 @@ PNG_SIGNATURE = b"\x89PNG\r\n\x1a\n"
 # Finder and editor droppings that are neither content nor worth reporting.
 _QUIET = frozenset({".DS_Store", "Thumbs.db"})
 CLIPEN_KEYS = frozenset(
-    {"skill_id", "version", "extends", "visual_style_id", "font_style_id", "components", "default_duration_seconds"}
+    {"skill_id", "version", "extends", "visual_style_id", "font_style_id", "default_duration_seconds"}
 )
 
 
@@ -238,15 +238,6 @@ def _binding(raw: str | None, design: dict[str, object] | None) -> dict[str, obj
     for key, catalog in (("visual_style_id", "visual_styles"), ("font_style_id", "font_styles")):
         if key in value and value[key] not in design.get(catalog, ()):
             raise invalid(f"clipen.json 的 {key}「{value[key]}」不是 Clipen 內建的選項。")
-    if "components" in value:
-        components = value["components"]
-        if (
-            not isinstance(components, list)
-            or not components
-            or len(set(components)) != len(components)
-            or any(c not in design.get("components", ()) for c in components)
-        ):
-            raise invalid("clipen.json 的 components 必須是不重複的內建元件名稱清單。")
     if "default_duration_seconds" in value:
         duration = value["default_duration_seconds"]
         if isinstance(duration, bool) or not isinstance(duration, int) or not 30 <= duration <= 1200:

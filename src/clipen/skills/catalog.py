@@ -28,7 +28,6 @@ _CORE_PATHS = (
     "SKILL.md",
     "manifest.json",
     "presets.json",
-    "components.json",
     "visual_styles.json",
     "font_styles.json",
     "font_sources.json",
@@ -57,7 +56,6 @@ def _core():
     """The production core and the design library every skill shares."""
     root = _root()
     resources = {name: root.joinpath(name).read_text(encoding="utf-8") for name in _CORE_PATHS}
-    components = json.loads(resources["components.json"])
     styles = json.loads(resources["visual_styles.json"])
     fonts = json.loads(resources["font_styles.json"])
     templates = json.loads(resources["templates.json"])
@@ -82,7 +80,6 @@ def _core():
         "resources": resources,
         "assets": assets,
         "samples": samples,
-        "components": components,
         "visual_styles": styles,
         "font_styles": fonts,
         "presets": json.loads(resources["presets.json"]),
@@ -178,7 +175,6 @@ def compose(chain, *, core=None, binding=None, assets=None, source="builtin"):
         "visual_styles": core["visual_styles"],
         "font_styles": core["font_styles"],
         "presets": core["presets"],
-        "components": core["components"],
         # Only the travel genre offers the template gallery in the UI.
         "templates": core["templates"] if selected["skill_id"] == BUILTIN_SKILL else [],
         "selected_visual_style_id": binding.get("visual_style_id", "variety"),
@@ -186,9 +182,6 @@ def compose(chain, *, core=None, binding=None, assets=None, source="builtin"):
     }
     if "template" in selected:
         skill["template"] = deepcopy(selected["template"])
-    if "components" in binding:
-        allowed = set(binding["components"])
-        skill["components"] = [c for c in skill["components"] if c["component_id"] in allowed]
     if "default_duration_seconds" in binding:
         skill["default_duration_seconds"] = binding["default_duration_seconds"]
     skill["content_hash"] = _digest(
@@ -213,7 +206,6 @@ def design_library(core=None):
     return {
         "visual_styles": tuple(s["visual_style_id"] for s in core["visual_styles"]),
         "font_styles": tuple(s["font_style_id"] for s in core["font_styles"]),
-        "components": tuple(c["component_id"] for c in core["components"]),
     }
 
 
