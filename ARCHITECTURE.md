@@ -467,6 +467,12 @@ Launcher 不使用 `sudo`、不修改系統 Python、不設定 MCP，也不把 r
 不完整標記或非 Clipen 管理的同名指令。Runtime 安裝在 staging 後原子切換，失敗
 不留下半套可執行環境。
 
+Mac 上找不到 ffmpeg／ffprobe 時，bootstrap 下載固定版本的 Apple 晶片靜態建置
+（`own_ffmpeg.py`，martin-riedl.de 9.1），比對大小與 SHA-256 後解壓到
+`~/Library/Application Support/Clipen/ffmpeg/<版本>/`。它只加在 Clipen 自己行程的
+PATH 最前面，不寫進 shell profile；使用者自己裝的 ffmpeg 不受影響，
+`clipen uninstall` 會一併移除。
+
 一般使用者不執行 `pip install`、`npm install` 或前端 build。React／TypeScript 原始碼
 由 Vite 建置；production assets 隨 repo／runtime 交付並有 hash manifest。CI 重新建置
 並確認 committed dist 與 source 一致。核心 ASR runtime 與固定語音模型在第一次設定

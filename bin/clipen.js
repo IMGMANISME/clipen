@@ -5,7 +5,8 @@
 // copied into Clipen's own folder first; the `clipen` command then runs from there. Clipen runs on
 // its own fixed standalone Python, downloaded and checked into its folder: a Python the person
 // installed (system, Homebrew, pyenv) is never used, so changing or removing it cannot break Clipen. Fonts are not in the package; they are downloaded from the sources pinned in
-// fonts/manifest.json and checked against their SHA-256. Then the Python installer takes over.
+// fonts/manifest.json and checked against their SHA-256. Then the Python installer takes over, fetching
+// ffmpeg too when the Mac has none.
 import * as p from '@clack/prompts'
 import chalk from 'chalk'
 import { Command, CommanderError } from 'commander'
@@ -154,7 +155,7 @@ async function standalonePython() {
   try {
     await promisify(execFile)('tar', ['-xzf', archive, '-C', staging, '--strip-components', '1'])
   } catch (error) {
-    throw new SetupError(t('Python 解壓縮失敗。', 'Unpacking Python failed.') + (error.stderr ? `\n${error.stderr.trim()}` : ''))
+    throw new SetupError(t('Clipen 執行環境解壓縮失敗。', 'Unpacking Clipen\'s runtime failed.') + (error.stderr ? `\n${error.stderr.trim()}` : ''))
   } finally {
     fs.rmSync(archive, { force: true })
   }
@@ -190,16 +191,6 @@ async function program() {
   return target
 }
 
-function tools() {
-  const has = (name) => spawnSync('/bin/sh', ['-c', `command -v ${name}`], { env: { ...process.env, PATH: `${process.env.PATH}:/opt/homebrew/bin:/usr/local/bin` } }).status === 0
-  const missing = ['ffmpeg', 'ffprobe'].filter((name) => !has(name))
-  if (!missing.length) return
-  p.log.warn([
-    t('還缺 ffmpeg（輸出影片需要它）', 'ffmpeg is missing (films need it to render)'),
-    has('brew') ? `${t('請另外執行：', 'Run: ')}${brand('brew install ffmpeg')}` : `${t('請先安裝 Homebrew（https://brew.sh），再執行：', 'Install Homebrew (https://brew.sh), then run: ')}${brand('brew install ffmpeg')}`,
-  ].join('\n'))
-}
-
 async function launch(command) {
   if (process.platform !== 'darwin' || process.arch !== 'arm64') throw new SetupError(t('目前只支援 Apple 晶片（M 系列）的 Mac。', 'Clipen runs only on Apple silicon (M-series) Macs.'))
   let python = findPython()
@@ -222,8 +213,7 @@ async function launch(command) {
   }
   if (!python) python = await standalonePython()
   const target = await program()
-  if (command === 'install') tools()
-  else if (framed) p.outro(chalk.dim(t(`正在開啟 clipen ${command}…`, `Opening clipen ${command}…`)))
+  if (command !== 'install' && framed) p.outro(chalk.dim(t(`正在開啟 clipen ${command}…`, `Opening clipen ${command}…`)))
   // The installer continues this frame instead of drawing its own logo.
   const env = command === 'install' ? { ...process.env, CLIPEN_FRAME_OPEN: '1' } : process.env
   // -I: the person's PYTHONPATH, PYTHONHOME and user site never reach Clipen's Python.

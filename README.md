@@ -60,13 +60,22 @@ clipen claude                   # 或 clipen codex
 - [Node.js](https://nodejs.org) 20.12 以上
 - 已登入的 [Claude Code](https://claude.com/claude-code) 或 [Codex CLI](https://github.com/openai/codex)
 
-安裝程式會下載 Clipen 專用的固定版本 Python（約 25 MB），不使用也不修改你電腦上原有的 Python、不需要 sudo，並安裝本機語音辨識模型（約 3 GB）。全部放在 `~/Library/Application Support/Clipen`。沒有 ffmpeg 時會提示 `brew install ffmpeg`。
+安裝只要一行，過程中不需要另外安裝任何東西：
+
+```sh
+npx @clipen/clipen-cli
+```
+
+- **全部放在一個資料夾**：`~/Library/Application Support/Clipen`，包括執行環境、語音辨識模型（約 3 GB）、繪製畫面用的瀏覽器，以及 Mac 上沒有時才下載的 ffmpeg
+- **不動你電腦上的其他程式**：不安裝、不升級、不修改你已經有的任何工具，也不需要 sudo
+- **只改一行設定**：在 `~/.zshrc` 加一行 PATH，讓你能直接輸入 `clipen`
+- **一行移除**：`clipen uninstall` 會刪掉上面這些，連同那一行設定；作品、毛片與匯出檔會保留
 
 | 指令 | 做什麼 |
 | --- | --- |
 | `clipen claude`／`clipen codex` | 在目前資料夾啟動工作台 |
 | `npx @clipen/clipen-cli@latest` | 更新到最新版，作品資料保留 |
-| `clipen uninstall` | 移除 Clipen 專用的 Python、程式、模型與指令，保留作品、毛片與匯出檔 |
+| `clipen uninstall` | 移除 Clipen 的程式、模型與指令，保留作品、毛片與匯出檔 |
 | `clipen language en`／`zh-TW`／`auto` | 指定 Clipen 的語言（Terminal、網頁與 AI 寫的字），`auto` 跟著系統；網頁右上角也能切換 |
 
 作品存在資料夾裡的 `.clipen` 子目錄，毛片留在原本的位置。

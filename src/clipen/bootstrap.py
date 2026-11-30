@@ -20,7 +20,7 @@ from pathlib import Path
 from types import ModuleType
 from typing import Iterator, Mapping, Sequence, TextIO
 
-from clipen import __version__
+from clipen import __version__, own_ffmpeg
 from clipen.asr_release import (
     ASR_SOFTWARE_LICENSE,
     DOWNLOAD_BYTES,
@@ -59,6 +59,8 @@ _REMOVABLE_DIRECTORIES = (
     "models",
     "cache",
     "logs",
+    "fonts",  # Open fonts the AI fetched by name.
+    "ffmpeg",
     # What `npx @clipen/clipen-cli` set up: Clipen's own Python and its copies of the program. They go
     # last, since the uninstaller itself runs from them.
     "app",
@@ -237,10 +239,13 @@ def _confirm_setup(
     profile_path: Path | None = None,
     asr_root: Path | None = None,
     include_runtime: bool = True,
+    include_ffmpeg: bool = False,
 ) -> bool:
     """One short screen: how much is downloaded, how long it takes, and what changes on the Mac."""
     terminal = Terminal(stdout)
     download = (_RUNTIME_DOWNLOAD_BYTES if include_runtime else 0) + (DOWNLOAD_BYTES if asr_root is not None else 0)
+    if include_ffmpeg:
+        download += own_ffmpeg.DOWNLOAD_BYTES
     if not _chrome_ready(Path.home()):
         download += _CHROMIUM_DOWNLOAD_BYTES
     lines = [tr(f"需要下載約 {terminal.bold(_size(download))}", f"Downloads about {terminal.bold(_size(download))}")]
@@ -250,11 +255,20 @@ def _confirm_setup(
     if command_path is not None and profile_path is not None:
         lines.append(
             tr(
-                f"會新增 {terminal.bold('clipen')} 指令，之後直接輸入 clipen codex 就能開始",
-                f"Adds the {terminal.bold('clipen')} command; afterwards just type clipen codex to start",
+                f"會新增 {terminal.bold('clipen')} 指令（在 {profile_path.name} 加一行 PATH），之後直接輸入 clipen codex 就能開始",
+                f"Adds the {terminal.bold('clipen')} command (one PATH line in {profile_path.name}); afterwards just type clipen codex to start",
             )
         )
-    fine_print = [tr("不會動到你原本的 Python，也不需要 sudo", "Leaves your own Python alone and needs no sudo")]
+    fine_print = [
+        tr(
+            "全部放在 ~/Library/Application Support/Clipen，不會安裝或修改你電腦上的其他程式，也不需要 sudo",
+            "Everything goes in ~/Library/Application Support/Clipen; nothing else on your Mac is installed or changed, and no sudo",
+        ),
+        tr(
+            "想移除時輸入 clipen uninstall，作品與毛片會保留",
+            "To remove it, type clipen uninstall; your projects and footage stay",
+        ),
+    ]
     if asr_root is not None:
         fine_print.insert(
             0,
@@ -348,6 +362,24 @@ def _ensure_chrome(runtime: Path, data_root: Path, home: Path, stdout: TextIO) -
     ):
         _run_logged((str(runtime_python(runtime)), "-m", "playwright", "install", "chromium"), cwd=runtime, log=log)
         spinner.done(tr("瀏覽器就緒", "Browser ready"))
+
+
+def _ensure_ffmpeg(data_root: Path, environment: Mapping[str, str], stdout: TextIO) -> None:
+    """Films are cut with ffmpeg; a Mac without it gets Clipen's own, kept in Clipen's folder."""
+    if not own_ffmpeg.needed(data_root, environment):
+        return
+    terminal = Terminal(stdout)
+    label = tr("正在下載影片處理工具（ffmpeg）", "Downloading the video tools (ffmpeg)")
+    with terminal.spinner(label) as spinner:
+
+        def progress(done: int, total: int) -> None:
+            spinner.update(f"{label}  {terminal.progress_bar(done * 100 // total)} {_size(done)} / {_size(total)}")
+
+        try:
+            own_ffmpeg.install(data_root, progress)
+        except own_ffmpeg.FfmpegUnavailable as error:
+            raise BootstrapError(str(error)) from error
+        spinner.done(tr("影片處理工具就緒", "Video tools ready"))
 
 
 def _command_script(repo_root: Path) -> str:
@@ -565,7 +597,7 @@ def _install_runtime(staging: Path, repo_root: Path, fingerprint: str, log_path:
     venv.EnvBuilder(with_pip=True, clear=False, symlinks=False).create(staging)
     python = runtime_python(staging)
     if not python.is_file():
-        raise BootstrapError(tr("無法建立 Clipen Python runtime", "Could not create Clipen's Python runtime"))
+        raise BootstrapError(tr("無法建立 Clipen 執行環境", "Could not create Clipen's runtime"))
 
     with log_path.open("w", encoding="utf-8") as log:
         _run_logged(
@@ -800,6 +832,7 @@ def ensure_installation(
             profile_path=None if command_ready else profile_path,
             asr_root=None if asr_ready else release_root(selected_data_root),
             include_runtime=not runtime_ready,
+            include_ffmpeg=own_ffmpeg.needed(selected_data_root, selected_environment),
         ):
             Terminal(stdout).outro(
                 tr("已取消，既有 Clipen 資料沒有變動。", "Cancelled; your Clipen data is unchanged.")
@@ -841,6 +874,7 @@ def ensure_installation(
                     )
                 )
         _ensure_chrome(runtime, selected_data_root, selected_home, stdout)
+        _ensure_ffmpeg(selected_data_root, selected_environment, stdout)
         if not command_ready:
             _install_command(repo_root, selected_data_root, selected_home, selected_environment)
             Terminal(stdout).step(tr("已新增 clipen 指令", "Added the clipen command"))
@@ -848,6 +882,7 @@ def ensure_installation(
 
     if stdin.isatty():
         _ensure_chrome(runtime, selected_data_root, selected_home, stdout)
+        _ensure_ffmpeg(selected_data_root, selected_environment, stdout)
 
     if not command_ready:
         if not stdin.isatty():
@@ -1201,7 +1236,7 @@ def _main(repo_root: Path, arguments: Sequence[str]) -> int:
 
     python = runtime_python(runtime)
     environment = {
-        **sealed_environment(os.environ),
+        **own_ffmpeg.on_path(clipen_data_root(), sealed_environment(os.environ)),
         "CLIPEN_REPO_ROOT": str(repo_root.resolve(strict=True)),
     }
     os.execve(
