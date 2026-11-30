@@ -1,0 +1,332 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8" />
+<title>Clipen template showcase</title>
+<style>
+  @font-face { font-family: "Yusei Magic"; src: url(../../src/clipen/rendering/fonts/yuseimagic.ttf); }
+  @font-face { font-family: "Yomogi"; src: url(../../src/clipen/rendering/fonts/yomogi.ttf); }
+  @font-face { font-family: "Zen Kurenaido"; src: url(../../src/clipen/rendering/fonts/zenkurenaido.ttf); }
+  @font-face { font-family: "Hachi Maru Pop"; src: url(../../src/clipen/rendering/fonts/hachimarupop.ttf); }
+  @font-face { font-family: "Dela Gothic One"; src: url(../../src/clipen/rendering/fonts/delagothicone.ttf); }
+  @font-face { font-family: "RocknRoll One"; src: url(../../src/clipen/rendering/fonts/rocknrollone.ttf); }
+  @font-face { font-family: "Zen Maru Gothic"; src: url(../../src/clipen/rendering/fonts/zenmarugothic.ttf); }
+  @font-face { font-family: "Bebas Neue"; src: url(../../src/clipen/rendering/fonts/bebasneue.ttf); }
+  @font-face { font-family: "Caveat"; src: url(../../src/clipen/rendering/fonts/caveat.ttf); }
+  @font-face { font-family: "Playfair Display"; src: url(../../src/clipen/rendering/fonts/playfairdisplay.ttf); }
+  @font-face { font-family: "Clipen Iansui"; src: url(../../src/clipen/rendering/fonts/iansui.ttf); }
+  @font-face { font-family: "Clipen Chenyu"; src: url(../../src/clipen/rendering/fonts/chenyu.ttf); }
+  html, body { margin: 0; background: #000; overflow: hidden; }
+  #stage { position: relative; width: 1920px; height: 1080px; overflow: hidden; font-family: "PingFang TC", "Heiti TC", sans-serif; }
+  #camera { position: absolute; inset: 0; transform-origin: 50% 55%; }
+  #camera svg { position: absolute; inset: 0; width: 100%; height: 100%; }
+  .it { position: absolute; left: 0; top: 0; will-change: transform, opacity, clip-path; }
+  .cap { position: absolute; left: 0; width: 100%; text-align: center; }
+  .stroke { paint-order: stroke fill; }
+  .note { position: absolute; left: 28px; bottom: 18px; font: 500 20px "PingFang TC", sans-serif; color: rgba(255,255,255,.55); letter-spacing: .08em; }
+</style>
+</head>
+<body>
+<div id="stage"><div id="camera"></div></div>
+<script>
+const params = new URLSearchParams(location.search);
+const ID = params.get("id") || "travel-vlog";
+const stage = document.getElementById("stage"), camera = document.getElementById("camera");
+const clamp = (v, a = 0, b = 1) => Math.min(b, Math.max(a, v));
+const span = (t, a, b) => clamp((t - a) / (b - a));
+const ease = (x) => 1 - Math.pow(1 - clamp(x), 3);
+const inout = (x) => { x = clamp(x); return x < .5 ? 4 * x * x * x : 1 - Math.pow(-2 * x + 2, 3) / 2; };
+const back = (x) => { x = clamp(x); const c = 1.9; return 1 + (c + 1) * Math.pow(x - 1, 3) + c * Math.pow(x - 1, 2); };
+const rnd = ((s) => () => (s = (s * 16807) % 2147483647) / 2147483647)(7);
+
+// ---------- Scenes: each an illustrated SVG, drawn once; the camera drifts slowly over it. ----------
+const svg = (inner, defs = "") => `<svg viewBox="0 0 1920 1080" preserveAspectRatio="xMidYMid slice" xmlns="http://www.w3.org/2000/svg"><defs>${defs}</defs>${inner}</svg>`;
+function skyline(y, color, seed, height = 260, windows = "") {
+  let x = -40, out = "";
+  const r = ((s) => () => (s = (s * 48271) % 2147483647) / 2147483647)(seed);
+  while (x < 1960) {
+    const w = 70 + r() * 130, h = height * (.35 + r() * .75);
+    out += `<rect x="${x}" y="${y - h}" width="${w}" height="${h + 400}" fill="${color}"/>`;
+    if (windows) for (let wy = y - h + 26; wy < y - 20; wy += 34) for (let wx = x + 14; wx < x + w - 18; wx += 26) if (r() > .55) out += `<rect x="${wx}" y="${wy}" width="10" height="14" fill="${windows}" opacity="${.35 + r() * .6}"/>`;
+    x += w + r() * 8;
+  }
+  return out;
+}
+function bokeh(n, colors, seed, minR = 20, maxR = 90, area = [0, 0, 1920, 1080]) {
+  const r = ((s) => () => (s = (s * 48271) % 2147483647) / 2147483647)(seed);
+  let out = "";
+  for (let i = 0; i < n; i++) {
+    const c = colors[Math.floor(r() * colors.length)], rad = minR + r() * (maxR - minR);
+    out += `<circle cx="${area[0] + r() * area[2]}" cy="${area[1] + r() * area[3]}" r="${rad}" fill="${c}" opacity="${.18 + r() * .45}" filter="url(#soft)"/>`;
+  }
+  return out;
+}
+const SOFT = `<filter id="soft" x="-50%" y="-50%" width="200%" height="200%"><feGaussianBlur stdDeviation="9"/></filter><filter id="blur30"><feGaussianBlur stdDeviation="30"/></filter><filter id="blur4"><feGaussianBlur stdDeviation="4"/></filter>`;
+const GRAIN = `<filter id="grain"><feTurbulence type="fractalNoise" baseFrequency=".9" numOctaves="2" seed="3"/><feColorMatrix values="0 0 0 0 0  0 0 0 0 0  0 0 0 0 0  0 0 0 .07 0"/></filter>`;
+
+const SCENES = {
+  "travel-vlog": () => svg(`
+    <rect width="1920" height="1080" fill="url(#sky)"/>
+    <circle cx="1340" cy="640" r="260" fill="url(#glow)"/>
+    <circle cx="1340" cy="640" r="96" fill="#fff4d6"/>
+    <g opacity=".9">${skyline(720, "#a2687e", 11, 180)}</g>
+    <path d="M1520 720 L1580 360 L1640 720 Z" fill="#7d4b66"/><rect x="1572" y="330" width="16" height="40" fill="#7d4b66"/>
+    <g>${skyline(800, "#5b3653", 23, 300, "#ffd58a")}</g>
+    <g>${skyline(900, "#341f3a", 41, 260, "#ffc46b")}</g>
+    <rect y="900" width="1920" height="180" fill="#231629"/>
+    <path d="M0 1000 L1920 960 L1920 1080 L0 1080 Z" fill="#1a1020"/>
+    <rect width="1920" height="1080" filter="url(#grain)"/>`,
+    `${GRAIN}<linearGradient id="sky" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#3b4b8f"/><stop offset=".45" stop-color="#d9789a"/><stop offset=".72" stop-color="#ffb27a"/><stop offset="1" stop-color="#ffd9a0"/></linearGradient>
+     <radialGradient id="glow"><stop offset="0" stop-color="#fff1c8" stop-opacity=".9"/><stop offset="1" stop-color="#ffb27a" stop-opacity="0"/></radialGradient>`),
+  "product-unboxing": () => svg(`
+    <rect width="1920" height="1080" fill="url(#wall)"/>
+    <ellipse cx="1260" cy="470" rx="760" ry="420" fill="#fff" opacity=".55" filter="url(#blur30)"/>
+    <rect y="760" width="1920" height="320" fill="url(#floor)"/>
+    <ellipse cx="1150" cy="870" rx="330" ry="40" fill="#000" opacity=".18" filter="url(#soft)"/>
+    <ellipse cx="1560" cy="880" rx="200" ry="30" fill="#000" opacity=".16" filter="url(#soft)"/>
+    <g transform="translate(870 470)"><rect width="560" height="400" rx="18" fill="#fbfaf7" stroke="#d8d2c6" stroke-width="4"/><rect y="-40" width="580" height="84" x="-10" rx="14" fill="#ffffff" stroke="#d8d2c6" stroke-width="4"/><rect x="200" y="150" width="160" height="10" rx="5" fill="#c9c2b6"/><rect x="170" y="180" width="220" height="8" rx="4" fill="#ddd7cc"/></g>
+    <g transform="translate(1420 690)"><rect width="300" height="200" rx="90" fill="#ffffff" stroke="#d6d0c4" stroke-width="4"/><path d="M20 96 H280" stroke="#e5e0d6" stroke-width="4"/><circle cx="150" cy="140" r="10" fill="#9bd1a9"/></g>
+    <g transform="translate(1440 560)"><ellipse cx="40" cy="40" rx="38" ry="44" fill="#fff" stroke="#d6d0c4" stroke-width="4"/><rect x="60" y="40" width="26" height="80" rx="13" fill="#fff" stroke="#d6d0c4" stroke-width="4"/></g>
+    <g transform="translate(1600 540)"><ellipse cx="40" cy="40" rx="38" ry="44" fill="#fff" stroke="#d6d0c4" stroke-width="4"/><rect x="-6" y="40" width="26" height="80" rx="13" fill="#fff" stroke="#d6d0c4" stroke-width="4"/></g>
+    <rect width="1920" height="1080" filter="url(#grain)"/>`,
+    `${SOFT}${GRAIN}<linearGradient id="wall" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#efe9df"/><stop offset="1" stop-color="#d7cfc2"/></linearGradient><linearGradient id="floor" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#cdbfae"/><stop offset="1" stop-color="#a99883"/></linearGradient>`),
+  "travel-highlight": () => svg(`
+    <rect width="1920" height="1080" fill="url(#sky)"/>
+    <circle cx="560" cy="300" r="280" fill="#dbe8ff" opacity=".18" filter="url(#blur30)"/>
+    <path d="M0 640 L220 470 L360 560 L560 360 L760 560 L900 480 L1100 620 L1300 430 L1520 600 L1700 500 L1920 620 L1920 1080 L0 1080 Z" fill="url(#far)"/>
+    <path d="M486 418 L560 360 L640 422 L612 430 L590 414 L566 436 L542 418 L516 432 Z M1236 480 L1300 430 L1372 486 L1344 492 L1322 476 L1300 498 L1276 480 L1254 492 Z M170 508 L220 470 L272 510 L250 514 L232 502 L214 518 L196 506 Z" fill="#f2f6fc"/>
+    <path d="M0 720 L260 600 L480 690 L700 560 L980 700 L1200 590 L1480 700 L1720 620 L1920 690 L1920 1080 L0 1080 Z" fill="#33445f"/>
+    <rect y="760" width="1920" height="320" fill="url(#sea)"/>
+    <path d="M0 760 H1920" stroke="#9fb4d2" stroke-width="3" opacity=".5"/>
+    <rect y="640" width="1920" height="200" fill="url(#mist)"/>
+    <rect width="1920" height="1080" filter="url(#grain)"/>`,
+    `${SOFT}${GRAIN}<linearGradient id="sky" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#1c2a44"/><stop offset=".6" stop-color="#7d93b4"/><stop offset="1" stop-color="#d0dbea"/></linearGradient>
+     <linearGradient id="far" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#3e5070"/><stop offset=".5" stop-color="#53698d"/><stop offset="1" stop-color="#2c3a54"/></linearGradient>
+     <linearGradient id="sea" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#6c84a6"/><stop offset="1" stop-color="#1d2a40"/></linearGradient>
+     <linearGradient id="mist" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#dfe8f5" stop-opacity="0"/><stop offset=".5" stop-color="#dfe8f5" stop-opacity=".35"/><stop offset="1" stop-color="#dfe8f5" stop-opacity="0"/></linearGradient>`),
+  "food-review": () => svg(`
+    <rect width="1920" height="1080" fill="url(#wall)"/>
+    ${bokeh(26, ["#ffb35c", "#ffd08a", "#ff8a4c"], 5, 30, 90, [0, 0, 1920, 520])}
+    <rect y="560" width="1920" height="520" fill="url(#wood)"/>
+    ${Array.from({ length: 9 }, (_, i) => `<path d="M0 ${600 + i * 56} C 600 ${590 + i * 56} 1200 ${620 + i * 56} 1920 ${598 + i * 56}" stroke="#7a4524" stroke-width="3" opacity=".35" fill="none"/>`).join("")}
+    <ellipse cx="1260" cy="860" rx="470" ry="150" fill="#000" opacity=".28" filter="url(#soft)"/>
+    <ellipse cx="1260" cy="780" rx="440" ry="170" fill="#f6f1ea"/><ellipse cx="1260" cy="772" rx="380" ry="135" fill="#e9e0d4"/>
+    <ellipse cx="1260" cy="772" rx="350" ry="118" fill="url(#broth)"/>
+    ${Array.from({ length: 7 }, (_, i) => `<path d="M${1060 + i * 62} ${730 + (i % 2) * 40} q 40 -26 80 0 q -40 30 -80 0" fill="#e58f8f" stroke="#c96b6b" stroke-width="3"/>`).join("")}
+    ${Array.from({ length: 16 }, (_, i) => `<circle cx="${1040 + (i * 37) % 440}" cy="${720 + (i * 53) % 110}" r="8" fill="#7cc36b"/>`).join("")}
+    <g id="steam" opacity=".6">${[1130, 1260, 1390].map((x, i) => `<path d="M${x} 640 c -30 -60 30 -100 0 -160 c -30 -60 30 -100 0 -160" stroke="#fff" stroke-width="14" fill="none" stroke-linecap="round" filter="url(#blur4)" class="steam" data-i="${i}"/>`).join("")}</g>
+    <rect x="1700" y="560" width="22" height="420" rx="10" fill="#3b2416" transform="rotate(14 1700 560)"/><rect x="1740" y="560" width="22" height="420" rx="10" fill="#3b2416" transform="rotate(18 1740 560)"/>
+    <rect width="1920" height="1080" filter="url(#grain)"/>`,
+    `${SOFT}${GRAIN}<linearGradient id="wall" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#3a2214"/><stop offset="1" stop-color="#6b3c1f"/></linearGradient>
+     <linearGradient id="wood" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#a5643a"/><stop offset="1" stop-color="#6e3c1e"/></linearGradient>
+     <radialGradient id="broth" cx=".45" cy=".4"><stop offset="0" stop-color="#e2a35b"/><stop offset="1" stop-color="#a8582a"/></radialGradient>`),
+  "daily-vlog": () => svg(`
+    <rect width="1920" height="1080" fill="#fbefe6"/>
+    ${Array.from({ length: 8 }, (_, r) => Array.from({ length: 16 }, (_, c) => `<rect x="${c * 122 + 4}" y="${r * 82 + 4}" width="114" height="74" rx="8" fill="${(r + c) % 2 ? "#f8dcd6" : "#fbe7e1"}"/>`).join("")).join("")}
+    <rect x="1240" y="90" width="520" height="380" rx="22" fill="#fff8f0" stroke="#e9cdbf" stroke-width="8"/><rect x="1256" y="106" width="488" height="348" rx="14" fill="url(#window)"/><path d="M1500 106 V454 M1256 280 H1744" stroke="#e9cdbf" stroke-width="8"/>
+    <rect y="700" width="1920" height="380" fill="#e9c9b3"/><rect y="700" width="1920" height="34" fill="#f5dccb"/>
+    <ellipse cx="1060" cy="860" rx="330" ry="44" fill="#000" opacity=".12" filter="url(#soft)"/>
+    <g transform="translate(800 520)"><rect x="0" y="120" width="520" height="210" rx="26" fill="#fff6ef"/><rect x="0" y="120" width="520" height="60" rx="26" fill="#f6b8c3"/><rect x="30" y="40" width="460" height="100" rx="24" fill="#fff9f4"/><path d="M30 80 q 46 40 92 0 q 46 40 92 0 q 46 40 92 0 q 46 40 92 0 q 46 40 92 0" fill="#f6b8c3"/>
+      ${[80, 180, 280, 380, 470].map((x) => `<circle cx="${x}" cy="30" r="24" fill="#e5484d"/><path d="M${x - 6} 8 q 6 -14 12 0" stroke="#3f9b4f" stroke-width="6" fill="none"/>`).join("")}</g>
+    <g transform="translate(1520 470)"><rect x="40" y="170" width="110" height="140" rx="18" fill="#e9a07c"/><circle cx="95" cy="110" r="70" fill="#6fae73"/><circle cx="60" cy="140" r="44" fill="#5d9c63"/><circle cx="130" cy="140" r="44" fill="#7cbd80"/></g>
+    <rect width="1920" height="1080" filter="url(#grain)"/>`,
+    `${SOFT}${GRAIN}<linearGradient id="window" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#cfe6ff"/><stop offset="1" stop-color="#fff2df"/></linearGradient>`),
+  "product-demo": () => svg(`
+    <rect width="1920" height="1080" fill="url(#bg)"/>
+    ${Array.from({ length: 30 }, (_, i) => `<path d="M${i * 66} 0 V1080" stroke="#ffffff" stroke-opacity=".03"/>`).join("")}${Array.from({ length: 17 }, (_, i) => `<path d="M0 ${i * 66} H1920" stroke="#ffffff" stroke-opacity=".03"/>`).join("")}
+    <g transform="translate(620 150)"><rect width="1180" height="720" rx="26" fill="#1b1f2a" stroke="#3a4256" stroke-width="4"/><rect x="24" y="24" width="1132" height="672" rx="12" fill="#0f131b"/>
+      <rect x="24" y="24" width="1132" height="46" rx="12" fill="#1a2030"/><circle cx="58" cy="47" r="9" fill="#ff5f57"/><circle cx="88" cy="47" r="9" fill="#febc2e"/><circle cx="118" cy="47" r="9" fill="#28c840"/>
+      <rect x="44" y="92" width="220" height="580" rx="10" fill="#161c28"/>${[0, 1, 2, 3, 4, 5].map((i) => `<rect x="64" y="${116 + i * 60}" width="${150 - i * 12}" height="18" rx="9" fill="#2b3446"/>`).join("")}
+      <rect x="290" y="92" width="842" height="380" rx="10" fill="#202a3c"/><path d="M290 472 l 260 -200 l 180 140 l 160 -110 l 242 170 Z" fill="#2f3d58"/><circle cx="980" cy="180" r="50" fill="#3d4f73"/>
+      ${[0, 1, 2].map((i) => `<rect x="290" y="${500 + i * 54}" width="842" height="40" rx="8" fill="#161c28"/><rect x="${310 + i * 90}" y="${508 + i * 54}" width="${260 + i * 80}" height="24" rx="6" fill="${["#3b82f6", "#a855f7", "#14b8a6"][i]}" opacity=".75"/>`).join("")}
+      <rect id="demo-button" x="1010" y="640" width="122" height="40" rx="10" fill="#22d3ee"/><text x="1071" y="667" font-size="20" font-weight="700" text-anchor="middle" fill="#05202a" font-family="PingFang TC">匯入</text></g>
+    <rect x="560" y="880" width="1300" height="30" rx="15" fill="#2a3040"/>
+    <rect width="1920" height="1080" filter="url(#grain)"/>`,
+    `${GRAIN}<radialGradient id="bg" cx=".6" cy=".4" r="1"><stop offset="0" stop-color="#1e2a44"/><stop offset="1" stop-color="#080b12"/></radialGradient>`),
+  "product-review": () => svg(`
+    <rect width="1920" height="1080" fill="url(#bg)"/>
+    <ellipse cx="1260" cy="840" rx="520" ry="110" fill="url(#plate)"/>
+    <ellipse cx="1260" cy="840" rx="380" ry="60" fill="#000" opacity=".22" filter="url(#soft)"/>
+    <g transform="translate(960 380)"><rect x="0" y="80" width="600" height="380" rx="46" fill="#1d1f24"/><rect x="40" y="40" width="170" height="70" rx="16" fill="#2a2d33"/><rect x="430" y="50" width="110" height="46" rx="12" fill="#2a2d33"/><rect x="0" y="180" width="600" height="20" fill="#2a2d33"/>
+      <circle cx="300" cy="290" r="150" fill="#2c2f36"/><circle cx="300" cy="290" r="118" fill="#111216"/><circle cx="300" cy="290" r="84" fill="url(#lens)"/><circle cx="262" cy="252" r="22" fill="#fff" opacity=".35"/><circle cx="520" cy="150" r="18" fill="#e5484d"/></g>
+    <rect width="1920" height="1080" filter="url(#grain)"/>`,
+    `${SOFT}${GRAIN}<radialGradient id="bg" cx=".65" cy=".45" r=".9"><stop offset="0" stop-color="#eef0f2"/><stop offset="1" stop-color="#9aa0a8"/></radialGradient>
+     <radialGradient id="plate"><stop offset="0" stop-color="#ffffff"/><stop offset="1" stop-color="#c7ccd3"/></radialGradient>
+     <radialGradient id="lens" cx=".4" cy=".35"><stop offset="0" stop-color="#5a6bd8"/><stop offset=".5" stop-color="#1b1f4a"/><stop offset="1" stop-color="#07080f"/></radialGradient>`),
+  "event-recap": () => svg(`
+    <rect width="1920" height="1080" fill="url(#bg)"/>
+    ${bokeh(44, ["#ffcf8a", "#ffb3c7", "#fff1d6", "#f7a35c"], 9, 18, 110)}
+    <path d="M0 140 Q 480 260 960 150 T 1920 160" stroke="#ffe7b8" stroke-width="3" fill="none" opacity=".5"/>
+    ${Array.from({ length: 22 }, (_, i) => `<circle cx="${i * 90 + 20}" cy="${180 + 70 * Math.sin(i / 3.2)}" r="9" fill="#fff3c9" filter="url(#blur4)"/>`).join("")}
+    <rect y="880" width="1920" height="200" fill="#1e0f18" opacity=".7"/>
+    ${[200, 520, 1400, 1720].map((x) => `<g transform="translate(${x} 860)"><circle r="46" fill="#f4a4b8" opacity=".85"/><circle cx="-40" cy="10" r="34" fill="#ffd1dc"/><circle cx="42" cy="14" r="36" fill="#f7c48a"/></g>`).join("")}
+    <rect width="1920" height="1080" filter="url(#grain)"/>`,
+    `${SOFT}${GRAIN}<radialGradient id="bg" cx=".5" cy=".4" r=".9"><stop offset="0" stop-color="#5a2b3c"/><stop offset="1" stop-color="#160a12"/></radialGradient>`),
+  "shorts-highlight": () => svg(`
+    <rect width="1920" height="1080" fill="#120a24"/>
+    <g filter="url(#blur30)" opacity=".75">${neon()}</g>
+    <rect x="656" y="0" width="608" height="1080" fill="#0d0820"/>
+    <svg x="656" y="0" width="608" height="1080" viewBox="656 0 608 1080">${neon()}<rect x="656" y="760" width="608" height="320" fill="url(#street)"/></svg>
+    <rect x="656" y="0" width="608" height="1080" fill="none" stroke="#000" stroke-opacity=".6" stroke-width="6"/>
+    <rect width="1920" height="1080" filter="url(#grain)"/>`,
+    `${SOFT}${GRAIN}<linearGradient id="street" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#2a1a45" stop-opacity="0"/><stop offset="1" stop-color="#05030c"/></linearGradient>`),
+};
+function neon() {
+  const signs = [[690, 120, 120, 300, "#ff3e9a"], [1110, 90, 110, 360, "#22e3ff"], [860, 330, 200, 80, "#ffe14d"], [700, 520, 160, 60, "#8b5cf6"], [1060, 520, 170, 70, "#ff7a3d"]];
+  return `<rect x="656" width="608" height="1080" fill="url(#none)"/>` + signs.map(([x, y, w, h, c]) => `<rect x="${x}" y="${y}" width="${w}" height="${h}" rx="10" fill="none" stroke="${c}" stroke-width="10"/><rect x="${x}" y="${y}" width="${w}" height="${h}" rx="10" fill="${c}" opacity=".18"/>`).join("")
+    + Array.from({ length: 18 }, (_, i) => `<rect x="${680 + (i * 97) % 560}" y="${620 + (i * 53) % 140}" width="8" height="${30 + (i * 13) % 60}" fill="${["#ff3e9a", "#22e3ff", "#ffe14d"][i % 3]}" opacity=".5"/>`).join("");
+}
+
+// ---------- Overlays: what the AI would design for each kind of film, appearing in the four parts. ----------
+const marker = (text, color) => `<span style="background:linear-gradient(transparent 58%, ${color} 58%, ${color} 90%, transparent 90%);padding:0 .08em">${text}</span>`;
+const em = (text, words, style) => words.reduce((s, w) => s.split(w).join(`<span style="${style}">${w}</span>`), text);
+
+const DESIGNS = {
+  "travel-vlog": {
+    items: [
+      { at: [.35, 8], x: 120, y: 190, anim: "rise", html: `<div class="stroke" style="font:400 128px 'Yusei Magic','PingFang TC';color:#fff;-webkit-text-stroke:14px #2b2350;letter-spacing:.04em;transform:rotate(-2deg)">東京三天兩夜</div><div class="stroke" style="margin:6px 0 0 10px;font:400 58px 'Yusei Magic','PingFang TC';color:#ffd84a;-webkit-text-stroke:10px #2b2350">第一天・淺草</div>` },
+      { at: [2.05, 8], x: 96, y: 72, anim: "slide", html: `<div style="transform:rotate(-3deg);padding:14px 34px;background:repeating-linear-gradient(135deg,#ffe58f 0 18px,#ffd75e 18px 36px);clip-path:polygon(2% 8%,6% 0,96% 4%,100% 18%,98% 92%,93% 100%,4% 96%,0 80%);font:600 38px 'PingFang TC';color:#3a2a10;letter-spacing:.06em;box-shadow:0 8px 20px rgba(0,0,0,.25)">淺草寺 <span style="opacity:.55">｜</span> TOKYO</div>` },
+      { at: [4.05, 8], x: 120, y: 560, anim: "wipe", html: `<div style="display:flex;align-items:center;gap:18px;padding:14px 26px 14px 18px;background:rgba(32,20,48,.78);border-radius:999px;color:#fff;font:600 36px 'PingFang TC'"><svg width="40" height="40" viewBox="0 0 24 24"><path d="M12 2a7 7 0 0 0-7 7c0 5 7 13 7 13s7-8 7-13a7 7 0 0 0-7-7zm0 9.5A2.5 2.5 0 1 1 12 6.5a2.5 2.5 0 0 1 0 5z" fill="#ffd84a"/></svg>雷門 KAMINARIMON<span style="color:#ffd84a;margin-left:6px">步行 5 分</span></div>` },
+      { at: [6.0, 8], x: 1250, y: 150, anim: "pop", html: `<div style="position:relative;transform:rotate(7deg)"><svg width="560" height="220" viewBox="0 0 560 220" style="position:absolute;left:-30px;top:-40px"><g stroke="#ffd84a" stroke-width="10" stroke-linecap="round">${[[20, 40, 70, 80], [10, 150, 60, 130], [540, 40, 490, 80], [550, 160, 500, 135]].map(([a, b, c, d]) => `<path d="M${a} ${b} L${c} ${d}"/>`).join("")}</g></svg><div class="stroke" style="font:400 84px 'Yusei Magic','PingFang TC';color:#ffd84a;-webkit-text-stroke:12px #241a3d">人也太多了吧！</div></div>` },
+    ],
+    caption: { font: "700 56px 'PingFang TC'", color: "#fff", stroke: "10px #1d1530", emph: "color:#ffd84a", y: 935 },
+    lines: [[.4, 2.9, "今天要去東京最熱門的地方", ["最熱門"]], [3.1, 5.8, "先到淺草寺看雷門", ["雷門"]], [6.0, 8, "這就是傳說中的雷門", ["雷門"]]],
+  },
+  "product-unboxing": {
+    items: [
+      { at: [.35, 8], x: 110, y: 230, anim: "slide", html: `<div style="display:inline-block;transform:skew(-8deg);background:#ffd400;padding:12px 40px 18px;box-shadow:14px 14px 0 #111"><div style="transform:skew(8deg);font:400 112px 'Dela Gothic One','PingFang TC';color:#111;letter-spacing:.02em">新耳機開箱</div></div><div><div style="margin:26px 0 0 26px;display:inline-block;background:#111;color:#fff;padding:10px 26px;font:800 48px 'PingFang TC';transform:skew(-8deg)">盒子裡有什麼？</div></div>` },
+      { at: [2.05, 8], x: 90, y: 80, anim: "slide", html: `<div style="display:flex;align-items:center;gap:14px;background:#111;color:#fff;padding:12px 26px;font:800 34px 'PingFang TC';letter-spacing:.08em"><span style="width:12px;height:38px;background:#ffd400;display:inline-block"></span>開箱 UNBOXING</div>` },
+      { at: [4.05, 8], x: 1130, y: 980 - 420, anim: "wipe", html: `<div style="display:flex;align-items:flex-start;gap:0"><div><div style="background:#111;color:#fff;font:800 44px 'PingFang TC';padding:10px 22px">無線耳機</div><div style="background:#ffd400;color:#111;font:800 32px 'PingFang TC';padding:6px 22px;display:inline-block">USB-C 充電</div></div><svg width="150" height="120"><path d="M0 30 L80 30 L140 110" stroke="#111" stroke-width="5" fill="none"/><circle cx="140" cy="110" r="10" fill="#ffd400" stroke="#111" stroke-width="4"/></svg></div>` },
+      { at: [6.0, 8], x: 1300, y: 150, anim: "pop", html: `<div style="position:relative;width:520px;height:300px;transform:rotate(-7deg)"><svg width="520" height="300" viewBox="0 0 520 300" style="position:absolute;inset:0"><polygon points="${Array.from({ length: 28 }, (_, i) => { const a = i / 28 * Math.PI * 2, r = i % 2 ? 150 : 110; return `${260 + Math.cos(a) * r * 1.7},${150 + Math.sin(a) * r * .95}`; }).join(" ")}" fill="#ffd400" stroke="#111" stroke-width="8"/></svg><div style="position:absolute;inset:0;display:grid;place-items:center;font:400 62px 'Dela Gothic One','PingFang TC';color:#111">比想像中小！</div></div>` },
+    ],
+    caption: { font: "800 54px 'PingFang TC'", color: "#fff", stroke: "10px #111", emph: "color:#ffd400", y: 945 },
+    lines: [[.4, 2.9, "終於到貨了，馬上來拆！", ["到貨"]], [3.1, 5.8, "盒子比想像中還輕", ["還輕"]], [6.0, 8, "拿起來比想像中小很多", ["小很多"]]],
+  },
+  "travel-highlight": {
+    letterbox: 128,
+    items: [
+      { at: [.35, 8], x: 150, y: 330, anim: "cine", html: `<div style="font:300 112px 'PingFang TC';color:#fff;letter-spacing:.32em">冰島・十日</div><div style="width:420px;height:2px;background:rgba(255,255,255,.7);margin:26px 0 20px"></div><div style="font:italic 400 44px 'Playfair Display';color:#e7ecf5;letter-spacing:.3em">Iceland 2026</div>` },
+      { at: [2.05, 8], x: 0, y: 40, anim: "fade", html: `<div style="width:1920px;text-align:center;font:400 32px 'PingFang TC';color:rgba(255,255,255,.82);letter-spacing:.42em">— 斯奈菲爾斯半島　SNAEFELLSNES —</div>` },
+      { at: [4.05, 8], x: 1380, y: 760, anim: "wipe", html: `<div style="font:400 30px 'Bebas Neue','PingFang TC';color:#fff;letter-spacing:.22em;text-align:right;line-height:1.5">64.8°N · 23.8°W<br><span style="color:#cfdcff">WIND 34 KM/H · 6°C</span></div>` },
+      { at: [6.0, 8], x: 150, y: 735, anim: "fade", html: `<div style="font:italic 400 64px 'Playfair Display';color:#f3e3c0;letter-spacing:.06em">Day 04 <span style="font-size:38px;color:#cfd8e8">/ 10</span></div>` },
+    ],
+    caption: { font: "300 46px 'PingFang TC'", color: "#fff", stroke: "0", emph: "color:#f3d99b", y: 985, plain: true },
+    lines: [[.4, 3.4, "風很大，但一點都不想走", ["不想走"]], [3.6, 8, "這是我看過最美的海岸", ["最美"]]],
+  },
+  "food-review": {
+    items: [
+      { at: [.35, 8], x: 110, y: 230, anim: "pop", html: `<div style="display:inline-block;background:#ff7a2f;border-radius:999px;padding:18px 54px 22px;box-shadow:0 14px 0 #c4501a,0 22px 40px rgba(0,0,0,.35)"><div style="font:700 104px 'Zen Maru Gothic','PingFang TC';color:#fff;letter-spacing:.04em">台南牛肉湯</div></div><div><div style="margin:34px 0 0 36px;display:inline-block;background:#fff4e0;border-radius:18px;padding:10px 26px;font:700 46px 'Zen Maru Gothic','PingFang TC';color:#7a3b16">清晨五點的第一碗</div></div>` },
+      { at: [2.05, 8], x: 90, y: 74, anim: "slide", html: `<div style="display:flex;align-items:center;gap:14px;background:#fff;border-radius:999px;padding:12px 28px;font:700 36px 'Zen Maru Gothic','PingFang TC';color:#5b2c10;box-shadow:0 8px 20px rgba(0,0,0,.25)"><span style="width:18px;height:18px;border-radius:50%;background:#ff7a2f;display:inline-block"></span>阿村牛肉湯｜台南</div>` },
+      { at: [4.05, 8], x: 640, y: 560, anim: "swing", html: `<div style="position:relative;transform-origin:30px 0"><div style="width:4px;height:70px;background:#e8d6c0;margin-left:28px"></div><div style="background:#fff8ec;border:5px solid #5b2c10;border-radius:16px 16px 16px 16px;padding:16px 30px;font:400 44px 'Hachi Maru Pop','PingFang TC';color:#5b2c10;clip-path:polygon(14% 0,100% 0,100% 100%,14% 100%,0 50%)">牛肉湯 <b style="color:#ff5a1f">$150</b></div></div>` },
+      { at: [6.0, 8], x: 1390, y: 150, anim: "pop", html: `<div style="position:relative;background:#fff;border-radius:46px;padding:22px 50px;font:400 78px 'Hachi Maru Pop','PingFang TC';color:#ff5a1f;box-shadow:0 12px 30px rgba(0,0,0,.3)">好甜！<svg width="70" height="60" style="position:absolute;left:60px;bottom:-46px"><path d="M0 0 L60 0 L10 56 Z" fill="#fff"/></svg></div>` },
+    ],
+    caption: { font: "700 54px 'Zen Maru Gothic','PingFang TC'", color: "#fff", stroke: "10px #4a230c", emph: "color:#ffb35c", y: 950 },
+    lines: [[.4, 2.9, "五點就已經有人在排隊", ["排隊"]], [3.1, 5.8, "一碗一百五，湯是現熬的", ["一百五"]], [6.0, 8, "湯頭真的好甜", ["好甜"]]],
+  },
+  "daily-vlog": {
+    items: [
+      { at: [.35, 8], x: 110, y: 210, anim: "rise", html: `<div style="font:400 120px 'Clipen Chenyu','PingFang TC';color:#6b3a2e;-webkit-text-stroke:3px #6b3a2e;letter-spacing:.04em">週末在家做蛋糕</div><svg width="760" height="40" style="display:block;margin-top:-8px"><path class="draw" d="M8 26 C 120 6 240 40 360 20 S 600 6 752 24" stroke="#f28aa0" stroke-width="12" fill="none" stroke-linecap="round" pathLength="1"/></svg><div style="margin:12px 0 0 6px;font:400 60px 'Clipen Chenyu','PingFang TC';color:#8a4a3a;-webkit-text-stroke:2px #8a4a3a">第一次就成功？</div>` },
+      { at: [2.05, 8], x: 96, y: 78, anim: "fade", html: `<div style="display:flex;align-items:center;gap:14px;font:400 46px 'Clipen Chenyu','PingFang TC';-webkit-text-stroke:2px #6b3a2e;color:#6b3a2e"><span style="width:20px;height:20px;border-radius:50%;background:#f28aa0;display:inline-block"></span>下午 ｜ 廚房</div>` },
+      { at: [4.05, 8], x: 140, y: 560, anim: "drop", html: `<div style="transform:rotate(-4deg);background:#fff1a8;padding:24px 34px;box-shadow:0 14px 26px rgba(120,70,40,.25);font:400 46px 'Clipen Chenyu','PingFang TC';-webkit-text-stroke:2px #6b3a2e;color:#6b3a2e;line-height:1.5">材料<br><span style="font-size:38px">雞蛋 3 顆・低筋麵粉 100g</span></div>` },
+      { at: [6.0, 8], x: 1180, y: 120, anim: "pop", html: `<div style="position:relative;transform:rotate(-6deg)"><svg width="140" height="140" style="position:absolute;left:-90px;top:-40px"><g stroke="#f28aa0" stroke-width="8" stroke-linecap="round"><path d="M70 10 V45"/><path d="M20 40 L45 60"/><path d="M120 40 L95 60"/></g></svg><div style="font:400 112px 'Clipen Chenyu','PingFang TC';color:#e5486a;-webkit-text-stroke:3px #e5486a">成功了！</div></div>` },
+    ],
+    caption: { font: "700 52px 'PingFang TC'", color: "#fff", stroke: "10px #6b3a2e", emph: "color:#ffd1dc", y: 955 },
+    lines: [[.4, 2.9, "今天想挑戰做蛋糕", ["蛋糕"]], [3.1, 5.8, "麵糊要攪拌到看不到顆粒", ["看不到顆粒"]], [6.0, 8, "竟然一次就成功了", ["成功"]]],
+  },
+  "product-demo": {
+    items: [
+      { at: [.35, 8], x: 100, y: 250, anim: "slide", html: `<div style="border-left:12px solid #22d3ee;padding:6px 0 10px 30px"><div style="font:800 86px 'PingFang TC';color:#fff;letter-spacing:.02em">三分鐘學會剪輯</div><div style="margin-top:16px;font:700 44px 'PingFang TC';color:#22d3ee">STEP 1 匯入素材</div></div>` },
+      { at: [2.05, 8], x: 100, y: 84, anim: "slide", html: `<div style="display:flex;gap:0;font:800 32px 'PingFang TC'"><span style="background:#22d3ee;color:#04202a;padding:10px 22px;border-radius:10px 0 0 10px">STEP 1</span><span style="background:#1c2433;color:#e5f9fd;padding:10px 22px;border-radius:0 10px 10px 0">匯入素材</span></div>` },
+      { at: [4.05, 8], x: 0, y: 0, anim: "fade", html: `<svg width="1920" height="1080"><circle class="pulse" cx="1691" cy="810" r="60" fill="none" stroke="#22d3ee" stroke-width="6"/><path class="draw" d="M1180 640 C 1400 600 1560 700 1640 790" stroke="#22d3ee" stroke-width="8" fill="none" stroke-linecap="round" pathLength="1"/></svg><div style="position:absolute;left:980px;top:600px;background:#0b1220;border:3px solid #22d3ee;color:#fff;font:800 40px 'PingFang TC';padding:12px 26px;border-radius:12px">點這裡</div>` },
+      { at: [6.0, 8], x: 140, y: 600, anim: "pop", html: `<div style="display:flex;align-items:center;gap:18px;background:#16a34a;color:#fff;font:800 52px 'PingFang TC';padding:16px 36px;border-radius:999px;box-shadow:0 14px 30px rgba(0,0,0,.4)"><svg width="54" height="54" viewBox="0 0 24 24"><path d="M5 13l4 4L19 7" stroke="#fff" stroke-width="3.4" fill="none" stroke-linecap="round" stroke-linejoin="round"/></svg>匯入完成</div>` },
+    ],
+    caption: { font: "700 48px 'PingFang TC'", color: "#fff", stroke: "0", emph: "color:#22d3ee", y: 965, bar: "rgba(5,10,20,.72)" },
+    lines: [[.4, 2.9, "先打開剪輯軟體", ["剪輯軟體"]], [3.1, 5.8, "點右下角這個按鈕就好", ["右下角"]], [6.0, 8, "素材就匯入進來了", ["匯入"]]],
+  },
+  "product-review": {
+    items: [
+      { at: [.35, 8], x: 110, y: 230, anim: "rise", html: `<div style="display:inline-block;background:#fff;padding:12px 34px 16px;box-shadow:0 16px 40px rgba(0,0,0,.18);border-bottom:12px solid #16a34a"><div style="font:900 104px 'PingFang TC';color:#111">用了一個月</div></div><div style="margin-top:24px;font:800 56px 'PingFang TC';color:#111">真的值得買嗎？</div>` },
+      { at: [2.05, 8], x: 100, y: 80, anim: "slide", html: `<div style="display:flex;align-items:center;gap:16px;font:800 32px 'PingFang TC';color:#111;letter-spacing:.1em"><span style="background:#111;color:#fff;padding:8px 18px">REVIEW</span>評測 · 30 天實測</div>` },
+      { at: [4.05, 8], x: 120, y: 600, anim: "list", html: `<div style="display:grid;gap:18px;font:800 44px 'PingFang TC'"><div class="row" style="display:flex;align-items:center;gap:16px;color:#111"><span style="width:56px;height:56px;border-radius:14px;background:#16a34a;color:#fff;display:grid;place-items:center">✓</span>優點<span style="font-weight:500;color:#333">對焦很快</span></div><div class="row" style="display:flex;align-items:center;gap:16px;color:#111"><span style="width:56px;height:56px;border-radius:14px;background:#e5484d;color:#fff;display:grid;place-items:center">✕</span>缺點<span style="font-weight:500;color:#333">機身有點重</span></div></div>` },
+      { at: [6.0, 8], x: 1390, y: 140, anim: "stamp", html: `<div style="border:10px solid #16a34a;border-radius:20px;padding:10px 34px;font:900 86px 'PingFang TC';color:#16a34a;transform:rotate(-9deg);background:rgba(255,255,255,.55)">值得！</div>` },
+    ],
+    caption: { font: "800 52px 'PingFang TC'", color: "#fff", stroke: "10px #111", emph: "color:#4ade80", y: 950 },
+    lines: [[.4, 2.9, "用了一個月，說說心得", ["一個月"]], [3.1, 5.8, "對焦真的很快", ["很快"]], [6.0, 8, "但機身有點重，要考慮", ["有點重"]]],
+  },
+  "event-recap": {
+    items: [
+      { at: [.35, 8], x: 0, y: 330, anim: "cine", html: `<div style="width:1920px;text-align:center"><div style="font:400 120px 'Clipen Iansui','PingFang TC';color:#fbe6c4;letter-spacing:.18em;text-shadow:0 4px 30px rgba(0,0,0,.4)">小安 <span style="font:italic 400 100px 'Playfair Display';color:#e8b86a">&amp;</span> 阿哲</div><div style="margin-top:22px;display:inline-flex;align-items:center;gap:26px;font:400 38px 'Playfair Display';color:#f3dcc0;letter-spacing:.3em"><span style="width:120px;height:2px;background:#e8b86a"></span>2026.05.20<span style="width:120px;height:2px;background:#e8b86a"></span></div></div>` },
+      { at: [2.05, 8], x: 0, y: 70, anim: "fade", html: `<div style="width:1920px;text-align:center;font:400 34px 'Clipen Iansui','PingFang TC';color:rgba(251,230,196,.85);letter-spacing:.5em">— 台北　晚宴 —</div>` },
+      { at: [4.05, 8], x: 0, y: 640, anim: "fade", html: `<div style="width:1920px;text-align:center;font:400 34px 'PingFang TC';color:#f3dcc0;letter-spacing:.24em">18:30 入場　·　19:00 晚宴　·　20:30 敬酒</div>` },
+      { at: [6.0, 8], x: 1340, y: 650, anim: "rise", html: `<div style="font:400 96px 'Caveat';color:#e8b86a;transform:rotate(-6deg)">with love ♡</div>` },
+    ],
+    caption: { font: "400 46px 'Clipen Iansui','PingFang TC'", color: "#fff7ea", stroke: "0", emph: "color:#e8b86a", y: 960, plain: true },
+    lines: [[.4, 3.9, "謝謝大家今天來參加", ["謝謝大家"]], [4.1, 8, "我們會一直走下去", ["一直"]]],
+  },
+  "shorts-highlight": {
+    items: [
+      { at: [.1, 8], x: 656, y: 0, anim: "none", html: `<div style="width:608px;height:8px;background:rgba(255,255,255,.18)"><div class="progress" style="height:8px;width:0;background:#ffe14d"></div></div>` },
+      { at: [.35, 8], x: 656, y: 360, anim: "pop", html: `<div style="width:608px;text-align:center"><span style="display:inline-block;background:#ff2d55;color:#fff;font:400 76px 'RocknRoll One','PingFang TC';padding:14px 30px;transform:rotate(-3deg);box-shadow:8px 8px 0 #111">這也太扯了吧</span></div>` },
+      { at: [2.05, 8], x: 690, y: 60, anim: "slide", html: `<div style="background:#ffe14d;color:#111;font:800 30px 'PingFang TC';padding:8px 18px;transform:rotate(-2deg)">📍 西門町 台北</div>` },
+      { at: [4.05, 8], x: 656, y: 160, anim: "fade", html: `<div style="width:608px;text-align:center;font:400 30px 'RocknRoll One','PingFang TC';color:#fff;letter-spacing:.1em">一分鐘看完 <span style="color:#ffe14d">EP.03</span></div>` },
+      { at: [6.0, 8], x: 760, y: 560, anim: "pop", html: `<div class="stroke" style="font:400 88px 'RocknRoll One','PingFang TC';color:#ffe14d;-webkit-text-stroke:12px #111;transform:rotate(8deg)">真的假的！</div>` },
+    ],
+    caption: { font: "800 48px 'PingFang TC'", color: "#fff", stroke: "10px #111", emph: "color:#ffe14d", y: 900, left: 656, width: 608 },
+    lines: [[.4, 2.9, "排了兩個小時", ["兩個小時"]], [3.1, 5.8, "結果只賣十分鐘", ["十分鐘"]], [6.0, 8, "真的假的啦", ["真的假的"]]],
+  },
+};
+
+const D = DESIGNS[ID];
+camera.innerHTML = SCENES[ID]();
+if (D.letterbox) for (const top of [true, false]) {
+  const bar = document.createElement("div"); bar.className = "it";
+  bar.style.cssText = `width:1920px;height:${D.letterbox}px;background:#05070c;${top ? "top:0" : "top:auto;bottom:0"};left:0`;
+  stage.appendChild(bar);
+}
+const items = D.items.map((it) => {
+  const el = document.createElement("div"); el.className = "it"; el.innerHTML = it.html;
+  el.style.left = it.x + "px"; el.style.top = it.y + "px"; stage.appendChild(el); return { ...it, el };
+});
+const C = D.caption;
+const caption = document.createElement("div"); caption.className = "cap";
+caption.style.cssText += `top:${C.y - 40}px;left:${C.left ?? 0}px;width:${C.width ?? 1920}px;font:${C.font};color:${C.color};`;
+stage.appendChild(caption);
+const note = document.createElement("div"); note.className = "note"; note.textContent = "示意畫面・無聲"; stage.appendChild(note);
+
+function seek(t) {
+  camera.style.transform = `scale(${1.04 + .04 * inout(t / 8)}) translate(${-4 * t}px, ${-1.5 * t}px)`;
+  document.querySelectorAll(".steam").forEach((p, i) => { p.style.transform = `translateY(${-((t * 60 + i * 50) % 160)}px)`; p.style.opacity = .55 + .35 * Math.sin(t * 2 + i); });
+  for (const it of items) {
+    const [a, b] = it.at, k = span(t, a, a + .55), out = 1 - span(t, b - .35, b);
+    const el = it.el; let tf = "", op = Math.min(k > 0 ? 1 : 0, out), clip = "none";
+    if (t < a) { el.style.opacity = 0; continue; }
+    if (it.anim === "pop") { tf = `scale(${.4 + .6 * back(k)})`; op = Math.min(span(t, a, a + .15), out); el.style.transformOrigin = "50% 60%"; }
+    else if (it.anim === "rise") { tf = `translateY(${(1 - ease(k)) * 46}px)`; op = Math.min(ease(k), out); }
+    else if (it.anim === "slide") { tf = `translateX(${(1 - ease(k)) * -90}px)`; op = Math.min(ease(k), out); }
+    else if (it.anim === "wipe") { clip = `inset(0 ${(1 - ease(k)) * 100}% 0 0)`; op = out; }
+    else if (it.anim === "fade") { op = Math.min(ease(span(t, a, a + .8)), out); }
+    else if (it.anim === "cine") { const q = ease(span(t, a, a + 1.4)); op = Math.min(q, out); tf = `translateY(${(1 - q) * 18}px)`; el.style.letterSpacing = `${(1 - q) * .2}em`; }
+    else if (it.anim === "stamp") { const q = span(t, a, a + .3); tf = `scale(${1.9 - .9 * ease(q)})`; op = Math.min(q * 1.5, out); el.style.transformOrigin = "50% 50%"; }
+    else if (it.anim === "swing") { tf = `rotate(${Math.sin((t - a) * 5) * 7 * Math.exp(-(t - a) * 1.2)}deg)`; op = Math.min(ease(k), out); el.style.transformOrigin = "30px 0"; }
+    else if (it.anim === "drop") { tf = `translateY(${(1 - back(k)) * -80}px) rotate(${(1 - ease(k)) * -6}deg)`; op = Math.min(span(t, a, a + .2), out); }
+    else if (it.anim === "list") { op = out; el.querySelectorAll(".row").forEach((r, i) => { const q = ease(span(t, a + i * .35, a + i * .35 + .45)); r.style.opacity = q; r.style.transform = `translateX(${(1 - q) * -60}px)`; }); }
+    el.style.transform = tf; el.style.opacity = op; el.style.clipPath = clip;
+    el.querySelectorAll(".draw").forEach((p) => { p.style.strokeDasharray = 1; p.style.strokeDashoffset = 1 - ease(span(t, a + .15, a + .9)); });
+    el.querySelectorAll(".pulse").forEach((p) => { const q = ((t - a) * 1.3) % 1; p.setAttribute("r", 40 + 50 * q); p.style.opacity = 1 - q; });
+    el.querySelectorAll(".progress").forEach((p) => { p.style.width = `${t / 8 * 100}%`; });
+  }
+  const line = D.lines.find(([a, b]) => t >= a && t < b);
+  if (line) {
+    const [a, b, text, words] = line, k = ease(span(t, a, a + .25));
+    const body = em(text, words, C.emph);
+    const stroke = C.stroke && C.stroke !== "0" ? `-webkit-text-stroke:${C.stroke};paint-order:stroke fill;` : "";
+    caption.innerHTML = C.bar ? `<span style="display:inline-block;background:${C.bar};padding:12px 34px;border-radius:14px">${body}</span>`
+      : `<span style="${stroke}${C.plain ? "text-shadow:0 2px 14px rgba(0,0,0,.6);letter-spacing:.08em" : ""}">${body}</span>`;
+    caption.style.opacity = Math.min(k, 1 - span(t, b - .2, b)); caption.style.transform = `translateY(${(1 - k) * 18}px)`;
+  } else caption.style.opacity = 0;
+}
+window.seek = seek;
+seek(+params.get("t") || 0);
+</script>
+</body>
+</html>
