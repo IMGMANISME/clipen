@@ -46,6 +46,10 @@ export function ReviewNotes({ visible, projectId, csrf, runId, data, video, disa
   const outdated = draft && !form ? draft.form : null
   const [now, setNow] = useState(form?.at ?? 0)
   const [selection, setSelection] = useState<ComponentEdit | null>(null)
+  // A caption being watched live; captions change only through notes and the AI.
+  const [watching, setWatching] = useState<string | null>(null)
+  const captions = data.captions ?? {}
+  const watched = watching ? timeline.tracks.find((track) => track.track_id === 'agent-subtitles')?.items.find((item) => item.item_id === watching) : undefined
   const editing = data.component_editing
   const settings = selection ? editing?.components[selection.id] : undefined
   function setForm(value: Form | null) {
@@ -80,12 +84,20 @@ export function ReviewNotes({ visible, projectId, csrf, runId, data, video, disa
     setSelection(null); setNow(at); setError('')
     setForm({ referenceId: '', at, end: '', kind: outdated?.kind ?? 'change', target: '', note: outdated?.note ?? '', gain: outdated?.gain ?? -12, fill: outdated?.fill ?? true, layer: '' })
   }
+  function watchCaption(id: string) {
+    if (form) return
+    const item = timeline.tracks.find((track) => track.track_id === 'agent-subtitles')?.items.find((entry) => entry.item_id === id)
+    if (!item) return
+    player.current?.pause()
+    setError(''); setSelection(null); setWatching(id)
+    seek((item.start_frame + item.duration_frames / 2) / fps)
+  }
   function select(id: string) {
     if (form) return
     const edit = openComponent(timeline, editing, id)
     if (!edit) { setError(t('這個元件不能直接編輯，請記一筆注記交給 AI。', 'This graphic cannot be edited directly. Leave a note for the AI instead.')); return }
     player.current?.pause()
-    setError(''); setSelection(edit)
+    setError(''); setWatching(null); setSelection(edit)
     seek((edit.at + edit.duration / 2) / fps)
   }
   /** A graphic dragged, stretched or moved to another lane on the timeline: an unsaved change, like a drag on the picture. */
@@ -110,6 +122,7 @@ export function ReviewNotes({ visible, projectId, csrf, runId, data, video, disa
     // "M" marks the current moment and the arrows nudge the playhead, like an editing app.
     function key(event: KeyboardEvent) {
       if (event.key === 'Escape' && selection) { setSelection(null); return }
+      if (event.key === 'Escape' && watching) { setWatching(null); return }
       const field = (event.target as HTMLElement | null)?.closest('input, textarea, select, [contenteditable="true"]')
       const otherPlayer = (event.target as HTMLElement | null)?.closest('video')
       if (field || (otherPlayer && otherPlayer !== player.current) || disabled || busy || selection || event.metaKey || event.ctrlKey || event.altKey) return
@@ -188,6 +201,17 @@ export function ReviewNotes({ visible, projectId, csrf, runId, data, video, disa
   if (selection && settings && editing) panel = <ComponentInspector edit={selection} settings={settings} editing={editing} fps={fps} busy={busy} disabled={disabled || Boolean(locked)} locked={locked}
     onChange={setSelection} onCancel={() => setSelection(null)} onSave={() => void finish(() => onSaveComponent(componentDraft(selection)), true)}
     onRemove={() => void finish(() => onRemoveComponent(selection.id))} />
+  else if (watched && captions[watched.item_id]) panel = <div className="rv-inspector">
+    <div className="rv-panel-head"><h4>{t('字幕', 'Caption')}</h4><span className="rv-time">{clock(watched.start_frame / fps)}</span>
+      <button type="button" className="rv-icon" aria-label={t('關閉', 'Close')} onClick={() => setWatching(null)}>×</button></div>
+    <p className="rv-caption-text">{watched.text}</p>
+    <dl className="rv-caption-facts">
+      <dt>{t('語氣', 'Delivery')}</dt><dd>{{ dialogue: t('一般對話', 'Dialogue'), punchline: t('重點句', 'Punchline'), quiet: t('小聲帶過', 'Quiet') }[captions[watched.item_id].delivery] ?? captions[watched.item_id].delivery}</dd>
+      {captions[watched.item_id].emphasis.length > 0 && <><dt>{t('強調', 'Emphasis')}</dt><dd>{captions[watched.item_id].emphasis.join('、')}</dd></>}
+    </dl>
+    <p className="rv-hint">{t('字幕的樣子是 AI 設計的，所有字幕共用同一套；這裡播的是它進場、停留、退場的實際樣子。想改字或改樣子，記一筆注記或在下方寫給 AI。', 'The AI designed how captions look, one design for them all; this plays how it enters, holds and leaves. To change the words or the look, leave a note or tell the AI below.')}</p>
+    <div className="rv-row"><button type="button" className="button secondary" onClick={() => { const at = watched.start_frame / fps; setWatching(null); seek(at); mark() }}>{t('記一筆', 'Add note')}</button></div>
+  </div>
   else if (form) panel = <fieldset className="rv-note-form" disabled={disabled || busy}>
     <div className="rv-panel-head"><h4>{form.referenceId ? t('修改注記', 'Edit note') : t('記一筆', 'New note')}</h4><span className="rv-time">{clock(form.at, true)}</span>
       <button type="button" className="rv-icon" aria-label={t('取消', 'Cancel')} onClick={() => setForm(null)}>×</button></div>
@@ -227,15 +251,18 @@ export function ReviewNotes({ visible, projectId, csrf, runId, data, video, disa
   </>
 
   // A note being written or a graphic being edited needs the panel, even when it is folded away.
-  const panelShown = side || Boolean(form) || Boolean(selection)
+  const panelShown = side || Boolean(form) || Boolean(selection) || Boolean(watched)
   // The AI's report and the notes share the panel as two tabs; editing takes the whole panel.
-  const tabs = Boolean(report) && !form && !selection
+  const tabs = Boolean(report) && !form && !selection && !watched
   const showing = tabs ? tab : 'notes'
   return <section className={`rv-studio${panelShown ? '' : ' is-wide'}`} aria-label={t('審片', 'Review')}>
     <div className="rv-stage">
       {stage ?? (selection
         ? <LiveFrame projectId={projectId} csrf={csrf} runId={runId} revisionId={data.revision.revision_id} timeline={timeline} frame={editFrame}
           component={componentDraft(selection)} at={selection.at} duration={selection.duration} limits={SHIFT} onMove={(x, y) => setSelection({ ...selection, x, y })} />
+        : watched && captions[watched.item_id]
+        ? <LiveFrame projectId={projectId} csrf={csrf} runId={runId} revisionId={data.revision.revision_id} timeline={timeline} frame={editFrame}
+          caption={watched.item_id} at={watched.start_frame} duration={watched.duration_frames} />
         : !video
         ? <StillFrame projectId={projectId} csrf={csrf} runId={runId} revisionId={data.revision.revision_id} timeline={timeline} frame={editFrame} />
         : <video ref={player} controls preload="metadata" src={video.media_url} aria-label={t('審片用影片', 'Film under review')} onLoadedMetadata={(e) => { e.currentTarget.currentTime = now }} onTimeUpdate={(e) => setNow(e.currentTarget.currentTime)} onSeeked={(e) => setNow(e.currentTarget.currentTime)} />)}
@@ -249,7 +276,7 @@ export function ReviewNotes({ visible, projectId, csrf, runId, data, video, disa
       {showing === 'report' ? report : panel}
     </aside>}
     {composer}
-    <ReviewTimeline unreviewed={unreviewed} timeline={timeline} now={now} video={video?.media_url ?? null} selected={selection?.id ?? null} onSelect={form ? undefined : select}
+    <ReviewTimeline unreviewed={unreviewed} timeline={timeline} now={now} video={video?.media_url ?? null} selected={selection?.id ?? watching ?? null} onSelect={form ? undefined : select} liveCaptions={Object.keys(captions)} onSelectCaption={form ? undefined : watchCaption}
       draft={selection ? { id: selection.id, start: selection.at, end: selection.at + selection.duration, lane: selection.lane } : null}
       onPlace={form || disabled || locked || busy ? undefined : place}
       looks={Object.fromEntries(Object.entries(editing?.components ?? {}).flatMap(([id, settings]) => {

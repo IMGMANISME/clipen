@@ -958,6 +958,8 @@ export async function resumeProduction(csrf: string, projectId: string, runId: s
 
 export type MusicAsset = { asset_id: string; name: string; role: string; duration_seconds: number; duplicate_group?: string; provenance?: { source?: string } }
 export type ProductionWorkbenchState = { ai_usage?: TokenUsage | null;
+  /** Captions drawn by the AI's design, which the review page can play live. */
+  captions?: Record<string, { delivery: string; emphasis: string[] }>
   revision: { revision_id: string; ordinal: number; summary: string; timeline: EditAgentTimeline }
   references?: ReferenceState
   sent_notes?: { instruction: string | null; created_at: string | null; items: RefinementReference[] } | null

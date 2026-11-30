@@ -44,7 +44,7 @@ from clipen.projects.models import validate_request_id
 
 _SESSION_COOKIE = "clipen_session"
 _CSRF_HEADER = "x-clipen-csrf"
-_LIVE_PAGE = re.compile(r"/api/projects/[^/]+/production/[^/]+/live/page")
+_LIVE_PAGE = re.compile(r"/api/projects/[^/]+/production/[^/]+/live/(page|caption)")
 _INSTANCE_HEADER = "x-clipen-instance"
 _SESSION_LIFETIME_SECONDS = 12 * 60 * 60
 _MUTATING_METHODS = frozenset({"POST", "PUT", "PATCH", "DELETE"})
@@ -746,6 +746,12 @@ def create_app(
             if request.path_params["part"] == "cut":
                 path = await run_in_threadpool(kept_cut, coordinator.repository, project, run, revision)
                 return FileResponse(path, media_type="video/mp4", headers={"Cache-Control": "private, no-store"})
+            if request.path_params["part"] == "caption":
+                from clipen.editing.visual_preview import caption_page
+
+                item = request.query_params.get("item", "")
+                page = await run_in_threadpool(caption_page, coordinator.repository, project, run, revision, item)
+                return Response(page, media_type="text/html; charset=utf-8", headers={"Cache-Control": "no-store"})
             if request.path_params["part"] != "page":
                 raise ProjectError("not_found", "找不到這個項目。", status_code=404)
             try:

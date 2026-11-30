@@ -369,6 +369,7 @@ MESSAGES = {
     "字幕頁面要有一個標了 data-clipen-caption 的元素，Clipen 會把每句字幕放進去。": "The caption page needs one element marked data-clipen-caption; Clipen puts each caption into it.",
     "沒有這個外觀；先用 set_component_look 建立字幕用的外觀，或從 list_program_components 的 looks 選一個。": "There is no such look. Create one for captions with set_component_look, or pick one from the looks in list_program_components.",
     "字幕設計檔案不安全。": "The caption design file is not safe.",
+    "這句字幕不是 AI 設計的樣式，不能即時播放。": "This caption is not drawn by the AI's design, so it cannot play live.",
     "這個元件用的是已停用的內建模板，不能再修改；刪掉它，或請 AI 重新設計一個。": "This graphic uses a retired built-in template and can no longer be changed. Delete it, or ask the AI to design a new one.",
     "找不到這個項目。": "Not found.",
     "來源沒有指定的影像串流。": "The source has no such video stream.",
