@@ -9,6 +9,7 @@ Projects from before review notes may also hold manual edits, still labelled bel
 import json
 import sqlite3
 
+from clipen.i18n import english, tr
 from clipen.provider_registry import get_provider
 
 _STOPS = {"provider_failed", "run_cancelled", "run_interrupted", "budget_exhausted"}
@@ -19,6 +20,14 @@ _STOP_REASONS = {
     "provider_stopped_early": "AI 提早結束",
     "delivery_blocked": "交付檢查未通過",
     "provider_network_error": "連線中斷時停下",
+}
+_STOP_REASONS_EN = {
+    "provider_usage_limit": "stopped at a usage limit",
+    "provider_timed_out": "stopped at the time limit",
+    "provider_authentication_required": "stopped when the sign-in expired",
+    "provider_stopped_early": "the AI stopped early",
+    "delivery_blocked": "delivery checks not passed",
+    "provider_network_error": "stopped when the connection dropped",
 }
 # Labels for manual edits: rewording a graphic now, and the edits earlier Clipen versions allowed.
 _MANUAL = {
@@ -44,6 +53,31 @@ _MANUAL = {
     "set_component_text": "元件文字",
     "edit_component": "修改元件",
     "edit_component_look": "元件外觀",
+}
+
+_MANUAL_EN = {
+    "edit_text": "text and timing",
+    "configure_text_style": "text look",
+    "remove_item": "removed an element",
+    "trim_clip": "trimmed a clip",
+    "reorder_clips": "reordered clips",
+    "split_clip": "split a clip",
+    "replace_clip_source": "replaced a source",
+    "insert_clip": "inserted a clip",
+    "set_source_audio": "original sound",
+    "set_color_grade": "colour",
+    "set_mosaic": "mosaic",
+    "set_transition": "transition",
+    "set_fade": "fade",
+    "remove_clip_effect": "removed an effect",
+    "place_audio": "music and effects",
+    "remove_audio": "removed sound",
+    "remove_program_component": "removed a graphic",
+    "add_custom_component": "added a custom graphic",
+    "update_custom_component": "changed a custom graphic",
+    "set_component_text": "graphic text",
+    "edit_component": "edited a graphic",
+    "edit_component_look": "graphic look",
 }
 
 
@@ -113,7 +147,10 @@ def versions(database, run_id, provider, styles=None, current=None):
         elif kind == "provider_switched":
             current_ai = payload.get("to", current_ai)
         elif kind == "run_finished":
-            label = f"{_name(current_ai)} {'打磨' if request else '製作'}完成"
+            label = tr(
+                f"{_name(current_ai)} {'打磨' if request else '製作'}完成",
+                f"{_name(current_ai)} {'revision' if request else 'first cut'} finished",
+            )
             add("ai_complete", label, row["created_at"], request)
             if result and result[-1]["revision_id"] == latest:
                 # A stopped request that was continued and then finished without further changes ends
@@ -125,14 +162,22 @@ def versions(database, run_id, provider, styles=None, current=None):
         elif kind in _STOPS:
             # A stop that changed nothing is not a version.
             if latest != start:
-                reason = _STOP_REASONS.get(payload.get("error_code"), "製作中斷")
-                add("ai_partial", f"{_name(current_ai)} 未完成（{reason}）", row["created_at"], request)
+                reasons = _STOP_REASONS_EN if english() else _STOP_REASONS
+                reason = reasons.get(payload.get("error_code"), tr("製作中斷", "interrupted"))
+                add(
+                    "ai_partial",
+                    tr(f"{_name(current_ai)} 未完成（{reason}）", f"{_name(current_ai)} unfinished ({reason})"),
+                    row["created_at"],
+                    request,
+                )
             start = latest
         elif kind == "tool_completed" and payload.get("authority") == "user":
             tool = payload.get("tool")
             add(
                 "restore" if tool == "restore_revision" else "manual",
-                "還原版本" if tool == "restore_revision" else f"手動修改：{_MANUAL.get(tool, '編輯')}",
+                tr("還原版本", "Restored a version")
+                if tool == "restore_revision"
+                else tr(f"手動修改：{_MANUAL.get(tool, '編輯')}", f"Your edit: {_MANUAL_EN.get(tool, 'edit')}"),
                 row["created_at"],
             )
             start = latest
@@ -148,29 +193,27 @@ def versions(database, run_id, provider, styles=None, current=None):
 
 def _report(payload, sent):
     """What the AI said it changed, with each answer placed next to the note it answers."""
-    from .change_report import OUTCOMES
+    from .change_report import outcome_label, reason_label
 
     report = payload.get("report") or {}
     notes = [
         {
             **note,
-            "outcome_label": OUTCOMES.get(note.get("outcome"), ""),
+            "outcome_label": outcome_label(note.get("outcome")),
             "kind": (sent.get(note.get("reference_id")) or {}).get("kind"),
             "note": (sent.get(note.get("reference_id")) or {}).get("note", ""),
         }
         for note in report.get("notes", [])
     ]
-    from .change_report import REASONS
-
     # Reports written before reasons were required hold plain lines.
     left = [
         {"what": item, "reason": None, "reason_label": "", "detail": ""}
         if isinstance(item, str)
-        else {**item, "reason_label": REASONS.get(item.get("reason"), "")}
+        else {**item, "reason_label": reason_label(item.get("reason"))}
         for item in report.get("not_done", [])
     ]
     for note in notes:
-        note["reason_label"] = REASONS.get(note.get("reason"), "")
+        note["reason_label"] = reason_label(note.get("reason"))
     return {
         "summary": payload.get("summary") or "",
         "changes": report.get("changes", []),

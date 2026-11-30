@@ -10,6 +10,7 @@ from fractions import Fraction
 from pathlib import Path
 
 from clipen.domain import TrackKind
+from clipen.i18n import english
 from clipen.projects import ProjectError
 from clipen.projects.storage import utc_now
 
@@ -36,7 +37,8 @@ class EvidenceTools:
             raise ProjectError("asr_unavailable", "本機語音辨識尚未就緒，請先安裝或修復本機語音環境。", status_code=409)
         request = {
             "source": span.to_storage(),
-            "language": args.get("language", "zh"),
+            # Speech is recognised in the language the person works in unless the AI names another.
+            "language": args.get("language", "en" if english() else "zh"),
             "align_words": args.get("align_words", True),
             "model": runtime[1],
         }

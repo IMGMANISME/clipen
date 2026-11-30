@@ -41,6 +41,7 @@ from clipen.asr_release import (
     RELEASE_ID,
     SUPERSEDED_RELEASE_IDS,
 )
+from clipen.i18n import tr
 
 from .transcription import LocalModelSnapshot, Qwen3ASRAdapter
 
@@ -83,7 +84,7 @@ class ASRSetupStatus:
         return {
             "state": self.state.value,
             "phase": self.phase,
-            "message": self.message,
+            "message": tr(self.message),
             "error_code": self.error_code,
             "completed_units": self.completed_units,
             "total_units": self.total_units,

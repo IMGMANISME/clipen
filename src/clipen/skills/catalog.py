@@ -304,9 +304,31 @@ def _public(skill):
     }
 
 
+def _english(skill):
+    """The built-in skill and templates as an English reader sees them; their frozen content is unchanged."""
+    display = json.loads(_root().joinpath("display.en.json").read_text(encoding="utf-8"))
+    # A template's own skill is named after its template.
+    template = display["templates"].get(skill["skill_id"].removeprefix("clipen-"), {})
+    names = display["skills"].get(skill["skill_id"]) or {
+        k: template[k] for k in ("name", "description") if k in template
+    }
+    if names:
+        skill.update(names)
+    for template in skill["templates"]:
+        template.update(display["templates"].get(template["template_id"], {}))
+        for reference in template.get("references", []):
+            for key in ("title", "takeaway"):
+                reference[key] = display["references"].get(reference.get(key), reference.get(key))
+    return skill
+
+
 def list_skills():
+    from clipen.i18n import english
+
     core, skills = builtin_skills()
     listed = [_public(compose([entry], core=core)) for entry in skills.values()]
+    if english():
+        listed = [_english(skill) if skill["source"] == "builtin" else skill for skill in listed]
     library = skill_library()
     for item in library.list():
         if item["state"] == "ready":

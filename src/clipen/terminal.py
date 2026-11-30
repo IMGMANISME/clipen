@@ -18,6 +18,8 @@ import unicodedata
 from contextlib import contextmanager
 from typing import Iterator, Sequence, TextIO
 
+from clipen.i18n import tr
+
 try:
     import termios
     import tty
@@ -186,7 +188,9 @@ class Terminal:
         inner = max([display_width(line) for line in body] + [display_width(title) + 2])
         grey = lambda text: self.paint("90", text)  # noqa: E731
         self.write(self._bar())
-        self.write(f"{self.paint('32', '◇')}  {self.bold(title)} {grey('─' * (inner + 1 - display_width(title)) + '╮')}")
+        self.write(
+            f"{self.paint('32', '◇')}  {self.bold(title)} {grey('─' * (inner + 1 - display_width(title)) + '╮')}"
+        )
         self.write(grey("│") + " " * (inner + 4) + grey("│"))
         for line in body:
             self.write(f"{grey('│')}  {line}{' ' * (inner - display_width(line))}  {grey('│')}")
@@ -215,14 +219,24 @@ class Terminal:
 
     def _confirm_keys(self, message: str, descriptor: int, value: bool) -> bool:
         def choices() -> str:
-            yes = f"{self.paint('32', '●')} 是" if value else f"{self.dim('○ 是')}"
-            no = f"{self.paint('32', '●')} 否" if not value else f"{self.dim('○ 否')}"
+            yes = (
+                tr(f"{self.paint('32', '●')} 是", f"{self.paint('32', '●')} Yes")
+                if value
+                else tr(f"{self.dim('○ 是')}", f"{self.dim('○ Yes')}")
+            )
+            no = (
+                tr(f"{self.paint('32', '●')} 否", f"{self.paint('32', '●')} No")
+                if not value
+                else tr(f"{self.dim('○ 否')}", f"{self.dim('○ No')}")
+            )
             return f"{yes} {self.dim('/')} {no}"
 
         def draw(first: bool) -> None:
             if not first:
                 self.stream.write("\r\033[2A\033[J")
-            self.stream.write(f"{self.paint('36', '◆')}  {message}\n{self.paint('36', '│')}  {choices()}\n{self.paint('36', '└')}")
+            self.stream.write(
+                f"{self.paint('36', '◆')}  {message}\n{self.paint('36', '│')}  {choices()}\n{self.paint('36', '└')}"
+            )
             self.stream.flush()
 
         saved = termios.tcgetattr(descriptor)
@@ -250,7 +264,9 @@ class Terminal:
             termios.tcsetattr(descriptor, termios.TCSADRAIN, saved)
             self.stream.write("\r\033[2A\033[J")
             symbol = self.paint("32", "◇") if submitted else self.paint("31", "■")
-            answer = ("是" if value else "否") if submitted else "已取消"
+            answer = (
+                tr(("是" if value else "否"), ("Yes" if value else "No")) if submitted else tr("已取消", "Cancelled")
+            )
             self.stream.write(f"{symbol}  {message}\n{self._bar()}  {self.dim(answer)}\n\033[?25h")
             self.stream.flush()
         return value
@@ -316,7 +332,11 @@ class Spinner:
         frame = 0
         while True:
             elapsed = int(time.monotonic() - self._started)
-            clock = f"{elapsed // 60} 分 {elapsed % 60:02d} 秒" if elapsed >= 60 else f"{elapsed} 秒"
+            clock = (
+                tr(f"{elapsed // 60} 分 {elapsed % 60:02d} 秒", f"{elapsed // 60}m {elapsed % 60:02d}s")
+                if elapsed >= 60
+                else tr(f"{elapsed} 秒", f"{elapsed}s")
+            )
             symbol = self._terminal.paint("35", _FRAMES[frame % len(_FRAMES)])
             self._terminal.overwrite(f"{symbol}  {self.current}  {self._terminal.dim(clock)}")
             frame += 1

@@ -392,7 +392,7 @@ def _transcribe(runtime, audio) -> tuple[str, list[float], bool]:
 
     features = runtime.processor.feature_extractor(audio, sample_rate=16_000)
     audio_length = int(features.audio_lengths.reshape(-1)[0])
-    prompt = runtime.processor.build_prompt(context="", audio_length=audio_length, language="Chinese")
+    prompt = runtime.processor.build_prompt(context="", audio_length=audio_length, language=_SPOKEN[_language])
     audio_features = runtime.model.get_audio_features(
         mx.array(features.input_features, dtype=mx.float32),
         feature_attention_mask=mx.array(features.feature_attention_mask, dtype=mx.int32),
@@ -530,10 +530,15 @@ def _result(runtime, convert, audio: Path) -> dict[str, object]:
             }
         )
     return {
-        "language": "zh",
+        "language": _language,
         "text": "\n".join(str(segment["text"]) for segment in segments),
         "segments": segments,
     }
+
+
+# The language each request is recognised in; the worker serves one request at a time.
+_SPOKEN = {"zh": "Chinese", "en": "English"}
+_language = "zh"
 
 
 def _load_runtime(model: Path):
@@ -543,10 +548,12 @@ def _load_runtime(model: Path):
 
 
 def _serve(model: Path) -> int:
+    global _language
     from opencc import OpenCC
 
     runtime = _load_runtime(model)
-    convert = OpenCC("s2twp").convert
+    # Chinese is written in Traditional characters; other languages stay as recognised.
+    traditional = OpenCC("s2twp").convert
     _response({"type": "ready", "qwen3_asr_runtime": "mlx-speech-0.5.2"})
     while line := sys.stdin.buffer.readline(_MAX_REQUEST_BYTES + 1):
         if len(line) > _MAX_REQUEST_BYTES or not line.endswith(b"\n"):
@@ -560,8 +567,10 @@ def _serve(model: Path) -> int:
                 "output",
             }:
                 raise ValueError("invalid request")
-            if request["language"] != "zh" or request["initial_prompt"] is not None:
+            if request["language"] not in _SPOKEN or request["initial_prompt"] is not None:
                 raise ValueError("unsupported request")
+            _language = request["language"]
+            convert = traditional if _language == "zh" else str
             audio = _regular(request["audio"])
             output = _regular(request["output"])
             if output.stat().st_size != 0:

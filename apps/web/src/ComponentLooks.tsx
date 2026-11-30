@@ -1,3 +1,4 @@
+import { plural, t } from './i18n'
 import { useState } from 'react'
 import type { ComponentLook, FontChoice } from './api'
 
@@ -8,9 +9,9 @@ type Props = { looks: ComponentLook[]; fonts: FontChoice[]; disabled: boolean; o
 export function ComponentLooks({ looks, fonts, disabled, onSave }: Props) {
   const [drafts, setDrafts] = useState<Record<string, Change>>({})
   const [saving, setSaving] = useState('')
-  if (!looks.length) return <p className="rv-looks-empty">AI 還沒有替元件定外觀。較早做的元件沒有外觀；請 AI 重新設計後，就能在這裡統一換字型和配色。</p>
+  if (!looks.length) return <p className="rv-looks-empty">{t('AI 還沒有替元件定外觀。較早做的元件沒有外觀；請 AI 重新設計後，就能在這裡統一換字型和配色。', 'The AI has not set looks for the graphics yet. Older graphics have none; once the AI redesigns them, you can change their fonts and colours together here.')}</p>
   return <div className="rv-looks">
-    <p className="rv-looks-intro">同一類元件共用一套字型和配色。改這裡，用這套外觀的元件會一起換；版面和動畫不變。</p>
+    <p className="rv-looks-intro">{t('同一類元件共用一套字型和配色。改這裡，用這套外觀的元件會一起換；版面和動畫不變。', 'Graphics of one kind share fonts and colours. Change them here and every graphic with this look follows; layout and animation stay.')}</p>
     {looks.map((look) => {
       const draft = drafts[look.look_id] ?? { fonts: {}, colors: {} }
       const dirty = Object.keys(draft.fonts).length + Object.keys(draft.colors).length > 0
@@ -21,8 +22,8 @@ export function ComponentLooks({ looks, fonts, disabled, onSave }: Props) {
         setSaving('')
         if (ok) setDrafts((all) => { const { [look.look_id]: _, ...rest } = all; return rest })
       }
-      return <section key={look.look_id} className="rv-look" aria-label={`${look.name}外觀`}>
-        <header><strong>{look.name}</strong><span>{look.used_by ? `${look.used_by} 個元件` : '還沒有元件使用'}</span></header>
+      return <section key={look.look_id} className="rv-look" aria-label={t(`${look.name}外觀`, `${look.name} look`)}>
+        <header><strong>{look.name}</strong><span>{look.used_by ? t(`${look.used_by} 個元件`, `${look.used_by} ${plural(look.used_by, 'graphic', 'graphics')}`) : t('還沒有元件使用', 'Not used yet')}</span></header>
         {look.fonts.map((font) => {
           const family = draft.fonts[font.key] ?? font.family
           return <label key={font.key} className="rv-look-font">{font.label}
@@ -34,7 +35,7 @@ export function ComponentLooks({ looks, fonts, disabled, onSave }: Props) {
               {fonts.map((choice) => <option key={choice.family} value={choice.family}>{choice.label}</option>)}
             </select></label>
         })}
-        {look.colors.length > 0 && <div className="rv-colors" role="group" aria-label={`${look.name}的顏色`}>
+        {look.colors.length > 0 && <div className="rv-colors" role="group" aria-label={t(`${look.name}的顏色`, `${look.name} colours`)}>
           {look.colors.map((color) => {
             const value = draft.colors[color.key] ?? color.value
             return <label key={color.key} className="rv-swatch" title={color.label}>
@@ -47,8 +48,8 @@ export function ComponentLooks({ looks, fonts, disabled, onSave }: Props) {
           })}
         </div>}
         {dirty && <div className="rv-row">
-          <button type="button" className="button primary" disabled={disabled || Boolean(saving)} onClick={() => void save()}>{saving === look.look_id ? '套用中…' : '套用'}</button>
-          <button type="button" className="button ghost" disabled={Boolean(saving)} onClick={() => set({ fonts: {}, colors: {} })}>取消</button>
+          <button type="button" className="button primary" disabled={disabled || Boolean(saving)} onClick={() => void save()}>{saving === look.look_id ? t('套用中…', 'Applying…') : t('套用', 'Apply')}</button>
+          <button type="button" className="button ghost" disabled={Boolean(saving)} onClick={() => set({ fonts: {}, colors: {} })}>{t('取消', 'Cancel')}</button>
         </div>}
       </section>
     })}

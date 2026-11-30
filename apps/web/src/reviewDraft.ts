@@ -16,8 +16,11 @@ export function readNoteDraft(raw: string | null): NoteDraft | null {
 
 // This appendix belongs to the UI, and its positions belong to the old revision.
 // Reusing history carries only the overall direction; current notes are composed once.
+export const NOTES_HEADING = '審片注記（時間是目前這一版影片的位置）：'
+export const NOTES_HEADING_EN = 'Review notes (times are positions in this version of the film):'
 export function overallInstruction(text: string): string {
-  return text.split(/(?:^|\n)審片注記（時間是目前這一版影片的位置）：(?:\r?\n|$)/, 1)[0].trim()
+  // Either language's heading: a request saved in one may be reused in the other.
+  return text.split(/(?:^|\n)(?:審片注記（時間是目前這一版影片的位置）：|Review notes \(times are positions in this version of the film\):)(?:\r?\n|$)/, 1)[0].trim()
 }
 
 export function recoverUnsentDraft(legacy: string, submitted: string[], fallback: string): string {

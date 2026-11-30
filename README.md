@@ -67,6 +67,7 @@ clipen claude                   # 或 clipen codex
 | `clipen claude`／`clipen codex` | 在目前資料夾啟動工作台 |
 | `npx @clipen/clipen-cli@latest` | 更新到最新版，作品資料保留 |
 | `clipen uninstall` | 移除 Clipen 專用的 Python、程式、模型與指令，保留作品、毛片與匯出檔 |
+| `clipen language en`／`zh-TW`／`auto` | 指定 Clipen 的語言（Terminal、網頁與 AI 寫的字），`auto` 跟著系統；網頁右上角也能切換 |
 
 作品存在資料夾裡的 `.clipen` 子目錄，毛片留在原本的位置。
 

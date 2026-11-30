@@ -17,8 +17,19 @@ class ProjectError(RuntimeError):
     def __init__(self, code: str, message: str, *, status_code: int = 400) -> None:
         super().__init__(message)
         self.code = code
-        self.message = message
+        self._message = message
         self.status_code = status_code
+
+    @property
+    def message(self) -> str:
+        """The message in the language of whoever reads it now: the request, or the AI's attempt."""
+        from clipen.i18n import tr
+
+        return tr(self._message)
+
+    @message.setter
+    def message(self, value: str) -> None:
+        self._message = value
 
 
 class DirectoryRole(str, Enum):

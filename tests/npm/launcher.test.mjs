@@ -3,7 +3,8 @@ import { spawnSync } from 'node:child_process'
 import { readFileSync } from 'node:fs'
 import test from 'node:test'
 
-const run = (...args) => spawnSync(process.execPath, ['bin/clipen.js', ...args], { encoding: 'utf8', env: { ...process.env, NO_COLOR: '1' } })
+const run = (...args) => runIn('zh-TW', ...args)
+const runIn = (language, ...args) => spawnSync(process.execPath, ['bin/clipen.js', ...args], { encoding: 'utf8', env: { ...process.env, NO_COLOR: '1', CLIPEN_LANG: language } })
 
 // Asking the launcher about itself never prepares or downloads anything.
 test('the launcher describes its commands without preparing anything', () => {
@@ -21,4 +22,12 @@ test('a word the launcher does not know stops it before any setup', () => {
     assert.match(result.stderr, new RegExp(`${reason}：${args.join(' ')}`))
     assert.equal(result.stdout, '')
   }
+})
+
+test('the launcher speaks English when asked', () => {
+  const help = runIn('en', '--help')
+  assert.match(help.stdout, /^Usage: clipen/m)
+  assert.match(help.stdout, /^  language /m)
+  const unknown = runIn('en', 'edit')
+  assert.match(unknown.stderr, /No such command: edit/)
 })
