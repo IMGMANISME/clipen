@@ -155,6 +155,30 @@ def prepare_workspace(current_directory: Path) -> WorkspacePaths:
     )
 
 
+def _read_project(database: Path) -> tuple:
+    """The integrity check, schema version and project id, read without changing the project.
+
+    Read-only first. A read-only connection cannot rebuild the WAL index SQLite keeps beside a
+    database, and on some disks (exFAT) a project Clipen closed normally then reads as a disk I/O
+    error; a query-only connection lets SQLite rebuild that index and leaves the data untouched."""
+    uri = database.resolve(strict=True).as_uri()
+    for mode in ("ro", "rw"):
+        connection = sqlite3.connect(f"{uri}?mode={mode}", uri=True, timeout=5)
+        try:
+            connection.execute("PRAGMA query_only = ON")
+            return (
+                connection.execute("PRAGMA quick_check").fetchone(),
+                connection.execute("PRAGMA user_version").fetchone(),
+                connection.execute("SELECT project_id FROM project LIMIT 1").fetchone(),
+            )
+        except sqlite3.OperationalError:
+            if mode == "rw":
+                raise
+        finally:
+            connection.close()
+    raise AssertionError("unreachable")
+
+
 def inspect_workspace_projects(workspace: WorkspacePaths) -> WorkspaceInspection:
     """Verify every managed project before the provider or Controller starts."""
 
@@ -199,15 +223,7 @@ def inspect_workspace_projects(workspace: WorkspacePaths) -> WorkspaceInspection
             )
 
         try:
-            uri = f"{database.resolve(strict=True).as_uri()}?mode=ro"
-            connection = sqlite3.connect(uri, uri=True, timeout=5)
-            try:
-                connection.execute("PRAGMA query_only = ON")
-                check = connection.execute("PRAGMA quick_check").fetchone()
-                version = connection.execute("PRAGMA user_version").fetchone()
-                row = connection.execute("SELECT project_id FROM project LIMIT 1").fetchone()
-            finally:
-                connection.close()
+            check, version, row = _read_project(database)
         except (OSError, sqlite3.Error) as error:
             raise WorkspaceError(
                 tr(
