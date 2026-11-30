@@ -204,6 +204,34 @@ def live_page(repository, project_id, run_id, expected_revision_id, component):
     return custom_components.live_page(revision.timeline, draft, profile)
 
 
+def caption_page(repository, project_id, run_id, expected_revision_id, item_id):
+    """A caption as its design draws it, as a page the person's browser plays live."""
+    from clipen.rendering import custom_components
+
+    revision = repository.current_revision(project_id, run_id)
+    if revision.revision_id != expected_revision_id:
+        raise ProjectError("revision_conflict", "影片已更新，正在重新讀取編輯畫面。", status_code=409)
+    styles = load_text_styles(repository.projects, project_id)
+    item = next(
+        (
+            i
+            for t in revision.timeline.tracks
+            if t.track_id == "agent-subtitles"
+            for i in t.items
+            if i.item_id == item_id
+        ),
+        None,
+    )
+    profile = styles.get(item.style_id, {}) if item is not None else {}
+    design = styles.get(profile.get("design") or "")
+    if design is None:
+        raise ProjectError("caption_not_live", "這句字幕不是 AI 設計的樣式，不能即時播放。", status_code=422)
+    page = custom_components.caption_profile(
+        design, item.text, profile.get("emphasis", ()), profile.get("delivery", "dialogue")
+    )
+    return custom_components.live_page(revision.timeline, item, page)
+
+
 def kept_cut(repository, project_id, run_id, expected_revision_id):
     """The film without its text layer, as the last render left it, to play under a live design."""
     revision = repository.current_revision(project_id, run_id)

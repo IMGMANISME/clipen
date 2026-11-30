@@ -1885,3 +1885,7 @@ html:lang(en) .nle-lane.is-new::after { content: 'New lane'; }
   .rv-tools { flex-wrap: wrap; }
   .rv-tools .button { white-space: nowrap; }
 }
+.rv-caption-text { margin: 0; padding: 10px 12px; border-radius: 8px; background: var(--surface-2); font-size: 15px; line-height: 1.6; }
+.rv-caption-facts { display: grid; grid-template-columns: auto 1fr; gap: 6px 12px; margin: 0; font-size: 13px; }
+.rv-caption-facts dt { color: var(--text-3); }
+.rv-caption-facts dd { margin: 0; }

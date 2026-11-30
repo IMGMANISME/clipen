@@ -14,6 +14,25 @@ from .refinement_references import public_state, sent
 USER_TOOLS = frozenset({"restore_revision", "edit_component", "edit_component_look", "remove_program_component"})
 
 
+def _captions(repository, project_id, timeline):
+    """Captions drawn by the AI's design, which the review page can play live: words' delivery and emphasis."""
+    from .production_media import load_text_styles
+
+    styles = load_text_styles(repository.projects, project_id)
+    result = {}
+    for track in timeline.tracks:
+        if track.track_id != "agent-subtitles":
+            continue
+        for item in track.items:
+            profile = styles.get(item.style_id, {})
+            if styles.get(profile.get("design") or ""):
+                result[item.item_id] = {
+                    "delivery": profile.get("delivery", "dialogue"),
+                    "emphasis": profile.get("emphasis", []),
+                }
+    return result
+
+
 def idle(repository, project_id, run_id):
     run = repository.get(project_id, run_id)
     latest = repository.latest(project_id)
@@ -70,6 +89,7 @@ def state(repository, project_id, run_id):
     return {
         "revision": revision.to_public(include_timeline=True),
         "component_editing": editing,
+        "captions": _captions(repository, project_id, revision.timeline),
         "history": history,
         "ai_usage": usage,
         "references": public_state(intent, revision.timeline),

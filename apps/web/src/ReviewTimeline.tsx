@@ -5,7 +5,7 @@ import type { EditAgentTimeline } from './api'
 import { lanes } from './componentEdit'
 import { clips, clock } from './reviewModel'
 
-type Span = { id: string; start: number; end: number; label: string; selectable?: boolean; tone?: string; kind?: string; unchecked?: boolean }
+type Span = { id: string; start: number; end: number; label: string; selectable?: boolean; watchable?: boolean; tone?: string; kind?: string; unchecked?: boolean }
 type Place = { id: string; start: number; end: number; lane: number }
 type Note = { id: string; at: number | null; label: string; kind: string }
 type Props = { timeline: EditAgentTimeline; now: number; notes: Note[]; video: string | null; onSeek: (seconds: number) => void; selected?: string | null; onSelect?: (id: string) => void
@@ -16,7 +16,9 @@ type Props = { timeline: EditAgentTimeline; now: number; notes: Note[]; video: s
   /** Each graphic's look, so graphics of one kind share a colour on the timeline. */
   looks?: Record<string, { name: string; index: number }>
   /** Texts and graphics the AI never looked at in a rendered still of this version. */
-  unreviewed?: string[] }
+  unreviewed?: string[]
+  /** Captions the AI designed, which can be watched live; clicking one picks it. */
+  liveCaptions?: string[]; onSelectCaption?: (id: string) => void }
 
 const HEAD = 72
 const EDGE = 7  // pixels at each end of a graphic that stretch it rather than move it
@@ -58,7 +60,7 @@ function useThumbnails(source: string | null, times: number[]) {
 }
 
 /** An editing-app timeline under the review player: ruler, tracks, clips, note markers and a playhead. */
-export function ReviewTimeline({ timeline, now, notes, video, onSeek, selected = null, onSelect, draft = null, onPlace, looks = {}, unreviewed = [] }: Props) {
+export function ReviewTimeline({ timeline, now, notes, video, onSeek, selected = null, onSelect, draft = null, onPlace, looks = {}, unreviewed = [], liveCaptions = [], onSelectCaption }: Props) {
   const unchecked = new Set(unreviewed)
   const fps = timeline.frame_rate.num / timeline.frame_rate.den
   const total = Math.max(1, timeline.duration_frames)
@@ -84,7 +86,8 @@ export function ReviewTimeline({ timeline, now, notes, video, onSeek, selected =
   const label = (text?: string) => (text ?? '').replace(/\s+/g, ' ')
   const look = (id: string) => looks[id] ? { tone: TONES[looks[id].index % TONES.length], kind: looks[id].name } : {}
   const captions: Span[] = timeline.tracks.filter((track) => (track.kind === 'title' || track.kind === 'graphic') && track.track_id === 'agent-subtitles')
-    .flatMap((track) => track.items.map((item) => ({ id: item.item_id, start: item.start_frame, end: item.start_frame + item.duration_frames, label: label(item.text), unchecked: unchecked.has(item.item_id) })))
+    .flatMap((track) => track.items.map((item) => ({ id: item.item_id, start: item.start_frame, end: item.start_frame + item.duration_frames, label: label(item.text), unchecked: unchecked.has(item.item_id),
+      watchable: Boolean(onSelectCaption) && liveCaptions.includes(item.item_id) })))
   // Graphics sit on lanes; a higher lane is drawn on top. The one being edited shows where it would go.
   const graphics: Span[][] = lanes(timeline).map((track) => track.items.filter((item) => item.item_id !== draft?.id)
     .map((item) => ({ id: item.item_id, start: item.start_frame, end: item.start_frame + item.duration_frames, label: label(item.text), selectable: Boolean(onSelect), unchecked: unchecked.has(item.item_id), ...look(item.item_id) })))
@@ -199,6 +202,9 @@ export function ReviewTimeline({ timeline, now, notes, video, onSeek, selected =
           // A graphic is picked for editing, or dragged, rather than scrubbed through.
           const pick = (event.target as HTMLElement).closest<HTMLElement>('[data-pick]')
           if (pick && onSelect) { hold(event, pick); return }
+          // A caption is only watched, never dragged.
+          const watch = (event.target as HTMLElement).closest<HTMLElement>('[data-watch]')
+          if (watch && onSelectCaption) { onSelectCaption(watch.dataset.watch!); return }
           dragging.current = true; event.currentTarget.setPointerCapture(event.pointerId); scrub(event) }}
         onPointerMove={(event) => { if (grab.current) drag(event); else if (dragging.current) scrub(event) }}
         onPointerUp={release} onPointerCancel={release}>
@@ -213,8 +219,8 @@ export function ReviewTimeline({ timeline, now, notes, video, onSeek, selected =
         {tracks.map((track) => <div className={`nle-track is-${track.kind}`} key={track.id}>
           <div className="nle-heads"><strong>{track.name}</strong><span>{track.label}</span></div>
           <div className={`nle-lane${track.lane !== undefined && moving && !track.spans.length ? ' is-new' : ''}`} style={{ width }}>
-            {track.spans.map((span, index) => <div key={span.id} className={`nle-clip${span.selectable ? ' is-pickable' : ''}${span.selectable && onPlace ? ' is-movable' : ''}${span.id === selected ? ' is-selected' : ''}${span.unchecked ? ' is-unseen' : ''}`} data-pick={span.selectable ? span.id : undefined} style={{ left: x(span.start), width: Math.max(2, x(span.end) - x(span.start)), ...(track.kind === 'shot' && thumbs[index] ? { backgroundImage: `url(${thumbs[index]})` } : {}), ...(span.tone ? { backgroundColor: span.tone } : {}) }}
-              title={`${clock(span.start / fps)}–${clock(span.end / fps)} ${span.kind ? `［${span.kind}］` : ''}${span.label}${span.unchecked ? t('（AI 沒看過）', ' (the AI did not see this)') : ''}${span.selectable ? (onPlace ? t('（點一下編輯，拖曳改時間或換軌，拉兩端改長度）', ' (click to edit, drag to move it or change lanes, pull an end to change its length)') : t('（點一下編輯）', ' (click to edit)')) : ''}`}>
+            {track.spans.map((span, index) => <div key={span.id} className={`nle-clip${span.selectable || span.watchable ? ' is-pickable' : ''}${span.selectable && onPlace ? ' is-movable' : ''}${span.id === selected ? ' is-selected' : ''}${span.unchecked ? ' is-unseen' : ''}`} data-pick={span.selectable ? span.id : undefined} data-watch={span.watchable ? span.id : undefined} style={{ left: x(span.start), width: Math.max(2, x(span.end) - x(span.start)), ...(track.kind === 'shot' && thumbs[index] ? { backgroundImage: `url(${thumbs[index]})` } : {}), ...(span.tone ? { backgroundColor: span.tone } : {}) }}
+              title={`${clock(span.start / fps)}–${clock(span.end / fps)} ${span.kind ? `［${span.kind}］` : ''}${span.label}${span.unchecked ? t('（AI 沒看過）', ' (the AI did not see this)') : ''}${span.selectable ? (onPlace ? t('（點一下編輯，拖曳改時間或換軌，拉兩端改長度）', ' (click to edit, drag to move it or change lanes, pull an end to change its length)') : t('（點一下編輯）', ' (click to edit)')) : span.watchable ? t('（點一下即時預覽）', ' (click to watch it live)') : ''}`}>
               {x(span.end) - x(span.start) > 44 && <span>{span.label}</span>}
             </div>)}
           </div>

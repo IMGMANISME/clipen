@@ -1457,6 +1457,52 @@ class SkillProductionTests(unittest.TestCase):
         self.assertEqual(styles[restyled.style_id]["design"], second["design_id"])
         self.assertEqual((restyled.text, restyled.start_frame), (subtitle.text, subtitle.start_frame))
 
+    def test_a_designed_caption_plays_live_with_its_words(self):
+        from clipen.editing.production_media import atomic_json, load_text_styles, text_style_path
+        from clipen.editing.visual_preview import caption_page
+        from clipen.editing.workbench import _captions
+
+        self.cut()
+        cue = {
+            "cue_id": "c1",
+            "item_id": "agent-video-0001",
+            "start_frame": 10,
+            "duration_frames": 40,
+            "text": "今天最期待的是吹冷氣",
+            "verification": "reviewed_source",
+        }
+        with patch("clipen.editing.production_media.transcript_cues", return_value=([cue], [])):
+            self.call(
+                "replace_subtitles",
+                captions=[{"cue_id": "c1", "text": cue["text"], "emphasis": ["吹冷氣"], "delivery": "punchline"}],
+                summary="字幕",
+            )
+        revision = self.repository.current_revision(self.project.project_id, self.run.run_id)
+        caption = next(t for t in revision.timeline.tracks if t.track_id == "agent-subtitles").items[0]
+        listed = _captions(self.repository, self.project.project_id, revision.timeline)
+        self.assertEqual(listed, {caption.item_id: {"delivery": "punchline", "emphasis": ["吹冷氣"]}})
+        page = caption_page(
+            self.repository, self.project.project_id, self.run.run_id, revision.revision_id, caption.item_id
+        )
+        self.assertIn("data-clipen-caption", page)
+        # The words sit inside the page's script, so their closing tags are escaped there.
+        self.assertIn("<em>吹冷氣<\\/em>", page)
+        self.assertIn('"delivery": "punchline"', page)
+        for item_id, expected in (("missing", "caption_not_live"),):
+            with self.assertRaises(ProjectError) as raised:
+                caption_page(self.repository, self.project.project_id, self.run.run_id, revision.revision_id, item_id)
+            self.assertEqual(raised.exception.code, expected)
+        # A caption from before the AI designed them is not offered live.
+        styles = load_text_styles(self.projects, self.project.project_id)
+        styles[caption.style_id] = {k: v for k, v in styles[caption.style_id].items() if k != "design"}
+        atomic_json(text_style_path(self.projects, self.project.project_id), styles)
+        self.assertEqual(_captions(self.repository, self.project.project_id, revision.timeline), {})
+        with self.assertRaises(ProjectError) as raised:
+            caption_page(
+                self.repository, self.project.project_id, self.run.run_id, revision.revision_id, caption.item_id
+            )
+        self.assertEqual(raised.exception.code, "caption_not_live")
+
     def test_retired_built_in_graphics_are_not_drawn_and_only_removed(self):
         from free_designs import retired
         from PIL import Image, ImageDraw

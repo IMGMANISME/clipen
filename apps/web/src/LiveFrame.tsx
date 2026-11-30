@@ -8,10 +8,14 @@ import { StillFrame } from './ComponentEditor'
 type Box = { x: number; y: number; width: number; height: number }
 type Props = {
   projectId: string; csrf: string; runId: string; revisionId: string; timeline: EditAgentTimeline; frame: number
-  /** The free design as the person's changes leave it; where it starts and how long it shows, in film frames. */
-  component: ComponentDraft; at: number; duration: number
-  onMove: (x: number, y: number) => void; limits: { x: number[]; y: number[] }
-}
+  /** Where the design starts and how long it shows, in film frames. */
+  at: number; duration: number
+} & (
+  /** A graphic as the person's changes leave it, which they can drag. */
+  | { component: ComponentDraft; onMove: (x: number, y: number) => void; limits: { x: number[]; y: number[] }; caption?: undefined }
+  /** A caption as its design draws it: watched, not moved. */
+  | { caption: string; component?: undefined; onMove?: undefined; limits?: undefined }
+)
 
 const PAD_SECONDS = .5
 // The page is reloaded only once typing pauses this long; a move never reloads it.
@@ -24,16 +28,17 @@ function encode(component: ComponentDraft) {
   return btoa(String.fromCharCode(...bytes)).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '')
 }
 
-/** A free design playing live in the browser over the film without its text, as the person edits it.
+/** A free design or a caption playing live in the browser over the film without its text, as the person edits it.
  * It is the same web page Chrome draws the film from, sealed in its own frame and stepped to the
  * player's frame, so a move shows at once and new words or colours in a moment. Without a kept cut
  * (no render yet) it falls back to the still. */
 export function LiveFrame(props: Props) {
-  const { projectId, runId, revisionId, timeline, component, at, duration, onMove, limits } = props
+  const { projectId, runId, revisionId, timeline, component, caption, at, duration, onMove, limits } = props
   const fps = timeline.frame_rate.num / timeline.frame_rate.den
   const { width, height } = timeline.canvas
   const base = `/api/projects/${encodeURIComponent(projectId)}/production/${encodeURIComponent(runId)}/live`
-  const wanted = `${base}/page?revision=${encodeURIComponent(revisionId)}&draft=${encode(component)}`
+  const wanted = caption ? `${base}/caption?revision=${encodeURIComponent(revisionId)}&item=${encodeURIComponent(caption)}`
+    : `${base}/page?revision=${encodeURIComponent(revisionId)}&draft=${encode(component!)}`
   const [failed, setFailed] = useState(false)
   // Two frames: the one showing, and the next one loading behind it until it is ready.
   const [pages, setPages] = useState<{ shown: string; next: string }>({ shown: '', next: wanted })
@@ -45,7 +50,7 @@ export function LiveFrame(props: Props) {
   const frames = useRef<Record<string, HTMLIFrameElement | null>>({})
   const waiting = useRef(false)
   const drag = useRef<{ x: number; y: number; clientX: number; clientY: number } | null>(null)
-  const x = component.x ?? 0, y = component.y ?? 0
+  const x = component?.x ?? 0, y = component?.y ?? 0
 
   useEffect(() => {
     if (wanted === pages.next || wanted === pages.shown) return
@@ -102,7 +107,8 @@ export function LiveFrame(props: Props) {
 
   useEffect(() => { const video = cut.current; if (video) void (playing ? video.play().catch(() => setPlaying(false)) : video.pause()) }, [playing])
 
-  if (failed) return <StillFrame {...props} />
+  if (failed) return <StillFrame projectId={projectId} csrf={props.csrf} runId={runId} revisionId={revisionId} timeline={timeline} frame={props.frame}
+    {...(component ? { component, onMove, limits } : {})} />
 
   function down(event: PointerEvent<HTMLDivElement>) {
     event.currentTarget.setPointerCapture(event.pointerId)
@@ -110,10 +116,11 @@ export function LiveFrame(props: Props) {
   }
   function move(event: PointerEvent<HTMLDivElement>) {
     const start = drag.current, rect = surface.current?.getBoundingClientRect()
-    if (!start || !rect) return
+    if (!start || !rect || !onMove || !limits) return
     onMove(clamp(start.x + (event.clientX - start.clientX) / rect.width, limits.x), clamp(start.y + (event.clientY - start.clientY) / rect.height, limits.y))
   }
   function nudge(event: KeyboardEvent<HTMLDivElement>) {
+    if (!onMove || !limits) return
     const step = event.shiftKey ? .02 : .005
     const delta = { ArrowLeft: [-step, 0], ArrowRight: [step, 0], ArrowUp: [0, -step], ArrowDown: [0, step] }[event.key]
     if (!delta) return
@@ -129,12 +136,12 @@ export function LiveFrame(props: Props) {
         sandbox="allow-scripts" referrerPolicy="no-referrer" tabIndex={-1}
         style={{ width, height, left: x * width, top: y * height, opacity: src === pages.shown ? 1 : 0 }} />)}
     </div>
-    {box && <div className="rv-grab" role="slider" tabIndex={0} aria-label={t('元件位置，拖曳或用方向鍵移動', 'Graphic position; drag or use the arrow keys')}
+    {box && onMove && <div className="rv-grab" role="slider" tabIndex={0} aria-label={t('元件位置，拖曳或用方向鍵移動', 'Graphic position; drag or use the arrow keys')}
       aria-valuetext={t(`水平 ${Math.round(x * 100)}%，垂直 ${Math.round(y * 100)}%`, `${Math.round(x * 100)}% across, ${Math.round(y * 100)}% down`)}
       style={{ left: `${(box.x + x) * 100}%`, top: `${(box.y + y) * 100}%`, width: `${box.width * 100}%`, height: `${box.height * 100}%` }}
       onPointerDown={down} onPointerMove={move} onPointerUp={() => { drag.current = null }} onPointerCancel={() => { drag.current = null }} onKeyDown={nudge} />}
     <div className="rv-motion-badge" role="status">
-      <span>{pages.next && !pages.shown ? t('正在載入元件…', 'Loading the graphic…') : t('即時預覽 · 只顯示這個元件', 'Live · this graphic only')}</span>
+      <span>{pages.next && !pages.shown ? t('正在載入…', 'Loading…') : caption ? t('即時預覽 · 只顯示這句字幕', 'Live · this caption only') : t('即時預覽 · 只顯示這個元件', 'Live · this graphic only')}</span>
       <button type="button" onClick={() => setPlaying(!playing)}>{playing ? t('暫停', 'Pause') : t('播放', 'Play')}</button>
     </div>
   </div>

@@ -249,6 +249,8 @@ class ControllerAppTests(unittest.TestCase):
         self.assertIn("default-src 'none'", policy)
         self.assertIn("frame-ancestors 'self'", policy)
         self.assertEqual(page.header("x-frame-options"), "SAMEORIGIN")
+        caption = self.request("GET", "/api/projects/p/production/r/live/caption?revision=x&item=c", {"cookie": cookie})
+        self.assertIn("sandbox allow-scripts", caption.header("content-security-policy") or "")
         # Everything else keeps Clipen's own policy.
         self.assertEqual(self.request("GET", "/").header("x-frame-options"), "DENY")
 
