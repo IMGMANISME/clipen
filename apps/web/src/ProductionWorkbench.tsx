@@ -15,6 +15,9 @@ import { providerName, useProvider } from './providerContext'
 type Props = { visible: boolean; runProvider?: string; projectId: string; csrf: string; runId: string; revisionId: string; active: boolean; onChanged: () => void; musicId: string; previews: Array<FilmPreview | null | undefined>; onMusicChange: (id: string) => void
   aiReview?: { revision_id: string; total: number; unreviewed_item_ids: string[] } | null }
 const MAX_INSTRUCTION = 8000
+// The DaVinci Resolve export is hidden for now; set this to true to offer it in the 匯出 menu again.
+const RESOLVE_EXPORT = false
+
 /** Review the film: watch, note, reword graphics, and hand the notes to the AI. Everything else waits in menus. */
 export function ProductionWorkbench({ visible, projectId, csrf, runId, revisionId, active, onChanged, musicId, onMusicChange, previews, runProvider, aiReview = null }: Props) {
   const provider = useProvider()
@@ -153,7 +156,7 @@ export function ProductionWorkbench({ visible, projectId, csrf, runId, revisionI
           </li>
         })}</ol></>}</Menu>
         <Menu label={exporting ? t('匯出中…', 'Exporting…') : t('匯出', 'Export')} disabled={!data || exporting}>{(close) => <div className="rv-menu-list">
-          <button type="button" disabled={busy || active} onClick={() => { close(); exportResolve() }}><strong>DaVinci Resolve</strong><span>{t('自己動手細剪，素材、元件和配樂一起帶過去', 'Fine-cut it yourself; footage, graphics and music come along')}</span></button>
+          {RESOLVE_EXPORT && <button type="button" disabled={busy || active} onClick={() => { close(); exportResolve() }}><strong>DaVinci Resolve</strong><span>{t('自己動手細剪，素材、元件和配樂一起帶過去', 'Fine-cut it yourself; footage, graphics and music come along')}</span></button>}
           {video && <a href={video.media_url} download onClick={close}><strong>{t('下載這一版影片', 'Download this film')}</strong><span>MP4</span></a>}
           <button type="button" disabled={busy || active} onClick={() => { close(); downloadData() }}><strong>{t('剪輯資料', 'Edit data')}</strong><span>{t('JSON，給開發或備份用', 'JSON, for developers or backup')}</span></button>
         </div>}</Menu>
