@@ -16,7 +16,6 @@ import shutil
 import subprocess
 import tempfile
 import threading
-import time
 import xml.etree.ElementTree as ET
 from dataclasses import replace
 from datetime import datetime
@@ -511,7 +510,6 @@ def _write(repository, project_id, package, name, timeline, video, cancel):
                 target = directory / f"{number:03d} {label}.png"
                 shutil.move(str(image.path), target)
                 rendered.append((item, target, label))
-        editable = _editable_titles(directory, rendered, styles, timeline)
         still = build.format(timeline.width, timeline.height, None)
         for (item, target, label), lane in zip(
             rendered, _lanes([(i.start_frame, i.start_frame + i.duration_frames) for i, _, _ in rendered], 1, 1)
@@ -618,185 +616,17 @@ def _write(repository, project_id, package, name, timeline, video, cancel):
 
     fcpxml = package / f"{name}.fcpxml"
     build.write(fcpxml)
-    _guide(package, fcpxml, bool(captions), editable, notes)
+    _guide(package, fcpxml, bool(captions), notes)
     return {
         "folder": str(package),
         "fcpxml": str(fcpxml),
         "shots": len(video.items),
         "burned": burned,
         "overlays": len(rendered),
-        "editable_overlays": editable,
         "captions": len(captions),
         "music_layers": len(layers),
         "notes": notes,
     }
-
-
-def _editable_titles(directory: Path, rendered, styles, timeline) -> int:
-    """Record each component's type beside its PNG so a .drt from Resolve can carry it as editable titles."""
-    from clipen.rendering import program_creator
-    from clipen.rendering.titles import TitleCardRenderer, TitleRenderError
-
-    from .resolve_titles import MANIFEST
-
-    font_path = TitleCardRenderer._font_path()
-    manifest = {}
-    for item, target, _ in rendered:
-        profile = styles.get(item.style_id)
-        # A graphic a person resized stays a picture: Resolve's titles would come back at the designed size.
-        if (
-            not profile
-            or profile.get("kind") != "program_component"
-            or not program_creator.is_creator(profile)
-            or profile.get("scale", 1) != 1
-        ):
-            continue
-        try:
-            plan = program_creator.editable(font_path, timeline, item, profile)
-        except TitleRenderError:
-            plan = None
-        if plan is None:
-            continue
-        picture = None
-        if plan["picture"]:
-            picture = f"{target.stem}（底圖）.png"
-            plan["picture"].save(directory / picture, "PNG", optimize=True)
-        manifest[target.name] = {
-            "rows": plan["rows"],
-            "picture": picture,
-            "width": timeline.width,
-            "height": timeline.height,
-        }
-    if manifest:
-        (directory / MANIFEST).write_text(json.dumps(manifest, ensure_ascii=False, indent=1), encoding="utf-8")
-    return len(manifest)
-
-
-RESOLVE_DEFAULT_FOLDER = Path.home() / "Movies" / "DaVinci Resolve"
-
-
-def _timeline_folders(package: Path) -> list[Path]:
-    """Where a .drt saved from this package's timeline may land: the package, Resolve's own folder,
-    and, for a package in「Clipen 匯出」, that folder and the footage folder around it, since the
-    save dialog often opens beside the footage the timeline was relinked to."""
-    from clipen.media.discovery import EXPORT_FOLDER
-
-    folders = [package, RESOLVE_DEFAULT_FOLDER]
-    if package.parent.name == EXPORT_FOLDER:
-        folders += [package.parent, package.parent.parent]
-    return folders
-
-
-def _exported_timeline(package: Path, since: float = 0.0) -> Path | None:
-    """The newest .drt saved from this package's timeline after since (a time stamp).
-
-    A .drt counts when its clips point at this package's components, so other films' timelines
-    in the same folders are passed over."""
-    from .resolve_titles import uses
-
-    # Skip dot files such as the「._」copies macOS leaves beside files on exFAT drives.
-    candidates = [
-        p
-        for folder in _timeline_folders(package)
-        for p in folder.glob("*.drt")
-        if "（可改字）" not in p.stem and not p.name.startswith(".")
-    ]
-    candidates = [p for p in candidates if p.stat().st_mtime > since]
-    return next(
-        (p for p in sorted(candidates, key=lambda p: p.stat().st_mtime, reverse=True) if uses(p, package / "元件")),
-        None,
-    )
-
-
-def timeline_status(package: Path) -> dict:
-    """Where Clipen looks for this package's .drt, the newest one it found, and the editable copy.
-
-    state is waiting (nothing saved yet), found (a .drt is newer than any editable copy) or
-    converted (the editable copy covers the newest save)."""
-    package = Path(package)
-    names = ["這份匯出的資料夾", "Resolve 預設的資料夾", "「Clipen 匯出」資料夾", "毛片資料夾"]
-    folders = [{"label": label, "path": str(folder)} for label, folder in zip(names, _timeline_folders(package))]
-    source = _exported_timeline(package)
-    copies = sorted(
-        (p for p in package.glob("*（可改字）.drt") if not p.name.startswith(".")),
-        key=lambda p: p.stat().st_mtime,
-        reverse=True,
-    )
-    converted = copies[0] if copies else None
-    if converted is not None and (source is None or converted.stat().st_mtime >= source.stat().st_mtime):
-        state = "converted"
-    else:
-        state = "found" if source is not None else "waiting"
-    return {
-        "state": state,
-        "folders": folders,
-        "source": str(source) if source else None,
-        "converted": str(converted) if converted else None,
-    }
-
-
-def convert_timeline(package: Path, source: Path | None = None) -> tuple[Path, int]:
-    """Write a copy of the .drt exported from this package's timeline with editable component titles."""
-    from .resolve_titles import MANIFEST, convert
-
-    package = Path(package)
-    if not (package / "元件" / MANIFEST).is_file():
-        raise ProjectError("resolve_titles_missing", "這份匯出沒有可以換成文字的元件。", status_code=409)
-    source = source or _exported_timeline(package)
-    if source is None:
-        raise ProjectError(
-            "resolve_timeline_missing",
-            "還找不到這份匯出的 .drt。請先在 DaVinci Resolve 用「檔案 > 匯出 > 時間線…」把時間線存成 .drt。",
-            status_code=409,
-        )
-    target = _unique(package, f"{source.stem}（可改字）.drt")
-    temporary = target.with_suffix(".partial")
-    try:
-        replaced = convert(source, temporary)
-        if not replaced:
-            raise ProjectError(
-                "resolve_titles_unmatched",
-                f"「{source.name}」裡找不到這份匯出的元件。請確認匯出的是從這個資料夾匯入的時間線。",
-                status_code=409,
-            )
-        temporary.replace(target)
-    finally:
-        temporary.unlink(missing_ok=True)
-    return target, replaced
-
-
-def watch_timeline(
-    package: Path, since: float, stop: threading.Event | None = None, timeout: float = 4 * 3600, interval: float = 2.0
-) -> Path | None:
-    """Wait for the person to save this package's timeline as .drt in Resolve, then convert and show it.
-
-    A save counts once its size holds still for one interval, so a half-written file is never read.
-    Gives up after timeout or when stop is set; returns the converted timeline."""
-    stop = stop or threading.Event()
-    deadline, seen = time.monotonic() + timeout, None
-    while not stop.wait(interval) and time.monotonic() < deadline:
-        source = _exported_timeline(package, since)
-        if source is None:
-            continue
-        size = source.stat().st_size
-        if seen != (source, size):
-            seen = (source, size)
-            continue
-        try:
-            target, _ = convert_timeline(package, source)
-        except ProjectError:
-            return None
-        reveal(target)
-        return target
-    return None
-
-
-def start_watching(package: Path) -> threading.Thread:
-    """Watch for the .drt in the background so the person never has to come back to Clipen for it."""
-    since = time.time()
-    thread = threading.Thread(target=watch_timeline, args=(Path(package), since), name="resolve-titles", daemon=True)
-    thread.start()
-    return thread
 
 
 def reveal(path: Path) -> None:
@@ -807,7 +637,7 @@ def reveal(path: Path) -> None:
         )
 
 
-def _guide(package: Path, fcpxml: Path, captions: bool, editable: int, notes: list[str]):
+def _guide(package: Path, fcpxml: Path, captions: bool, notes: list[str]):
     steps = [
         "在 DaVinci Resolve 匯入",
         "",
@@ -827,17 +657,6 @@ def _guide(package: Path, fcpxml: Path, captions: bool, editable: int, notes: li
         "影片片段直接指向原始素材，前後保留可延長的長度。若搬動了素材，Resolve 會請你重新連結。",
         "這個資料夾裡的元件、音樂和已處理片段也被時間線使用，請保持資料夾完整。",
     ]
-    if editable:
-        steps += [
-            "",
-            "想在 Resolve 改元件的字（需要時再做）",
-            "",
-            f"匯入後元件已經和 Clipen 一模一樣，只是以圖片呈現。要改其中的字，再做兩步，{editable} 個元件會一起換成可以改字的標題：",
-            "1. 選「檔案 > 匯出 > 時間線…」（File > Export > Timeline），格式選「DaVinci Resolve Timeline Files (*.drt)」，按儲存。",
-            "   Clipen 開著的話會自動做好一份名稱有「（可改字）」的 .drt，並在 Finder 打開它；沒出現的話，到 Clipen 的「到 DaVinci Resolve 自己剪」按「把元件換成可改字的標題」。",
-            "2. 選「檔案 > 匯入 > 時間線…」，選那份「（可改字）」的 .drt。選取元件後，在右邊「檢查器」改字。",
-            "   改字只會改文字本身；底框、細線這類圖形是固定的圖片，字數差很多時可能要自己調整位置。",
-        ]
     if notes:
         steps += ["", "需要留意", ""] + [f"・{note}" for note in notes]
     steps += [

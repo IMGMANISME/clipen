@@ -1,12 +1,10 @@
 """The DaVinci Resolve package rebuilds the film from original footage, with honest notes for what it cannot carry."""
 
 import json
-import os
 import subprocess
 import tempfile
 import unittest
 import xml.etree.ElementTree as ET
-import zipfile
 from dataclasses import replace
 from fractions import Fraction
 from pathlib import Path
@@ -202,7 +200,6 @@ class ResolveExportTests(unittest.TestCase):
         self.assertEqual(result["captions"], 1)
         self.assertEqual(result["overlays"], 1)
         # This fixture's components use the classic skin, which Resolve titles cannot rebuild yet.
-        self.assertEqual(result["editable_overlays"], 0)
         self.assertFalse((package / "元件" / ".clipen 元件.json").exists())
         # Music: Clipen's ducked mix plays; the original source waits, disabled, for a remix.
         lanes = {c.get("lane"): c for c in root.iter("asset-clip") if c.get("lane")}
@@ -243,7 +240,6 @@ class ResolveExportTests(unittest.TestCase):
 
     def test_api_exports_beside_the_footage_and_reveals_the_timeline(self):
         import asyncio
-        import json
 
         from test_project_api import request_app
 
@@ -311,243 +307,6 @@ class ResolveExportTests(unittest.TestCase):
         with self.assertRaises(ProjectError) as offline:
             export_folder(self.repository, self.project)
         self.assertEqual(offline.exception.code, "resolve_source_offline")
-
-    def test_editable_titles_come_from_the_drt_exported_by_resolve(self):
-        from clipen.editing.resolve_export import convert_timeline
-        from clipen.editing.resolve_titles import MANIFEST
-
-        package = self.destination / "film DaVinci Resolve"
-        components = package / "元件"
-        components.mkdir(parents=True)
-        row = {
-            "text": "京成",
-            "family": "PingFang TC",
-            "style": "Regular",
-            "size": 26,
-            "track": 0,
-            "fill": [255, 255, 255, 255],
-            "x": 10,
-            "baseline": 40,
-            "shadow": None,
-        }
-        (components / MANIFEST).write_text(
-            json.dumps({"001 京成.png": {"rows": [row], "picture": None, "width": 640, "height": 360}}),
-            encoding="utf-8",
-        )
-
-        def drt(path, clip):
-            with zipfile.ZipFile(path, "w") as archive:
-                archive.writestr(
-                    "SeqContainer/s.xml",
-                    f'<Sm2TiVideoClip DbId="a"><Start>3</Start><Duration>30</Duration><MediaFilePath>{clip}</MediaFilePath></Sm2TiVideoClip>',
-                )
-
-        resolve_folder = self.destination / "Movies"
-        resolve_folder.mkdir()
-        with patch("clipen.editing.resolve_export.RESOLVE_DEFAULT_FOLDER", resolve_folder):
-            with self.assertRaises(ProjectError) as missing:
-                convert_timeline(package)
-            self.assertEqual(missing.exception.code, "resolve_timeline_missing")
-            # Resolve saves to its own folder by default; a newer .drt of another film is ignored.
-            drt(resolve_folder / "film.drt", components / "001 京成.png")
-            drt(resolve_folder / "other.drt", self.destination / "elsewhere" / "元件" / "001 京成.png")
-            target, titles = convert_timeline(package)
-        self.assertEqual((target.parent, target.name, titles), (package, "film（可改字）.drt", 1))
-        with zipfile.ZipFile(target) as archive:
-            self.assertIn("<PrettyType>Fusion Title</PrettyType>", archive.read("SeqContainer/s.xml").decode())
-
-    def test_a_drt_saved_beside_the_footage_is_found(self):
-        from clipen.editing.resolve_export import convert_timeline
-        from clipen.editing.resolve_titles import MANIFEST
-
-        footage = self.destination / "footage"
-        package = footage / "Clipen 匯出" / "film DaVinci Resolve"
-        components = package / "元件"
-        components.mkdir(parents=True)
-        row = {
-            "text": "京成",
-            "family": "PingFang TC",
-            "style": "Regular",
-            "size": 26,
-            "track": 0,
-            "fill": [255, 255, 255, 255],
-            "x": 10,
-            "baseline": 40,
-            "shadow": None,
-        }
-        (components / MANIFEST).write_text(
-            json.dumps({"001 京成.png": {"rows": [row], "picture": None, "width": 640, "height": 360}}),
-            encoding="utf-8",
-        )
-        with zipfile.ZipFile(footage / "film.drt", "w") as archive:
-            archive.writestr(
-                "SeqContainer/s.xml",
-                f'<Sm2TiVideoClip DbId="a"><Start>3</Start><Duration>30</Duration><MediaFilePath>{components}/001 京成.png</MediaFilePath></Sm2TiVideoClip>',
-            )
-        with patch("clipen.editing.resolve_export.RESOLVE_DEFAULT_FOLDER", self.destination / "Movies"):
-            target, titles = convert_timeline(package)
-        self.assertEqual((target, titles), (package / "film（可改字）.drt", 1))
-
-    def test_status_says_where_clipen_looks_and_what_it_found(self):
-        from clipen.editing.resolve_export import timeline_status
-
-        footage = self.destination / "footage"
-        package = footage / "Clipen 匯出" / "film DaVinci Resolve"
-        components = package / "元件"
-        components.mkdir(parents=True)
-        resolve_folder = self.destination / "Movies"
-        with patch("clipen.editing.resolve_export.RESOLVE_DEFAULT_FOLDER", resolve_folder):
-            status = timeline_status(package)
-            self.assertEqual(status["state"], "waiting")
-            self.assertEqual(
-                [folder["path"] for folder in status["folders"]],
-                [str(package), str(resolve_folder), str(footage / "Clipen 匯出"), str(footage)],
-            )
-            self.assertEqual((status["source"], status["converted"]), (None, None))
-            source = footage / "film.drt"
-            with zipfile.ZipFile(source, "w") as archive:
-                archive.writestr("SeqContainer/s.xml", f"<MediaFilePath>{components}/001 京成.png</MediaFilePath>")
-            os.utime(source, (100, 100))
-            self.assertEqual(
-                (timeline_status(package)["state"], timeline_status(package)["source"]), ("found", str(source))
-            )
-            # The「._」files macOS writes on exFAT drives are neither saves nor editable copies.
-            (package / "._film（可改字）.drt").write_bytes(b"x")
-            (footage / "._film.drt").write_bytes(b"x")
-            self.assertEqual(
-                (timeline_status(package)["state"], timeline_status(package)["converted"]), ("found", None)
-            )
-            copy = package / "film（可改字）.drt"
-            copy.write_bytes(b"x")
-            os.utime(copy, (200, 200))
-            self.assertEqual(
-                (timeline_status(package)["state"], timeline_status(package)["converted"]), ("converted", str(copy))
-            )
-            # A newer save of the timeline needs converting again.
-            os.utime(source, (300, 300))
-            self.assertEqual(timeline_status(package)["state"], "found")
-
-    def test_saving_the_drt_in_resolve_is_enough(self):
-        import threading
-
-        from clipen.editing.resolve_export import watch_timeline
-        from clipen.editing.resolve_titles import MANIFEST
-
-        package = self.destination / "film DaVinci Resolve"
-        components = package / "元件"
-        components.mkdir(parents=True)
-        row = {
-            "text": "京成",
-            "family": "PingFang TC",
-            "style": "Regular",
-            "size": 26,
-            "track": 0,
-            "fill": [255, 255, 255, 255],
-            "x": 10,
-            "baseline": 40,
-            "shadow": None,
-        }
-        (components / MANIFEST).write_text(
-            json.dumps({"001 京成.png": {"rows": [row], "picture": None, "width": 640, "height": 360}}),
-            encoding="utf-8",
-        )
-        resolve_folder = self.destination / "Movies"
-        resolve_folder.mkdir()
-        # A .drt from an earlier export of this package is not mistaken for the new save.
-        old = resolve_folder / "old.drt"
-        with zipfile.ZipFile(old, "w") as archive:
-            archive.writestr("SeqContainer/s.xml", f"<MediaFilePath>{components}/001 京成.png</MediaFilePath>")
-        os.utime(old, (1, 1))
-        found = []
-        with (
-            patch("clipen.editing.resolve_export.RESOLVE_DEFAULT_FOLDER", resolve_folder),
-            patch("clipen.editing.resolve_export.reveal") as reveal,
-        ):
-            watcher = threading.Thread(
-                target=lambda: found.append(watch_timeline(package, 100, timeout=10, interval=0.05))
-            )
-            watcher.start()
-            with zipfile.ZipFile(resolve_folder / "film.drt", "w") as archive:
-                archive.writestr(
-                    "SeqContainer/s.xml",
-                    f'<Sm2TiVideoClip DbId="a"><Start>3</Start><Duration>30</Duration><MediaFilePath>{components}/001 京成.png</MediaFilePath></Sm2TiVideoClip>',
-                )
-            watcher.join(10)
-        self.assertEqual(found, [package / "film（可改字）.drt"])
-        reveal.assert_called_once_with(package / "film（可改字）.drt")
-
-    def test_api_converts_only_this_projects_exports(self):
-        import asyncio
-        import json as encoding
-
-        from test_project_api import request_app
-
-        from clipen.controller import ControllerConfig, LocalSessionAuthority, ProviderState, ProviderStatus, create_app
-        from clipen.editing import EditAgentCoordinator
-
-        static = self.f.root / "api-dist"
-        static.mkdir()
-        (static / "index.html").write_text("Clipen")
-        coordinator = EditAgentCoordinator(self.repository, self.f.root)
-        app = create_app(
-            ControllerConfig(static),
-            ProviderStatus("Codex", ProviderState.READY, "ready"),
-            LocalSessionAuthority(),
-            edit_agents=coordinator,
-        )
-
-        def request(method, path, payload=None, headers=None):
-            return asyncio.run(
-                request_app(
-                    app,
-                    method,
-                    path,
-                    headers=headers,
-                    body=b"" if payload is None else encoding.dumps(payload).encode(),
-                )
-            )
-
-        try:
-            _, headers, _ = request(
-                "POST",
-                "/api/session/connect",
-                headers={"origin": "http://localhost:4200", "sec-fetch-site": "same-origin"},
-            )
-            cookie = headers["set-cookie"].split(";", 1)[0]
-            _, _, body = request("GET", "/api/status", headers={"cookie": cookie})
-            csrf = encoding.loads(body)["session"]["csrf_token"]
-            mutation = {
-                "cookie": cookie,
-                "origin": "http://localhost:4200",
-                "sec-fetch-site": "same-origin",
-                "content-type": "application/json",
-                "x-clipen-csrf": csrf,
-            }
-            path = f"/api/projects/{self.project}/production/{self.run}/workbench/resolve_titles"
-            package = self.f.root / "source" / "Clipen 匯出" / "film DaVinci Resolve"
-            with (
-                patch(
-                    "clipen.editing.resolve_export.convert_timeline", return_value=(package / "film（可改字）.drt", 3)
-                ) as convert,
-                patch("clipen.editing.resolve_export.reveal") as reveal,
-            ):
-                code, _, body = request("POST", path, {"folder": str(self.f.root / "source")}, mutation)
-                self.assertEqual(code, 422, body)
-                convert.assert_not_called()
-                code, _, body = request("POST", path, {"folder": str(package)}, mutation)
-                self.assertEqual(code, 200, body)
-                self.assertEqual(encoding.loads(body), {"drt": str(package / "film（可改字）.drt"), "titles": 3})
-                reveal.assert_called_once_with(package / "film（可改字）.drt")
-            status_path = path.replace("resolve_titles", "resolve_status")
-            with patch("clipen.editing.resolve_export.timeline_status", return_value={"state": "waiting"}) as status:
-                code, _, body = request("POST", status_path, {"folder": str(self.f.root / "source")}, mutation)
-                self.assertEqual(code, 422, body)
-                status.assert_not_called()
-                code, _, body = request("POST", status_path, {"folder": str(package)}, mutation)
-                self.assertEqual((code, encoding.loads(body)), (200, {"state": "waiting"}))
-                status.assert_called_once_with(package.resolve())
-        finally:
-            coordinator.close()
 
     def test_source_time_follows_the_file_timecode(self):
         self.assertEqual(timecode_seconds("00:00:01:00", Fraction(25)), 1)

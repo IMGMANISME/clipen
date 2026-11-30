@@ -966,18 +966,18 @@ export type ProductionWorkbenchState = { ai_usage?: TokenUsage | null;
   component_editing?: ComponentEditing
 }
 /** A graphic's editable settings, as the review page shows them. */
-export type ComponentColors = { accent?: string; paper?: string; ink?: string }
 /** Words and colours a free design marked as editable, with the values its design gives them. */
 export type DesignField = { key: string; label: string; value: string }
-export type ComponentSettings = { component_id: string; custom?: boolean; look_id?: string | null; fields?: { texts: DesignField[]; colors: DesignField[] }; edits?: { texts?: Record<string, string>; colors?: Record<string, string> }; name: string; max_characters: number; x: number; y: number; scale: number; colors: ComponentColors; visual_style_id: string; font_style_id: string; shot_start_frame: number; shot_duration_frames: number }
+/** One graphic the AI designed, as the review page edits it. */
+export type ComponentSettings = { look_id?: string | null; fields?: { texts: DesignField[]; colors: DesignField[] }; edits?: { texts?: Record<string, string>; colors?: Record<string, string> }; name: string; x: number; y: number; shot_start_frame: number; shot_duration_frames: number }
 export type LookFont = { key: string; label: string; family: string; css: string }
 export type LookColor = { key: string; label: string; value: string; css: string }
 /** A look: the typefaces and colours graphics of one kind share. */
 export type ComponentLook = { look_id: string; name: string; fonts: LookFont[]; colors: LookColor[]; used_by: number }
 export type FontChoice = { family: string; label: string }
-export type ComponentEditing = { looks?: ComponentLook[]; font_choices?: FontChoice[]; components: Record<string, ComponentSettings>; visual_styles: Array<{ id: string; name: string; colors: Required<ComponentColors> }>; font_styles: Array<{ id: string; name: string }> }
+export type ComponentEditing = { looks?: ComponentLook[]; font_choices?: FontChoice[]; components: Record<string, ComponentSettings> }
 /** Unsaved changes to one graphic; anything left out stays as it is. */
-export type ComponentDraft = { element_id: string; text?: string; detail?: string; texts?: Record<string, string>; x?: number; y?: number; scale?: number; colors?: ComponentColors | Record<string, string>; visual_style_id?: string; font_style_id?: string; item_id?: string; start_offset_frames?: number; duration_frames?: number; lane?: number; look_id?: string }
+export type ComponentDraft = { element_id: string; texts?: Record<string, string>; x?: number; y?: number; colors?: Record<string, string>; item_id?: string; start_offset_frames?: number; duration_frames?: number; lane?: number; look_id?: string }
 export function getProductionWorkbench(projectId: string, runId: string): Promise<ProductionWorkbenchState> {
   return request(`/api/projects/${projectId}/production/${runId}/workbench`)
 }
@@ -1002,19 +1002,10 @@ export function renderProduction(csrf: string, projectId: string, runId: string,
 export function refineProduction(csrf: string, projectId: string, runId: string, expectedRevision: string, instruction: string, musicAssetId?: string, referencesVersion?: number): Promise<unknown> {
   return command(`/api/projects/${projectId}/production/${runId}/workbench/refine`, csrf, { request_id: crypto.randomUUID(), expected_revision_id: expectedRevision, instruction, consent: true, ...(musicAssetId ? { music_asset_id: musicAssetId } : {}), ...(referencesVersion !== undefined ? { expected_references_version: referencesVersion } : {}) })
 }
-export type ResolveExport = { folder: string; fcpxml: string; shots: number; burned: number; overlays: number; editable_overlays: number; captions: number; music_layers: number; notes: string[] }
+export type ResolveExport = { folder: string; fcpxml: string; shots: number; burned: number; overlays: number; captions: number; music_layers: number; notes: string[] }
 /** Write a DaVinci Resolve package into「Clipen 匯出」inside the footage folder. */
 export function exportToResolve(csrf: string, projectId: string, runId: string): Promise<ResolveExport> {
   return command(`/api/projects/${projectId}/production/${runId}/workbench/resolve`, csrf, {})
-}
-/** Turn the .drt exported from Resolve for this package into one whose components are editable titles. */
-export function convertResolveTitles(csrf: string, projectId: string, runId: string, folder: string): Promise<{ drt: string; titles: number }> {
-  return command(`/api/projects/${projectId}/production/${runId}/workbench/resolve_titles`, csrf, { folder })
-}
-export type ResolveTimelineStatus = { state: 'waiting' | 'found' | 'converted'; folders: Array<{ label: string; path: string }>; source: string | null; converted: string | null }
-/** Where Clipen looks for this package's .drt, and whether the editable copy is ready. */
-export function getResolveTimelineStatus(csrf: string, projectId: string, runId: string, folder: string): Promise<ResolveTimelineStatus> {
-  return command(`/api/projects/${projectId}/production/${runId}/workbench/resolve_status`, csrf, { folder })
 }
 export async function exportProduction(csrf: string, projectId: string, runId: string): Promise<{ download_url: string }> {
   return command(`/api/projects/${projectId}/production/${runId}/workbench/export`, csrf, {})
@@ -1037,11 +1028,6 @@ export function saveProductionPrompt(csrf: string, projectId: string, kind: 'pro
 
 type EditingFrame = { revision_id: string; frame: number; source_item_id: string; image_data_url: string; scope: string; component_box?: { x: number; y: number; width: number; height: number } | null }
 /** One still of the current version; with a component draft it shows that graphic's unsaved settings and where it sits. */
-type EditingClip = { revision_id: string; start_frame: number; end_frame: number; video_data_url: string }
-/** A few seconds around one graphic, moving, with the unsaved changes applied. */
-export function getEditingClip(csrf: string, projectId: string, runId: string, revisionId: string, component: ComponentDraft, signal?: AbortSignal): Promise<EditingClip> {
-  return request(`/api/projects/${projectId}/production/${runId}/workbench/clip`, { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Clipen-CSRF': csrf }, body: JSON.stringify({ expected_revision_id: revisionId, component }), signal })
-}
 export function getEditingFrame(csrf: string, projectId: string, runId: string, revisionId: string, frame: number, signal?: AbortSignal, component?: ComponentDraft): Promise<EditingFrame> {
   return request(`/api/projects/${projectId}/production/${runId}/workbench/frame`, { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Clipen-CSRF': csrf }, body: JSON.stringify({ expected_revision_id: revisionId, frame, ...(component ? { component } : {}) }), signal })
 }

@@ -32,7 +32,15 @@ from clipen.skills import get_skill
 
 
 class SkillProductionTests(unittest.TestCase):
+    # Set to True to draw free designs in real Chrome; otherwise a stand-in draws them.
+    chrome = False
+
     def setUp(self):
+        if not self.chrome:
+            from free_designs import drawn_without_chrome
+
+            self._drawing = drawn_without_chrome()
+            self._drawing.__enter__()
         self.temp = tempfile.TemporaryDirectory()
         self.root = Path(self.temp.name)
         self.projects = ProjectRepository(self.root / "projects")
@@ -116,6 +124,8 @@ class SkillProductionTests(unittest.TestCase):
     def tearDown(self):
         self.tools.close_production()
         self.temp.cleanup()
+        if not self.chrome:
+            self._drawing.__exit__(None, None, None)
 
     def call(self, tool, **args):
         from clipen.editing.tool_receipts import TIMELINE_MUTATIONS
@@ -140,29 +150,19 @@ class SkillProductionTests(unittest.TestCase):
         )
 
     def component(self, **overrides):
+        """A free-design graphic placed directly, as add_custom_component stores one."""
+        from free_designs import place
+
         args = {
             "element_id": "dish-label",
             "item_id": "agent-video-0001",
-            "component_id": "fact",
             "start_offset_frames": 6,
             "duration_frames": 45,
             "text": "招牌餐點",
-            "detail": "菜單標示 980 円",
             "evidence": "本測試來源資訊標註",
             "summary": "介紹餐點",
         }
         args.update(overrides)
-        if args["component_id"] != "fact" and "detail" not in overrides:
-            args.pop("detail")
-        # Production now requires an explicit placement; tests pick each component's designed spot.
-        spot = next(
-            (c["default_position"] for c in get_skill()["components"] if c["component_id"] == args["component_id"]),
-            {"x": 0.06, "y": 0.12},
-        )
-        for axis in ("x", "y"):
-            args.setdefault(axis, spot[axis])
-        from legacy_components import place
-
         return place(self.tools, **args)
 
     def real_media(self):
@@ -454,93 +454,6 @@ class SkillProductionTests(unittest.TestCase):
                 production={"skill_id": "travel-program", "intent": "元件風格", "visual_style_id": "unknown"},
             )
 
-    def test_all_component_styles_draw_distinct_frames_with_complete_traditional_glyphs(self):
-        from PIL import Image, ImageChops, ImageDraw
-
-        from clipen.rendering.program_components import draw_program_component
-        from clipen.rendering.program_styles import load_style_font
-        from clipen.rendering.titles import TitleCardRenderer
-        from clipen.skills.visual_styles import style_presets
-
-        self.cut()
-        skill = get_skill()
-        font = TitleCardRenderer._font_path()
-        for component in skill["components"]:
-            frames = []
-            for style in ("variety", "editorial", "cinema"):
-                _, presets = style_presets(skill, style)
-                profile = {
-                    "kind": "program_component",
-                    "component_id": component["component_id"],
-                    "presets": presets,
-                    **component["default_position"],
-                }
-                if component["requires_target"]:
-                    profile["target"] = {"x": 0.77, "y": 0.56, "radius": 0.05}
-                image = Image.new("RGBA", (640, 360))
-                item = TextClip("style-test", 0, 90, "城市・慢遊", "test")
-                draw_program_component(ImageDraw.Draw(image), font, self.tools._timeline(), item, profile, 35)
-                self.assertIsNotNone(image.getbbox())
-                frames.append(image)
-                selected = load_style_font(font, 32, profile)
-                for char in "遊發題":
-                    self.assertIsNotNone(selected.getmask(char).getbbox())
-            self.assertIsNotNone(ImageChops.difference(frames[0], frames[1]).getbbox())
-            self.assertIsNotNone(ImageChops.difference(frames[1], frames[2]).getbbox())
-        frozen = self.tools._skill_value()
-        self.tools._session_cache = {
-            **self.tools._session_value(),
-            "skill": {k: v for k, v in frozen.items() if k not in {"visual_styles", "selected_visual_style_id"}},
-        }
-        with self.assertRaises(ProjectError):
-            self.component(visual_style_id="cinema")
-
-    def test_editorial_composition_motion_remains_inside_measured_footprint(self):
-        from dataclasses import replace
-
-        from PIL import Image, ImageDraw
-
-        from clipen.rendering.program_components import component_bounds, draw_program_component
-        from clipen.rendering.titles import TitleCardRenderer
-        from clipen.skills.visual_styles import style_presets
-
-        self.cut()
-        _, presets = style_presets(get_skill(), "editorial")
-        for width, height in ((640, 360), (1920, 1080)):
-            timeline = replace(self.tools._timeline(), width=width, height=height)
-            for kind in (
-                "program_title",
-                "headline",
-                "impact",
-                "chapter",
-                "burst",
-                "reaction",
-                "fact",
-                "person",
-                "location",
-            ):
-                profile = {"kind": "program_component", "component_id": kind, "presets": presets, "x": 0.08, "y": 0.12}
-                item = TextClip("motion", 0, 90, "咖啡・時光\n街角小日常", "motion")
-                canvas = Image.new("RGBA", (width, height))
-                bounds, _, _ = component_bounds(
-                    ImageDraw.Draw(canvas), TitleCardRenderer._font_path(), timeline, item, profile
-                )
-                frames = []
-                for frame in (0, 8, 25, 59, 89):
-                    image = canvas.copy()
-                    draw_program_component(
-                        ImageDraw.Draw(image), TitleCardRenderer._font_path(), timeline, item, profile, frame
-                    )
-                    actual = image.getbbox()
-                    self.assertIsNotNone(actual)
-                    self.assertGreaterEqual(actual[0], bounds[0])
-                    self.assertGreaterEqual(actual[1], bounds[1])
-                    self.assertLessEqual(actual[2], bounds[2] + 1)
-                    self.assertLessEqual(actual[3], bounds[3] + 1)
-                    frames.append(image.tobytes())
-                self.assertNotEqual(frames[0], frames[2])
-                self.assertNotEqual(frames[3], frames[4])
-
     def test_font_selection_freezes_with_request_and_replay(self):
         self.repository.cancel(self.project.project_id, self.run.run_id)
         request = {
@@ -565,100 +478,6 @@ class SkillProductionTests(unittest.TestCase):
             self.repository.create_run(
                 self.project.project_id, "invalid-font", production={**request, "font_style_id": "unknown"}
             )
-
-    def test_font_pairings_measure_and_draw_every_component_and_preserve_legacy(self):
-        from PIL import Image, ImageDraw
-
-        from clipen.rendering.program_components import draw_program_component
-        from clipen.rendering.titles import TitleCardRenderer
-        from clipen.skills.visual_styles import font_presets, style_presets
-
-        self.cut()
-        skill = get_skill()
-        from clipen.rendering.program_styles import load_style_font
-
-        signatures = []
-        available_faces = []
-        for identifier in ("japanese", "street", "travel"):
-            for component in skill["components"]:
-                _, presets = font_presets(skill, style_presets(skill, "editorial")[1], identifier)
-                profile = {
-                    "kind": "program_component",
-                    "component_id": component["component_id"],
-                    "presets": presets,
-                    **component["default_position"],
-                }
-                if component["requires_target"]:
-                    profile["target"] = {"x": 0.77, "y": 0.56, "radius": 0.05}
-                canvas = Image.new("RGBA", (640, 360))
-                draw_program_component(
-                    ImageDraw.Draw(canvas),
-                    TitleCardRenderer._font_path(),
-                    self.tools._timeline(),
-                    TextClip("font", 0, 90, "城市・慢遊\n街角小日常", "font"),
-                    profile,
-                    35,
-                )
-                self.assertIsNotNone(canvas.getbbox())
-                if component["component_id"] == "program_title":
-                    signatures.append(canvas.tobytes())
-                    selected = load_style_font(TitleCardRenderer._font_path(), 36, profile)
-                    available_faces.append((str(selected.path), selected.index))
-        # A host without the preferred families can legitimately substitute one
-        # installed face. Distinct available faces must still render distinctly.
-        self.assertGreaterEqual(len(set(signatures)), len(set(available_faces)))
-        legacy = {k: v for k, v in skill.items() if k not in {"font_styles", "selected_font_style_id"}}
-        self.assertEqual(font_presets(legacy, skill["presets"])[1], skill["presets"])
-        with self.assertRaises(ProjectError):
-            font_presets(legacy, skill["presets"], "street")
-
-    def test_bundled_handwriting_and_kai_are_verified_and_render_all_styles(self):
-        from PIL import Image, ImageDraw
-
-        from clipen.rendering.program_components import draw_program_component
-        from clipen.rendering.program_styles import _has_glyph, bundled_font, load_style_font
-        from clipen.rendering.titles import TitleCardRenderer, TitleRenderError
-        from clipen.skills.visual_styles import font_presets, style_presets
-
-        self.cut()
-        skill = get_skill()
-        faces = []
-        for identifier in ("handwriting", "calligraphy"):
-            for visual in ("variety", "editorial", "cinema"):
-                for component in skill["components"]:
-                    _, presets = font_presets(skill, style_presets(skill, visual)[1], identifier)
-                    profile = {
-                        "kind": "program_component",
-                        "component_id": component["component_id"],
-                        "presets": presets,
-                        **component["default_position"],
-                    }
-                    if component["requires_target"]:
-                        profile["target"] = {"x": 0.77, "y": 0.56, "radius": 0.05}
-                    canvas = Image.new("RGBA", (640, 360))
-                    draw_program_component(
-                        ImageDraw.Draw(canvas),
-                        TitleCardRenderer._font_path(),
-                        self.tools._timeline(),
-                        TextClip("handwritten", 0, 90, "咖啡・時光\n旅行日記", "test"),
-                        profile,
-                        35,
-                    )
-                    self.assertIsNotNone(canvas.getbbox())
-            selected = load_style_font(
-                TitleCardRenderer._font_path(), 48, {"presets": presets, "component_id": "program_title"}
-            )
-            faces.append(selected.getname())
-            for char in "咖啡時光城市慢遊發現體驗臺灣":
-                self.assertTrue(_has_glyph(str(selected.path), 48, selected.index, char))
-            specification = presets["font_roles"]["title"]
-            with self.assertRaises(TitleRenderError):
-                bundled_font({**specification, "sha256": "0" * 64})
-        self.assertNotEqual(faces[0], faces[1])
-        with self.assertRaises(TitleRenderError):
-            bundled_font({"bundled_font": "../../secret", "sha256": "0" * 64})
-        self.assertIn("references/font-chenyu-OFL.txt", skill["resources"])
-        self.assertIn("references/font-iansui-OFL.txt", skill["resources"])
 
     def test_authenticated_resume_dispatches_existing_cut_without_resetting_budget(self):
         import asyncio
@@ -1532,29 +1351,6 @@ class SkillProductionTests(unittest.TestCase):
         self.tools._expected_revision_id = None
         self.tools._save(replace(timeline, tracks=tracks), "測試字幕")
 
-    def test_components_must_not_restate_concurrent_subtitles(self):
-        from clipen.editing.component_review import restated_ratio
-
-        self.assertEqual(restated_ratio("還有三顆蛋", ["而且我還有三顆蛋哦。"]), 1)
-        self.assertLess(restated_ratio("兩個人，三碗麵？", ["我們手滑點到了三碗拉麵"]), 0.5)
-        self.cut()
-        self.add_subtitle("這是我們看的第一個不用錢的夜景。", 0, 60)
-        self.component(element_id="copy", component_id="headline", text="不用錢的夜景", x=0.08, y=0.25)
-        self.component(
-            element_id="later",
-            component_id="headline",
-            text="第一次的夜景",
-            start_offset_frames=70,
-            duration_frames=40,
-            x=0.08,
-            y=0.25,
-        )
-        self.add_subtitle("第一次的夜景真的很漂亮", 60, 60)
-        validation = self.call("validate_sequence").payload
-        # Echoing a subtitle is advice for the Agent, never a reason the film cannot be delivered.
-        self.assertIn("component_restates_subtitle", [i["code"] for i in validation["advisories"]])
-        self.assertNotIn("component_restates_subtitle", [i["code"] for i in validation["delivery_issues"]])
-
     def test_design_notes_flag_template_rhythm_without_blocking(self):
         from clipen.domain import Rational, Track
         from clipen.editing.component_review import design_notes
@@ -1580,7 +1376,6 @@ class SkillProductionTests(unittest.TestCase):
         codes = [n["code"] for n in design_notes(timeline, items, styles)]
         self.assertIn("component_position_repeated", codes)
         self.assertIn("component_duration_uniform", codes)
-        self.assertEqual(codes.count("component_parallel_phrasing"), 2)
         varied = [TextClip(f"c{n}", n * 300, d, "拉麵 1200 円", f"s{n}") for n, d in enumerate((30, 45, 90, 150))]
         spread = {
             f"s{n}": {"component_id": "fact", "x": x, "y": y}
@@ -1591,20 +1386,39 @@ class SkillProductionTests(unittest.TestCase):
         self.component()
         validation = self.call("validate_sequence").payload
         self.assertIn("design_notes", validation)
-        self.assertFalse(
-            any(
-                i["code"].startswith("component_") and i["code"] != "component_restates_subtitle"
-                for i in validation["issues"]
-            )
-        )
+        self.assertFalse(any(i["code"].startswith("component_") for i in validation["issues"]))
 
-    def test_older_graphics_are_listed_as_not_designed_freely(self):
+    def test_retired_built_in_graphics_are_not_drawn_and_only_removed(self):
+        from free_designs import retired
+        from PIL import Image, ImageDraw
+
+        from clipen.editing.production_media import load_text_styles
+        from clipen.rendering.titles import TitleCardRenderer
+
         self.cut()
-        self.component(component_id="pointer", target={"x": 0.7, "y": 0.45, "radius": 0.04})
+        retired(
+            self.tools, element_id="old-fact", item_id="agent-video-0001", start_offset_frames=0, duration_frames=30
+        )
         listed = self.call("list_program_components").payload
         self.assertEqual((listed["how"], listed["tool"]), ("free_design_only", "add_custom_component"))
-        self.assertTrue(listed["existing_graphics"])
-        self.assertFalse(any(g["designed_freely"] for g in listed["existing_graphics"]))
+        self.assertEqual([g["designed_freely"] for g in listed["existing_graphics"]], [False])
+        # It stays in the film's data but draws nothing.
+        item = next(i for t in self.tools._timeline().tracks for i in t.items if i.item_id == "old-fact")
+        styles = load_text_styles(self.projects, self.project.project_id)
+        canvas = Image.new("RGBA", (640, 360))
+        TitleCardRenderer(styles)._draw_card(
+            ImageDraw.Draw(canvas), None, TitleCardRenderer._font_path(), self.tools._timeline(), item, 10
+        )
+        self.assertIsNone(canvas.getbbox())
+        # The AI is told to remove it; neither it nor a person can change it, and the review page leaves it out.
+        issues = self.call("validate_sequence").payload["issues"]
+        self.assertIn("component_retired", [i["code"] for i in issues if i.get("item_id") == "old-fact"])
+        with self.assertRaises(ProjectError) as raised:
+            self.tools._component_draft({"element_id": "old-fact", "x": 0.2})
+        self.assertEqual(raised.exception.code, "component_retired")
+        self.assertNotIn("old-fact", self.tools._component_editing()["components"])
+        self.call("remove_program_component", element_id="old-fact", summary="刪掉舊元件")
+        self.assertFalse(self.call("list_program_components").payload["existing_graphics"])
 
     def test_simultaneous_graphics_keep_separate_lanes_through_recut_and_remove(self):
         self.cut()
@@ -1624,42 +1438,6 @@ class SkillProductionTests(unittest.TestCase):
             any(i["code"] in {"program_graphics_missing", "title_cards_disabled"} for i in validation["issues"])
         )
         self.assertEqual(self.tools._component_issues(), [])
-
-    def test_motion_families_animate_and_stay_inside_their_layout(self):
-        from PIL import Image, ImageChops, ImageDraw
-
-        from clipen.editing.production_media import load_text_styles
-        from clipen.rendering.program_components import animation_boundaries, component_bounds, draw_program_component
-        from clipen.rendering.program_motion import FAMILIES
-        from clipen.rendering.titles import TitleCardRenderer
-
-        self.cut()
-        for kind in FAMILIES:
-            with self.subTest(kind=kind):
-                self.component(component_id=kind, element_id=kind, text="節目主題", detail="設計預覽")
-                element = next(i for t in self.tools._timeline().tracks for i in t.items if i.item_id == kind)
-                profile = load_text_styles(self.projects, self.project.project_id)[element.style_id]
-                images = []
-                for frame in (0, 8, 28):
-                    image = Image.new("RGBA", (640, 360))
-                    draw_program_component(
-                        ImageDraw.Draw(image),
-                        TitleCardRenderer._font_path(),
-                        self.tools._timeline(),
-                        element,
-                        profile,
-                        frame,
-                    )
-                    images.append(image)
-                self.assertIsNotNone(ImageChops.difference(images[0], images[1]).getbbox())
-                self.assertIsNotNone(ImageChops.difference(images[1], images[2]).getbbox())
-                self.assertIn(element.start_frame + 16, animation_boundaries(element, profile))
-                bounds, _, _ = component_bounds(
-                    ImageDraw.Draw(images[0]), TitleCardRenderer._font_path(), self.tools._timeline(), element, profile
-                )
-                self.assertLessEqual(bounds[2], 640 * 0.945)
-                self.assertLessEqual(bounds[3], 360 * 0.77)
-        self.assertTrue(any(i["code"] == "program_component_collision" for i in self.tools._component_issues()))
 
     @unittest.skipUnless(shutil.which("ffmpeg") and shutil.which("ffprobe"), "FFmpeg required")
     def test_all_new_families_animate_in_actual_video_and_exit(self):

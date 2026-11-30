@@ -8,12 +8,10 @@ from dataclasses import dataclass, replace
 from clipen.domain import TextClip, Track, TrackKind
 from clipen.projects import ProjectError
 from clipen.skills import list_skills
-from clipen.skills.visual_styles import font_presets, public_font_styles, public_styles, style_presets
 
 from .agent_models import ToolResult
 
 # The colours a person may change on a graphic: its accent, its light and its dark colour.
-COMPONENT_COLORS = frozenset({"accent", "paper", "ink"})
 
 
 @dataclass(frozen=True)
@@ -150,22 +148,19 @@ class SkillTools:
                 "existing_graphics": existing,
                 "looks": component_looks.listing(self),
                 "font_choices": [{"family": family, "label": label} for family, label in FONT_CHOICES.items()],
-                "older_graphics": "Graphics not designed_freely use retired built-in templates. Keep them, remove them with remove_program_component, "
-                "or replace them: remove, then design the new one with add_custom_component.",
+                "older_graphics": "Graphics not designed_freely use retired built-in templates; they are no longer drawn and cannot be "
+                "changed. Remove them with remove_program_component, and design a new one with add_custom_component where the film needs it.",
             }
         )
 
-    def _component_draft(self, args, *, frames=(), checked=True):
+    def _component_draft(self, args, *, checked=True):
         """A programme graphic as a person's changes would leave it, checked but not saved.
 
-        args holds element_id plus any of text, detail, x, y, scale, colors ({accent, paper, ink}
-        as #rrggbb), visual_style_id, font_style_id, start_offset_frames and duration_frames;
-        anything left out keeps its current value. frames are more frames of a free design to draw
+        args holds element_id plus any of texts, colors, x, y, look_id, start_offset_frames and
+        duration_frames; anything left out keeps its current value. frames are more frames of a free design to draw
         in the same Chrome run as its check, for a preview that will want them; checked=False skips
         that Chrome run, for the page that plays the design live in the person's own browser.
         Returns the changed clip, its style profile and the clip as it is now."""
-        from clipen.finishing.models import digest
-
         from .production_media import load_text_styles
 
         if not isinstance(args, dict) or not isinstance(args.get("element_id"), str):
@@ -190,114 +185,15 @@ class SkillTools:
             raise ProjectError(
                 "component_not_found", "找不到這個畫面元件，影片可能已經更新，請重新讀取。", status_code=404
             )
-        if profile.get("component_id") == "custom":
-            return self._custom_draft(args, timeline, item, profile, frames, checked)
-        saved_text, _, saved_detail = item.text.partition("\n")
-        text, detail = args.get("text", saved_text), args.get("detail", saved_detail)
-        if not isinstance(text, str) or not isinstance(detail, str):
-            raise ProjectError("agent_input_invalid", "元件文字格式不正確。", status_code=422)
-        text, detail = text.strip(), detail.strip()
-        if not text:
-            raise ProjectError("component_text_empty", "元件的主要文字不能空白。", status_code=422)
-        if "\n" in text or "\n" in detail:
+        if profile.get("component_id") != "custom":
             raise ProjectError(
-                "component_text_overflow", "主要文字與補充文字各寫一行，換行由元件處理。", status_code=422
-            )
-        skill = self._skill_value()
-        component = next((c for c in skill["components"] if c["component_id"] == profile.get("component_id")), None)
-        limit = component["max_characters"] if component else 48
-        if len(text) > limit or len(detail) > 48:
-            raise ProjectError(
-                "component_text_overflow",
-                f"這個元件的主要文字最多 {limit} 個字，補充文字最多 48 個字。",
+                "component_retired",
+                "這個元件用的是已停用的內建模板，不能再修改；刪掉它，或請 AI 重新設計一個。",
                 status_code=422,
             )
+        return self._custom_draft(args, timeline, item, profile, checked)
 
-        def number(key, low, high):
-            value = args.get(key, profile.get(key))
-            if isinstance(value, bool) or not isinstance(value, (int, float)) or not low <= value <= high:
-                raise ProjectError("component_unsafe_position", "元件要留在畫面裡。", status_code=422)
-            return round(float(value), 4)
-
-        x, y = number("x", 0, 0.95), number("y", 0, 0.95)
-        shot, start, duration = self._component_time(args, item, profile)
-        visual_style, presets = style_presets(skill, args.get("visual_style_id", profile.get("visual_style_id")))
-        font_style, presets = font_presets(skill, presets, args.get("font_style_id", profile.get("font_style_id")))
-        scale = args.get("scale", profile.get("scale", 1))
-        if isinstance(scale, bool) or not isinstance(scale, (int, float)) or not 0.6 <= scale <= 1.6:
-            raise ProjectError("component_scale_invalid", "元件大小要在 60% 到 160% 之間。", status_code=422)
-        colors = args.get("colors", profile.get("colors", {}))
-        if (
-            not isinstance(colors, dict)
-            or not set(colors) <= COMPONENT_COLORS
-            or not all(
-                isinstance(v, str) and len(v) == 7 and v[0] == "#" and all(c in "0123456789abcdefABCDEF" for c in v[1:])
-                for v in colors.values()
-            )
-        ):
-            raise ProjectError("component_color_invalid", "顏色格式不正確。", status_code=422)
-        # A person's colours replace the style's, keeping each colour's own transparency.
-        for name, value in colors.items():
-            presets["palette"][name] = [
-                int(value[1:3], 16),
-                int(value[3:5], 16),
-                int(value[5:7], 16),
-                presets["palette"][name][3],
-            ]
-        changed_profile = {key: value for key, value in profile.items() if key not in {"scale", "colors"}}
-        changed_profile.update(
-            {
-                "presets": presets,
-                "visual_style_id": visual_style,
-                "font_style_id": font_style,
-                "x": x,
-                "y": y,
-                "anchor_item_id": shot.item_id,
-                "start_offset_frames": start,
-            }
-        )
-        # Designed size and the style's colours are left out, so untouched graphics keep their identity.
-        if round(float(scale), 2) != 1:
-            changed_profile["scale"] = round(float(scale), 2)
-        if colors:
-            changed_profile["colors"] = {name: value.lower() for name, value in sorted(colors.items())}
-        style_id = "agent.component." + digest(changed_profile)[:24]
-        draft = replace(
-            item,
-            text=text + ("\n" + detail if detail else ""),
-            start_frame=shot.start_frame + start,
-            duration_frames=duration,
-            style_id=style_id,
-        )
-        from PIL import Image, ImageDraw
-
-        from clipen.rendering.program_components import draw_program_component
-        from clipen.rendering.titles import TitleCardRenderer, TitleRenderError
-
-        font = TitleCardRenderer._font_path()
-        if font is None:
-            raise ProjectError("preview_title_font_missing", "缺少可用的中文字型。", status_code=409)
-        try:
-            draw_program_component(
-                ImageDraw.Draw(Image.new("RGBA", (timeline.width, timeline.height))),
-                font,
-                timeline,
-                draft,
-                changed_profile,
-                8,
-            )
-        except TitleRenderError as error:
-            message = (
-                "這套字型無法顯示部分字元，請換個寫法或換字體。"
-                if error.code == "program_component_missing_glyph"
-                else "缺少這套字型，請換一套字體。"
-                if error.code == "program_font_unavailable"
-                else "元件超出畫面了，請縮小一點、縮短文字或往左上移。"
-            )
-            raise ProjectError(error.code, message, status_code=422) from error
-        return draft, changed_profile, item
-
-    def _custom_draft(self, args, timeline, item, profile, frames=(), checked=True):
+    def _custom_draft(self, args, timeline, item, profile, checked=True):
         """A free design as a person's move or retime would leave it: x, y shift the whole page."""
         from clipen.finishing.models import digest
         from clipen.rendering import custom_components
@@ -370,7 +266,7 @@ class SkillTools:
         if not checked:
             return draft, changed, item
         try:
-            custom_components.check(timeline, draft, changed, frames)
+            custom_components.check(timeline, draft, changed)
             if changed.get("look") != profile.get("look"):
                 custom_components.check_fonts(timeline, draft, changed)
         except custom_components.CustomRenderError as error:
@@ -561,65 +457,41 @@ class SkillTools:
         )
 
     def _component_editing(self):
-        """What the review page needs to edit graphics: each one's settings and the run's styles."""
-        from .production_media import load_text_styles
+        """What the review page needs to edit graphics: each free design's settings and the run's looks.
 
-        skill = self._skill_value()
-        styles = load_text_styles(self.repository.projects, self.project_id)
-        shots = {i.item_id: i for i in self._video().items}
-        limits = {c["component_id"]: c["max_characters"] for c in skill["components"]}
-        names = {c["component_id"]: c.get("name", c["component_id"]) for c in skill["components"]}
-        result = {}
-        for track in self._timeline().tracks:
-            if not (track.track_id == "program-components" or track.track_id.startswith("program-components-")):
-                continue
-            for item in track.items:
-                profile = styles.get(item.style_id, {})
-                shot = shots.get(profile.get("anchor_item_id"))
-                if profile.get("kind") != "program_component" or shot is None:
-                    continue
-                custom = profile["component_id"] == "custom"
-                result[item.item_id] = {
-                    "component_id": profile["component_id"],
-                    "custom": custom,
-                    "name": item.text if custom else names.get(profile["component_id"], profile["component_id"]),
-                    "max_characters": limits.get(profile["component_id"], 48),
-                    "x": profile.get("x"),
-                    "y": profile.get("y"),
-                    "visual_style_id": profile.get("visual_style_id"),
-                    "font_style_id": profile.get("font_style_id"),
-                    "scale": profile.get("scale", 1),
-                    "colors": profile.get("colors", {}),
-                    **(
-                        {
-                            "fields": profile.get("fields") or {"texts": [], "colors": []},
-                            "edits": profile.get("edits") or {},
-                            "look_id": (profile.get("look") or {}).get("look_id"),
-                        }
-                        if custom
-                        else {}
-                    ),
-                    "shot_start_frame": shot.start_frame,
-                    "shot_duration_frames": shot.duration_frames,
-                }
-
-        def palette(identifier):
-            colours = style_presets(skill, identifier)[1]["palette"]
-            return {name: "#%02x%02x%02x" % tuple(colours[name][:3]) for name in sorted(COMPONENT_COLORS)}
-
+        Graphics left from the retired built-in templates are not listed; they are no longer drawn."""
         from clipen.rendering.custom_components import FONT_CHOICES
 
         from . import component_looks
+        from .production_media import load_text_styles
 
+        styles = load_text_styles(self.repository.projects, self.project_id)
+        shots = {i.item_id: i for i in self._video().items}
+        result = {}
+        for track in self._component_tracks():
+            for item in track.items:
+                profile = styles.get(item.style_id, {})
+                shot = shots.get(profile.get("anchor_item_id"))
+                if (
+                    profile.get("kind") != "program_component"
+                    or profile.get("component_id") != "custom"
+                    or shot is None
+                ):
+                    continue
+                result[item.item_id] = {
+                    "name": item.text,
+                    "x": profile.get("x"),
+                    "y": profile.get("y"),
+                    "fields": profile.get("fields") or {"texts": [], "colors": []},
+                    "edits": profile.get("edits") or {},
+                    "look_id": (profile.get("look") or {}).get("look_id"),
+                    "shot_start_frame": shot.start_frame,
+                    "shot_duration_frames": shot.duration_frames,
+                }
         return {
             "looks": component_looks.listing(self),
             "font_choices": [{"family": f, "label": l} for f, l in FONT_CHOICES.items()],
             "components": result,
-            "visual_styles": [
-                {"id": v["visual_style_id"], "name": v["name"], "colors": palette(v["visual_style_id"])}
-                for v in public_styles(skill)
-            ],
-            "font_styles": [{"id": f["font_style_id"], "name": f["name"]} for f in public_font_styles(skill)],
         }
 
     def _component_issues(self):
@@ -648,6 +520,16 @@ class SkillTools:
             if profile.get("kind") != "program_component" or anchor is None:
                 issues.append({"code": "component_anchor_missing", "item_id": element.item_id})
                 continue
+            if profile.get("component_id") != "custom":
+                issues.append(
+                    {
+                        "code": "component_retired",
+                        "item_id": element.item_id,
+                        "advisory": True,
+                        "message": "這個元件用的是已停用的內建模板，不會出現在影片裡；用 remove_program_component 刪掉，需要的話重新設計一個。",
+                    }
+                )
+                continue
             if (
                 not anchor.start_frame <= element.start_frame < anchor.start_frame + anchor.duration_frames
                 or element.start_frame + element.duration_frames > timeline.duration_frames
@@ -664,26 +546,6 @@ class SkillTools:
                 boxes.append((element, box))
             except TitleRenderError as error:
                 issues.append({"code": error.code, "item_id": element.item_id})
-            # Subtitles may be rebuilt after a graphic was placed; recheck the pair here.
-            from .component_review import RESTATE_RATIO, concurrent_subtitles, restated_ratio
-
-            if (
-                profile.get("authority") != "user"
-                and profile.get("component_id") != "custom"
-                and restated_ratio(
-                    element.text.partition("\n")[0],
-                    concurrent_subtitles(timeline, element.start_frame, element.duration_frames),
-                )
-                >= RESTATE_RATIO
-            ):
-                issues.append(
-                    {
-                        "code": "component_restates_subtitle",
-                        "item_id": element.item_id,
-                        "advisory": True,
-                        "message": "元件文字和同時出現的字幕大部分重複；不是刻意強調的話可以改寫。",
-                    }
-                )
         for n, (a, left) in enumerate(boxes):
             for b, right in boxes[n + 1 :]:
                 if (

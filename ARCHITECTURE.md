@@ -335,8 +335,8 @@ Clipen 有兩類 Skill：AI 製作流程使用的製作 Skill（可由使用者�
   Codex、Claude 與未來 provider 讀到完全相同的內容。
 - 優先順序：使用者本次需求 > Skill > 核心預設。但核心邊界（只用 Clipen 工具、不捏造
   事實、誠實說明證據、交付前檢查）不因 Skill 改變，衝突時由 AI 回報。
-- `clipen.json` 可選用內建畫面風格、字體與預設片長；`components` 清單由工具強制，
-  不在清單上的元件會被拒絕，而不是只寫在指引裡。
+- `clipen.json` 可選用內建畫面風格、字體與預設片長。畫面元件一律由 AI 依需求與 Skill
+  自由設計，Skill 不再指定內建元件。
 - 工作只凍結自己選用的 Skill 內容與雜湊；Skill 更新或移除不影響既有工作，
   拆分前凍結的舊工作仍讀取原本的單一 Skill。
 - 使用者後續修訂可變更片長目標。Agent 以 `set_target_duration` 引用本輪要求，

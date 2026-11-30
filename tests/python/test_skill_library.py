@@ -54,7 +54,6 @@ BINDING = {
     "version": "1.2.0",
     "visual_style_id": "tpl-food-review",
     "font_style_id": "japanese",
-    "components": ["headline", "impact", "fact"],
     "default_duration_seconds": 90,
 }
 
@@ -82,7 +81,7 @@ class SkillPackageTests(unittest.TestCase):
         self.assertEqual(sorted(package.resources), ["SKILL.md", "clipen.json", "references/pacing.md"])
         self.assertEqual(list(package.assets), ["assets/look.png"])
         self.assertEqual(package.ignored, ("notes.docx", "scripts/render.sh"))
-        self.assertEqual(package.binding["components"], ["headline", "impact", "fact"])
+        self.assertEqual(package.binding["default_duration_seconds"], 90)
         self.assertEqual(self.load(folder).content_hash, package.content_hash)
 
     def test_id_comes_from_the_name_or_folder_without_clipen_json(self):
@@ -100,7 +99,6 @@ class SkillPackageTests(unittest.TestCase):
             "symlink": lambda f: os.symlink("/etc/hosts", f / "references" / "hosts.md"),
             "bad-key": lambda f: (f / "clipen.json").write_text('{"shell": "x"}', encoding="utf-8"),
             "bad-style": lambda f: (f / "clipen.json").write_text('{"visual_style_id": "neon"}', encoding="utf-8"),
-            "bad-component": lambda f: (f / "clipen.json").write_text('{"components": ["laser"]}', encoding="utf-8"),
             "reserved": lambda f: (f / "clipen.json").write_text('{"skill_id": "travel-program"}', encoding="utf-8"),
             "reserved-prefix": lambda f: (f / "clipen.json").write_text(
                 '{"skill_id": "clipen-mine"}', encoding="utf-8"
@@ -254,8 +252,6 @@ class CustomSkillProductionTests(unittest.TestCase):
         self.assertIn("用跳剪去掉停頓", read)
         reference = self.call("read_production_skill", resource="custom/talking-head/references/pacing.md").payload
         self.assertEqual(reference["content"], "跳剪不超過每 3 秒一次。")
-        # The binding still narrows the frozen catalogue, though the AI now designs graphics itself.
-        self.assertEqual([c["component_id"] for c in session["skill"]["components"]], ["fact", "headline", "impact"])
         self.assertEqual(
             (session["skill"]["selected_visual_style_id"], session["skill"]["selected_font_style_id"]),
             ("tpl-food-review", "japanese"),
@@ -437,7 +433,7 @@ class ExampleSkillTests(unittest.TestCase):
                 self.assertEqual(package.skill_id, name)
                 self.assertEqual(package.ignored, ())
         talking = compose_custom_skill(packages["talking-head"], core, builtin)
-        self.assertEqual([c["component_id"] for c in talking["components"]], ["fact", "headline", "impact"])
+        self.assertEqual(talking["default_duration_seconds"], 90)
         food = compose_custom_skill(packages["food-vlog"], core, builtin)
         self.assertEqual([e["skill_id"] for e in food["skill_chain"]], ["clipen-food-review", "food-vlog"])
         self.assertEqual(food["selected_visual_style_id"], "tpl-food-review")

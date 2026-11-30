@@ -1069,18 +1069,6 @@ def create_app(
                     payload["frame"],
                     payload.get("component"),
                 )
-            elif operation == "clip":
-                require_fields(payload, {"expected_revision_id", "component"})
-                from clipen.editing.visual_preview import clip
-
-                result = await run_in_threadpool(
-                    clip,
-                    coordinator.repository,
-                    project,
-                    run,
-                    payload["expected_revision_id"],
-                    payload["component"],
-                )
             elif operation == "render":
                 require_fields(payload, {"expected_revision_id"})
                 result = await run_in_threadpool(
@@ -1093,30 +1081,12 @@ def create_app(
                 )
             elif operation == "resolve":
                 require_fields(payload, set())
-                from clipen.editing.resolve_export import export_resolve, reveal, start_watching
+                from clipen.editing.resolve_export import export_resolve, reveal
                 from clipen.editing.workbench import idle
 
                 await run_in_threadpool(idle, coordinator.repository, project, run)
                 result = await run_in_threadpool(export_resolve, coordinator.repository, project, run)
                 await run_in_threadpool(reveal, Path(result["fcpxml"]))
-                # Saving the timeline as .drt in Resolve is enough; Clipen makes the editable copy on its own.
-                if result.get("editable_overlays"):
-                    start_watching(Path(result["folder"]))
-            elif operation in {"resolve_titles", "resolve_status"}:
-                require_fields(payload, {"folder"})
-                from clipen.editing.resolve_export import convert_timeline, export_folder, reveal, timeline_status
-
-                exports = (await run_in_threadpool(export_folder, coordinator.repository, project)).resolve()
-                package = Path(str(payload["folder"])).resolve()
-                if package.parent != exports:
-                    raise ProjectError(
-                        "resolve_package_invalid", "只能轉換這個專案匯出到「Clipen 匯出」的資料夾。", status_code=422
-                    )
-                if operation == "resolve_status":
-                    return JSONResponse(await run_in_threadpool(timeline_status, package))
-                target, titles = await run_in_threadpool(convert_timeline, package)
-                await run_in_threadpool(reveal, target)
-                result = {"drt": str(target), "titles": titles}
             else:
                 raise ProjectError("command_invalid", "不支援這個編輯操作。", status_code=404)
             return JSONResponse(result)

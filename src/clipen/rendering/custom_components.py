@@ -437,16 +437,14 @@ def changes(timeline, item, profile, cancel=None):
     return marks
 
 
-def check(timeline, item, profile, also=()):
-    """Technical checks only: the page loads, runs and draws something at the start, middle and end.
-
-    also are more frames to draw in the same run, since starting Chrome costs more than a frame."""
+def check(timeline, item, profile):
+    """Technical checks only: the page loads, runs and draws something at the start, middle and end."""
     if not isinstance(profile.get("html"), str) or not profile["html"].strip():
         raise CustomRenderError("custom_component_html_missing")
     if len(profile["html"].encode()) > MAX_HTML_BYTES:
         raise CustomRenderError("custom_component_html_too_large")
     sample = sorted({0, _resting_frame(item), item.duration_frames - 1})
-    paths = frames(timeline, item, profile, {*sample, *also})
+    paths = frames(timeline, item, profile, sample)
     if all(_image(paths[n]).getchannel("A").getbbox() is None for n in sample):
         raise CustomRenderError("custom_component_empty")
 

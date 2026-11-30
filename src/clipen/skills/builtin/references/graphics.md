@@ -54,5 +54,5 @@
 
 ## 舊作品的元件
 
-較早的作品可能有用舊內建模板做的元件（list_program_components 的 designed_freely 為 false），或沒有外觀的自由元件（look_id 為空，更新時要指定 look_id）。它們會照常顯示；
-要改它們時，用 remove_program_component 移除，再用 add_custom_component 設計新的。
+較早的作品可能有用已停用的內建模板做的元件（list_program_components 的 designed_freely 為 false）。它們不會出現在影片裡，也不能修改；
+用 remove_program_component 刪掉，需要的話再用 add_custom_component 設計新的。沒有外觀的自由元件（look_id 為空）照常顯示，更新時要指定 look_id。
