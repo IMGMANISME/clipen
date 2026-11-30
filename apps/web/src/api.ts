@@ -959,7 +959,7 @@ export async function resumeProduction(csrf: string, projectId: string, runId: s
 export type MusicAsset = { asset_id: string; name: string; role: string; duration_seconds: number; duplicate_group?: string; provenance?: { source?: string } }
 export type ProductionWorkbenchState = { ai_usage?: TokenUsage | null;
   /** Captions drawn by the AI's design, which the review page can play live. */
-  captions?: Record<string, { delivery: string; emphasis: string[] }>
+  captions?: Record<string, { delivery: string; emphasis: string[]; live: boolean }>
   revision: { revision_id: string; ordinal: number; summary: string; timeline: EditAgentTimeline }
   references?: ReferenceState
   sent_notes?: { instruction: string | null; created_at: string | null; items: RefinementReference[] } | null
@@ -992,6 +992,11 @@ export function editComponent(csrf: string, projectId: string, runId: string, ex
   return command(`/api/projects/${projectId}/production/${runId}/workbench/edit`, csrf, { tool: 'edit_component', arguments: { ...draft, summary: t('使用者修改元件', "Edited a graphic") }, expected_revision_id: expectedRevision, mutation_id: crypto.randomUUID() })
 }
 /** Other typefaces or colours for a look; every graphic using it follows. */
+/** A person's correction to one caption: its words, delivery and emphasised words. */
+export type CaptionDraft = { element_id: string; text: string; delivery: string; emphasis: string[] }
+export function editCaption(csrf: string, projectId: string, runId: string, expectedRevision: string, draft: CaptionDraft): Promise<unknown> {
+  return command(`/api/projects/${projectId}/production/${runId}/workbench/edit`, csrf, { tool: 'edit_caption', arguments: { ...draft, summary: t('使用者修改字幕', 'Edited a caption') }, expected_revision_id: expectedRevision, mutation_id: crypto.randomUUID() })
+}
 export function editComponentLook(csrf: string, projectId: string, runId: string, expectedRevision: string, look: { look_id: string; fonts?: Record<string, string>; colors?: Record<string, string> }): Promise<unknown> {
   return command(`/api/projects/${projectId}/production/${runId}/workbench/edit`, csrf, { tool: 'edit_component_look', arguments: { ...look, summary: t('使用者修改元件外觀', "Changed a graphic's look") }, expected_revision_id: expectedRevision, mutation_id: crypto.randomUUID() })
 }

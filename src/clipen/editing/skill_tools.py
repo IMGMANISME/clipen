@@ -277,6 +277,64 @@ class SkillTools:
             raise ProjectError(error.code, _custom_problem(error), status_code=422) from error
         return draft, changed, item
 
+    def _caption_draft(self, args):
+        """A caption as a person's correction would leave it: its words, delivery and emphasis."""
+        from clipen.finishing.models import digest
+
+        from .production_media import load_text_styles
+
+        item = next(
+            (
+                i
+                for t in self._timeline().tracks
+                if t.track_id == "agent-subtitles"
+                for i in t.items
+                if i.item_id == args.get("element_id")
+            ),
+            None,
+        )
+        if item is None:
+            raise ProjectError("caption_not_found", "找不到這句字幕，影片可能已經更新，請重新讀取。", status_code=404)
+        text = args.get("text", item.text)
+        if not isinstance(text, str) or not text.strip() or len(text.strip()) > 80 or "\n" in text:
+            raise ProjectError("caption_text_invalid", "字幕要是一行、1–80 個字。", status_code=422)
+        text = text.strip()
+        profile = load_text_styles(self.repository.projects, self.project_id).get(item.style_id, {})
+        if profile.get("kind") != "program_subtitle":
+            return replace(item, text=text), None
+        delivery = args.get("delivery", profile.get("delivery", "dialogue"))
+        if delivery not in {"dialogue", "punchline", "quiet"}:
+            raise ProjectError("caption_delivery_invalid", "語氣只能是一般對話、重點句或小聲帶過。", status_code=422)
+        emphasis = args.get("emphasis", profile.get("emphasis", []))
+        if not isinstance(emphasis, list) or not all(isinstance(w, str) for w in emphasis):
+            raise ProjectError("caption_emphasis_invalid", "強調的字要是字串清單。", status_code=422)
+        emphasis = [w.strip() for w in emphasis if w.strip() and w.strip() in text][:4]
+        changed = {**profile, "delivery": delivery, "emphasis": emphasis}
+        if text != item.text:
+            # A person's own wording: what they heard, taking over from the draft transcript.
+            changed.update({"caption_text_edited": True, "wording_authority": "user", "verification": "user_corrected"})
+        return replace(item, text=text, style_id="agent.text." + digest(changed)[:24]), changed
+
+    def _edit_caption(self, args):
+        """A person corrects one caption: its words, how it is delivered, which words stand out."""
+        from .production_media import atomic_json, load_text_styles, text_style_path
+
+        draft, profile = self._caption_draft(args)
+        current = next(i for t in self._timeline().tracks for i in t.items if i.item_id == draft.item_id)
+        if (draft.text, draft.style_id) == (current.text, current.style_id):
+            raise ProjectError("caption_unchanged", "沒有任何變動。", status_code=422)
+        if profile is not None:
+            styles = load_text_styles(self.repository.projects, self.project_id)
+            styles[draft.style_id] = profile
+            atomic_json(text_style_path(self.repository.projects, self.project_id), styles)
+        tracks = tuple(
+            replace(t, items=tuple(draft if i.item_id == draft.item_id else i for i in t.items))
+            if t.track_id == "agent-subtitles"
+            else t
+            for t in self._timeline().tracks
+        )
+        return self._save(replace(self._timeline(), tracks=tracks), args.get("summary") or "使用者修改字幕")
+
     def _edit_component(self, args):
         """A person changes one programme graphic: wording, place, look, typeface or timing."""
         from .production_media import atomic_json, load_text_styles, text_style_path

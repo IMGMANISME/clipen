@@ -18,7 +18,9 @@ type Props = { timeline: EditAgentTimeline; now: number; notes: Note[]; video: s
   /** Texts and graphics the AI never looked at in a rendered still of this version. */
   unreviewed?: string[]
   /** Captions the AI designed, which can be watched live; clicking one picks it. */
-  liveCaptions?: string[]; onSelectCaption?: (id: string) => void }
+  liveCaptions?: string[]; onSelectCaption?: (id: string) => void
+  /** Graphics left from the retired built-in templates: kept in the film's data, never drawn, so not shown. */
+  hidden?: string[] }
 
 const HEAD = 72
 const EDGE = 7  // pixels at each end of a graphic that stretch it rather than move it
@@ -60,7 +62,7 @@ function useThumbnails(source: string | null, times: number[]) {
 }
 
 /** An editing-app timeline under the review player: ruler, tracks, clips, note markers and a playhead. */
-export function ReviewTimeline({ timeline, now, notes, video, onSeek, selected = null, onSelect, draft = null, onPlace, looks = {}, unreviewed = [], liveCaptions = [], onSelectCaption }: Props) {
+export function ReviewTimeline({ timeline, now, notes, video, onSeek, selected = null, onSelect, draft = null, onPlace, looks = {}, unreviewed = [], liveCaptions = [], onSelectCaption, hidden = [] }: Props) {
   const unchecked = new Set(unreviewed)
   const fps = timeline.frame_rate.num / timeline.frame_rate.den
   const total = Math.max(1, timeline.duration_frames)
@@ -89,7 +91,7 @@ export function ReviewTimeline({ timeline, now, notes, video, onSeek, selected =
     .flatMap((track) => track.items.map((item) => ({ id: item.item_id, start: item.start_frame, end: item.start_frame + item.duration_frames, label: label(item.text), unchecked: unchecked.has(item.item_id),
       watchable: Boolean(onSelectCaption) && liveCaptions.includes(item.item_id) })))
   // Graphics sit on lanes; a higher lane is drawn on top. The one being edited shows where it would go.
-  const graphics: Span[][] = lanes(timeline).map((track) => track.items.filter((item) => item.item_id !== draft?.id)
+  const graphics: Span[][] = lanes(timeline).map((track) => track.items.filter((item) => item.item_id !== draft?.id && !hidden.includes(item.item_id))
     .map((item) => ({ id: item.item_id, start: item.start_frame, end: item.start_frame + item.duration_frames, label: label(item.text), selectable: Boolean(onSelect), unchecked: unchecked.has(item.item_id), ...look(item.item_id) })))
   if (draft) {
     const item = lanes(timeline).flatMap((track) => track.items).find((entry) => entry.item_id === draft.id)

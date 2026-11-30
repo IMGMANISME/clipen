@@ -2,14 +2,16 @@ import { plural, t } from './i18n'
 import { PowerNotice } from './PowerNotice'
 import { useEffect, useRef, useState } from 'react'
 import type { ReactNode } from 'react'
-import { exportProduction, exportToResolve, getProductionWorkbench, refineProduction, renderProduction, restoreProduction, editComponent, editComponentLook, removeComponent } from './api'
+import { exportToResolve, getProductionWorkbench, refineProduction, renderProduction, restoreProduction, editCaption, editComponent, editComponentLook, removeComponent } from './api'
 import type { FilmPreview, FilmVersion, ProductionWorkbenchState, ResolveExport } from './api'
 import { ProductionMusicPicker } from './ProductionMusicPicker'
 import { usePromptDraft } from './usePromptDraft'
+import { useConsent } from './useConsent'
 import { ReviewNotes } from './ReviewNotes'
 import { ComponentLooks } from './ComponentLooks'
 import { ChangeReportView } from './ChangeReportView'
 import { StudioIcon } from './StudioIcon'
+import { askToNotify, doneTitles, notifyDone } from './notice'
 import type { StudioIconName } from './StudioIcon'
 import { clock, composePrompt, usageText, versionTitle, when } from './reviewModel'
 import { providerName, useProvider } from './providerContext'
@@ -30,7 +32,7 @@ export function ProductionWorkbench({ visible, projectId, csrf, runId, revisionI
   const [error, setError] = useState('')
   const [message, setMessage] = useState('')
   const [instruction, setInstruction] = usePromptDraft(projectId, 'refinement', '', runId)
-  const [consent, setConsent] = useState(false)
+  const [consent, setConsent] = useConsent(provider.id)
   const [confirming, setConfirming] = useState(false)
   const [noteOpen, setNoteOpen] = useState(false)
   const [resolved, setResolved] = useState<ResolveExport | null>(null)
@@ -56,6 +58,11 @@ export function ProductionWorkbench({ visible, projectId, csrf, runId, revisionI
   const video = previews.find((preview) => preview?.state === 'succeeded' && preview.revision_id === revision) ?? null
   const job = previews.find((preview) => preview && preview.revision_id === revision && ['queued', 'running'].includes(preview.state)) ?? null
   const rendering = Boolean(job)
+  const wasRendering = useRef(rendering)
+  useEffect(() => {
+    if (wasRendering.current && !rendering && video) notifyDone(doneTitles.rendered(), t('回到 Clipen 看新的版本。', 'Come back to watch the new version.'))
+    wasRendering.current = rendering
+  }, [rendering, video])
   // A change while a render runs simply replaces that render with one of the newer version.
   const locked = busy || active
   const notes = data?.references?.items ?? []
@@ -82,11 +89,12 @@ export function ProductionWorkbench({ visible, projectId, csrf, runId, revisionI
   }
   function send() {
     if (!data) return
+    askToNotify()
     // The notes travel as structured data too, so a very long list can fall back to the overall request.
     const text = prompt.length <= MAX_INSTRUCTION ? prompt : t(`${instruction.trim() || '請依審片注記修改目前影片，其他部分保留。'}\n\n（共 ${notes.length} 筆審片注記，詳見附帶的注記資料。）`,
       `${instruction.trim() || 'Change the current film as the review notes say; keep everything else.'}\n\n(${notes.length} review notes; see the attached note data.)`).slice(0, MAX_INSTRUCTION)
     setConfirming(false)
-    void action(async () => { await refineProduction(csrf, projectId, runId, data.revision.revision_id, text, musicId || undefined, data.references?.version ?? 0); setInstruction(''); setConsent(false) }, t('AI 開始修改了。', 'The AI has started on your changes.'))
+    void action(async () => { await refineProduction(csrf, projectId, runId, data.revision.revision_id, text, musicId || undefined, data.references?.version ?? 0); setInstruction('') }, t('AI 開始修改了。', 'The AI has started on your changes.'))
   }
   // A hand edit renders its new version right away, so the player shows the change without another click.
   async function renderAfter(edit: Promise<unknown>) {
@@ -101,18 +109,40 @@ export function ProductionWorkbench({ visible, projectId, csrf, runId, revisionI
     setExporting(true)
     void action(async () => { try { setResolved(await exportToResolve(csrf, projectId, runId)) } finally { setExporting(false) } }, t('已匯出，Finder 打開了匯出的資料夾。', 'Exported. Finder opened the export folder.'))
   }
-  function downloadData() {
-    void action(async () => {
-      const result = await exportProduction(csrf, projectId, runId)
-      const link = document.createElement('a'); link.href = result.download_url; link.download = ''; link.click()
-    }, t('剪輯資料開始下載。', 'The edit data is downloading.'))
-  }
 
   function returnTo(version: FilmVersion) {
     if (!data) return
     setReturning(null)
     void action(() => restoreProduction(csrf, projectId, runId, data.revision.revision_id, version.revision_id), t(`已回到${when(version.created_at)} 的樣子。`, `Back to ${when(version.created_at)}.`)).then((ok) => { if (ok) setCompare(null) })
   }
+  // ⌘Z steps back through the versions, ⇧⌘Z forward again; any other change starts a new trail.
+  const trail = useRef<{ undone: string[]; landed: string | null }>({ undone: [], landed: null })
+  useEffect(() => {
+    if (!visible || !data) return
+    function key(event: KeyboardEvent) {
+      if (!(event.metaKey || event.ctrlKey) || event.key.toLowerCase() !== 'z' || locked || !data) return
+      const target = event.target as HTMLElement | null
+      if (target && (target.closest('input, textarea, select, [contenteditable="true"]'))) return
+      const current = data.revision.revision_id
+      if (trail.current.landed !== current) trail.current = { undone: [], landed: null }
+      event.preventDefault()
+      if (event.shiftKey) {
+        const next = trail.current.undone.pop()
+        const version = next ? data.history.find((v) => v.revision_id === next) : undefined
+        if (!version) { setMessage(t('沒有可以重做的版本。', 'Nothing to redo.')); return }
+        trail.current.landed = version.revision_id
+        void action(() => restoreProduction(csrf, projectId, runId, current, version.revision_id), t('已重做。', 'Redone.'))
+        return
+      }
+      const seen = new Set([current, ...trail.current.undone])
+      const version = data.history.find((v) => !seen.has(v.revision_id))
+      if (!version) { setMessage(t('已經是最早的版本了。', 'This is the earliest version.')); return }
+      trail.current.undone.push(current); trail.current.landed = version.revision_id
+      void action(() => restoreProduction(csrf, projectId, runId, current, version.revision_id), t(`已復原到${when(version.created_at)} 的樣子（⇧⌘Z 重做）。`, `Back to ${when(version.created_at)} (⇧⌘Z to redo).`))
+    }
+    window.addEventListener('keydown', key)
+    return () => window.removeEventListener('keydown', key)
+  })
   const comparing = compare?.preview_url ? <div className="rv-compare">
     <video key={compare.preview_url} controls autoPlay preload="metadata" src={compare.preview_url} aria-label={t(`${when(compare.created_at)} 的影片`, `The film from ${when(compare.created_at)}`)} />
     <div className="rv-compare-bar"><span>{t('正在看', 'Watching the film from ')}<strong>{when(compare.created_at)}</strong>{t(`的影片：${versionTitle(compare)}。現在的影片不受影響。`, `: ${versionTitle(compare)}. The current film is not affected.`)}</span>
@@ -150,7 +180,6 @@ export function ProductionWorkbench({ visible, projectId, csrf, runId, revisionI
         <Menu label={exporting ? t('匯出中…', 'Exporting…') : t('下載影片', 'Download')} icon="download" primary disabled={!data || exporting}>{(close) => <div className="rv-menu-list">
           {RESOLVE_EXPORT && <button type="button" disabled={busy || active} onClick={() => { close(); exportResolve() }}><strong>DaVinci Resolve</strong><span>{t('自己動手細剪，素材、元件和配樂一起帶過去', 'Fine-cut it yourself; footage, graphics and music come along')}</span></button>}
           {video && <a href={video.media_url} download onClick={close}><strong>{t('下載這一版影片', 'Download this film')}</strong><span>MP4</span></a>}
-          <button type="button" disabled={busy || active} onClick={() => { close(); downloadData() }}><strong>{t('剪輯資料', 'Edit data')}</strong><span>{t('JSON，給開發或備份用', 'JSON, for developers or backup')}</span></button>
         </div>}</Menu>
       </div>
     </header>
@@ -177,6 +206,7 @@ export function ProductionWorkbench({ visible, projectId, csrf, runId, revisionI
     </footer>} unreviewed={aiReview && aiReview.revision_id === revision ? aiReview.unreviewed_item_ids : []} visible={visible} projectId={projectId} csrf={csrf} runId={runId} data={data} video={playable} disabled={busy || active} stage={comparing}
       onChanged={(references) => setData((value) => value ? { ...value, references } : value)} onDirty={setNoteOpen}
       onSaveComponent={(draft) => action(() => renderAfter(editComponent(csrf, projectId, runId, data.revision.revision_id, draft)), t('存好了，正在輸出新影片。', 'Saved; rendering the new film.'))}
+      onSaveCaption={(draft) => action(() => renderAfter(editCaption(csrf, projectId, runId, data.revision.revision_id, draft)), t('字幕改好了，正在輸出新影片。', 'Caption saved; rendering the new film.'))}
       onRemoveComponent={(elementId) => action(() => renderAfter(removeComponent(csrf, projectId, runId, data.revision.revision_id, elementId)), t('元件刪掉了，正在輸出新影片。可以從「版本」還原。', 'Graphic removed; rendering the new film. You can bring it back from History.'))} />}
     <Dialog open={confirming} label={t('交給 AI 修改', 'Hand to the AI')} onClose={() => setConfirming(false)}>
       <h3>{t(`交給 ${provider.name} 修改`, `Hand to ${provider.name}`)}</h3>

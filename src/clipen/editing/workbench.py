@@ -11,11 +11,13 @@ from .production_media import AgentAudioStore
 from .refinement_references import public_state, sent
 
 # Changes go through review notes to the AI; the user picks which version is current and edits graphics directly.
-USER_TOOLS = frozenset({"restore_revision", "edit_component", "edit_component_look", "remove_program_component"})
+USER_TOOLS = frozenset(
+    {"restore_revision", "edit_component", "edit_component_look", "remove_program_component", "edit_caption"}
+)
 
 
 def _captions(repository, project_id, timeline):
-    """Captions drawn by the AI's design, which the review page can play live: words' delivery and emphasis."""
+    """Every caption a person may correct: its delivery and emphasis, and whether its design plays live."""
     from .production_media import load_text_styles
 
     styles = load_text_styles(repository.projects, project_id)
@@ -25,11 +27,11 @@ def _captions(repository, project_id, timeline):
             continue
         for item in track.items:
             profile = styles.get(item.style_id, {})
-            if styles.get(profile.get("design") or ""):
-                result[item.item_id] = {
-                    "delivery": profile.get("delivery", "dialogue"),
-                    "emphasis": profile.get("emphasis", []),
-                }
+            result[item.item_id] = {
+                "delivery": profile.get("delivery", "dialogue"),
+                "emphasis": profile.get("emphasis", []),
+                "live": bool(styles.get(profile.get("design") or "")),
+            }
     return result
 
 

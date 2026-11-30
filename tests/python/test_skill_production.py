@@ -1523,7 +1523,7 @@ class SkillProductionTests(unittest.TestCase):
         revision = self.repository.current_revision(self.project.project_id, self.run.run_id)
         caption = next(t for t in revision.timeline.tracks if t.track_id == "agent-subtitles").items[0]
         listed = _captions(self.repository, self.project.project_id, revision.timeline)
-        self.assertEqual(listed, {caption.item_id: {"delivery": "punchline", "emphasis": ["吹冷氣"]}})
+        self.assertEqual(listed, {caption.item_id: {"delivery": "punchline", "emphasis": ["吹冷氣"], "live": True}})
         page = caption_page(
             self.repository, self.project.project_id, self.run.run_id, revision.revision_id, caption.item_id
         )
@@ -1539,7 +1539,7 @@ class SkillProductionTests(unittest.TestCase):
         styles = load_text_styles(self.projects, self.project.project_id)
         styles[caption.style_id] = {k: v for k, v in styles[caption.style_id].items() if k != "design"}
         atomic_json(text_style_path(self.projects, self.project.project_id), styles)
-        self.assertEqual(_captions(self.repository, self.project.project_id, revision.timeline), {})
+        self.assertFalse(_captions(self.repository, self.project.project_id, revision.timeline)[caption.item_id]["live"])
         with self.assertRaises(ProjectError) as raised:
             caption_page(
                 self.repository, self.project.project_id, self.run.run_id, revision.revision_id, caption.item_id

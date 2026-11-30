@@ -61,7 +61,7 @@ const stages: Array<{ id: WorkspaceStage; label: string }> = [
 ]
 
 const toolStages: Array<{ id: WorkspaceStage; label: string }> = [
-  { id: 'analysis', label: t('逐字稿與片段補充', 'Transcripts and clip notes') },
+  { id: 'analysis', label: t('逐字稿', 'Transcripts') },
 ]
 
 function providerHelp(state: Exclude<ProviderState, 'ready'>, name: string): string {
@@ -1190,7 +1190,7 @@ function MaterialsWorkspace({
           })}
           <li className="workspace-views" ref={setViewSlot} />
         </ol>
-        {toolStages.map((stage) => <button key={stage.id} type="button" className={`workspace-tool ${activeStage === stage.id ? 'is-active' : ''}`} aria-disabled={!stageAvailable(stage.id)} title={stageAvailable(stage.id) ? undefined : t('先選擇毛片資料夾並檢查素材', 'Choose the footage folder and check it first')} onClick={() => selectStage(stage.id)}>{stage.label}</button>)}
+        {toolStages.map((stage) => <button key={stage.id} type="button" className={`workspace-tool ${activeStage === stage.id ? 'is-active' : ''}`} aria-disabled={!stageAvailable(stage.id)} title={stageAvailable(stage.id) ? t('AI 剪片時聽到的每句話：可以查看、更正說錯或聽錯的地方，讓字幕和剪輯更準。', 'Every line the AI heard: check it and correct anything misheard, so captions and cuts come out right.') : t('先選擇毛片資料夾並檢查素材', 'Choose the footage folder and check it first')} onClick={() => selectStage(stage.id)}>{stage.label}</button>)}
       </nav>
       <div className="workspace-layout">
         <section className="materials-panel" aria-label={t('作品工作區', 'Project')}>
