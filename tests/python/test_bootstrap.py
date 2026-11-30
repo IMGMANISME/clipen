@@ -27,6 +27,10 @@ class BootstrapTests(unittest.TestCase):
         language = mock.patch.dict("os.environ", {"CLIPEN_LANG": "zh-TW"})
         language.start()
         self.addCleanup(language.stop)
+        # The Mac running the tests may lack ffmpeg; setup must not fetch it here.
+        has_ffmpeg = mock.patch("clipen.own_ffmpeg.needed", return_value=False)
+        has_ffmpeg.start()
+        self.addCleanup(has_ffmpeg.stop)
         self.temporary = tempfile.TemporaryDirectory()
         self.root = Path(self.temporary.name)
         self.repo = self.root / "repo"
