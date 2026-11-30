@@ -363,6 +363,8 @@ MESSAGES = {
     "預覽時間不在影片內。": "That time is outside the film.",
     "這個時間沒有畫面片段。": "There is no shot at this time.",
     "找不到預覽字型。": "The preview font was not found.",
+    "先輸出一次這一版影片，才能看動態預覽。": "Render this version once to see the graphic moving.",
+    "已有較新的預覽。": "A newer preview has replaced this one.",
     "來源沒有指定的影像串流。": "The source has no such video stream.",
     "文字超出版面或無法顯示，請縮短文字或調整位置。": "The text runs off the frame or cannot be drawn. Shorten it or move it.",
     # editing/workbench.py

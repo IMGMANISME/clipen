@@ -23,10 +23,16 @@ type Props = {
   stage?: ReactNode
   /** Texts and graphics the AI never looked at in this version, marked on the timeline. */
   unreviewed?: string[]
+  /** Whether the side panel shows; folded away, the film takes the full width. */
+  side?: boolean
+  /** The AI's report on its latest change, at the top of the side panel. */
+  report?: ReactNode
+  /** Where the next change is asked of the AI: under the side panel, or under the film when it is folded away. */
+  composer?: ReactNode
 }
 
 /** Watch the film, note what to change, and edit its graphics: player, side panel and timeline. */
-export function ReviewNotes({ visible, projectId, csrf, runId, data, video, disabled, locked, onChanged, onDirty, onSaveComponent, onRemoveComponent, stage, unreviewed = [] }: Props) {
+export function ReviewNotes({ visible, projectId, csrf, runId, data, video, disabled, locked, onChanged, onDirty, onSaveComponent, onRemoveComponent, stage, unreviewed = [], side = true, report, composer }: Props) {
   const timeline = data.revision.timeline
   const fps = timeline.frame_rate.num / timeline.frame_rate.den
   const state = data.references ?? { version: 0, items: [] }
@@ -203,17 +209,22 @@ export function ReviewNotes({ visible, projectId, csrf, runId, data, video, disa
       : <div className="rv-empty"><p>{t('看到要改的地方，按 ', 'See something to change? Press ')}<kbd>M</kbd>{t(' 記一筆。', ' to add a note.')}</p><p>{t('想改畫面上的字，點時間線上紫色的元件；拖曳它可以改時間或換軌，拉兩端可以改長度。', 'To change on-screen text, click a purple graphic on the timeline; drag it to move it or change lanes, pull an end to change its length.')}</p></div>}
   </>
 
-  return <section className="rv-studio" aria-label={t('審片', 'Review')}>
+  // A note being written or a graphic being edited needs the panel, even when it is folded away.
+  const panelShown = side || Boolean(form) || Boolean(selection)
+  return <section className={`rv-studio${panelShown ? '' : ' is-wide'}`} aria-label={t('審片', 'Review')}>
     <div className="rv-stage">
       {stage ?? (selection || !video
         ? <StillFrame projectId={projectId} csrf={csrf} runId={runId} revisionId={data.revision.revision_id} timeline={timeline} frame={editFrame}
           component={selection ? componentDraft(selection) : undefined} limits={selection ? bounds(selection) : undefined} onMove={selection ? (x, y) => setSelection({ ...selection, x, y }) : undefined} />
         : <video ref={player} controls preload="metadata" src={video.media_url} aria-label={t('審片用影片', 'Film under review')} onLoadedMetadata={(e) => { e.currentTarget.currentTime = now }} onTimeUpdate={(e) => setNow(e.currentTarget.currentTime)} onSeeked={(e) => setNow(e.currentTarget.currentTime)} />)}
     </div>
-    <aside className="rv-panel">
+    {panelShown && <aside className="rv-panel">
+      {/* While a note or a graphic is being edited, the panel is for that alone. */}
+      {!form && !selection && report}
       {error && <p role="alert" className="rv-error">{error}</p>}
       {panel}
-    </aside>
+    </aside>}
+    {composer}
     <ReviewTimeline unreviewed={unreviewed} timeline={timeline} now={now} video={video?.media_url ?? null} selected={selection?.id ?? null} onSelect={form ? undefined : select}
       draft={selection ? { id: selection.id, start: selection.at, end: selection.at + selection.duration, lane: selection.lane } : null}
       onPlace={form || disabled || locked || busy ? undefined : place}

@@ -13,6 +13,7 @@ const paths = {
   download: 'M12 3v12m-5-5 5 5 5-5M4 16v5h16v-5',
   check: 'm5 12 4 4L19 6',
   'arrow-left': 'M19 12H5m6-6-6 6 6 6',
+  sidebar: 'M3 4h18v16H3zM15 4v16',
 }
 export type StudioIconName = keyof typeof paths
 export function StudioIcon({ name, size = 18, style }: { name: StudioIconName; size?: number; style?: CSSProperties }) {

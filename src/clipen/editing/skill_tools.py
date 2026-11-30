@@ -155,12 +155,13 @@ class SkillTools:
             }
         )
 
-    def _component_draft(self, args):
+    def _component_draft(self, args, *, frames=()):
         """A programme graphic as a person's changes would leave it, checked but not saved.
 
         args holds element_id plus any of text, detail, x, y, scale, colors ({accent, paper, ink}
         as #rrggbb), visual_style_id, font_style_id, start_offset_frames and duration_frames;
-        anything left out keeps its current value.
+        anything left out keeps its current value. frames are more frames of a free design to draw
+        in the same Chrome run as its check, for a preview that will want them.
         Returns the changed clip, its style profile and the clip as it is now."""
         from clipen.finishing.models import digest
 
@@ -189,7 +190,7 @@ class SkillTools:
                 "component_not_found", "找不到這個畫面元件，影片可能已經更新，請重新讀取。", status_code=404
             )
         if profile.get("component_id") == "custom":
-            return self._custom_draft(args, timeline, item, profile)
+            return self._custom_draft(args, timeline, item, profile, frames)
         saved_text, _, saved_detail = item.text.partition("\n")
         text, detail = args.get("text", saved_text), args.get("detail", saved_detail)
         if not isinstance(text, str) or not isinstance(detail, str):
@@ -295,7 +296,7 @@ class SkillTools:
             raise ProjectError(error.code, message, status_code=422) from error
         return draft, changed_profile, item
 
-    def _custom_draft(self, args, timeline, item, profile):
+    def _custom_draft(self, args, timeline, item, profile, frames=()):
         """A free design as a person's move or retime would leave it: x, y shift the whole page."""
         from clipen.finishing.models import digest
         from clipen.rendering import custom_components
@@ -366,7 +367,7 @@ class SkillTools:
             style_id="agent.component." + digest(changed)[:24],
         )
         try:
-            custom_components.check(timeline, draft, changed)
+            custom_components.check(timeline, draft, changed, frames)
             if changed.get("look") != profile.get("look"):
                 custom_components.check_fonts(timeline, draft, changed)
         except custom_components.CustomRenderError as error:

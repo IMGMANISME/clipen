@@ -1014,6 +1014,18 @@ def create_app(
                     payload["frame"],
                     payload.get("component"),
                 )
+            elif operation == "clip":
+                require_fields(payload, {"expected_revision_id", "component"})
+                from clipen.editing.visual_preview import clip
+
+                result = await run_in_threadpool(
+                    clip,
+                    coordinator.repository,
+                    project,
+                    run,
+                    payload["expected_revision_id"],
+                    payload["component"],
+                )
             elif operation == "render":
                 require_fields(payload, {"expected_revision_id"})
                 result = await run_in_threadpool(

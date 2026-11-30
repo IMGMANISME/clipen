@@ -187,3 +187,165 @@ def frame(repository, project_id, run_id, expected_revision_id, frame_number, co
         "scope": "editing_still",
         "component_box": box,
     }
+
+
+# The newest clip request per run; an older one still drawing is stopped when the person edits again.
+_clip_jobs: dict[tuple[str, str], threading.Event] = {}
+_clip_guard = threading.Lock()
+CLIP_PAD_SECONDS = 0.5
+CLIP_MAX_SECONDS = 12
+# A free design is drawn on every other frame for the preview; Chrome draws one frame at a time.
+PREVIEW_STEP = 2
+
+
+def clip(repository, project_id, run_id, expected_revision_id, component):
+    """A few seconds of the film around one graphic, moving, as the person's unsaved changes would leave it.
+
+    It lays the text layer over the cut kept from the last render, so it shows the film's own motion
+    without rendering the whole film; muted, since it is for judging the picture."""
+    from .workbench import tools_for
+
+    revision = repository.current_revision(project_id, run_id)
+    timeline = revision.timeline
+    if revision.revision_id != expected_revision_id:
+        raise ProjectError("revision_conflict", "影片已更新，正在重新讀取編輯畫面。", status_code=409)
+    draft, profile, _ = tools_for(repository, project_id, run_id)._component_draft(
+        component, frames=range(0, int(component.get("duration_frames") or 0) or 10_000, PREVIEW_STEP)
+    )
+    styles = {**load_text_styles(repository.projects, project_id), draft.style_id: profile}
+    renderer = FfmpegPreviewRenderer(MediaPreviewRepository(repository.projects))
+    base = renderer.media_cache_path(project_id, timeline)
+    if base is None or not base.is_file():
+        raise ProjectError("clip_needs_render", "先輸出一次這一版影片，才能看動態預覽。", status_code=409)
+    fps = Fraction(timeline.frame_rate.numerator, timeline.frame_rate.denominator)
+    pad = round(CLIP_PAD_SECONDS * fps)
+    start = max(0, draft.start_frame - pad)
+    end = min(
+        timeline.duration_frames, draft.start_frame + draft.duration_frames + pad, start + round(CLIP_MAX_SECONDS * fps)
+    )
+    items = [
+        draft if i.item_id == draft.item_id else i
+        for t in timeline.tracks
+        if t.kind is TrackKind.TITLE
+        for i in t.items
+        if i.start_frame < end and i.start_frame + i.duration_frames > start
+    ]
+    if not any(i.item_id == draft.item_id for i in items):
+        items.append(draft)
+    cancel = threading.Event()
+    with _clip_guard:
+        previous = _clip_jobs.get((project_id, run_id))
+        if previous is not None:
+            previous.set()
+        _clip_jobs[(project_id, run_id)] = cancel
+    try:
+        return _clip(timeline, styles, items, base, start, end, fps, cancel, revision.revision_id)
+    finally:
+        with _clip_guard:
+            if _clip_jobs.get((project_id, run_id)) is cancel:
+                del _clip_jobs[(project_id, run_id)]
+
+
+def _clip(timeline, styles, items, base, start, end, fps, cancel, revision_id):
+    from clipen.rendering import custom_components
+    from clipen.rendering.program_components import animation_boundaries as component_boundaries
+    from clipen.rendering.program_subtitles import animation_boundaries as subtitle_boundaries
+
+    font = TitleCardRenderer._font_path()
+    if font is None:
+        raise ProjectError("preview_title_font_missing", "找不到預覽字型。", status_code=422)
+    # Like the film's own text layer, a picture is drawn only where something on it changes.
+    boundaries = {start, end}
+    for item in items:
+        kind = styles.get(item.style_id, {}).get("kind")
+        boundaries |= {item.start_frame, item.start_frame + item.duration_frames}
+        if kind == "program_subtitle":
+            boundaries |= subtitle_boundaries(item)
+        elif kind == "program_component" and custom_components.is_custom(styles[item.style_id]):
+            # Chrome draws a free design frame by frame; every other frame keeps the wait short, and
+            # the film fills in the rest from the same cache when it renders.
+            steps = range(0, item.duration_frames, PREVIEW_STEP)
+            custom_components.frames(timeline, item, styles[item.style_id], steps, cancel)
+            boundaries |= {item.start_frame + n for n in steps}
+        elif kind == "program_component":
+            boundaries |= component_boundaries(item, styles[item.style_id], timeline, cancel)
+    boundaries = sorted(b for b in boundaries if start <= b <= end)
+    renderer = TitleCardRenderer(styles)
+    rate = f"{timeline.frame_rate.numerator}/{timeline.frame_rate.denominator}"
+    with tempfile.TemporaryDirectory(prefix="clipen-edit-clip-") as temporary:
+        directory = Path(temporary)
+        lines = ["ffconcat version 1.0"]
+        for index, (first, last) in enumerate(zip(boundaries, boundaries[1:])):
+            if cancel.is_set():
+                raise ProjectError("clip_superseded", "已有較新的預覽。", status_code=409)
+            image = Image.new("RGBA", (timeline.width, timeline.height), (0, 0, 0, 0))
+            draw = ImageDraw.Draw(image)
+            try:
+                for item in items:
+                    if item.start_frame <= first < item.start_frame + item.duration_frames:
+                        renderer._draw_card(draw, ImageFont, font, timeline, item, first - item.start_frame)
+            except TitleRenderError as error:
+                raise ProjectError(
+                    error.code, "文字超出版面或無法顯示，請縮短文字或調整位置。", status_code=422
+                ) from error
+            name = f"layer-{index}.png"
+            image.save(directory / name)
+            lines += [f"file '{name}'", f"option framerate {rate}", f"duration {float((last - first) / fps):.9f}"]
+        lines += [f"file 'layer-{max(0, len(boundaries) - 2)}.png'", f"option framerate {rate}"]
+        manifest = directory / "layer.ffconcat"
+        manifest.write_text("\n".join(lines) + "\n")
+        output = directory / "clip.mp4"
+        seconds = (end - start) / fps
+        try:
+            run_process(
+                [
+                    "ffmpeg",
+                    "-v",
+                    "error",
+                    "-nostdin",
+                    "-y",
+                    "-ss",
+                    f"{float(start / fps):.6f}",
+                    "-t",
+                    f"{float(seconds):.6f}",
+                    "-i",
+                    str(base),
+                    "-f",
+                    "concat",
+                    "-safe",
+                    "0",
+                    "-i",
+                    str(manifest),
+                    "-filter_complex",
+                    "[0:v][1:v]overlay=eof_action=repeat:format=auto,scale=-2:'min(720,ih)',format=yuv420p[v]",
+                    "-map",
+                    "[v]",
+                    "-an",
+                    "-t",
+                    f"{float(seconds):.6f}",
+                    "-r",
+                    rate,
+                    "-c:v",
+                    "libx264",
+                    "-preset",
+                    "veryfast",
+                    "-crf",
+                    "28",
+                    "-movflags",
+                    "+faststart",
+                    str(output),
+                ],
+                cancel,
+                timeout=60,
+            )
+        except ProjectError:
+            if cancel.is_set():
+                raise ProjectError("clip_superseded", "已有較新的預覽。", status_code=409) from None
+            raise
+        data = output.read_bytes()
+    return {
+        "revision_id": revision_id,
+        "start_frame": start,
+        "end_frame": end,
+        "video_data_url": "data:video/mp4;base64," + base64.b64encode(data).decode(),
+    }

@@ -1,6 +1,7 @@
 import { plural, t } from './i18n'
 import { PowerNotice } from './PowerNotice'
 import { useEffect, useRef, useState } from 'react'
+import { createPortal } from 'react-dom'
 import { cancelEditAgent, getEditAgent, getProductionSkills, resumeProduction, startProduction } from './api'
 import type { EditAgentStatus, ProductionSkill } from './api'
 import { ProductionStatusPanel } from './ProductionStatusPanel'
@@ -8,22 +9,25 @@ import { ProductionMusicPicker } from './ProductionMusicPicker'
 import { ProductionWorkbench } from './ProductionWorkbench'
 import { PromptHistory } from './PromptHistory'
 import { SkillPicker } from './SkillPicker'
+import { forgetTemplateChoice, storedTemplateChoice } from './templateChoice'
 import { StudioIcon } from './StudioIcon'
 import type { StudioIconName } from './StudioIcon'
 import { usePromptDraft } from './usePromptDraft'
 import { useProvider } from './providerContext'
 import { clock, when } from './reviewModel'
 
-type Props = { projectId: string; csrf: string; brief: string; sourceReady: boolean }
+/** viewSlot is where the film, review and new-film views are offered: the project bar when there is one. */
+type Props = { projectId: string; csrf: string; brief: string; sourceReady: boolean; viewSlot?: Element | null }
 
-export function ProductionSection({ projectId, csrf, brief, sourceReady }: Props) {
+export function ProductionSection({ projectId, csrf, brief, sourceReady, viewSlot }: Props) {
   const provider = useProvider()
   const [skills, setSkills] = useState<ProductionSkill[]>([])
   const [musicId, setMusicId] = useState('')
-  const [skillId, setSkillId] = useState('travel-program')
-  const [visualStyleId, setVisualStyleId] = useState('tpl-travel-vlog')
-  const [templateId, setTemplateId] = useState('travel-vlog')
-  const [fontStyleId, setFontStyleId] = useState('variety-tw')
+  const [homeChoice] = useState(() => storedTemplateChoice(projectId))
+  const [skillId, setSkillId] = useState(homeChoice?.skillId ?? 'travel-program')
+  const [visualStyleId, setVisualStyleId] = useState(homeChoice?.visualStyleId ?? 'tpl-travel-vlog')
+  const [templateId, setTemplateId] = useState(homeChoice?.templateId ?? 'travel-vlog')
+  const [fontStyleId, setFontStyleId] = useState(homeChoice?.fontStyleId ?? 'variety-tw')
   const [targetMinutes, setTargetMinutes] = useState('10')
   const targetDuration = Math.round(Number(targetMinutes) * 60)
   const durationValid = targetMinutes.trim() !== '' && Number.isFinite(targetDuration) && targetDuration >= 30 && targetDuration <= 1200
@@ -80,6 +84,7 @@ export function ProductionSection({ projectId, csrf, brief, sourceReady }: Props
     setBusy(true); setError(null)
     try {
       await startProduction(csrf, projectId, skillId, intent, visualStyleId, fontStyleId, targetDuration, musicId || undefined, templateId || undefined)
+      forgetTemplateChoice(projectId)
       setStatus(await getEditAgent(projectId)); setConsent(false); setBriefOpen(false); setView('overview')
     } catch (caught) {
       setConnectionError(true)
@@ -140,9 +145,12 @@ export function ProductionSection({ projectId, csrf, brief, sourceReady }: Props
     event.currentTarget.querySelectorAll('video').forEach((video) => { if (video !== event.target) video.pause() })
   }}>
     <h2 id="production-heading" className="sr-only">{t('AI 節目製作', 'AI production')}</h2>
-    {production && <nav className="studio-view-nav" aria-label={t('製作工作區', 'Production')}>{([
-      ['overview', t('影片總覽', 'Film'), 'play'], ['edit', t('審片修改', 'Review'), 'edit'], ['new', t('新片設定', 'New film'), 'plus'],
-    ] as const).map(([id, label, icon]) => <button key={id} type="button" aria-pressed={view === id} onClick={() => { setView(id); if (id === 'new') setBriefOpen(true) }}><StudioIcon name={icon as StudioIconName} />{label}</button>)}</nav>}
+    {production && (() => {
+      const nav = <nav className="studio-view-nav" aria-label={t('製作工作區', 'Production')}>{([
+        ['overview', t('影片總覽', 'Film'), 'play'], ['edit', t('審片修改', 'Review'), 'edit'], ['new', t('新片設定', 'New film'), 'plus'],
+      ] as const).map(([id, label, icon]) => <button key={id} type="button" aria-pressed={view === id} onClick={() => { setView(id); if (id === 'new') setBriefOpen(true) }}><StudioIcon name={icon as StudioIconName} />{label}</button>)}</nav>
+      return viewSlot ? createPortal(nav, viewSlot) : nav
+    })()}
     {error && <p className="inline-message error" role="alert">{error}</p>}
     {loading && <p role="status">{t('正在讀取製作工作…', 'Loading the production…')}</p>}
     {connectionError && <div className="production-connection-notice" role="status"><strong>{t('暫時讀不到最新製作狀態', 'Cannot read the latest status right now')}</strong>
@@ -156,7 +164,7 @@ export function ProductionSection({ projectId, csrf, brief, sourceReady }: Props
         window.requestAnimationFrame(() => document.getElementById('production-intent')?.focus())
       }} />}
     {production && <div className="production-output studio-screen" id="production-output" tabIndex={-1} hidden={view !== 'overview'}>
-      <div className="screen-heading"><h3>{t('你的影片', 'Your film')}</h3><span className="studio-version">{Math.floor(duration / 60)}:{String(Math.round(duration % 60)).padStart(2, '0')}</span></div>
+      <h3 className="sr-only">{t('你的影片', 'Your film')}</h3>
       {preview?.state === 'succeeded' ? <>
         {/* One line says which film is playing, why it may not be the newest, and how to switch. */}
         <div className={`film-version-bar ${viewingDraft ? 'is-draft' : ''}`} role="status">
@@ -170,9 +178,12 @@ export function ProductionSection({ projectId, csrf, brief, sourceReady }: Props
             : preview.stale ? t('之後的修改還沒輸出成影片。', 'Later changes have not been rendered yet.') : ''}</span>
           {viewingDraft && finished && <button type="button" className="button ghost" onClick={() => setShowDraft(false)}>{t('回到完成的版本', 'Back to the finished version')}</button>}
           {!viewingDraft && draft && <button type="button" className="button ghost" onClick={() => setShowDraft(true)}>{t('看草稿', 'Watch the draft')}</button>}
+          {/* Keeping the film and changing it are the two ways on from here, side by side above the film. */}
+          <span className="film-version-actions"><span className="studio-version">{Math.floor(duration / 60)}:{String(Math.round(duration % 60)).padStart(2, '0')}</span>
+            <button type="button" className="button secondary" onClick={() => setView('edit')}><StudioIcon name="edit" />{t('審片並交給 AI 修改', 'Review and have the AI change it')}</button>
+            <a className="button primary" href={preview.media_url} download><StudioIcon name="download" />{t('下載影片', 'Download the film')}</a></span>
         </div>
         <video ref={overviewPlayer} key={preview.render_id} controls preload="metadata" src={preview.media_url} aria-label={t('影片預覽', 'Film preview')} />
-        <div className="screen-actions"><a className="button secondary" href={preview.media_url} download><StudioIcon name="download" />{t('下載這版影片', 'Download this film')}</a><button type="button" className="button primary" onClick={() => setView('edit')}><StudioIcon name="edit" />{t('審片並記下修改', 'Review and note changes')}</button></div>
       </> : <p>{preview && ['queued', 'running'].includes(preview.state) ? t('正在合成預覽…', 'Rendering a preview…') : preview?.state === 'failed' ? t('這次預覽輸出失敗，草稿仍保留。', 'This preview failed to render; the draft is kept.') : t('AI 尚未產生可觀看預覽。', 'The AI has not made a preview to watch yet.')}</p>}
       <details className="production-film-info"><summary>{t('影片資訊與配樂來源', 'Film details and music credits')}</summary>
         <p>{production.skill.name} · {production.skill.version}</p>

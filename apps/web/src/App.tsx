@@ -44,8 +44,9 @@ import type {
 import { StudioIcon } from './StudioIcon'
 import './index.css'
 import { ProviderContext } from './providerContext'
-import { SkillLibrary } from './SkillLibrary'
 import { BuiltInTemplates } from './BuiltInTemplates'
+import { keepTemplateChoice } from './templateChoice'
+import type { TemplateChoice } from './templateChoice'
 
 type ApplicationState =
   | { kind: 'connecting' }
@@ -181,10 +182,12 @@ function ProviderNotice({ status }: { status: StatusPayload }) {
 
 function CreateProjectPanel({
   csrf,
+  template,
   onCreated,
   onCancel,
 }: {
   csrf: string
+  template: string | null
   onCreated: (project: Project) => void
   onCancel: () => void
 }) {
@@ -212,6 +215,7 @@ function CreateProjectPanel({
         <p className="eyebrow">{t('建立作品', 'New project')}</p>
         <h2 id="create-title">{t('先替這次剪輯取個名字', 'Name this project first')}</h2>
         <p>{t('建立後再選擇毛片、參考作品並填寫剪輯需求。', 'Then choose the footage and say what you want.')}</p>
+        {template && <p>{t('樣板：', 'Template: ')}<strong>{template}</strong></p>}
       </div>
       <form onSubmit={submit}>
         <label htmlFor="project-name">{t('作品名稱', 'Project name')}</label>
@@ -247,8 +251,16 @@ function ProjectHome({
   onOpen: (project: Project) => void
 }) {
   const [creating, setCreating] = useState(false)
+  const [template, setTemplate] = useState<(TemplateChoice & { name: string }) | null>(null)
+
+  function create(choice: (TemplateChoice & { name: string }) | null) {
+    setTemplate(choice)
+    setCreating(true)
+    window.scrollTo({ top: 0 })
+  }
 
   function created(project: Project) {
+    if (template) keepTemplateChoice(project.project_id, template)
     onProjects([project, ...projects.filter((item) => item.project_id !== project.project_id)])
     onOpen(project)
   }
@@ -261,7 +273,7 @@ function ProjectHome({
         </div>
         {/* With no projects yet, the empty state below holds the one way to start. */}
         {!creating && projects.length > 0 && (
-          <button className="button primary create-button" onClick={() => setCreating(true)}>
+          <button className="button primary create-button" onClick={() => create(null)}>
             <span aria-hidden="true">＋</span> {t('建立作品', 'New project')}
           </button>
         )}
@@ -270,6 +282,7 @@ function ProjectHome({
       {creating && (
         <CreateProjectPanel
           csrf={csrf}
+          template={template?.name ?? null}
           onCreated={created}
           onCancel={() => setCreating(false)}
         />
@@ -280,7 +293,7 @@ function ProjectHome({
           <div className="empty-mark" aria-hidden="true"><span /></div>
           <h2 id="empty-title">{t('還沒有作品', 'No projects yet')}</h2>
           <p>{t('選好素材、定下風格，開始你的第一支影片。', 'Pick your footage, choose a style and make your first film.')}</p>
-          <button className="button primary" onClick={() => setCreating(true)}>{t('建立第一個作品', 'Create your first project')}</button>
+          <button className="button primary" onClick={() => create(null)}>{t('建立第一個作品', 'Create your first project')}</button>
         </section>
       )}
 
@@ -306,8 +319,7 @@ function ProjectHome({
         </section>
       )}
 
-      {!creating && <BuiltInTemplates />}
-      {!creating && <SkillLibrary csrf={csrf} />}
+      {!creating && <BuiltInTemplates onStart={create} />}
     </main>
   )
 }
@@ -812,6 +824,8 @@ function MaterialsWorkspace({
   const [analysis, setAnalysis] = useState<AnalysisSummary | null>(null)
   const [analysisActionBusy, setAnalysisActionBusy] = useState(false)
   const [selectedStage, setSelectedStage] = useState<WorkspaceStage | null>(null)
+  // The production's own views sit in the project bar, so the film gets the room a second row of tabs took.
+  const [viewSlot, setViewSlot] = useState<HTMLLIElement | null>(null)
 
   function selectStage(stage: WorkspaceStage) {
     // A step that is not open yet says what opens it instead of silently doing nothing.
@@ -1169,11 +1183,12 @@ function MaterialsWorkspace({
           {stages.map((stage) => {
             const available = stageAvailable(stage.id)
             return <li key={stage.id}>
-              <button type="button" aria-disabled={!available} title={available ? undefined : t('先選擇毛片資料夾並檢查素材', 'Choose the footage folder and check it first')} className={activeStage === stage.id ? 'is-active' : ''} aria-current={activeStage === stage.id ? 'step' : undefined} onClick={() => selectStage(stage.id)}>
+              <button type="button" data-stage={stage.id} aria-disabled={!available} title={available ? undefined : t('先選擇毛片資料夾並檢查素材', 'Choose the footage folder and check it first')} className={activeStage === stage.id ? 'is-active' : ''} aria-current={activeStage === stage.id ? 'step' : undefined} onClick={() => selectStage(stage.id)}>
                 {stage.label}{stage.id === 'materials' && currentInventoryId && <StudioIcon name="check" size={14} />}
               </button>
             </li>
           })}
+          <li className="workspace-views" ref={setViewSlot} />
         </ol>
         {toolStages.map((stage) => <button key={stage.id} type="button" className={`workspace-tool ${activeStage === stage.id ? 'is-active' : ''}`} aria-disabled={!stageAvailable(stage.id)} title={stageAvailable(stage.id) ? undefined : t('先選擇毛片資料夾並檢查素材', 'Choose the footage folder and check it first')} onClick={() => selectStage(stage.id)}>{stage.label}</button>)}
       </nav>
@@ -1285,7 +1300,7 @@ function MaterialsWorkspace({
               </button>
             </div>
           </section></details></div>}
-          {activeStage === 'production' && currentInventoryId && <ProductionSection key={project.project_id} projectId={project.project_id} csrf={csrf} brief={project.brief} sourceReady={source?.availability === 'available'} />}
+          {activeStage === 'production' && currentInventoryId && <ProductionSection key={project.project_id} projectId={project.project_id} csrf={csrf} brief={project.brief} sourceReady={source?.availability === 'available'} viewSlot={viewSlot} />}
           {activeStage === 'analysis' && currentInventoryId && <div className="stage-view">
             <EvidenceSection key={`${project.project_id}:${currentInventoryId}`} projectId={project.project_id} csrf={csrf} inventoryId={currentInventoryId} />
             <AnalysisSection

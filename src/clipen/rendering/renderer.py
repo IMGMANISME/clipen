@@ -130,29 +130,15 @@ class FfmpegPreviewRenderer:
 
         Rewording, moving or restyling graphics and subtitles leaves this unchanged, so the
         last few are kept and such an edit only redoes the text layer."""
-        projects = getattr(self.media, "projects", None)
-        if projects is None:
+        cached = self.media_cache_path(project_id, timeline)
+        if cached is None:
             output = directory / "media.mp4"
             self._render_media(project_id, timeline, output, cancel, progress)
             return output
-        import hashlib
-        import json
-        from dataclasses import replace
-
-        picture = replace(
-            timeline, tracks=tuple(t for t in timeline.tracks if t.kind is not TrackKind.TITLE), markers=()
-        ).to_payload()
-        picture.pop("timeline_id", None)
-        key = hashlib.sha256(
-            json.dumps(
-                {"version": 1, "picture": picture, "master": self.master}, sort_keys=True, ensure_ascii=False
-            ).encode()
-        ).hexdigest()[:32]
-        folder = projects.root / project_id / "previews" / "media-cache"
-        cached = folder / f"{key}.mp4"
         if cached.is_file():
             os.utime(cached)
             return cached
+        folder, key = cached.parent, cached.stem
         output = directory / "media.mp4"
         self._render_media(project_id, timeline, output, cancel, progress)
         try:
@@ -168,6 +154,26 @@ class FfmpegPreviewRenderer:
         except OSError:
             pass  # A cache that cannot be written only means the next edit renders in full.
         return output
+
+    def media_cache_path(self, project_id, timeline) -> Path | None:
+        """Where the cut without its text layer is kept; it may not have been rendered yet."""
+        projects = getattr(self.media, "projects", None)
+        if projects is None:
+            return None
+        import hashlib
+        import json
+        from dataclasses import replace
+
+        picture = replace(
+            timeline, tracks=tuple(t for t in timeline.tracks if t.kind is not TrackKind.TITLE), markers=()
+        ).to_payload()
+        picture.pop("timeline_id", None)
+        key = hashlib.sha256(
+            json.dumps(
+                {"version": 1, "picture": picture, "master": self.master}, sort_keys=True, ensure_ascii=False
+            ).encode()
+        ).hexdigest()[:32]
+        return projects.root / project_id / "previews" / "media-cache" / f"{key}.mp4"
 
     def _render_media(self, project_id, timeline, output, cancel, progress, *, preserve_audio_gain=False):
         from .stage import set_stage
