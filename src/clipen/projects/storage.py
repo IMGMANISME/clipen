@@ -365,7 +365,23 @@ class ProjectRepository:
                     UNION ALL SELECT MAX(created_at) FROM inventory_runs
                     UNION ALL SELECT MAX(completed_at) FROM preview_renders
                 )""").fetchone()[0]
-            projects.append(replace(project, last_activity_at=max(project.updated_at, activity or project.updated_at)))
+                checked = (
+                    db.execute("SELECT 1 FROM inventory_runs WHERE state='succeeded' LIMIT 1").fetchone() is not None
+                )
+                run = db.execute(
+                    "SELECT state,error_code FROM edit_agent_runs ORDER BY created_at DESC,rowid DESC LIMIT 1"
+                ).fetchone()
+            standing = {
+                "footage_checked": checked,
+                "production": None if run is None else {"state": run["state"], "error_code": run["error_code"]},
+            }
+            projects.append(
+                replace(
+                    project,
+                    last_activity_at=max(project.updated_at, activity or project.updated_at),
+                    standing=standing,
+                )
+            )
         projects.sort(key=lambda project: project.last_activity_at or project.updated_at, reverse=True)
         return tuple(projects)
 

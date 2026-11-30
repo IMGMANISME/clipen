@@ -15,9 +15,27 @@ const SHORT_NAMES: Record<string, string> = { understand: '理解', sources: '�
 function elapsedLabel(started: string | null | undefined, now: number): string | null {
   const start = started ? new Date(started).getTime() : NaN
   if (Number.isNaN(start)) return null
-  const minutes = Math.max(0, Math.floor((now - start) / 60000))
-  if (minutes < 1) return '剛開始'
-  return minutes < 60 ? `已進行 ${minutes} 分鐘` : `已進行 ${Math.floor(minutes / 60)} 小時 ${minutes % 60} 分鐘`
+  const seconds = Math.max(0, Math.floor((now - start) / 1000))
+  const minutes = Math.floor(seconds / 60)
+  if (minutes < 1) return `已進行 ${seconds} 秒`
+  return minutes < 60 ? `已進行 ${minutes} 分 ${String(seconds % 60).padStart(2, '0')} 秒` : `已進行 ${Math.floor(minutes / 60)} 小時 ${minutes % 60} 分`
+}
+
+// How long the AI may stay quiet before the page says so. Thinking through a hard step takes minutes.
+const THINKING_SECONDS = 90
+const QUIET_SECONDS = 8 * 60
+
+type Pulse = { tone: 'working' | 'thinking' | 'quiet'; text: string; hint?: string }
+/** Whether the AI is visibly at work, from the last moment its process or one of its tools showed life. */
+function pulse(signals: Array<string | null | undefined>, now: number): Pulse | null {
+  const last = Math.max(...signals.map((value) => value ? new Date(value).getTime() : NaN).filter((value) => !Number.isNaN(value)))
+  if (!Number.isFinite(last)) return null
+  const seconds = Math.max(0, Math.floor((now - last) / 1000))
+  const ago = seconds < 60 ? `${seconds} 秒前` : `${Math.floor(seconds / 60)} 分鐘前`
+  if (seconds < THINKING_SECONDS) return { tone: 'working', text: `AI 正在工作 · ${ago}有動作` }
+  if (seconds < QUIET_SECONDS) return { tone: 'thinking', text: `AI 正在想下一步 · ${ago}有動作`, hint: '複雜的步驟可能要想好幾分鐘，這是正常的。' }
+  return { tone: 'quiet', text: `已經 ${Math.floor(seconds / 60)} 分鐘沒有新動作`,
+    hint: '可以再等一下。如果一直沒變化，按「停止製作」：草稿會保留，之後在「審片修改」交給 AI 接著改。' }
 }
 
 /** How far the AI has observably got; an agent has no fixed number of steps, so there is no percentage. */
@@ -48,7 +66,8 @@ export function ProductionStatusPanel({ status, busy, onResume, onCancel, onRefr
   const running = status.latest_run && ['queued', 'running'].includes(status.latest_run.state)
   useEffect(() => {
     if (!running) return
-    const timer = window.setInterval(() => setNow(Date.now()), 30000)
+    // A clock that visibly moves is the plainest sign the page is live.
+    const timer = window.setInterval(() => setNow(Date.now()), 1000)
     return () => window.clearInterval(timer)
   }, [running])
   const production = status.production
@@ -81,6 +100,9 @@ export function ProductionStatusPanel({ status, busy, onResume, onCancel, onRefr
   const download = job?.kind === 'setup' && job.total_bytes && job.total_bytes > 0
     ? Math.max(0, Math.min(100, Math.round((job.completed_bytes ?? 0) / job.total_bytes * 100))) : null
   const elapsed = elapsedLabel(progress?.started_at, now)
+  // Local work (rendering, preparing speech) reports its own progress; the pulse is for the AI itself.
+  const beat = active && run.state === 'running' && !job && !previewRunning ? pulse([progress?.ai_output_at, progress?.updated_at, progress?.started_at], now) : null
+  const steps = activity.at(-1)?.count ?? 0
   const slept = progress?.slept_seconds ?? 0
   const sleptMinutes = Math.max(1, Math.round(slept / 60))
   const sleptLabel = sleptMinutes < 60 ? `${sleptMinutes} 分鐘` : `${Math.floor(sleptMinutes / 60)} 小時 ${sleptMinutes % 60} 分鐘`
@@ -98,9 +120,10 @@ export function ProductionStatusPanel({ status, busy, onResume, onCancel, onRefr
   if (compact) {
     // The review page shows its own render progress, so while a film renders the line only says the AI is at work.
     const line = failed ? problem.title : active && !previewRunning ? `${title}：${current}` : title
-    return <section className={`production-status-line ${failed ? 'has-problem' : ''} ${active ? 'is-active' : ''}`} aria-label="製作狀態">
+    return <section className={`production-status-line ${failed ? 'has-problem' : ''} ${active ? 'is-active' : ''} ${beat ? `is-${beat.tone}` : ''}`} aria-label="製作狀態">
       <span className="production-status-dot" aria-hidden="true" />
-      <p role="status" aria-live="polite">{line}{active && elapsed ? <small>{elapsed}</small> : null}</p>
+      {/* Only the line is announced; the ticking clock beside it would interrupt every second. */}
+      <p><span role="status">{line}</span>{beat ? <small>{beat.text}</small> : active && elapsed ? <small>{elapsed}</small> : null}</p>
       {canResume && <button className="button secondary" type="button" disabled={busy} onClick={onResume}>繼續這份草稿</button>}
       {active && <button className="button ghost" type="button" disabled={busy} onClick={onCancel}>停止製作</button>}
       {onView && <button className="button ghost" type="button" onClick={onView}>查看詳情</button>}
@@ -108,13 +131,15 @@ export function ProductionStatusPanel({ status, busy, onResume, onCancel, onRefr
   }
 
   return <section className={`production-status-panel ${failed ? 'has-problem' : ''} ${active ? 'is-active' : ''}`} aria-labelledby="production-status-heading">
-    <div className="production-status-heading" role="status" aria-live="polite"><h3 id="production-status-heading">{title}</h3>
+    <div className="production-status-heading"><h3 id="production-status-heading" role="status">{active && <span className={`production-live ${beat ? `is-${beat.tone}` : ''}`} aria-hidden="true" />}{title}</h3>
       {active && elapsed && <span className="production-elapsed">{elapsed}</span>}</div>
     {(active || failed) && !mismatch && progress?.stages && <StageBar stages={progress.stages} reached={progress.reached ?? -1} active={active} />}
-    <p>{failed ? problem.next : active ? current : run.state === 'cancelled' ? '草稿已保留，可以先看看目前的結果。' : '播放下方影片，看看是否符合你的期待。'}</p>
+    <p className="production-now">{failed ? problem.next : active ? <>{run.state === 'queued' ? '排隊中，馬上開始。' : current}{steps > 1 && !job && !previewRunning ? <small>這一步做了 {steps} 次操作</small> : null}</>
+      : run.state === 'cancelled' ? '草稿已保留。可以先看影片，或到「審片修改」交給 AI 接著改。' : '下一步：播放影片，看到要改的地方就到「審片修改」記下來。'}</p>
+    {beat && <p className={`production-pulse is-${beat.tone}`}>{beat.text}{beat.hint && <small>{beat.hint}</small>}</p>}
     {active && previewRunning && <div className="production-job"><progress aria-label="輸出影片進度" value={production.preview?.progress ?? 0} max={1} /><span>輸出影片 {Math.round((production.preview?.progress ?? 0) * 100)}%{production.preview?.stage ? ` · ${production.preview.stage}` : ''}</span></div>}
     {slept >= 60 && <p className="production-slept" role="note">這次製作期間 Mac 睡眠了約 {sleptLabel}，製作在這段時間暫停{failed ? '，這可能是沒有完成的原因' : ''}。製作時請接上電源，或不要闔上螢幕。</p>}
-    {active && /Mac/.test(navigator.platform) && <p className="production-status-note">製作期間 Mac 不會自動睡眠；只用電池時闔上螢幕仍會睡著，製作也會跟著暫停。</p>}
+    {active && /Mac/.test(navigator.platform) && <p className="production-status-note">製作時別闔上螢幕：用電池時闔上會讓 Mac 睡著，製作也會暫停。</p>}
     {active && download !== null && <div className="production-job"><progress aria-label="準備語音功能" value={download} max={100} /><span>語音功能準備進度 {download}%</span></div>}
     {messageUpFront && <blockquote className="production-ai-message"><strong>AI 的說明</strong><p>{message}</p></blockquote>}
     {blocked && issues.length > 0 && <ul className="production-blockers">{issues.map((issue) => <li key={issue.code}>{productionIssue(issue.code)}</li>)}</ul>}

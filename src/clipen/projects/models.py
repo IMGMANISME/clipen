@@ -135,6 +135,9 @@ class ProjectSnapshot:
     updated_at: str
     directories: tuple[DirectoryReference, ...] = ()
     last_activity_at: str | None = field(default=None, compare=False)
+    # Where the project stands, for its card on the home page: whether its footage was checked and
+    # how its latest AI production ended. Derived when listing; never stored.
+    standing: Mapping[str, object] | None = field(default=None, compare=False)
 
     def __post_init__(self) -> None:
         validate_project_id(self.project_id)
@@ -170,6 +173,7 @@ class ProjectSnapshot:
             "updated_at": self.updated_at,
             "last_activity_at": self.last_activity_at or self.updated_at,
             "directories": [reference.to_public() for reference in self.directories],
+            **({"standing": dict(self.standing)} if self.standing is not None else {}),
         }
 
     @classmethod

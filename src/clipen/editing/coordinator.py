@@ -150,6 +150,9 @@ class EditAgentCoordinator:
                     from .production_progress import production_activity
 
                     progress = production_activity(db, latest.run_id)
+                from clipen.providers import liveness
+
+                progress["ai_output_at"] = liveness.last_output(latest.run_id)
                 validation = next(
                     (
                         value

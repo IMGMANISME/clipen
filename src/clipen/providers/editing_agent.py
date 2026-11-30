@@ -22,6 +22,7 @@ from typing import Mapping
 
 from clipen.editing.agent import AgentRun, EditAgentRepository
 from clipen.editing.production_catalog import AGENT_NAMES
+from clipen.providers import liveness
 from clipen.providers.recovery import ProviderUsage
 
 from .errors import (
@@ -412,8 +413,10 @@ class BoundedEditingAgent:
         self._slept = []
         try:
             try:
+                liveness.watch(run_id, events)
                 returncode = self._run(command, workspace, events, diagnostics, timeout_seconds, cancel)
             finally:
+                liveness.forget(run_id, events)
                 record = getattr(self.repository, "record_machine_sleep", None)
                 if self._slept and record is not None:
                     record(project_id, run_id, self._slept)

@@ -296,9 +296,7 @@ function ProjectHome({
                 <button className="project-card" key={project.project_id} onClick={() => onOpen(project)}>
                   <ProjectCover projectId={project.project_id} version={project.last_activity_at ?? project.updated_at} />
                   <strong>{project.name}</strong>
-                  <span className="project-next">
-                    {source ? '開啟作品' : '下一步：選擇毛片資料夾'}
-                  </span>
+                  <ProjectStanding project={project} hasSource={Boolean(source)} />
                   <span className="project-time">最近活動：{formatUpdatedAt(project.last_activity_at ?? project.updated_at)}</span>
                 </button>
               )
@@ -311,6 +309,21 @@ function ProjectHome({
       {!creating && <SkillLibrary csrf={csrf} />}
     </main>
   )
+}
+
+/** One line on a project card: what is happening, or what to do next. */
+function ProjectStanding({ project, hasSource }: { project: Project; hasSource: boolean }) {
+  const run = project.standing?.production
+  const [tone, text] = !hasSource ? ['next', '下一步：選擇毛片資料夾']
+    : !run && !project.standing?.footage_checked ? ['next', '下一步：檢查素材']
+      : !run ? ['next', '下一步：開始 AI 製作']
+        : ['queued', 'running'].includes(run.state) ? ['active', 'AI 製作中']
+          : run.state === 'succeeded' ? ['done', '影片好了，可以審片']
+            : run.state === 'cancelled' ? ['idle', '已停止製作，草稿還在']
+              : run.error_code === 'provider_usage_limit' ? ['problem', 'AI 額度不足，恢復後可繼續']
+                : ['delivery_blocked', 'provider_stopped_early'].includes(run.error_code ?? '') ? ['problem', '需要你看一下']
+                  : ['problem', '製作沒有完成，草稿還在']
+  return <span className={`project-next is-${tone}`}><i aria-hidden="true" />{text}</span>
 }
 
 /** A still from the project's own film or footage; the film icon stands in until one exists. */

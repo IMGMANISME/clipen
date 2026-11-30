@@ -1816,3 +1816,29 @@ video { background: #000; }
 .skill-picker-current p { margin: 0; }
 .skill-picker-current p span { display: block; margin-top: 3px; color: var(--text-3); font-size: 12px; }
 .skill-picker-current .button { flex: 0 0 auto; }
+.project-next { display: inline-flex; align-items: center; gap: 7px; }
+.project-next i { width: 7px; height: 7px; border-radius: 50%; background: var(--text-3); }
+.project-next.is-next i { background: var(--accent); }
+.project-next.is-done i { background: var(--ok); }
+.project-next.is-problem { color: var(--accent); }
+.project-next.is-problem i { background: var(--error); }
+.project-next.is-active { color: var(--text); }
+.project-next.is-active i { background: var(--ok); animation: live-pulse 1.4s ease-in-out infinite; }
+@keyframes live-pulse { 0%, 100% { box-shadow: 0 0 0 0 rgba(116, 195, 147, .55); } 50% { box-shadow: 0 0 0 5px rgba(116, 195, 147, 0); } }
+@media (prefers-reduced-motion: reduce) { .project-next.is-active i { animation: none; } }
+/* Whether the AI is at work right now. */
+.production-status-heading h3 { display: flex; align-items: center; gap: 10px; }
+.production-live { flex: none; width: 10px; height: 10px; border-radius: 50%; background: var(--ok); animation: live-pulse 1.4s ease-in-out infinite; }
+.production-live.is-thinking { background: var(--accent); animation-duration: 2.4s; }
+.production-live.is-quiet { background: var(--text-3); animation: none; }
+.production-elapsed { font-family: var(--mono); font-variant-numeric: tabular-nums; }
+.production-now small { display: block; margin-top: 2px; color: var(--text-3); font-size: 12px; }
+.production-pulse { margin: 0; padding: 8px 12px; border-radius: 8px; color: var(--text-2); background: var(--surface-2); font-size: 13px; font-variant-numeric: tabular-nums; }
+.production-pulse small { display: block; margin-top: 2px; color: var(--text-3); font-size: 12px; }
+.production-pulse.is-quiet { color: var(--text); border: 1px solid var(--accent); }
+.production-status-line.is-active.is-working .production-status-dot { background: var(--ok); animation-name: live-pulse; }
+.production-status-line.is-active.is-quiet .production-status-dot { background: var(--text-3); animation: none; }
+.production-status-line small { font-variant-numeric: tabular-nums; }
+@media (prefers-reduced-motion: reduce) { .production-live { animation: none; } }
+.production-status-panel.is-active h3::before { display: none; }
+.production-status-panel:not(.is-active):not(.has-problem) h3::before { background: var(--ok); }
