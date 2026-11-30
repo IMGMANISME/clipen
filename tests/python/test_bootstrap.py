@@ -1,5 +1,6 @@
 import io
 import json
+import re
 import subprocess
 import tempfile
 import unittest
@@ -7,7 +8,7 @@ from pathlib import Path
 from unittest import mock
 
 import clipen.bootstrap as bootstrap
-from clipen.asr_release import DOWNLOAD_BYTES, INSTALLED_BYTES, MODEL_NAME
+from clipen.asr_release import MODEL_NAME
 
 
 class TTYInput(io.StringIO):
@@ -341,11 +342,11 @@ class BootstrapTests(unittest.TestCase):
         profile = (self.home / ".zshrc").read_text(encoding="utf-8")
         self.assertIn(str(self.data / "bin"), profile)
         self.assertEqual(output.getvalue().count("[Y/n]"), 1)
-        self.assertIn(f"{DOWNLOAD_BYTES / 1_000_000_000:.1f} GB", output.getvalue())
-        self.assertIn(f"{INSTALLED_BYTES / 1_000_000_000:.1f} GB", output.getvalue())
+        self.assertIn("需要下載約", output.getvalue())
+        self.assertIn("5–15 分鐘", output.getvalue())
         self.assertIn(MODEL_NAME, output.getvalue())
         self.assertIn("MIT", output.getvalue())
-        self.assertIn("下次開啟 Terminal", output.getvalue())
+        self.assertIn("已新增 clipen 指令", output.getvalue())
 
     def test_asr_failure_keeps_runtime_but_does_not_publish_command(self) -> None:
         def fake_install(staging: Path, repo: Path, fingerprint: str, log_path: Path) -> None:
@@ -444,8 +445,8 @@ class BootstrapTests(unittest.TestCase):
 
         command = popen.call_args.args[0]
         self.assertIn("clipen.analysis.setup_cli", command)
-        self.assertEqual(output.getvalue(), "正在建立…\n下載完成\n")
-        self.assertEqual(log.read_text(encoding="utf-8"), output.getvalue())
+        self.assertEqual(output.getvalue(), "│  正在建立…\n│  下載完成\n")
+        self.assertEqual(log.read_text(encoding="utf-8"), "正在建立…\n下載完成\n")
 
     def test_asr_progress_refreshes_one_terminal_line_but_keeps_log_history(self) -> None:
         runtime = self.root / "runtime-progress"
@@ -458,8 +459,8 @@ class BootstrapTests(unittest.TestCase):
         process = mock.Mock()
         process.stdout = iter(
             (
-                f"{prefix}[░░░] 1% 建立環境\n",
-                f"{prefix}[█░░] 5% 下載套件\n",
+                f"{prefix}─── 1% 建立環境\n",
+                f"{prefix}━━━ 100% 下載套件\n",
                 "✓ 安裝完成\n",
             )
         )
@@ -468,13 +469,12 @@ class BootstrapTests(unittest.TestCase):
         with mock.patch("clipen.bootstrap.subprocess.Popen", return_value=process):
             bootstrap._install_asr_bundle(runtime, self.repo, self.data, log, output)
 
-        self.assertEqual(
-            output.getvalue(),
-            "\r[░░░] 1% 建立環境\r[█░░] 5% 下載套件\n✓ 安裝完成\n",
-        )
+        # Each record redraws the same line; the finished step then gets its own.
+        shown = re.sub(r"\033\[[0-9;?]*[A-Za-z]", "", output.getvalue())
+        self.assertEqual(shown, "\r◒  ─── 1% 建立環境\r◐  ━━━ 100% 下載套件\n│\n◇  安裝完成\n")
         self.assertEqual(
             log.read_text(encoding="utf-8"),
-            "[░░░] 1% 建立環境\n[█░░] 5% 下載套件\n✓ 安裝完成\n",
+            "─── 1% 建立環境\n━━━ 100% 下載套件\n✓ 安裝完成\n",
         )
 
     def test_keyboard_interrupt_during_setup_returns_130_without_exec(self) -> None:
@@ -502,10 +502,10 @@ class BootstrapTests(unittest.TestCase):
         self.assertEqual(result, 0)
         setup.assert_called_once_with(self.repo)
         execute.assert_not_called()
-        self.assertIn("Clipen 已安裝完成", output.getvalue())
-        self.assertIn("存放 Clipen 作品資料的目錄", output.getvalue())
+        self.assertIn("安裝完成", output.getvalue())
+        self.assertIn("開一個新的 Terminal", output.getvalue())
+        self.assertIn("放作品的資料夾", output.getvalue())
         self.assertIn("clipen codex", output.getvalue())
-        self.assertIn("不需要回到 Clipen 程式碼目錄", output.getvalue())
 
     def test_codex_command_requires_completed_install_without_running_setup(self) -> None:
         errors = io.StringIO()

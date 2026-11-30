@@ -430,7 +430,7 @@ class ASRSetupManagerTests(unittest.TestCase):
         self.assertEqual(result, 0)
         self.assertIn("62%", output.getvalue())
         self.assertIn("200.0 MB / 481.0 MB", output.getvalue())
-        self.assertIn("████", output.getvalue())
+        self.assertIn("━━━━", output.getvalue())
 
 
 if __name__ == "__main__":

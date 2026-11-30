@@ -301,7 +301,7 @@ class ControllerServerTests(unittest.TestCase):
         self.assertEqual(result, 0)
         self.assertEqual(opened, [existing.public_url])
         self.assertIn("Clipen 已在執行", output.getvalue())
-        self.assertIn("UI：\nhttp://localhost:4207\n", output.getvalue())
+        self.assertIn("網址  http://localhost:4207\n", output.getvalue())
 
     def test_pressing_enter_reopens_the_fixed_ui_url(self) -> None:
         opened: list[str] = []

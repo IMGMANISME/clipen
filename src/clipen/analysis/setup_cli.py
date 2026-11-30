@@ -26,11 +26,11 @@ def _progress_line(status: ASRSetupStatus, elapsed: int) -> str:
     percent = max(0, min(100, status.progress_percent))
     width = 24
     filled = min(width, percent * width // 100)
-    bar = "█" * filled + "░" * (width - filled)
+    bar = "━" * filled + "─" * (width - filled)
     detail = ""
     if status.detail_total_bytes > 0:
         detail = f" · {_format_bytes(status.detail_completed_bytes)} / {_format_bytes(status.detail_total_bytes)}"
-    return f"[{bar}] {percent:3d}%  {status.message}{detail} · {elapsed // 60} 分 {elapsed % 60} 秒"
+    return f"{bar} {percent:3d}%  {status.message}{detail} · {elapsed // 60} 分 {elapsed % 60} 秒"
 
 
 def main(arguments: list[str] | None = None) -> int:
