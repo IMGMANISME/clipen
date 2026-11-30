@@ -179,7 +179,8 @@ export function ProductionWorkbench({ visible, projectId, csrf, runId, revisionI
         })}</ol></>}</Menu>
         <Menu label={exporting ? t('匯出中…', 'Exporting…') : t('下載影片', 'Download')} icon="download" primary disabled={!data || exporting}>{(close) => <div className="rv-menu-list">
           {RESOLVE_EXPORT && <button type="button" disabled={busy || active} onClick={() => { close(); exportResolve() }}><strong>DaVinci Resolve</strong><span>{t('自己動手細剪，素材、元件和配樂一起帶過去', 'Fine-cut it yourself; footage, graphics and music come along')}</span></button>}
-          {video && <a href={video.media_url} download onClick={close}><strong>{t('下載這一版影片', 'Download this film')}</strong><span>MP4</span></a>}
+          {video ? <a href={video.media_url} download onClick={close}><strong>{t('下載這一版影片', 'Download this film')}</strong><span>MP4</span></a>
+            : <button type="button" disabled><strong>{t('下載這一版影片', 'Download this film')}</strong><span>{rendering ? t('新影片輸出好就能下載', 'Ready to download once the new film renders') : t('先按「輸出這一版」，好了就能下載', 'Press “Render this version” first, then download it')}</span></button>}
         </div>}</Menu>
       </div>
     </header>
