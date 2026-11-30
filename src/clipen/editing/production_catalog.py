@@ -426,6 +426,17 @@ EXTRA_TOOLS = (
         "Save native editable timeline JSON and source/license credits for the current revision. This is not a Resolve project.",
     ),
 )
+CAPTION_DESIGN_HELP = (
+    "Design how every caption of the film looks, as one self-contained web page (HTML, CSS, SVG, JS), before replace_subtitles; "
+    "there is no built-in caption style. Put one element with data-clipen-caption where the words go: Clipen fills it with each "
+    "caption's words, its emphasis words wrapped in <em>, and sets data-delivery on <html> to dialogue, punchline or quiet, so "
+    "style em and [data-delivery=punchline] / [data-delivery=quiet] yourself. The page is the whole picture; draw only the caption "
+    "and keep the rest transparent; keep it clear of faces and in the lower part unless the film calls for otherwise. Text uses "
+    "the look's typefaces (look_id, from set_component_look, e.g. a 字幕 look). Motion: animate only the first entry_frames and "
+    "the last exit_frames (0-15 each); in between the caption must hold still, because Clipen draws only those frames. "
+    "--clipen-duration (seconds) lets an exit start at var(--clipen-duration) minus its length. Setting a new design restyles "
+    "every caption on the film; render and watch them."
+)
 CUSTOM_COMPONENT_HELP = (
     "Design an in-picture graphic freely as one self-contained web page: any HTML, CSS, SVG, Canvas or JavaScript, any layout, "
     "typeface, colour, shape or motion. Every graphic in the film is made this way; there are no built-in components. "
@@ -535,6 +546,18 @@ SKILL_TOOLS = (
             **SUMMARY,
         },
         ["look_id", "name", "fonts", "summary"],
+    ),
+    schema(
+        "set_caption_design",
+        CAPTION_DESIGN_HELP,
+        {
+            "html": {"type": "string", "minLength": 1, "maxLength": 200000},
+            "look_id": ID,
+            "entry_frames": {"type": "integer", "minimum": 0, "maximum": 15},
+            "exit_frames": {"type": "integer", "minimum": 0, "maximum": 15},
+            **SUMMARY,
+        },
+        ["html", "look_id", "entry_frames", "exit_frames", "summary"],
     ),
     schema(
         "add_custom_component",

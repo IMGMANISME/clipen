@@ -96,9 +96,17 @@ class TitleCardRenderer:
             draw_program_component(draw, font_path, timeline, item, self.custom_styles[item.style_id], relative_frame)
             return
         if self.custom_styles.get(item.style_id, {}).get("kind") == "program_subtitle":
+            profile = self.custom_styles[item.style_id]
+            design = self.custom_styles.get(profile.get("design") or "")
+            if design:
+                from .custom_components import draw_caption
+
+                draw_caption(draw, timeline, item, design, profile, relative_frame)
+                return
+            # Captions made before the AI designed them keep their earlier drawing.
             from .program_subtitles import draw_program_subtitle
 
-            draw_program_subtitle(draw, font_path, timeline, item, self.custom_styles[item.style_id], relative_frame)
+            draw_program_subtitle(draw, font_path, timeline, item, profile, relative_frame)
             return
         if item.style_id in self.custom_styles:
             profile = self.custom_styles[item.style_id]
@@ -339,30 +347,39 @@ def compose_dense_titles(
             *(i.start_frame + i.duration_frames for i in items),
         }
     )
+    from .custom_components import caption_moments, draw_captions
     from .program_subtitles import animation_boundaries
 
-    boundaries = sorted(
-        set(boundaries)
-        | {
-            b
-            for i in items
-            if (custom_styles or {}).get(i.style_id, {}).get("kind") == "program_subtitle"
-            for b in animation_boundaries(i)
-        }
-    )
+    styles = custom_styles or {}
+    subtitles = [i for i in items if styles.get(i.style_id, {}).get("kind") == "program_subtitle"]
+    designed = [
+        (i, styles[styles[i.style_id]["design"]], styles[i.style_id])
+        for i in subtitles
+        if styles.get(styles[i.style_id].get("design") or "")
+    ]
+    boundaries = set(boundaries)
+    for item in subtitles:
+        design = styles.get(styles[item.style_id].get("design") or "")
+        if design:
+            boundaries |= {item.start_frame + n for n in caption_moments(design, item.duration_frames)}
+        else:
+            boundaries |= animation_boundaries(item)
     from .program_components import animation_boundaries as component_boundaries
 
     # Free designs are drawn frame by frame before anything else; after a look change that is
     # every frame of every graphic, so it reports progress and stops when cancelled.
     components = [i for i in items if (custom_styles or {}).get(i.style_id, {}).get("kind") == "program_component"]
-    boundaries = set(boundaries)
     from .stage import set_stage
 
+    if designed:
+        # Captions the AI designed are drawn ahead together, many to a Chrome run.
+        set_stage(f"畫字幕 {len(designed)} 句")
+        draw_captions(timeline, designed, cancel, lambda value: report(0.1 * value))
     for count, item in enumerate(components):
         if cancel.is_set():
             raise TitleRenderError("cancelled")
         set_stage(f"畫自由設計元件 {count + 1}/{len(components)}")
-        report(0.2 * count / len(components))
+        report(0.1 + 0.1 * count / len(components))
         boundaries |= component_boundaries(item, custom_styles[item.style_id], timeline, cancel)
     boundaries = sorted(boundaries)
     set_stage("繪製字幕與元件")

@@ -417,9 +417,6 @@ class ProductionTools:
                 "cues"
             ]
         }
-        from .program_direction import direction_for
-
-        program = direction_for(self).get("subtitle_style") == "program"
         from .program_subtitles import make_subtitle_items
 
         captions = []
@@ -433,22 +430,7 @@ class ProductionTools:
                 raise problem("單段字幕請分成可閱讀的句子，最多 80 字。")
             if any(word not in row["text"] for word in row.get("emphasis", [])):
                 raise problem("重點字必須實際存在於字幕句內。")
-            if (
-                program
-                or cue.get("verification") == "asr_draft"
-                or any(k in row for k in ("source_excerpt", "delivery", "emphasis"))
-            ):
-                captions.extend(make_subtitle_items(self, cue, row))
-            else:
-                captions.append(
-                    TextClip(
-                        "subtitle-" + row["cue_id"],
-                        cue["start_frame"],
-                        cue["duration_frames"],
-                        row["text"],
-                        "title.caption",
-                    )
-                )
+            captions.extend(make_subtitle_items(self, cue, row))
         from .production_limits import limits_for
 
         if len(captions) > limits_for(self).titles:

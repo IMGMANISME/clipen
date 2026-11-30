@@ -100,3 +100,25 @@ def _store(tools, profile, element_id, shot, start_offset_frames, duration_frame
     atomic_json(text_style_path(tools.repository.projects, tools.project_id), styles)
     tools._expected_revision_id = None
     return tools._save(replace(tools._timeline(), tracks=tools._component_lanes(item)), summary, element_id=element_id)
+
+
+CAPTION_PAGE = '<p class="caption" data-clipen-caption></p>'
+
+
+def design_captions(tools, html=CAPTION_PAGE, entry_frames=4, exit_frames=3):
+    """A caption design stored the way set_caption_design stores one, without Chrome checking it."""
+    from clipen.editing.caption_design import PREFIX, _path
+
+    design = {
+        "kind": "caption_design",
+        "html": html,
+        "look": None,
+        "entry_frames": entry_frames,
+        "exit_frames": exit_frames,
+    }
+    design_id = PREFIX + digest(design)[:24]
+    styles = load_text_styles(tools.repository.projects, tools.project_id)
+    styles[design_id] = design
+    atomic_json(text_style_path(tools.repository.projects, tools.project_id), styles)
+    atomic_json(_path(tools), {"design_id": design_id})
+    return design_id

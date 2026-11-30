@@ -47,7 +47,10 @@ def _fps(timeline):
 
 def _edits(profile):
     edits = profile.get("edits") or {}
-    return {kind: dict(sorted((edits.get(kind) or {}).items())) for kind in ("texts", "colors") if edits.get(kind)}
+    result = {kind: dict(sorted((edits.get(kind) or {}).items())) for kind in ("texts", "colors") if edits.get(kind)}
+    if edits.get("caption"):
+        result["caption"] = edits["caption"]
+    return result
 
 
 def _bundled():
@@ -509,3 +512,132 @@ def live_page(timeline, item, profile):
     doctype = re.match(r"\s*<!doctype[^>]*>", html, re.IGNORECASE)
     page = html[: doctype.end()] + head + html[doctype.end() :] if doctype else "<!doctype html>" + head + html
     return page.replace("https://clipen.local/fonts/", LIVE_FONTS)
+
+
+# Captions: one page the AI designs, filled with each caption's words. It may move only while it
+# enters and leaves; in between it holds still, so a caption costs a handful of frames, not all of them.
+MAX_CAPTION_MOTION_FRAMES = 15
+SAMPLE_CAPTION = {"text": "這是一句字幕的樣子", "emphasis": ["字幕"], "delivery": "dialogue"}
+
+
+def caption_html(text, emphasis):
+    """The caption's words for the page, escaped, with its emphasised words marked as <em>."""
+    import html
+
+    marked = [False] * len(text)
+    for word in emphasis or ():
+        start = 0
+        while word and (start := text.find(word, start)) >= 0:
+            marked[start : start + len(word)] = [True] * len(word)
+            start += len(word)
+    parts, run = [], ""
+    for index, character in enumerate(text):
+        if index and marked[index] != marked[index - 1]:
+            parts.append(f"<em>{html.escape(run)}</em>" if marked[index - 1] else html.escape(run))
+            run = ""
+        run += character
+    if run:
+        parts.append(f"<em>{html.escape(run)}</em>" if marked[-1] else html.escape(run))
+    return "".join(parts)
+
+
+def caption_profile(design, text, emphasis=(), delivery="dialogue"):
+    """A caption drawn by its design, as a free design is: the whole page, never moved."""
+    return {
+        "component_id": CUSTOM,
+        "html": design["html"],
+        "look": design.get("look"),
+        "x": 0,
+        "y": 0,
+        "edits": {"caption": {"html": caption_html(text, emphasis), "delivery": delivery}},
+    }
+
+
+def caption_frame(design, duration, relative):
+    """The frame of a caption's page that shows at relative: its own while entering or leaving, else the still one."""
+    entry, leave = design.get("entry_frames", 0), design.get("exit_frames", 0)
+    if duration <= entry + leave + 1 or relative < entry or relative >= duration - leave:
+        return min(max(0, relative), duration - 1)
+    return entry
+
+
+def caption_moments(design, duration):
+    """Relative frames where a caption's picture may change: each entering and leaving frame and the still one."""
+    return sorted(
+        {caption_frame(design, duration, n) for n in range(duration)} | {duration - design.get("exit_frames", 0)}
+    )
+
+
+def draw_caption(draw_, timeline, item, design, profile, relative_frame):
+    page = caption_profile(design, item.text, profile.get("emphasis", ()), profile.get("delivery", "dialogue"))
+    return draw(draw_, timeline, item, page, caption_frame(design, item.duration_frames, relative_frame or 0))
+
+
+def draw_captions(timeline, captions, cancel=None, progress=None):
+    """Draw every caption's frames ahead, many captions to a Chrome run and a few runs at once.
+
+    captions is a list of (item, design, profile); frames already drawn are kept."""
+    from concurrent.futures import ThreadPoolExecutor
+
+    pages = {}
+    for item, design, profile in captions:
+        page = caption_profile(design, item.text, profile.get("emphasis", ()), profile.get("delivery", "dialogue"))
+        duration = item.duration_frames
+        key = _key(page, timeline, duration)
+        folder = cache_root() / key
+        wanted = {caption_frame(design, duration, n) for n in range(duration)}
+        missing = sorted(n for n in wanted if not (folder / f"f{n:05d}.png").is_file())
+        if missing and key not in pages:
+            folder.mkdir(parents=True, exist_ok=True)
+            pages[key] = (
+                design,
+                {
+                    "out": str(folder),
+                    "duration": duration,
+                    "edits": _edits(page),
+                    "faces": face_plan(page),
+                    "frames": missing,
+                },
+            )
+    designs = {}
+    for design, page in pages.values():
+        designs.setdefault((design["html"], json.dumps(design.get("look"), sort_keys=True)), (design, []))[1].append(
+            page
+        )
+    jobs = []
+    for design, group in designs.values():
+        # Starting Chrome costs about as much as a dozen frames, so a run takes at least several captions.
+        size = max(MIN_CAPTIONS_PER_RUN, -(-len(group) // CAPTION_RUNS))
+        for start in range(0, len(group), size):
+            part = group[start : start + size]
+            jobs.append(
+                {
+                    "html": design["html"],
+                    "width": timeline.width,
+                    "height": timeline.height,
+                    "fps": _fps(timeline),
+                    "frame_timeout": FRAME_TIMEOUT_SECONDS,
+                    "look": look_css(design.get("look")),
+                    "pages": part,
+                }
+            )
+    if not jobs:
+        return
+    done = [0]
+    total = sum(len(job["pages"]) for job in jobs)
+
+    def one(job):
+        frames = sum(len(page["frames"]) for page in job["pages"])
+        _run(job, timeout=30 + FRAME_TIMEOUT_SECONDS + frames * 1.5 + len(job["pages"]) * 2, cancel=cancel)
+        done[0] += len(job["pages"])
+        if progress:
+            progress(done[0] / total)
+
+    with ThreadPoolExecutor(min(CAPTION_RUNS, len(jobs))) as pool:
+        for future in [pool.submit(one, job) for job in jobs]:
+            future.result()
+
+
+# Captions are independent, so a few Chrome runs draw them side by side.
+CAPTION_RUNS = max(1, min(3, (os.cpu_count() or 2) // 2))
+MIN_CAPTIONS_PER_RUN = 8

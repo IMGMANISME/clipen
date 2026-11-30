@@ -131,6 +131,8 @@ typeface, change the look so every graphic of that kind follows. Mark the main w
 can change them themselves, look at each returned still, and protect faces and subtitles.
 Search licensed public music, arrange it, preserve natural sound and source credits.
 Metadata/measurements are not listening and stills are not continuous-motion review.
+Design how captions look yourself with set_caption_design (one page, filled with each
+caption) before replace_subtitles; there is no built-in caption style.
 Repair timing uncertainty rather than claiming estimated subtitles are aligned.
 Render exact revisions, inspect actual results, revise specific failures. Local cut
 tools preserve unaffected post-production; inspect any dependencies they invalidate.

@@ -303,6 +303,11 @@ class SkillTools:
         atomic_json(text_style_path(self.repository.projects, self.project_id), styles)
         return self._save(replace(self._timeline(), tracks=tracks), args.get("summary") or "使用者修改元件")
 
+    def _production_set_caption_design(self, args):
+        from . import caption_design
+
+        return caption_design.apply(self, args)
+
     def _production_set_component_look(self, args):
         """The Agent creates or changes a look; graphics already using it follow."""
         from . import component_looks
