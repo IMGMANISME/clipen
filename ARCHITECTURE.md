@@ -48,12 +48,12 @@ closed，原資料保持不變，也不會開始 Provider 或 Controller。
 Terminal 只顯示產品狀態：
 
 ```text
-Clipen 已啟動
-AI：Codex 可用
-UI：
-http://localhost:4200
-狀態：等待 UI 操作
-按 Enter 重新開啟 UI · 按 Ctrl+C 關閉 Clipen
+◆  Clipen 已在瀏覽器開啟，接下來請在瀏覽器操作
+│
+│  網址  http://localhost:4200
+│  AI    Codex ● 已連接
+│
+└  Enter 重新開啟網頁 · Ctrl+C 關閉 Clipen
 ```
 
 只關閉瀏覽器分頁不停止 Controller；使用者可回到 Terminal 按 Enter 取得新的短期

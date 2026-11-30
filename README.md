@@ -57,7 +57,7 @@ clipen claude                   # 或 clipen codex
 ## 安裝需求
 
 - Apple 晶片（M 系列）的 Mac
-- [Node.js](https://nodejs.org) 18 以上
+- [Node.js](https://nodejs.org) 20.12 以上
 - 已登入的 [Claude Code](https://claude.com/claude-code) 或 [Codex CLI](https://github.com/openai/codex)
 
 安裝程式會下載 Clipen 專用的固定版本 Python（約 25 MB），不使用也不修改你電腦上原有的 Python、不需要 sudo，並安裝本機語音辨識模型（約 3 GB）。全部放在 `~/Library/Application Support/Clipen`。沒有 ffmpeg 時會提示 `brew install ffmpeg`。
