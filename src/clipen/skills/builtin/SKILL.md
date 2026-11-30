@@ -40,7 +40,7 @@ description: Clipen 製作核心：所有影片製作 Skill 共用的取證、�
 
 - 找事件與安排觀眾資訊時讀 references/story.md。
 - 選剪點、原音或 B-roll 時讀 references/editing.md；需求要每支素材都出現、或要做快剪蒙太奇時，先讀其中「快剪段落的原音」再排片段。
-- 建立／修正字幕時讀 references/captions.md。
+- 建立／修正字幕時讀 references/captions.md；字幕的樣子先用 set_caption_design 設計。
 - 選曲與混音時讀 references/sound.md。
 - 做後製畫面時讀 references/graphics.md，再用 list_program_components 讀規格與片中已有的元件。
 - 比較草稿、修錯與交付前讀 references/review.md。

@@ -12,6 +12,7 @@ from unittest.mock import patch
 
 import test_finishing as evidence_fixtures
 from production_fixture import PRODUCTION, ProductionFixture
+from test_custom_components import CHROME
 
 from clipen.domain import Track, TrackKind
 from clipen.editing.production_media import load_text_styles, transcript_cues
@@ -29,6 +30,9 @@ class ProgramEditingTests(unittest.TestCase):
         self.f = ProductionFixture()
         self.f.setUp()
         self.run, self.tools = self.f.create_tools(calls=120, request_id="programme-direction")
+        from free_designs import design_captions
+
+        design_captions(self.tools)
         self.candidate = self.f.candidate
         self.call(
             "replace_sequence",
@@ -210,7 +214,11 @@ class ProgramEditingTests(unittest.TestCase):
                 allow_asr_draft=True,
                 summary="只建立有來源的字幕草稿",
             )
-        profile = next(iter(load_text_styles(self.f.projects, self.f.project.project_id).values()))
+        profile = next(
+            p
+            for p in load_text_styles(self.f.projects, self.f.project.project_id).values()
+            if p.get("kind") == "program_subtitle"
+        )
         self.assertEqual(profile["verification"], "asr_draft")
         self.assertEqual(profile["segment_id"], "segment-source")
         self.assertEqual(profile["kind"], "program_subtitle")
@@ -258,7 +266,7 @@ class ProgramEditingTests(unittest.TestCase):
         self.assertEqual(pages[-1].start_frame + pages[-1].duration_frames, 323)
         self.assertTrue(all(a.start_frame + a.duration_frames == b.start_frame for a, b in zip(pages, pages[1:])))
         styles = load_text_styles(self.f.projects, self.f.project.project_id)
-        self.assertTrue(all(styles[i.style_id]["motion"] == "none" for i in pages))
+        self.assertTrue(all(styles[i.style_id]["delivery"] == "quiet" for i in pages))
 
     def test_uncertain_draft_can_be_excerpted_without_printing_repetition_or_rewriting(self):
         from clipen.editing.program_subtitles import make_subtitle_items
@@ -284,8 +292,19 @@ class ProgramEditingTests(unittest.TestCase):
         self.assertTrue(make_subtitle_items(self.tools, {**cue, "verification": "reviewed_source"}, {"text": text}))
 
     @unittest.skipUnless(shutil.which("ffmpeg") and shutil.which("ffprobe"), "FFmpeg needed")
-    def test_real_outlined_emphasis_and_animation_render_without_libass(self):
+    @unittest.skipUnless(CHROME, "needs Chrome and Playwright")
+    def test_a_designed_caption_animates_its_entry_and_marks_emphasis_in_the_film(self):
+        from free_designs import design_captions
         from PIL import Image, ImageStat
+
+        design_captions(
+            self.tools,
+            html="<style>.c { position: absolute; left: 0; right: 0; bottom: 30px; text-align: center; color: #fff;"
+            " font: 28px sans-serif; animation: rise .2s linear both; } em { color: rgb(255, 200, 40); font-style: normal; }"
+            ' @keyframes rise { from { transform: translateY(40px); } }</style><p class="c" data-clipen-caption></p>',
+            entry_frames=6,
+            exit_frames=0,
+        )
 
         root = Path(self.f.temporary.name)
         source = root / "camera.mp4"
@@ -329,7 +348,7 @@ class ProgramEditingTests(unittest.TestCase):
                 "replace_subtitles",
                 captions=[{"cue_id": "real", "text": cue["text"], "emphasis": ["吹冷氣"]}],
                 allow_asr_draft=True,
-                summary="用實際影片驗證字幕元件",
+                summary="用實際影片驗證 AI 設計的字幕",
             )
         caption = next(t for t in self.tools._timeline().tracks if t.track_id == "agent-subtitles").items[0]
         timeline = replace(

@@ -365,6 +365,10 @@ MESSAGES = {
     "找不到預覽字型。": "The preview font was not found.",
     "先輸出一次這一版影片，才能看動態預覽。": "Render this version once to see the graphic moving.",
     "這個元件不能在瀏覽器即時播放。": "This graphic cannot play live in the browser.",
+    "先用 set_caption_design 設計字幕的樣子，再建立字幕。": "Design how captions look with set_caption_design before making them.",
+    "字幕頁面要有一個標了 data-clipen-caption 的元素，Clipen 會把每句字幕放進去。": "The caption page needs one element marked data-clipen-caption; Clipen puts each caption into it.",
+    "沒有這個外觀；先用 set_component_look 建立字幕用的外觀，或從 list_program_components 的 looks 選一個。": "There is no such look. Create one for captions with set_component_look, or pick one from the looks in list_program_components.",
+    "字幕設計檔案不安全。": "The caption design file is not safe.",
     "這個元件用的是已停用的內建模板，不能再修改；刪掉它，或請 AI 重新設計一個。": "This graphic uses a retired built-in template and can no longer be changed. Delete it, or ask the AI to design a new one.",
     "找不到這個項目。": "Not found.",
     "來源沒有指定的影像串流。": "The source has no such video stream.",
@@ -529,4 +533,5 @@ PATTERNS = (
         "Downloading and installing speech recognition packages ({0}/{1})…",
     ),
     (re.compile(r"畫自由設計元件 (\d+)/(\d+)"), "Drawing custom graphic {0}/{1}"),
+    (re.compile(r"畫字幕 (\d+) 句"), "Drawing {0} captions"),
 )

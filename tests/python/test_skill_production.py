@@ -120,6 +120,10 @@ class SkillProductionTests(unittest.TestCase):
             duration_seconds=8,
             description="待檢視的事件範圍",
         ).payload["candidate"]["candidate_id"]
+        from free_designs import design_captions
+
+        # Captions are always designed by the AI; tests start with a plain design already set.
+        design_captions(self.tools)
 
     def tearDown(self):
         self.tools.close_production()
@@ -1387,6 +1391,71 @@ class SkillProductionTests(unittest.TestCase):
         validation = self.call("validate_sequence").payload
         self.assertIn("design_notes", validation)
         self.assertFalse(any(i["code"].startswith("component_") for i in validation["issues"]))
+
+    def test_captions_need_the_ais_design_and_follow_a_new_one(self):
+        from clipen.editing import caption_design
+        from clipen.editing.production_media import load_text_styles
+
+        self.cut()
+        caption_design._path(self.tools).unlink()
+        cue = {
+            "cue_id": "c1",
+            "item_id": "agent-video-0001",
+            "start_frame": 10,
+            "duration_frames": 40,
+            "text": "今天最期待的是吹冷氣",
+            "verification": "reviewed_source",
+        }
+        make = lambda: self.call("replace_subtitles", captions=[{"cue_id": "c1", "text": cue["text"]}], summary="字幕")
+        with patch("clipen.editing.production_media.transcript_cues", return_value=([cue], [])):
+            with self.assertRaises(ProjectError) as missing:
+                make()
+            self.assertEqual(missing.exception.code, "caption_design_required")
+            self.call(
+                "set_component_look",
+                look_id="captions",
+                name="字幕",
+                fonts=[{"key": "main", "family": "PingFang TC"}],
+                summary="字幕外觀",
+            )
+            for html, code in (("<p>沒有位置</p>", "caption_design_invalid"),):
+                with self.assertRaises(ProjectError) as rejected:
+                    self.call(
+                        "set_caption_design",
+                        html=html,
+                        look_id="captions",
+                        entry_frames=4,
+                        exit_frames=3,
+                        summary="字幕",
+                    )
+                self.assertEqual(rejected.exception.code, code)
+            first = self.call(
+                "set_caption_design",
+                html='<p style="font-family: var(--look-font-main)" data-clipen-caption></p>',
+                look_id="captions",
+                entry_frames=4,
+                exit_frames=3,
+                summary="字幕設計",
+            ).payload
+            self.assertEqual(first["captions_restyled"], 0)
+            make()
+        styles = load_text_styles(self.projects, self.project.project_id)
+        subtitle = next(t for t in self.tools._timeline().tracks if t.track_id == "agent-subtitles").items[0]
+        self.assertEqual(styles[subtitle.style_id]["design"], first["design_id"])
+        # A new design restyles the captions already on the film, keeping their words and timing.
+        second = self.call(
+            "set_caption_design",
+            html='<p style="font-family: var(--look-font-main); color: #ff0" data-clipen-caption></p>',
+            look_id="captions",
+            entry_frames=0,
+            exit_frames=0,
+            summary="換字幕設計",
+        ).payload
+        self.assertEqual(second["captions_restyled"], 1)
+        styles = load_text_styles(self.projects, self.project.project_id)
+        restyled = next(t for t in self.tools._timeline().tracks if t.track_id == "agent-subtitles").items[0]
+        self.assertEqual(styles[restyled.style_id]["design"], second["design_id"])
+        self.assertEqual((restyled.text, restyled.start_frame), (subtitle.text, subtitle.start_frame))
 
     def test_retired_built_in_graphics_are_not_drawn_and_only_removed(self):
         from free_designs import retired

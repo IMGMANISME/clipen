@@ -75,6 +75,9 @@ def make_subtitle_items(tools, cue, row):
         frame_rate = tools._timeline().frame_rate
         aligned = aligned_pages(original, text, excerpt, pages, frame_rate.numerator / frame_rate.denominator)
         pages = [(left, right) for left, right, _, _ in aligned]
+    from .caption_design import required_id
+
+    design = required_id(tools)
     styles = load_text_styles(tools.repository.projects, tools.project_id)
     items = []
     for n, (left, right) in enumerate(pages):
@@ -85,7 +88,7 @@ def make_subtitle_items(tools, cue, row):
         delivery = row.get("delivery", "dialogue")
         profile = {
             "kind": "program_subtitle",
-            "font_size_ratio": 0.075 if delivery == "punchline" else 0.05 if delivery == "quiet" else 0.06,
+            "design": design,
             "delivery": delivery,
             "emphasis": [s for s in row.get("emphasis", []) if s in text[left:right]],
             "verification": cue.get("verification", "reviewed_source"),
@@ -102,7 +105,6 @@ def make_subtitle_items(tools, cue, row):
             if excerpt or len(pages) > 1
             else "asr_segment",
             "caption_text_edited": text != original["text"],
-            "motion": "none" if delivery == "quiet" else "pop",
         }
         profile.update(
             {
@@ -111,17 +113,7 @@ def make_subtitle_items(tools, cue, row):
                 if key in original
             }
         )
-        skill = tools._skill_value()
-        preset = skill["presets"]["subtitle"]
-        profile.update(
-            {
-                "font_size_ratio": preset["font_size_ratio"]
-                * (1.25 if delivery == "punchline" else 0.9 if delivery == "quiet" else 1),
-                "emphasis_color": preset["emphasis_color"],
-                "outline_color": preset["outline_color"],
-                "skill_hash": skill["content_hash"],
-            }
-        )
+        profile["skill_hash"] = tools._skill_value()["content_hash"]
         identifier = "agent.text." + digest(profile)[:24]
         styles[identifier] = profile
         items.append(

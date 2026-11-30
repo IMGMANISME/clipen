@@ -34,6 +34,9 @@ class ProductionToolsTests(unittest.TestCase):
         self.projects = self.fixture.projects
         self.project = self.fixture.project
         self.run, self.tools = self.fixture.create_tools(calls=120)
+        from free_designs import design_captions
+
+        design_captions(self.tools)
         self.candidate = self.fixture.candidate
         self.call(
             "replace_sequence",

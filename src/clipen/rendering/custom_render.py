@@ -42,14 +42,26 @@ _PRELUDE = """
     if (node.hasAttribute && node.hasAttribute('data-clipen-text')) apply(node);
     node.querySelectorAll && node.querySelectorAll('[data-clipen-text]').forEach(apply);
   };
-  if (Object.keys(texts).length) {
-    new MutationObserver((records) => records.forEach((r) => r.addedNodes.forEach(word))).observe(document, { childList: true, subtree: true });
+  // A caption design gets the caption's words (emphasis already marked as <em>) and how it is delivered.
+  const caption = edits.caption;
+  const fill = (node) => {
+    if (!caption || node.nodeType !== 1) return;
+    const apply = (el) => { if (!el.__clipenSet) { el.innerHTML = caption.html; el.__clipenSet = true; } };
+    if (node.hasAttribute && node.hasAttribute('data-clipen-caption')) apply(node);
+    node.querySelectorAll && node.querySelectorAll('[data-clipen-caption]').forEach(apply);
+  };
+  if (Object.keys(texts).length || caption) {
+    new MutationObserver((records) => records.forEach((r) => r.addedNodes.forEach((n) => { word(n); fill(n); }))).observe(document, { childList: true, subtree: true });
   }
   const paint = () => document.documentElement && Object.entries(colors).forEach(([key, value]) => document.documentElement.style.setProperty('--clipen-' + key, value));
   // The page is the picture: no default margins, though the page may set its own. The look it uses
   // (shared fonts and colours as --look-* variables) comes first, so the page's own rules build on it.
   document.addEventListener('DOMContentLoaded', () => {
     document.querySelectorAll('[data-clipen-text]').forEach(word);
+    document.querySelectorAll('[data-clipen-caption]').forEach(fill);
+    // How long the picture shows, so an exit can be timed to its end.
+    document.documentElement.style.setProperty('--clipen-duration', (window.clipen.durationFrames / window.clipen.fps) + 's');
+    if (caption) document.documentElement.dataset.delivery = caption.delivery;
     paint();
     const base = document.createElement('style');
     base.textContent = ':where(html, body) { margin: 0; padding: 0; background: transparent; }\\n' + __LOOK__;
@@ -186,11 +198,10 @@ def _route(route, html):
 
 
 def render(job):
-    from playwright.sync_api import Error, TimeoutError, sync_playwright
+    """One page, or with "pages" many pages of the same design (one per caption) in one Chrome run."""
+    from playwright.sync_api import sync_playwright
 
-    out = Path(job["out"])
-    width, height, fps = int(job["width"]), int(job["height"]), float(job["fps"])
-    info = {"width": width, "height": height, "fps": fps, "durationFrames": int(job["duration"])}
+    width, height = int(job["width"]), int(job["height"])
     with sync_playwright() as playwright:
         browser = _browser(playwright)
         try:
@@ -203,53 +214,67 @@ def render(job):
                 service_workers="block",
             )
             context.route("**/*", lambda route: _route(route, job["html"]))
-            page = context.new_page()
-            page.set_default_timeout(float(job.get("frame_timeout", 10)) * 1000)
-            problems = []
-            page.on("pageerror", lambda error: problems.append(str(error)))
-            page.add_init_script(
-                _PRELUDE.replace("__INFO__", json.dumps(info))
-                .replace("__EDITS__", json.dumps(job.get("edits") or {}, ensure_ascii=False))
-                .replace("__LOOK__", json.dumps(job.get("look") or "", ensure_ascii=False))
-            )
-            try:
-                page.goto(PAGE, wait_until="load")
-                page.evaluate("document.fonts.ready.then(() => true)")
-                # A picture the sealed page could not fetch is hidden instead of drawn as a broken icon.
-                page.evaluate(
-                    "document.querySelectorAll('img').forEach((i) => { if (!i.complete || !i.naturalWidth) i.style.visibility = 'hidden' })"
-                )
-            except TimeoutError:
-                fail("custom_component_load_timeout")
-            except Error as error:
-                fail("custom_component_load_failed", str(error))
-            if job.get("describe"):
-                (out / "fields.json").write_text(
-                    json.dumps(page.evaluate(_FIELDS), ensure_ascii=False), encoding="utf-8"
-                )
-            if job["frames"]:
-                try:
-                    one_face_per_role(page, job.get("faces"), int(job["duration"]), fps)
-                except TimeoutError:
-                    fail("custom_component_frame_timeout", "faces")
-                except Error as error:
-                    fail("custom_component_script_error", problems[0] if problems else str(error))
-            for frame in job["frames"]:
-                try:
-                    page.evaluate(_SEEK, [int(frame), fps])
-                    if problems:
-                        fail("custom_component_script_error", problems[0])
-                    data = page.screenshot(omit_background=True, type="png", animations="allow")
-                except TimeoutError:
-                    fail("custom_component_frame_timeout", f"frame {frame}")
-                except Error as error:
-                    fail("custom_component_script_error", problems[0] if problems else str(error))
-                target = out / f"f{int(frame):05d}.png"
-                temporary = target.with_suffix(".part")
-                temporary.write_bytes(data)
-                os.replace(temporary, target)
+            for one in job.get("pages") or [job]:
+                _draw_page(context, job, one)
         finally:
             browser.close()
+
+
+def _draw_page(context, job, one):
+    from playwright.sync_api import Error, TimeoutError
+
+    out = Path(one["out"])
+    fps = float(job["fps"])
+    info = {
+        "width": int(job["width"]),
+        "height": int(job["height"]),
+        "fps": fps,
+        "durationFrames": int(one["duration"]),
+    }
+    page = context.new_page()
+    page.set_default_timeout(float(job.get("frame_timeout", 10)) * 1000)
+    problems = []
+    page.on("pageerror", lambda error: problems.append(str(error)))
+    page.add_init_script(
+        _PRELUDE.replace("__INFO__", json.dumps(info))
+        .replace("__EDITS__", json.dumps(one.get("edits") or {}, ensure_ascii=False))
+        .replace("__LOOK__", json.dumps(job.get("look") or "", ensure_ascii=False))
+    )
+    try:
+        page.goto(PAGE, wait_until="load")
+        page.evaluate("document.fonts.ready.then(() => true)")
+        # A picture the sealed page could not fetch is hidden instead of drawn as a broken icon.
+        page.evaluate(
+            "document.querySelectorAll('img').forEach((i) => { if (!i.complete || !i.naturalWidth) i.style.visibility = 'hidden' })"
+        )
+    except TimeoutError:
+        fail("custom_component_load_timeout")
+    except Error as error:
+        fail("custom_component_load_failed", str(error))
+    if one.get("describe"):
+        (out / "fields.json").write_text(json.dumps(page.evaluate(_FIELDS), ensure_ascii=False), encoding="utf-8")
+    if one["frames"]:
+        try:
+            one_face_per_role(page, one.get("faces"), int(one["duration"]), fps)
+        except TimeoutError:
+            fail("custom_component_frame_timeout", "faces")
+        except Error as error:
+            fail("custom_component_script_error", problems[0] if problems else str(error))
+    for frame in one["frames"]:
+        try:
+            page.evaluate(_SEEK, [int(frame), fps])
+            if problems:
+                fail("custom_component_script_error", problems[0])
+            data = page.screenshot(omit_background=True, type="png", animations="allow")
+        except TimeoutError:
+            fail("custom_component_frame_timeout", f"frame {frame}")
+        except Error as error:
+            fail("custom_component_script_error", problems[0] if problems else str(error))
+        target = out / f"f{int(frame):05d}.png"
+        temporary = target.with_suffix(".part")
+        temporary.write_bytes(data)
+        os.replace(temporary, target)
+    page.close()
 
 
 if __name__ == "__main__":

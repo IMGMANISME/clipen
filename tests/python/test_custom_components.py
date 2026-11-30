@@ -101,7 +101,7 @@ class CancelTests(unittest.TestCase):
         self.assertEqual(caught.exception.code, "cancelled")
         # The status names the graphic being drawn, out of how many.
         self.assertEqual(drawn, ["畫自由設計元件 1/4", "畫自由設計元件 2/4"])
-        self.assertEqual(reports, [0.0, 0.05])
+        self.assertEqual(reports, [0.1, 0.125])
 
     def test_the_step_file_sits_beside_the_film_and_reads_back(self):
         with tempfile.TemporaryDirectory() as folder:
@@ -194,6 +194,64 @@ class CustomRenderTests(unittest.TestCase):
 
 
 @unittest.skipUnless(CHROME, "needs Chrome and Playwright")
+class CaptionTests(unittest.TestCase):
+    """Captions are one page the AI designs, filled with each caption; it moves only while entering and leaving."""
+
+    DESIGN = {"html": "<p data-clipen-caption></p>", "look": None, "entry_frames": 4, "exit_frames": 3}
+
+    def test_words_are_escaped_and_emphasis_is_marked(self):
+        self.assertEqual(custom_components.caption_html("吹冷氣<b>最棒", ["吹冷氣"]), "<em>吹冷氣</em>&lt;b&gt;最棒")
+        self.assertEqual(custom_components.caption_html("好好好", ["好"]), "<em>好好好</em>")
+        page = custom_components.caption_profile(self.DESIGN, "今天", [], "punchline")
+        self.assertEqual(page["edits"]["caption"], {"html": "今天", "delivery": "punchline"})
+
+    def test_only_entering_and_leaving_frames_are_drawn(self):
+        frames = [custom_components.caption_frame(self.DESIGN, 30, n) for n in range(30)]
+        self.assertEqual(frames[:5], [0, 1, 2, 3, 4])
+        self.assertEqual(set(frames[4:27]), {4})
+        self.assertEqual(frames[27:], [27, 28, 29])
+        self.assertEqual(custom_components.caption_moments(self.DESIGN, 30), [0, 1, 2, 3, 4, 27, 28, 29])
+        # Too short to hold still: every frame is its own.
+        self.assertEqual([custom_components.caption_frame(self.DESIGN, 6, n) for n in range(6)], list(range(6)))
+
+    @unittest.skipUnless(CHROME, "needs Chrome and Playwright")
+    def test_many_captions_are_drawn_in_one_run_with_their_words_and_delivery(self):
+        design = {
+            "html": "<style>p { margin: 0; font: 40px sans-serif; color: rgb(255, 255, 255); }"
+            " em { color: rgb(255, 0, 0); } [data-delivery=punchline] p { font-size: 80px; }</style>"
+            "<p data-clipen-caption></p>",
+            "look": None,
+            "entry_frames": 0,
+            "exit_frames": 0,
+        }
+        captions = [
+            (item(20, 0), design, {"emphasis": ["重點"], "delivery": "dialogue"}),
+            (
+                SimpleNamespace(start_frame=20, duration_frames=20, text="一句很大聲的話"),
+                design,
+                {"delivery": "punchline"},
+            ),
+        ]
+        captions[0][0].text = "這是重點"
+        with tempfile.TemporaryDirectory() as folder, patch.dict(os.environ, {"CLIPEN_CUSTOM_COMPONENT_CACHE": folder}):
+            runs = []
+            original = custom_components._run
+            with patch.object(
+                custom_components, "_run", side_effect=lambda *a, **k: runs.append(1) or original(*a, **k)
+            ):
+                custom_components.draw_captions(TIMELINE, captions)
+            self.assertEqual(len(runs), 1)
+            pictures = []
+            for caption, _, profile in captions:
+                image = Image.new("RGBA", (TIMELINE.width, TIMELINE.height), (0, 0, 0, 0))
+                custom_components.draw_caption(ImageDraw.Draw(image), TIMELINE, caption, design, profile, 10)
+                pictures.append(image)
+        red = sum(1 for r, g, b, a in pictures[0].getdata() if a > 200 and r > 200 and g < 80)
+        self.assertGreater(red, 20)
+        # A punchline is styled by the design itself: larger here.
+        self.assertGreater(pictures[1].getbbox()[3], pictures[0].getbbox()[3])
+
+
 class LivePageTests(unittest.TestCase):
     """A free design also plays in the person's own browser while they edit it."""
 
