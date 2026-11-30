@@ -231,6 +231,27 @@ class ControllerAppTests(unittest.TestCase):
         self.assertEqual(reopened.status, 200)
         self.assertEqual(reopened.json(), {"running": True})
 
+    def test_a_live_design_frame_is_sealed_and_may_load_only_clipens_fonts(self) -> None:
+        # A sealed frame has no origin of its own, so it asks for fonts as "null".
+        font = self.request("GET", "/component-fonts/anton.ttf", {"origin": "null"})
+        self.assertEqual(font.status, 200)
+        self.assertEqual(font.header("access-control-allow-origin"), "*")
+        self.assertEqual(self.request("GET", "/component-fonts/anton-OFL.txt", {"origin": "null"}).status, 404)
+        self.assertEqual(
+            self.request("GET", "/component-fonts/anton.ttf", {"origin": "https://example.com"}).status, 403
+        )
+        self.assertEqual(self.request("GET", "/api/status", {"origin": "null"}).status, 403)
+
+        cookie = self.connect().header("set-cookie").split(";", 1)[0]
+        page = self.request("GET", "/api/projects/p/production/r/live/page?revision=x&draft=e30", {"cookie": cookie})
+        policy = page.header("content-security-policy") or ""
+        self.assertIn("sandbox allow-scripts", policy)
+        self.assertIn("default-src 'none'", policy)
+        self.assertIn("frame-ancestors 'self'", policy)
+        self.assertEqual(page.header("x-frame-options"), "SAMEORIGIN")
+        # Everything else keeps Clipen's own policy.
+        self.assertEqual(self.request("GET", "/").header("x-frame-options"), "DENY")
+
     def test_static_and_api_responses_have_security_cache_headers(self) -> None:
         index = self.request("GET", "/")
         self.assertEqual(index.status, 200)

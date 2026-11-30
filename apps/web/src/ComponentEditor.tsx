@@ -171,7 +171,7 @@ export function StillFrame({ projectId, csrf, runId, revisionId, timeline, frame
   const ratio = timeline.canvas.width / timeline.canvas.height
   const release = () => { drag.current = null; setDragging(false) }
   return <div className={`rv-still${shown.key !== key && image ? ' is-loading' : ''}${moving ? ' is-moving' : ''}`} ref={surface}
-    style={{ aspectRatio: `${timeline.canvas.width}/${timeline.canvas.height}`, width: `min(100%, calc(max(300px, 100vh - 300px) * ${ratio}))` }}>
+    style={{ aspectRatio: `${timeline.canvas.width}/${timeline.canvas.height}`, width: `min(100%, calc(max(300px, 100vh - 350px) * ${ratio}))` }}>
     {image ? <img src={image} alt={t(`${clock(frame / fps)} 的畫面`, `The picture at ${clock(frame / fps)}`)} draggable={false} /> : <span className="rv-still-wait">{t('正在取得畫面…', 'Getting the picture…')}</span>}
     {place && box && <div className="rv-grab" role="slider" tabIndex={0} aria-label={t('元件位置，拖曳或用方向鍵移動', 'Graphic position; drag or use the arrow keys')} aria-valuetext={t(`水平 ${Math.round((component?.x ?? 0) * 100)}%，垂直 ${Math.round((component?.y ?? 0) * 100)}%`, `${Math.round((component?.x ?? 0) * 100)}% across, ${Math.round((component?.y ?? 0) * 100)}% down`)}
       style={{ left: `${place.left * 100}%`, top: `${place.top * 100}%`, width: `${box.width * 100}%`, height: `${box.height * 100}%` }}

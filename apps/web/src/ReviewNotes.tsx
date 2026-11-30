@@ -8,6 +8,7 @@ import { bounds, componentDraft, openComponent, retime } from './componentEdit'
 import type { ComponentEdit } from './componentEdit'
 import { readNoteDraft } from './reviewDraft'
 import { ReviewTimeline } from './ReviewTimeline'
+import { LiveFrame } from './LiveFrame'
 import { clips, clock, describeNote, kindLabel, noteKinds, parseClock, placeholders, selfExplained, targetsAt } from './reviewModel'
 import type { NoteDraft, NoteForm as Form } from './reviewDraft'
 
@@ -56,6 +57,11 @@ export function ReviewNotes({ visible, projectId, csrf, runId, data, video, disa
     } catch { /* The mounted form remains usable when storage is unavailable. */ }
   }
   const [busy, setBusy] = useState(false)
+  // A new report from the AI opens on its tab; once read or dismissed the notes come back.
+  const hasReport = Boolean(report)
+  const [tab, setTab] = useState<'report' | 'notes'>(hasReport ? 'report' : 'notes')
+  const [reportSeen, setReportSeen] = useState(hasReport)
+  if (reportSeen !== hasReport) { setReportSeen(hasReport); setTab(hasReport ? 'report' : 'notes') }
   const [error, setError] = useState('')
   const frame = Math.max(0, Math.min(timeline.duration_frames - 1, Math.round(now * fps)))
   const formFrame = form ? Math.round(form.at * fps) : frame
@@ -135,11 +141,22 @@ export function ReviewNotes({ visible, projectId, csrf, runId, data, video, disa
       try { const latest = await getProductionWorkbench(projectId, runId); if (latest.references) onChanged(latest.references) } catch { /* Keep the draft on failure. */ }
     } finally { setBusy(false) }
   }
-  async function finish(work: () => Promise<boolean>) {
+  async function finish(work: () => Promise<boolean>, keepOpen = false) {
     if (!selection || busy) return
+    const id = selection.id
     setBusy(true); setError('')
-    try { if (await work()) setSelection(null) }
-    finally { setBusy(false) }
+    try {
+      if (!await work()) return
+      // A saved graphic stays open, so the person can keep tuning it; it reopens on the version just saved.
+      if (keepOpen) setReopen(id)
+      else setSelection(null)
+    } finally { setBusy(false) }
+  }
+  const [reopen, setReopen] = useState<string | null>(null)
+  const [seenRevision, setSeenRevision] = useState(data.revision.revision_id)
+  if (seenRevision !== data.revision.revision_id) {
+    setSeenRevision(data.revision.revision_id)
+    if (reopen) { setReopen(null); setSelection(openComponent(timeline, editing, reopen)) }
   }
   const endSeconds = form?.end.trim() ? parseClock(form.end) : null
   const target = targets.find((entry) => entry.id === form?.target)
@@ -169,7 +186,7 @@ export function ReviewNotes({ visible, projectId, csrf, runId, data, video, disa
 
   let panel: ReactNode
   if (selection && settings && editing) panel = <ComponentInspector edit={selection} settings={settings} editing={editing} fps={fps} busy={busy} disabled={disabled || Boolean(locked)} locked={locked}
-    onChange={setSelection} onCancel={() => setSelection(null)} onSave={() => void finish(() => onSaveComponent(componentDraft(selection)))}
+    onChange={setSelection} onCancel={() => setSelection(null)} onSave={() => void finish(() => onSaveComponent(componentDraft(selection)), true)}
     onRemove={() => void finish(() => onRemoveComponent(selection.id))} />
   else if (form) panel = <fieldset className="rv-note-form" disabled={disabled || busy}>
     <div className="rv-panel-head"><h4>{form.referenceId ? t('修改注記', 'Edit note') : t('記一筆', 'New note')}</h4><span className="rv-time">{clock(form.at, true)}</span>
@@ -211,18 +228,26 @@ export function ReviewNotes({ visible, projectId, csrf, runId, data, video, disa
 
   // A note being written or a graphic being edited needs the panel, even when it is folded away.
   const panelShown = side || Boolean(form) || Boolean(selection)
+  // The AI's report and the notes share the panel as two tabs; editing takes the whole panel.
+  const tabs = Boolean(report) && !form && !selection
+  const showing = tabs ? tab : 'notes'
   return <section className={`rv-studio${panelShown ? '' : ' is-wide'}`} aria-label={t('審片', 'Review')}>
     <div className="rv-stage">
-      {stage ?? (selection || !video
+      {stage ?? (selection?.custom
+        ? <LiveFrame projectId={projectId} csrf={csrf} runId={runId} revisionId={data.revision.revision_id} timeline={timeline} frame={editFrame}
+          component={componentDraft(selection)} at={selection.at} duration={selection.duration} limits={bounds(selection)} onMove={(x, y) => setSelection({ ...selection, x, y })} />
+        : selection || !video
         ? <StillFrame projectId={projectId} csrf={csrf} runId={runId} revisionId={data.revision.revision_id} timeline={timeline} frame={editFrame}
           component={selection ? componentDraft(selection) : undefined} limits={selection ? bounds(selection) : undefined} onMove={selection ? (x, y) => setSelection({ ...selection, x, y }) : undefined} />
         : <video ref={player} controls preload="metadata" src={video.media_url} aria-label={t('審片用影片', 'Film under review')} onLoadedMetadata={(e) => { e.currentTarget.currentTime = now }} onTimeUpdate={(e) => setNow(e.currentTarget.currentTime)} onSeeked={(e) => setNow(e.currentTarget.currentTime)} />)}
     </div>
-    {panelShown && <aside className="rv-panel">
-      {/* While a note or a graphic is being edited, the panel is for that alone. */}
-      {!form && !selection && report}
+    {panelShown && <aside className={`rv-panel${tabs ? ' has-tabs' : ''}`}>
+      {tabs && <div className="rv-tabs" role="tablist">
+        <button type="button" role="tab" aria-selected={showing === 'report'} onClick={() => setTab('report')}>{t('AI 說明', 'AI report')}<i aria-hidden="true" /></button>
+        <button type="button" role="tab" aria-selected={showing === 'notes'} onClick={() => setTab('notes')}>{t('注記', 'Notes')}{notes.length > 0 && <span className="rv-count">{notes.length}</span>}</button>
+      </div>}
       {error && <p role="alert" className="rv-error">{error}</p>}
-      {panel}
+      {showing === 'report' ? report : panel}
     </aside>}
     {composer}
     <ReviewTimeline unreviewed={unreviewed} timeline={timeline} now={now} video={video?.media_url ?? null} selected={selection?.id ?? null} onSelect={form ? undefined : select}

@@ -57,8 +57,8 @@ export function ProductionWorkbench({ visible, projectId, csrf, runId, revisionI
   const video = previews.find((preview) => preview?.state === 'succeeded' && preview.revision_id === revision) ?? null
   const job = previews.find((preview) => preview && preview.revision_id === revision && ['queued', 'running'].includes(preview.state)) ?? null
   const rendering = Boolean(job)
-  // Changing the film while its new version renders would make that render stale at once, so wait.
-  const locked = busy || active || rendering
+  // A change while a render runs simply replaces that render with one of the newer version.
+  const locked = busy || active
   const notes = data?.references?.items ?? []
   const prompt = data ? composePrompt(instruction, notes, data.revision.timeline) : ''
   const current = data?.history.find((version) => version.revision_id === revision)
@@ -180,7 +180,7 @@ export function ProductionWorkbench({ visible, projectId, csrf, runId, revisionI
       <div className="rv-row"><button type="button" className="button ghost" onClick={() => markRead(fresh.revision_id)}>{t('知道了', 'Got it')}</button></div>
     </section>} composer={<footer className="rv-composer">
       {active ? <p className="rv-working"><span className="rv-pulse" />{t('AI 正在修改這支片，好了會自動更新。', 'The AI is changing this film; it updates here when done.')}</p>
-        : rendering ? <p className="rv-working"><span className="rv-spinner" aria-hidden="true" />{t('新影片輸出中。完成後就能繼續修改或交給 AI；這段時間可以看片、記注記。', 'A new film is rendering. Once it is done you can edit or hand it to the AI; meanwhile, watch and take notes.')}</p> : <>
+        : rendering ? <p className="rv-working"><span className="rv-spinner" aria-hidden="true" />{t('新影片輸出中，好了就能交給 AI；元件和注記可以繼續改。', 'A new film is rendering; hand it to the AI once it is done. Graphics and notes can still be changed.')}</p> : <>
         <textarea aria-label={t('這一版還要怎麼改？', 'What else should change?')} rows={1} value={instruction} maxLength={MAX_INSTRUCTION} onChange={(e) => setInstruction(e.target.value)}
           placeholder={notes.length ? t(`還有其他想法嗎？（可不填，${notes.length} 筆注記會一起交給 AI）`, `Anything else? (Optional; your ${notes.length} ${plural(notes.length, 'note goes', 'notes go')} to the AI too)`)
             : t('這一版還要怎麼改？例如：節奏再快一點，早餐段落縮短', 'What else should change? For example: faster pace, shorter breakfast part')} />
@@ -188,7 +188,7 @@ export function ProductionWorkbench({ visible, projectId, csrf, runId, revisionI
           <ProductionMusicPicker projectId={projectId} csrf={csrf} value={musicId} onChange={onMusicChange} disabled={busy} defaultLabel={t('沿用目前配樂', 'Keep the current music')} /></div>}</Menu>
         <button type="button" className="button primary" disabled={busy || noteOpen || !prompt} title={noteOpen ? t('先記下或取消正在寫的注記', 'Save or cancel the note you are writing first') : undefined} onClick={() => setConfirming(true)}>{t('交給 AI 修改', 'Hand to the AI')}</button>
       </>}
-    </footer>} unreviewed={aiReview && aiReview.revision_id === revision ? aiReview.unreviewed_item_ids : []} visible={visible} projectId={projectId} csrf={csrf} runId={runId} data={data} video={playable} disabled={busy || active} locked={rendering ? t('新影片輸出中，完成後才能再修改元件。', 'A new film is rendering; graphics can be edited again once it is done.') : undefined} stage={comparing}
+    </footer>} unreviewed={aiReview && aiReview.revision_id === revision ? aiReview.unreviewed_item_ids : []} visible={visible} projectId={projectId} csrf={csrf} runId={runId} data={data} video={playable} disabled={busy || active} stage={comparing}
       onChanged={(references) => setData((value) => value ? { ...value, references } : value)} onDirty={setNoteOpen}
       onSaveComponent={(draft) => action(() => renderAfter(editComponent(csrf, projectId, runId, data.revision.revision_id, draft)), t('存好了，正在輸出新影片。', 'Saved; rendering the new film.'))}
       onRemoveComponent={(elementId) => action(() => renderAfter(removeComponent(csrf, projectId, runId, data.revision.revision_id, elementId)), t('元件刪掉了，正在輸出新影片。可以從「版本」還原。', 'Graphic removed; rendering the new film. You can bring it back from History.'))} />}
@@ -249,13 +249,14 @@ function RenderStatus({ job, playing }: { job: FilmPreview; playing: string | nu
   // Only guess once there is enough progress to guess from.
   const left = progress > .08 && elapsed > 3 ? Math.max(1, Math.round(elapsed * (1 - progress) / progress)) : null
   const remaining = left === null ? t('正在估算時間', 'Estimating time') : left < 60 ? t(`約剩 ${left} 秒`, `about ${left}s left`) : t(`約剩 ${Math.ceil(left / 60)} 分鐘`, `about ${Math.ceil(left / 60)} min left`)
-  return <div className="rv-render" role="status" aria-live="polite">
-    <div className="rv-render-head"><span className="rv-spinner" aria-hidden="true" />
-      <strong>{job.state === 'queued' ? t('準備輸出新影片…', 'Getting ready to render…') : t('正在輸出新影片', 'Rendering the new film')}</strong>
-      {job.state === 'running' && <span>{job.stage ? `${job.stage} · ` : ''}{Math.round(progress * 100)}% · {remaining}</span>}</div>
+  // One slim line: editing carries on while the film renders, and a newer save simply starts it again.
+  return <div className="rv-render" role="status" aria-live="polite"
+    title={t(`${playing ? `先播${playing}的影片，` : ''}完成後會自動換成新影片。`, `${playing ? `Playing the film from ${playing} for now; ` : ''}the new film replaces it when done.`)}>
+    <span className="rv-spinner" aria-hidden="true" />
+    <strong>{job.state === 'queued' ? t('準備輸出新影片…', 'Getting ready to render…') : t('輸出新影片', 'Rendering')}</strong>
     <div className="rv-render-bar" aria-hidden="true"><i style={{ width: `${Math.max(3, progress * 100)}%` }} /></div>
-    <p>{t(`${playing ? `先播${playing}的影片，` : ''}完成後會自動換成新影片。輸出期間先不能修改影片，可以繼續看片、記注記。`,
-      `${playing ? `Playing the film from ${playing} for now; ` : ''}the new film replaces it when done. You cannot change the film while it renders, but you can watch and take notes.`)}</p>
+    {job.state === 'running' && <span>{Math.round(progress * 100)}% · {remaining}</span>}
+    <span className="rv-render-note">{t('可以繼續調整', 'You can keep editing')}</span>
   </div>
 }
 

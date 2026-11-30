@@ -449,3 +449,65 @@ def check(timeline, item, profile, also=()):
     paths = frames(timeline, item, profile, {*sample, *also})
     if all(_image(paths[n]).getchannel("A").getbbox() is None for n in sample):
         raise CustomRenderError("custom_component_empty")
+
+
+# Where the person's browser loads the fonts Clipen carries, for a design playing live on the page.
+LIVE_FONTS = "/component-fonts/"
+
+# Lets the page that embeds a live design set its frame, as Chrome does when drawing the film, and
+# reports where the design draws so the page can offer a box to drag.
+_LIVE = """
+<script>
+(() => {
+  const seek = __SEEK__;
+  const measure = () => {
+    const vw = innerWidth, vh = innerHeight;
+    let l = Infinity, t = Infinity, r = -Infinity, b = -Infinity;
+    document.querySelectorAll('body *').forEach((el) => {
+      const s = getComputedStyle(el);
+      if (s.display === 'none' || s.visibility === 'hidden' || parseFloat(s.opacity) === 0) return;
+      const text = Array.from(el.childNodes).some((n) => n.nodeType === 3 && n.textContent.trim());
+      const media = ['IMG', 'CANVAS', 'svg', 'SVG', 'VIDEO'].includes(el.tagName);
+      const paint = !/^(transparent|rgba\\(.*,\\s*0\\))$/.test(s.backgroundColor) || s.backgroundImage !== 'none' || parseFloat(s.borderTopWidth) > 0 || parseFloat(s.borderBottomWidth) > 0;
+      if (!text && !media && !paint) return;
+      const box = el.getBoundingClientRect();
+      if (box.width < 1 || box.height < 1 || (box.width >= vw * 0.98 && box.height >= vh * 0.98)) return;
+      l = Math.min(l, box.left); t = Math.min(t, box.top); r = Math.max(r, box.right); b = Math.max(b, box.bottom);
+    });
+    return l === Infinity ? null : { x: l / vw, y: t / vh, width: (r - l) / vw, height: (b - t) / vh };
+  };
+  addEventListener('message', async (event) => {
+    if (event.source !== parent || !event.data || typeof event.data.frame !== 'number') return;
+    await seek([event.data.frame, event.data.fps]);
+    parent.postMessage({ clipenFrame: event.data.frame, box: measure() }, '*');
+  });
+  addEventListener('load', () => document.fonts.ready.then(() => parent.postMessage({ clipenReady: true }, '*')));
+})();
+</script>
+"""
+
+
+def live_page(timeline, item, profile):
+    """The design as a page the person's browser plays, with the same clock, words, colours and look as the film."""
+    from .custom_render import _PRELUDE, _SEEK
+
+    def safe(value):
+        # Kept inside a <script>, so nothing typed can close it.
+        return json.dumps(value, ensure_ascii=False).replace("</", "<\\/")
+
+    info = {
+        "width": timeline.width,
+        "height": timeline.height,
+        "fps": _fps(timeline),
+        "durationFrames": item.duration_frames,
+    }
+    prelude = (
+        _PRELUDE.replace("__INFO__", safe(info))
+        .replace("__EDITS__", safe(_edits(profile)))
+        .replace("__LOOK__", safe(look_css(profile.get("look")) or ""))
+    )
+    head = "<script>" + prelude + "</script>" + _LIVE.replace("__SEEK__", _SEEK.strip())
+    html = profile["html"]
+    doctype = re.match(r"\s*<!doctype[^>]*>", html, re.IGNORECASE)
+    page = html[: doctype.end()] + head + html[doctype.end() :] if doctype else "<!doctype html>" + head + html
+    return page.replace("https://clipen.local/fonts/", LIVE_FONTS)

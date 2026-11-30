@@ -194,6 +194,30 @@ class CustomRenderTests(unittest.TestCase):
 
 
 @unittest.skipUnless(CHROME, "needs Chrome and Playwright")
+class LivePageTests(unittest.TestCase):
+    """A free design also plays in the person's own browser while they edit it."""
+
+    def test_the_page_carries_the_clock_the_edits_and_clipens_fonts(self):
+        profile = {
+            "html": "<!DOCTYPE html><style>@font-face { src: url(https://clipen.local/fonts/anton.ttf) }</style>"
+            '<p data-clipen-text="title">原標題</p>',
+            "edits": {"texts": {"title": "</script><b>新標題"}},
+        }
+        page = custom_components.live_page(TIMELINE, item(), profile)
+        # The clock and the page's own words come before the page's scripts, after its doctype.
+        self.assertTrue(page.startswith("<!DOCTYPE html><script>"))
+        self.assertLess(page.index("__clipenTime"), page.index('<p data-clipen-text="title">'))
+        self.assertIn("clipenFrame", page)
+        # Nothing typed can close the script it sits in.
+        self.assertNotIn("</script><b>", page)
+        self.assertIn("<\\/script><b>新標題", page)
+        self.assertNotIn("https://clipen.local/", page)
+        self.assertIn("url(/component-fonts/anton.ttf)", page)
+        self.assertTrue(
+            custom_components.live_page(TIMELINE, item(), {"html": "<p>x</p>"}).startswith("<!doctype html>")
+        )
+
+
 class CustomComponentToolTests(unittest.TestCase):
     def setUp(self):
         self.temp = tempfile.TemporaryDirectory()
@@ -223,6 +247,38 @@ class CustomComponentToolTests(unittest.TestCase):
 
     def element(self, element_id="free"):
         return next(i for t in self.f.tools._timeline().tracks for i in t.items if i.item_id == element_id)
+
+    def test_a_live_page_shows_unsaved_changes_without_starting_chrome(self):
+        from clipen.editing.visual_preview import live_page
+        from clipen.projects import ProjectError
+
+        self.f.call(
+            "add_custom_component",
+            look_id="base",
+            **{"name": "手繪標題"},
+            element_id="free",
+            item_id="agent-video-0001",
+            start_offset_frames=6,
+            duration_frames=30,
+            html=SLIDE,
+            summary="自由設計標題",
+        )
+        revision = self.f.repository.current_revision(self.f.project.project_id, self.f.run.run_id)
+        with patch.object(custom_components, "_run", side_effect=AssertionError("Chrome started")):
+            page = live_page(
+                self.f.repository,
+                self.f.project.project_id,
+                self.f.run.run_id,
+                revision.revision_id,
+                {"element_id": "free", "x": 0.2},
+            )
+            self.assertIn('class="card"', page)
+            with self.assertRaises(ProjectError) as raised:
+                live_page(
+                    self.f.repository, self.f.project.project_id, self.f.run.run_id, "stale", {"element_id": "free"}
+                )
+            self.assertEqual(raised.exception.code, "revision_conflict")
+        self.assertEqual(self.f.repository.current_revision(self.f.project.project_id, self.f.run.run_id), revision)
 
     def test_agent_designs_updates_and_people_move_a_free_graphic(self):
         from clipen.projects import ProjectError

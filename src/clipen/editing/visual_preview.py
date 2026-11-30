@@ -349,3 +349,31 @@ def _clip(timeline, styles, items, base, start, end, fps, cancel, revision_id):
         "end_frame": end,
         "video_data_url": "data:video/mp4;base64," + base64.b64encode(data).decode(),
     }
+
+
+def live_page(repository, project_id, run_id, expected_revision_id, component):
+    """A free design as a page the person's browser plays live, with their unsaved changes."""
+    from clipen.rendering import custom_components
+
+    from .workbench import tools_for
+
+    revision = repository.current_revision(project_id, run_id)
+    if revision.revision_id != expected_revision_id:
+        raise ProjectError("revision_conflict", "影片已更新，正在重新讀取編輯畫面。", status_code=409)
+    draft, profile, _ = tools_for(repository, project_id, run_id)._component_draft(component, checked=False)
+    if not custom_components.is_custom(profile):
+        raise ProjectError("component_not_live", "這個元件不能在瀏覽器即時播放。", status_code=422)
+    return custom_components.live_page(revision.timeline, draft, profile)
+
+
+def kept_cut(repository, project_id, run_id, expected_revision_id):
+    """The film without its text layer, as the last render left it, to play under a live design."""
+    revision = repository.current_revision(project_id, run_id)
+    if revision.revision_id != expected_revision_id:
+        raise ProjectError("revision_conflict", "影片已更新，正在重新讀取編輯畫面。", status_code=409)
+    path = FfmpegPreviewRenderer(MediaPreviewRepository(repository.projects)).media_cache_path(
+        project_id, revision.timeline
+    )
+    if path is None or not path.is_file():
+        raise ProjectError("clip_needs_render", "先輸出一次這一版影片，才能看動態預覽。", status_code=409)
+    return path

@@ -240,6 +240,28 @@ class CanvasAndPromptTests(unittest.TestCase):
         self.assertTrue(older.is_set())
         self.assertNotIn((self.project, self.run), visual_preview._clip_jobs)
 
+    def test_a_newer_save_stops_the_render_still_under_way(self):
+        from types import SimpleNamespace
+
+        from clipen.rendering import PreviewRenderRepository
+
+        cancel, release = threading.Event(), threading.Event()
+        running = threading.Thread(target=lambda: cancel.wait(5) and release.set())
+        running.start()
+        finished = threading.Thread(target=lambda: None)
+        finished.start()
+        finished.join()
+        tools = SimpleNamespace(
+            _preview_jobs={"render-a": (cancel, running), "render-b": (threading.Event(), finished)}
+        )
+        coordinator = SimpleNamespace(repository=self.repository)
+        with patch.object(PreviewRenderRepository, "request_cancel") as stop:
+            EditAgentCoordinator._stop_user_renders(coordinator, self.project, tools)
+        stop.assert_called_once_with(self.project, "render-a")
+        self.assertTrue(cancel.is_set())
+        self.assertTrue(release.is_set())
+        self.assertFalse(running.is_alive())
+
     def test_canvas_seeks_into_the_selected_clip_using_source_pts(self):
         current = self.repository.current_revision(self.project, self.run)
         self.f.real_media()
