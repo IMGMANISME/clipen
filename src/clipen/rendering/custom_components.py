@@ -21,7 +21,7 @@ from pathlib import Path
 
 from .titles import TitleRenderError
 
-MAX_HTML_BYTES = 200_000
+MAX_HTML_BYTES = 2_000_000
 FRAME_TIMEOUT_SECONDS = 10
 CUSTOM = "custom"
 _locks = {}
@@ -218,19 +218,24 @@ def one_face(role, shown):
 
 
 def look_css(look):
-    """The CSS a look gives a page: --look-font-<key> and --look-<key> variables on :root, with the faces
-    Clipen carries declared for every typeface the look may draw with, fallbacks included."""
+    """The CSS a look gives a page: --look-font-<key> and --look-<key> variables on :root."""
     if not look:
         return ""
-    used = dict.fromkeys(name for f in look["fonts"] for name in [f["family"], *FALLBACKS.get(f["family"], [])])
-    faces = "".join(
-        f'@font-face {{ font-family: "{family}"; src: url(https://clipen.local/fonts/{BUNDLED[family]["file"]}); }}\n'
-        for family in used
-        if family in BUNDLED
-    )
     names = [f"--look-font-{f['key']}: {font_stack(f['family'])};" for f in look["fonts"]]
     names += [f"--look-{c['key']}: {c['value']};" for c in look["colors"]]
-    return faces + ":root { " + " ".join(names) + " }"
+    return ":root { " + " ".join(names) + " }"
+
+
+def page_css(look):
+    """Every font a page may draw with, by name: the ones Clipen carries and the ones the AI fetched,
+    then the look's variables if the page uses a look. Faces load only when a page uses them."""
+    from .fetched_fonts import faces_css
+
+    carried = "".join(
+        f'@font-face {{ font-family: "{family}"; src: url(https://clipen.local/fonts/{entry["file"]}); }}\n'
+        for family, entry in BUNDLED.items()
+    )
+    return carried + faces_css() + look_css(look)
 
 
 def _key(profile, timeline, duration):
@@ -243,7 +248,7 @@ def _key(profile, timeline, duration):
             timeline.frame_rate.denominator,
             duration,
             _edits(profile),
-            look_css(profile.get("look")),
+            page_css(profile.get("look")),
             # Bumped when the way a role picks one face changes, so old frames are drawn again.
             "one-face-1",
         ],
@@ -285,7 +290,7 @@ def frames(timeline, item, profile, wanted, cancel=None):
                 "out": str(folder),
                 "frame_timeout": FRAME_TIMEOUT_SECONDS,
                 "edits": _edits(profile),
-                "look": look_css(profile.get("look")),
+                "look": page_css(profile.get("look")),
                 "faces": face_plan(profile),
             }
             _run(job, timeout=30 + FRAME_TIMEOUT_SECONDS + len(missing) * 1.5, cancel=cancel)
@@ -312,7 +317,7 @@ def fields(timeline, item, profile):
                     "out": str(folder),
                     "frame_timeout": FRAME_TIMEOUT_SECONDS,
                     "describe": True,
-                    "look": look_css(profile.get("look")),
+                    "look": page_css(profile.get("look")),
                 },
                 timeout=30 + FRAME_TIMEOUT_SECONDS,
             )
@@ -325,19 +330,11 @@ def fields(timeline, item, profile):
     }
 
 
-def check_fonts(timeline, item, profile):
-    """A graphic that uses a look draws its text only in that look's typefaces."""
-    look = profile.get("look")
-    if not look:
-        return
-    allowed = {f["family"] for f in look["fonts"]}
-    stray = [family for family in fields(timeline, item, profile)["fonts"] if family not in allowed]
-    if stray:
-        raise CustomRenderError("custom_component_font_outside_look", "、".join(stray))
-
-
 def _run(job, timeout, cancel=None):
     """Draws in a child Chrome run; a cancelled render stops it instead of waiting for every frame."""
+    from .fetched_fonts import root
+
+    job = {**job, "fetched_fonts": str(root())}
     environment = {
         **os.environ,
         "PYTHONPATH": os.pathsep.join(
@@ -505,7 +502,7 @@ def live_page(timeline, item, profile):
     prelude = (
         _PRELUDE.replace("__INFO__", safe(info))
         .replace("__EDITS__", safe(_edits(profile)))
-        .replace("__LOOK__", safe(look_css(profile.get("look")) or ""))
+        .replace("__LOOK__", safe(page_css(profile.get("look"))))
     )
     head = "<script>" + prelude + "</script>" + _LIVE.replace("__SEEK__", _SEEK.strip())
     html = profile["html"]
@@ -514,9 +511,9 @@ def live_page(timeline, item, profile):
     return page.replace("https://clipen.local/fonts/", LIVE_FONTS)
 
 
-# Captions: one page the AI designs, filled with each caption's words. It may move only while it
-# enters and leaves; in between it holds still, so a caption costs a handful of frames, not all of them.
-MAX_CAPTION_MOTION_FRAMES = 15
+# Captions: a page the AI designs, filled with each caption's words. By default it moves only while it
+# enters and leaves and holds still between, so a caption costs a handful of frames; a design may
+# instead move throughout, at the cost of drawing every frame.
 SAMPLE_CAPTION = {"text": "這是一句字幕的樣子", "emphasis": ["字幕"], "delivery": "dialogue"}
 
 
@@ -556,7 +553,7 @@ def caption_profile(design, text, emphasis=(), delivery="dialogue"):
 def caption_frame(design, duration, relative):
     """The frame of a caption's page that shows at relative: its own while entering or leaving, else the still one."""
     entry, leave = design.get("entry_frames", 0), design.get("exit_frames", 0)
-    if duration <= entry + leave + 1 or relative < entry or relative >= duration - leave:
+    if design.get("throughout") or duration <= entry + leave + 1 or relative < entry or relative >= duration - leave:
         return min(max(0, relative), duration - 1)
     return entry
 
@@ -617,7 +614,7 @@ def draw_captions(timeline, captions, cancel=None, progress=None):
                     "height": timeline.height,
                     "fps": _fps(timeline),
                     "frame_timeout": FRAME_TIMEOUT_SECONDS,
-                    "look": look_css(design.get("look")),
+                    "look": page_css(design.get("look")),
                     "pages": part,
                 }
             )

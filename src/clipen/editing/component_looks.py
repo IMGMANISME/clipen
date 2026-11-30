@@ -15,7 +15,6 @@ import json
 import re
 
 from clipen.projects import ProjectError
-from clipen.rendering.custom_components import FONT_CHOICES
 
 KEY = re.compile(r"^[A-Za-z0-9_\-一-鿿]{1,24}$")
 HEX = re.compile(r"^#[0-9a-fA-F]{6}$")
@@ -52,8 +51,9 @@ def normalize(value):
                 entry.get("label") if isinstance(entry.get("label"), str) and entry["label"].strip() else entry["key"]
             )
             if kind == "font":
-                if entry.get("family") not in FONT_CHOICES:
-                    raise _invalid("可用的字型：" + "、".join(FONT_CHOICES) + "。")
+                family = entry.get("family")
+                if not isinstance(family, str) or not family.strip() or len(family) > 60:
+                    raise _invalid("字型要寫成字型名稱，例如 PingFang TC、Noto Serif TC。")
                 result.append({"key": entry["key"], "label": label.strip()[:24], "family": entry["family"]})
             else:
                 if not isinstance(entry.get("value"), str) or not HEX.match(entry["value"]):

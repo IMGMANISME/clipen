@@ -205,6 +205,13 @@ class CaptionTests(unittest.TestCase):
         page = custom_components.caption_profile(self.DESIGN, "今天", [], "punchline")
         self.assertEqual(page["edits"]["caption"], {"html": "今天", "delivery": "punchline"})
 
+    def test_a_design_may_move_throughout_or_enter_and_leave_slowly(self):
+        throughout = {**self.DESIGN, "throughout": True}
+        self.assertEqual([custom_components.caption_frame(throughout, 30, n) for n in range(30)], list(range(30)))
+        slow = {**self.DESIGN, "entry_frames": 40, "exit_frames": 40}
+        self.assertEqual(custom_components.caption_frame(slow, 200, 39), 39)
+        self.assertEqual(custom_components.caption_frame(slow, 200, 100), 40)
+
     def test_only_entering_and_leaving_frames_are_drawn(self):
         frames = [custom_components.caption_frame(self.DESIGN, 30, n) for n in range(30)]
         self.assertEqual(frames[:5], [0, 1, 2, 3, 4])

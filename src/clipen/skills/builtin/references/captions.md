@@ -5,8 +5,9 @@
 沒有內建字幕樣式。建立字幕前，先用 set_caption_design 寫一個字幕網頁：
 - 放一個 data-clipen-caption 元素，Clipen 會把每句字幕放進去，重點字包成 `<em>`；
   `<html>` 的 data-delivery 會是 dialogue、punchline 或 quiet，三種語氣自己設計差別。
-- 字型用外觀（先用 set_component_look 定一套字幕用的外觀），長時間閱讀要清楚、不累眼。
-- 只能在開頭 entry_frames、結尾 exit_frames（各 0–15 格）動，中間必須靜止；動作要短，不搶戲。
+- 字型自由選（任何字型名稱，或用 get_font 取得開源字型）；長時間閱讀要清楚、不累眼。
+- 動態：預設只畫開頭 entry_frames、結尾 exit_frames（各 0–60 格）和中間一張靜止畫面，輸出快；需要字幕全程動時設 throughout: true（輸出較慢）。
+- 一支片可以有好幾套字幕設計：apply_to_existing: false 不改既有字幕，replace_subtitles 每句可用 design_id 指定設計。
 - 設計配合這支片的風格與使用者需求；換設計會套用到片中所有字幕，換完要輸出預覽看實際效果。
 
 ## 內容與時間

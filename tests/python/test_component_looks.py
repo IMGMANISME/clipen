@@ -38,13 +38,13 @@ class BundledFontTests(unittest.TestCase):
             self.assertIn(family, FONT_CHOICES)
 
     def test_a_missing_character_falls_to_a_face_of_the_same_feel(self):
-        from clipen.rendering.custom_components import font_stack, look_css
+        from clipen.rendering.custom_components import font_stack, page_css
 
         self.assertEqual(
             font_stack("Clipen Chenyu"), '"Clipen Chenyu", "Yomogi", "Clipen Iansui", "PingFang TC", sans-serif'
         )
-        css = look_css({"fonts": [{"key": "main", "family": "Clipen Chenyu"}], "colors": []})
-        # Every carried face the stack may reach is declared for the page.
+        css = page_css({"fonts": [{"key": "main", "family": "Clipen Chenyu"}], "colors": []})
+        # Every carried face is declared for every page; the stack reaches them by name.
         for name in ("chenyu.ttf", "yomogi.ttf", "iansui.ttf"):
             self.assertIn(name, css)
 
@@ -105,10 +105,15 @@ class OneFaceRenderTests(unittest.TestCase):
 
 
 class NormalizeTests(unittest.TestCase):
-    def test_a_look_names_known_typefaces_and_real_colours(self):
+    def test_a_look_names_any_typeface_and_real_colours(self):
         self.assertEqual(normalize(LOOK)["fonts"], [{"key": "main", "label": "main", "family": "PingFang TC"}])
+        # Any font by name: installed on the Mac, carried, or fetched with get_font.
+        self.assertEqual(
+            normalize({**LOOK, "fonts": [{"key": "main", "family": "Noto Serif TC"}]})["fonts"][0]["family"],
+            "Noto Serif TC",
+        )
         for bad in (
-            {**LOOK, "fonts": [{"key": "main", "family": "Comic Sans of Doom"}]},
+            {**LOOK, "fonts": [{"key": "main", "family": " "}]},
             {**LOOK, "fonts": []},
             {**LOOK, "colors": [{"key": "a", "value": "red"}]},
             {**LOOK, "look_id": "a b"},
@@ -157,13 +162,13 @@ class ComponentLookTests(unittest.TestCase):
         item = next(i for t in self.f.tools._timeline().tracks for i in t.items if i.item_id == "free")
         return load_text_styles(self.f.projects, self.f.project.project_id)[item.style_id]
 
-    def test_a_graphic_uses_only_its_looks_typefaces(self):
+    def test_a_graphic_may_share_a_look_or_set_its_own_type(self):
         self.assertEqual(self.refused(lambda: self.add(look_id="place")), "component_look_not_found")
+        # Without a look, a page uses any typeface it names.
+        self.add(PAGE.replace("var(--look-font-main)", "Georgia"))
+        self.assertNotIn("look", self.profile())
+        self.f.call("remove_program_component", element_id="free", summary="重來")
         self.f.call("set_component_look", **LOOK, summary="地點外觀")
-        self.assertEqual(
-            self.refused(lambda: self.add(PAGE.replace("var(--look-font-main)", "Georgia"), look_id="place")),
-            "custom_component_font_outside_look",
-        )
         self.add(look_id="place")
         self.assertEqual(self.profile()["look"]["fonts"][0]["family"], "PingFang TC")
         listed = self.f.call("list_program_components").payload
@@ -185,15 +190,9 @@ class ComponentLookTests(unittest.TestCase):
         self.assertEqual(
             describe(before.to_payload(), self.f.tools._timeline().to_payload(), styles), ["換了「地點」外觀的字型"]
         )
-        # A look cannot drop a typeface its graphics still use.
-        self.assertEqual(
-            self.refused(
-                lambda: self.f.call(
-                    "set_component_look", **{**LOOK, "fonts": [{"key": "title", "family": "Futura"}]}, summary="換鍵"
-                )
-            ),
-            "custom_component_font_outside_look",
-        )
+        # A look may change its typefaces freely; its graphics follow.
+        self.f.call("set_component_look", **{**LOOK, "fonts": [{"key": "title", "family": "Futura"}]}, summary="換鍵")
+        self.assertEqual(self.profile()["look"]["fonts"][0]["family"], "Futura")
 
     def test_people_change_a_look_or_move_a_graphic_to_another(self):
         from clipen.editing.workbench import edit
@@ -238,11 +237,9 @@ class ComponentLookTests(unittest.TestCase):
         )
         person("edit_component", element_id="free", look_id="chapter")
         self.assertEqual(self.profile()["look"]["look_id"], "chapter")
-        # A look without the typeface the design asks for cannot take it.
-        self.assertEqual(
-            self.refused(lambda: person("edit_component", element_id="free", look_id="odd")),
-            "custom_component_font_outside_look",
-        )
+        # Any look can be taken; the page draws with whatever type it names.
+        person("edit_component", element_id="free", look_id="odd")
+        self.assertEqual(self.profile()["look"]["look_id"], "odd")
 
 
 if __name__ == "__main__":
