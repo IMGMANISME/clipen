@@ -185,10 +185,21 @@ def _browser(playwright):
 PAGE = "https://clipen.local/component.html"
 
 
-def _route(route, html):
+def _route(route, job):
     url = route.request.url
     if url == PAGE:
-        return route.fulfill(status=200, body=html, headers={"content-type": "text/html; charset=utf-8"})
+        return route.fulfill(status=200, body=job["html"], headers={"content-type": "text/html; charset=utf-8"})
+    # Fonts the AI fetched by name, from Clipen's own font folder and nowhere else.
+    fetched = FONT_ORIGIN + "fetched/"
+    if url.startswith(fetched) and job.get("fetched_fonts"):
+        base = Path(job["fetched_fonts"]).resolve()
+        path = (base / url[len(fetched) :]).resolve()
+        if path.is_relative_to(base) and path.is_file() and path.suffix.lower() in {".ttf", ".otf"}:
+            return route.fulfill(
+                status=200,
+                body=path.read_bytes(),
+                headers={"content-type": "font/ttf", "access-control-allow-origin": "*"},
+            )
     if url.startswith(FONT_ORIGIN) and url[len(FONT_ORIGIN) :] in FONTS:
         path = Path(str(files("clipen.rendering").joinpath("fonts", url[len(FONT_ORIGIN) :])))
         return route.fulfill(
@@ -213,7 +224,7 @@ def render(job):
                 offline=False,
                 service_workers="block",
             )
-            context.route("**/*", lambda route: _route(route, job["html"]))
+            context.route("**/*", lambda route: _route(route, job))
             for one in job.get("pages") or [job]:
                 _draw_page(context, job, one)
         finally:

@@ -55,6 +55,7 @@ _TOOL_GROUPS = (
     (
         "製作字幕與畫面設計",
         (
+            "get_font",
             "set_caption_design",
             "replace_subtitles",
             "remove_program_component",

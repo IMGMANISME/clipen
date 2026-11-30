@@ -117,6 +117,7 @@ class SkillTools:
 
     def _production_list_program_components(self, args):
         """How graphics are made now, the looks they share, and the ones already in the film."""
+        from clipen.rendering import fetched_fonts
         from clipen.rendering.custom_components import FONT_CHOICES
 
         from . import component_looks
@@ -148,6 +149,11 @@ class SkillTools:
                 "existing_graphics": existing,
                 "looks": component_looks.listing(self),
                 "font_choices": [{"family": family, "label": label} for family, label in FONT_CHOICES.items()],
+                "fonts": {
+                    "carried_and_suggested": "font_choices above",
+                    "fetched": sorted(fetched_fonts.available()),
+                    "anything_else": "any font installed on this Mac by name, or any open Google Fonts family after get_font",
+                },
                 "older_graphics": "Graphics not designed_freely use retired built-in templates; they are no longer drawn and cannot be "
                 "changed. Remove them with remove_program_component, and design a new one with add_custom_component where the film needs it.",
             }
@@ -267,15 +273,7 @@ class SkillTools:
             return draft, changed, item
         try:
             custom_components.check(timeline, draft, changed)
-            if changed.get("look") != profile.get("look"):
-                custom_components.check_fonts(timeline, draft, changed)
         except custom_components.CustomRenderError as error:
-            if error.code == "custom_component_font_outside_look":
-                raise ProjectError(
-                    error.code,
-                    f"這個元件的設計用了「{changed['look']['name']}」外觀沒有的字型（{error.detail}），換不過去；請交給 AI 改。",
-                    status_code=422,
-                ) from error
             raise ProjectError(error.code, _custom_problem(error), status_code=422) from error
         return draft, changed, item
 
@@ -302,6 +300,24 @@ class SkillTools:
         styles[draft.style_id] = profile
         atomic_json(text_style_path(self.repository.projects, self.project_id), styles)
         return self._save(replace(self._timeline(), tracks=tracks), args.get("summary") or "使用者修改元件")
+
+    def _production_get_font(self, args):
+        """Fetch an open font from Google Fonts so pages can use it by name."""
+        from clipen.rendering import fetched_fonts
+
+        try:
+            entry = fetched_fonts.fetch(args["family"])
+        except fetched_fonts.FontUnavailable as error:
+            raise ProjectError("font_unavailable", str(error), status_code=422) from error
+        return ToolResult(
+            {
+                "family": entry["family"],
+                "license": entry["license"],
+                "source": entry["source"],
+                "use": f"font-family: '{entry['family']}'",
+                "note": "Check that it has every character your text needs; a missing character falls back to another face.",
+            }
+        )
 
     def _production_set_caption_design(self, args):
         from . import caption_design
@@ -345,7 +361,6 @@ class SkillTools:
     def _apply_look(self, look, summary):
         """Save a look and redraw every graphic that uses it; refused if one would then need a typeface the look lacks."""
         from clipen.finishing.models import digest
-        from clipen.rendering import custom_components
 
         from . import component_looks
         from .production_media import atomic_json, load_text_styles, text_style_path
@@ -358,27 +373,12 @@ class SkillTools:
                 status_code=422,
             )
         timeline = self._timeline()
-        changed, problems = {}, []
+        changed = {}
         for item, profile in component_looks.on_film(self, timeline):
             if (profile.get("look") or {}).get("look_id") != look["look_id"] or profile["look"] == look:
                 continue
             updated = {**profile, "look": look}
-            draft = replace(item, style_id="agent.component." + digest(updated)[:24])
-            try:
-                custom_components.check_fonts(timeline, draft, updated)
-            except custom_components.CustomRenderError as error:
-                if error.code != "custom_component_font_outside_look":
-                    raise ProjectError(error.code, _custom_problem(error), status_code=422) from error
-                problems.append(f"「{item.text}」（{error.detail}）")
-            changed[item.item_id] = (draft, updated)
-        if problems:
-            raise ProjectError(
-                "custom_component_font_outside_look",
-                "改了之後，這些元件會用到外觀以外的字型："
-                + "、".join(problems)
-                + "。保留它們用到的字型 key，或先更新這些元件。",
-                status_code=422,
-            )
+            changed[item.item_id] = (replace(item, style_id="agent.component." + digest(updated)[:24]), updated)
         looks[look["look_id"]] = look
         component_looks.store(self, looks)
         public = component_looks.public(look, len(changed))
@@ -493,9 +493,12 @@ class SkillTools:
                     "shot_start_frame": shot.start_frame,
                     "shot_duration_frames": shot.duration_frames,
                 }
+        from clipen.rendering import fetched_fonts
+
+        fetched = {family: f"{family}（Google Fonts）" for family in fetched_fonts.available()}
         return {
             "looks": component_looks.listing(self),
-            "font_choices": [{"family": f, "label": l} for f, l in FONT_CHOICES.items()],
+            "font_choices": [{"family": f, "label": l} for f, l in {**FONT_CHOICES, **fetched}.items()],
             "components": result,
         }
 
@@ -642,21 +645,17 @@ class SkillTools:
         }
         from . import component_looks
 
+        # A look is optional: graphics of one kind may share one, or a page may set its own type and colour.
         look_id = args.get("look_id") or (previous.get("look") or {}).get("look_id")
-        if not look_id:
-            raise ProjectError(
-                "component_look_required",
-                "先用 set_component_look 定下這類元件的外觀（字型與配色），再用 look_id 指定。",
-                status_code=422,
-            )
-        look = component_looks.current(self).get(look_id)
-        if look is None:
-            raise ProjectError(
-                "component_look_not_found",
-                "沒有這個外觀；先用 set_component_look 建立，或從 list_program_components 的 looks 選一個。",
-                status_code=422,
-            )
-        profile["look"] = look
+        if look_id:
+            look = component_looks.current(self).get(look_id)
+            if look is None:
+                raise ProjectError(
+                    "component_look_not_found",
+                    "沒有這個外觀；先用 set_component_look 建立，或從 list_program_components 的 looks 選一個。",
+                    status_code=422,
+                )
+            profile["look"] = look
         item = TextClip(
             args["element_id"],
             shot.start_frame + settings["start_offset_frames"],
@@ -683,7 +682,6 @@ class SkillTools:
                 profile["edits"] = {kind: values for kind, values in keep.items() if values}
             item = replace(item, style_id="agent.component." + digest(profile)[:24])
             custom_components.check(timeline, item, profile)
-            custom_components.check_fonts(timeline, item, profile)
         except custom_components.CustomRenderError as error:
             raise ProjectError(error.code, _custom_problem(error), status_code=422) from error
         styles[item.style_id] = profile
@@ -810,9 +808,6 @@ def _custom_problem(error):
         "custom_component_script_error": "頁面的程式出錯" + detail + "。",
         "custom_component_frame_timeout": "有一格超過 10 秒還沒畫完；clipenFrame 要能直接畫出指定的那一格。",
         "custom_component_renderer_missing": "這台電腦沒有可用的 Chrome，無法繪製自由元件" + detail + "。",
-        "custom_component_font_outside_look": "頁面用了外觀以外的字型"
-        + detail
-        + "；文字的字型要寫成 var(--look-font-鍵名)。想換字或加一套字，先用 set_component_look 改外觀。",
     }.get(error.code, "自由元件繪製失敗" + detail + "。")
 
 

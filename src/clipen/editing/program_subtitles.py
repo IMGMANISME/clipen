@@ -75,9 +75,9 @@ def make_subtitle_items(tools, cue, row):
         frame_rate = tools._timeline().frame_rate
         aligned = aligned_pages(original, text, excerpt, pages, frame_rate.numerator / frame_rate.denominator)
         pages = [(left, right) for left, right, _, _ in aligned]
-    from .caption_design import required_id
+    from .caption_design import chosen_id
 
-    design = required_id(tools)
+    design = chosen_id(tools, row)
     styles = load_text_styles(tools.repository.projects, tools.project_id)
     items = []
     for n, (left, right) in enumerate(pages):

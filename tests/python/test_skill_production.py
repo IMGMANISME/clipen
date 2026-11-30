@@ -1456,6 +1456,49 @@ class SkillProductionTests(unittest.TestCase):
         restyled = next(t for t in self.tools._timeline().tracks if t.track_id == "agent-subtitles").items[0]
         self.assertEqual(styles[restyled.style_id]["design"], second["design_id"])
         self.assertEqual((restyled.text, restyled.start_frame), (subtitle.text, subtitle.start_frame))
+        # A further design may leave the film's captions as they are, and a caption may pick any design.
+        third = self.call(
+            "set_caption_design",
+            html='<p style="font-family: Georgia" data-clipen-caption></p>',
+            throughout=True,
+            apply_to_existing=False,
+            summary="另一套字幕",
+        ).payload
+        self.assertEqual(third["captions_restyled"], 0)
+        with patch("clipen.editing.production_media.transcript_cues", return_value=([cue], [])):
+            self.call(
+                "replace_subtitles",
+                captions=[{"cue_id": "c1", "text": cue["text"], "design_id": first["design_id"]}],
+                summary="指定字幕設計",
+            )
+            with self.assertRaises(ProjectError) as unknown:
+                self.call(
+                    "replace_subtitles",
+                    captions=[{"cue_id": "c1", "text": cue["text"], "design_id": "nope"}],
+                    summary="x",
+                )
+            self.assertEqual(unknown.exception.code, "caption_design_not_found")
+        styles = load_text_styles(self.projects, self.project.project_id)
+        picked = next(t for t in self.tools._timeline().tracks if t.track_id == "agent-subtitles").items[0]
+        self.assertEqual(styles[picked.style_id]["design"], first["design_id"])
+        self.assertTrue(styles[third["design_id"]]["throughout"])
+
+    def test_the_ai_fetches_an_open_font_by_name(self):
+        from clipen.rendering import fetched_fonts
+
+        entry = {
+            "family": "Noto Serif TC",
+            "path": "notoseriftc/a.ttf",
+            "license": "OFL-1.1",
+            "source": "https://fonts.google.com/specimen/Noto+Serif+TC",
+        }
+        with patch.object(fetched_fonts, "fetch", return_value=entry):
+            fetched = self.call("get_font", family="Noto Serif TC").payload
+        self.assertEqual((fetched["family"], fetched["use"]), ("Noto Serif TC", "font-family: 'Noto Serif TC'"))
+        with patch.object(fetched_fonts, "fetch", side_effect=fetched_fonts.FontUnavailable("找不到")):
+            with self.assertRaises(ProjectError) as missing:
+                self.call("get_font", family="Nope")
+        self.assertEqual(missing.exception.code, "font_unavailable")
 
     def test_a_designed_caption_plays_live_with_its_words(self):
         from clipen.editing.production_media import atomic_json, load_text_styles, text_style_path

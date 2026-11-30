@@ -532,7 +532,16 @@ class ProductionTools:
         return self._effect(
             args["item_id"],
             "video.grade",
-            {k: args[k] for k in ("contrast", "saturation", "brightness")},
+            {
+                "contrast": args.get("contrast", 1),
+                "saturation": args.get("saturation", 1),
+                "brightness": args.get("brightness", 0),
+                **{
+                    k: args[k]
+                    for k in ("gamma", "temperature", "tint", "shadows", "highlights", "vignette", "grain")
+                    if k in args and args[k] != (1 if k == "gamma" else 0)
+                },
+            },
             args["summary"],
         )
 

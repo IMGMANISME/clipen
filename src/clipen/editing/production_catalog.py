@@ -255,6 +255,11 @@ EXTRA_TOOLS = (
                             "additionalProperties": False,
                         },
                         "delivery": {"enum": ["dialogue", "punchline", "quiet"]},
+                        "design_id": {
+                            "type": "string",
+                            "maxLength": 80,
+                            "description": "A caption design from set_caption_design; default the latest.",
+                        },
                         "emphasis": {
                             "type": "array",
                             "items": {"type": "string", "minLength": 1, "maxLength": 16},
@@ -310,14 +315,23 @@ EXTRA_TOOLS = (
     ),
     schema(
         "set_color_grade",
-        "Set explicit per-clip exposure/contrast/saturation; neutral values remove the visual grade.",
+        "Grade one clip: contrast, saturation, brightness and gamma; colour temperature (-1 cool to 1 warm) and tint (-1 magenta to 1 green); "
+        "shadows and highlights (-1 darker to 1 lighter); vignette and film grain (0-1). Leave out what you do not change; neutral values remove the grade.",
         {
             "item_id": ID,
             "contrast": {"type": "number", "minimum": 0.5, "maximum": 2},
             "saturation": {"type": "number", "minimum": 0, "maximum": 2},
             "brightness": {"type": "number", "minimum": -0.3, "maximum": 0.3},
+            "gamma": {"type": "number", "minimum": 0.5, "maximum": 2},
+            "temperature": {"type": "number", "minimum": -1, "maximum": 1},
+            "tint": {"type": "number", "minimum": -1, "maximum": 1},
+            "shadows": {"type": "number", "minimum": -1, "maximum": 1},
+            "highlights": {"type": "number", "minimum": -1, "maximum": 1},
+            "vignette": {"type": "number", "minimum": 0, "maximum": 1},
+            "grain": {"type": "number", "minimum": 0, "maximum": 1},
             **SUMMARY,
         },
+        ["item_id", "summary"],
     ),
     schema(
         "set_mosaic",
@@ -431,11 +445,12 @@ CAPTION_DESIGN_HELP = (
     "there is no built-in caption style. Put one element with data-clipen-caption where the words go: Clipen fills it with each "
     "caption's words, its emphasis words wrapped in <em>, and sets data-delivery on <html> to dialogue, punchline or quiet, so "
     "style em and [data-delivery=punchline] / [data-delivery=quiet] yourself. The page is the whole picture; draw only the caption "
-    "and keep the rest transparent; keep it clear of faces and in the lower part unless the film calls for otherwise. Text uses "
-    "the look's typefaces (look_id, from set_component_look, e.g. a 字幕 look). Motion: animate only the first entry_frames and "
-    "the last exit_frames (0-15 each); in between the caption must hold still, because Clipen draws only those frames. "
-    "--clipen-duration (seconds) lets an exit start at var(--clipen-duration) minus its length. Setting a new design restyles "
-    "every caption on the film; render and watch them."
+    "and keep the rest transparent; place and style it however the film calls for. Any typeface works, as for graphics (installed, "
+    "carried, or fetched with get_font); look_id is optional. Motion: by default Clipen draws the first entry_frames and the last "
+    "exit_frames (0-60 each) and one still frame between, so render stays fast; set throughout: true to let it move on every frame. "
+    "--clipen-duration (seconds) lets an exit start at var(--clipen-duration) minus its length. A new design restyles every caption "
+    "on the film unless apply_to_existing is false; each design gets a design_id, and replace_subtitles rows may pick one per caption "
+    "with design_id, so a film may use several. Render and watch them."
 )
 CUSTOM_COMPONENT_HELP = (
     "Design an in-picture graphic freely as one self-contained web page: any HTML, CSS, SVG, Canvas or JavaScript, any layout, "
@@ -445,11 +460,12 @@ CUSTOM_COMPONENT_HELP = (
     "themselves, frame-accurately; for script-driven drawing define window.clipenFrame = (frame, seconds) => {...} (may be async) "
     "and draw that exact frame there. requestAnimationFrame loops, timers and real clocks do not advance. Frame 0 is the first frame "
     "of the graphic; window.clipen also gives fps and durationFrames. The page has no network: inline everything (data: URLs, inline SVG). "
-    "Looks: graphics of one kind (chapters, places, reactions...) share a look you define first with set_component_look: its typefaces and "
-    "colours. Pass its look_id; Clipen gives the page that look as CSS variables, font-family: var(--look-font-<key>) and colour var(--look-<key>). "
-    "Text may only use the look's typefaces (anything else is refused); colours, layout, shapes and motion stay free. To use another typeface, "
-    "change the look or make a new one; every graphic using a look follows its changes. Only technical checks apply otherwise: the page must load, run without "
-    "errors, draw each frame within 10 seconds, draw something, and stay under 200 KB. The result returns two images: a still of the graphic at rest over the footage, and a sheet of frames from entry to exit (labelled by frame number), so you can judge the motion; look at both and fix what does not read. "
+    "Type: use any typeface by its name: every font installed on this Mac, the fonts Clipen carries, and any open font from "
+    "Google Fonts once you fetch it with get_font (then font-family: '<its name>'). Looks are optional: graphics of one kind may share a look "
+    "made with set_component_look (pass look_id; Clipen gives its fonts and colours as var(--look-font-<key>) and var(--look-<key>), and every "
+    "graphic using it follows its changes), or a page may set its own type and colour. A graphic may run across a cut: a full-picture design "
+    "that covers the cut is a transition of your own design (set_transition only offers dips). Only technical checks apply: the page must load, run without "
+    "errors, draw each frame within 10 seconds, draw something, and stay under 2 MB. The result returns two images: a still of the graphic at rest over the footage, and a sheet of frames from entry to exit (labelled by frame number), so you can judge the motion; look at both and fix what does not read. "
     'Mark what people may change themselves: put each main wording as plain text in an element with data-clipen-text="key" '
     '(optional data-clipen-label="主標"), and declare main colours as :root custom properties named --clipen-<name> (e.g. --clipen-主色) used via var(). '
     "Their changes are applied before your scripts run; split text into letters on DOMContentLoaded or later, from the element's current text."
@@ -468,10 +484,10 @@ CUSTOM_COMPONENT_FIELDS = {
         "maxLength": 40,
         "description": "Short label people see on the timeline, e.g. 澀谷地標標題.",
     },
-    "html": {"type": "string", "minLength": 1, "maxLength": 200000},
+    "html": {"type": "string", "minLength": 1, "maxLength": 2000000},
     "look_id": {
         **ID,
-        "description": "The look (typefaces and colours) this graphic uses, from set_component_look. Required when adding.",
+        "description": "Optional: a shared look (typefaces and colours) from set_component_look.",
     },
     "evidence": TEXT,
     **SUMMARY,
@@ -480,9 +496,8 @@ LOOK_KEY = {"type": "string", "minLength": 1, "maxLength": 24}
 LOOK_HELP = (
     "Create or change a look: a named set of typefaces and colours that graphics of one kind share (e.g. a chapter look, a place look, "
     "a reaction look). Design each look for its role; looks may differ completely. Pages use the look through CSS variables: "
-    "font-family: var(--look-font-<key>) and color var(--look-<key>). Graphics already using this look_id are redrawn with it; a change is "
-    "refused if one of them would then need a typeface the look no longer has. Typefaces: list_program_components gives font_choices "
-    "(system fonts, plus fonts Clipen carries: Chinese handwriting 'Clipen Chenyu' and brush 'Clipen Iansui', Japanese handwriting "
+    "font-family: var(--look-font-<key>) and color var(--look-<key>). Graphics already using this look_id are redrawn with it. A typeface may be any font "
+    "installed on this Mac, any open font fetched with get_font, or one Clipen carries (list_program_components lists them; carried: Chinese handwriting 'Clipen Chenyu' and brush 'Clipen Iansui', Japanese handwriting "
     "'Yusei Magic', 'Yomogi', 'Zen Kurenaido', 'Hachi Maru Pop', Japanese display 'Dela Gothic One', 'RocknRoll One', 'Zen Maru Gothic', "
     "Latin 'Bebas Neue', 'Anton', 'Caveat', 'Playfair Display'). When a typeface lacks a Chinese or Japanese character the graphic "
     "shows, that font key draws all its Chinese and Japanese in the next face of the same feel that has them all (Clipen Chenyu "
@@ -548,22 +563,38 @@ SKILL_TOOLS = (
         ["look_id", "name", "fonts", "summary"],
     ),
     schema(
+        "get_font",
+        "Fetch an open-licensed font family from Google Fonts by its exact name (e.g. 'Noto Serif TC', 'LXGW WenKai TC', 'Bricolage Grotesque') "
+        "so graphics and captions can use it as font-family: '<name>'. Clipen downloads it once, checks it is OFL, Apache or UFL licensed, "
+        "and keeps it on this Mac; pages stay offline. Fonts installed on the Mac need no fetching.",
+        {"family": {"type": "string", "minLength": 1, "maxLength": 60}},
+        ["family"],
+    ),
+    schema(
         "set_caption_design",
         CAPTION_DESIGN_HELP,
         {
-            "html": {"type": "string", "minLength": 1, "maxLength": 200000},
+            "html": {"type": "string", "minLength": 1, "maxLength": 2000000},
             "look_id": ID,
-            "entry_frames": {"type": "integer", "minimum": 0, "maximum": 15},
-            "exit_frames": {"type": "integer", "minimum": 0, "maximum": 15},
+            "entry_frames": {"type": "integer", "minimum": 0, "maximum": 60},
+            "exit_frames": {"type": "integer", "minimum": 0, "maximum": 60},
+            "throughout": {
+                "type": "boolean",
+                "description": "true: the caption may move on every frame (slower to render).",
+            },
+            "apply_to_existing": {
+                "type": "boolean",
+                "description": "false: keep the captions already on the film as they are; default true.",
+            },
             **SUMMARY,
         },
-        ["html", "look_id", "entry_frames", "exit_frames", "summary"],
+        ["html", "summary"],
     ),
     schema(
         "add_custom_component",
         CUSTOM_COMPONENT_HELP,
         CUSTOM_COMPONENT_FIELDS,
-        ["element_id", "item_id", "start_offset_frames", "duration_frames", "name", "html", "look_id", "summary"],
+        ["element_id", "item_id", "start_offset_frames", "duration_frames", "name", "html", "summary"],
     ),
     schema(
         "update_custom_component",
