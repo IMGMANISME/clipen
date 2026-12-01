@@ -263,6 +263,8 @@ MESSAGES = {
     "指定來源沒有這個影像串流。": "That source has no such video stream.",
     "取樣時間沒有可解碼畫面。": "There is no decodable frame at that time.",
     "混音片段超出影片或來源長度。": "An audio piece runs past the film or its source.",
+    # editing/aspect.py
+    "畫面比例必須是 16:9、9:16、1:1 或 4:5。": "The aspect ratio must be 16:9, 9:16, 1:1 or 4:5.",
     # editing/production_preview.py
     "請先使用 validate_sequence 修正時間軸。": "Fix the timeline with validate_sequence first.",
     "這一版用到的配樂或音效找不到了，請重新選一首配樂再輸出。": "The music or sound effects in this version are missing; pick the music again, then render.",
@@ -543,4 +545,5 @@ PATTERNS = (
     ),
     (re.compile(r"畫自由設計元件 (\d+)/(\d+)"), "Drawing custom graphic {0}/{1}"),
     (re.compile(r"畫字幕 (\d+) 句"), "Drawing {0} captions"),
+    (re.compile(r"這支影片是 (\S+)，畫布只能是 (\S+)。"), "This film is {0}; its canvas can only be {1}."),
 )

@@ -239,8 +239,13 @@ class ProductionTools:
         )
 
     def _production_set_canvas(self, args):
-        if args["width"] * 9 != args["height"] * 16:
-            raise problem("目前樣片畫布需要 16:9。")
+        from .aspect import DEFAULT_ASPECT, SHORT_SIDES, canvas
+
+        aspect = self._session_value()["intent"].get("aspect_ratio", DEFAULT_ASPECT)
+        allowed = [canvas(aspect, side) for side in SHORT_SIDES]
+        if (args["width"], args["height"]) not in allowed:
+            sizes = "、".join(f"{w}×{h}" for w, h in allowed)
+            raise problem(f"這支影片是 {aspect}，畫布只能是 {sizes}。")
         return self._save(replace(self._timeline(), width=args["width"], height=args["height"]), args["summary"])
 
     def _production_plan_episode(self, args):
