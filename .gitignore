@@ -18,6 +18,7 @@ CLAUDE.md
 # Development docs stay local; publish only user docs and video-editing Skills
 *.md
 !/README.md
+!/README.zh-TW.md
 !/ARCHITECTURE.md
 !/src/clipen/skills/**/*.md
 !/resources/system-skills/**/*.md
