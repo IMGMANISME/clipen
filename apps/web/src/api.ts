@@ -435,7 +435,7 @@ export type EditAgentStatus = {
   latest_run: EditAgentRun | null
   result: EditAgentResult | null
   production?: {
-    intent: { authority: string; brief: string; target_duration_seconds?: number; music_choice?: { mode: string; asset_id: string; name: string } | null }
+    intent: { authority: string; brief: string; target_duration_seconds?: number; aspect_ratio?: AspectRatio; music_choice?: { mode: string; asset_id: string; name: string } | null }
     skill: ProductionSkill & { limitations: string[] }
     draft: { revision_id: string; ordinal: number; summary: string; timeline: EditAgentTimeline }
     preview: (PreviewRender & { stale: boolean; revision_id: string; media_url: string; stage?: string | null }) | null
@@ -454,7 +454,7 @@ export type EditAgentStatus = {
 
 export type VisualStyle = { visual_style_id: string; name: string; description: string; preview_resource?: string }
 export type FontStyle = { font_style_id: string; name: string; description: string; preview_resource?: string }
-export type VideoTemplate = { template_id: string; name: string; category: string; description: string; visual_style_id: string; font_style_id: string; editorial_direction: string; skill_resource?: string; skill?: { skill_id: string; version: string; resource: string; content_hash: string }; design_direction?: string; references?: { creator: string; title: string; url: string; takeaway: string }[]; sample_duration_seconds?: number; sample_title: string; sample_detail: string; music_direction: string; preview_resource: string; sample_resource: string; tags: string[] }
+export type VideoTemplate = { template_id: string; name: string; category: string; description: string; visual_style_id: string; font_style_id: string; editorial_direction: string; skill_resource?: string; skill?: { skill_id: string; version: string; resource: string; content_hash: string }; design_direction?: string; references?: { creator: string; title: string; url: string; takeaway: string }[]; sample_duration_seconds?: number; aspect_ratio?: AspectRatio; sample_title: string; sample_detail: string; music_direction: string; preview_resource: string; sample_resource: string; tags: string[] }
 export type ProductionSkill = { kind?: 'genre' | 'template' | 'custom'; source?: 'builtin' | 'custom'; chain?: string[]; default_duration_seconds?: number; custom?: { binding: SkillBinding; ignored: string[] }; templates?: VideoTemplate[]; skill_id: string; name: string; description?: string; version: string; content_hash: string; visual_styles?: VisualStyle[]; selected_visual_style_id?: string; font_styles?: FontStyle[]; selected_font_style_id?: string }
 
 export type SkillBinding = { extends?: string; visual_style_id?: string; font_style_id?: string; components?: string[]; default_duration_seconds?: number }
@@ -481,9 +481,12 @@ export async function getProductionSkills(): Promise<ProductionSkill[]> {
   return (await request<{ skills: ProductionSkill[] }>('/api/production/skills')).skills
 }
 
-export async function startProduction(csrf: string, projectId: string, skillId: string, intent: string, visualStyleId?: string, fontStyleId?: string, targetDurationSeconds?: number, musicAssetId?: string, templateId?: string): Promise<EditAgentRun> {
+/** A film's shape, chosen when it is set up; a template suggests one. */
+export type AspectRatio = '16:9' | '9:16' | '1:1' | '4:5'
+
+export async function startProduction(csrf: string, projectId: string, skillId: string, intent: string, visualStyleId?: string, fontStyleId?: string, targetDurationSeconds?: number, musicAssetId?: string, templateId?: string, aspectRatio?: AspectRatio): Promise<EditAgentRun> {
   return (await command<{ run: EditAgentRun }>(`/api/projects/${projectId}/production/commands/start`, csrf,
-    { request_id: crypto.randomUUID(), consent: true, skill_id: skillId, intent, ...(visualStyleId ? { visual_style_id: visualStyleId } : {}), ...(fontStyleId ? { font_style_id: fontStyleId } : {}), ...(targetDurationSeconds ? { target_duration_seconds: targetDurationSeconds } : {}), ...(musicAssetId ? { music_asset_id: musicAssetId } : {}), ...(templateId ? { template_id: templateId } : {}) })).run
+    { request_id: crypto.randomUUID(), consent: true, skill_id: skillId, intent, ...(visualStyleId ? { visual_style_id: visualStyleId } : {}), ...(fontStyleId ? { font_style_id: fontStyleId } : {}), ...(targetDurationSeconds ? { target_duration_seconds: targetDurationSeconds } : {}), ...(musicAssetId ? { music_asset_id: musicAssetId } : {}), ...(templateId ? { template_id: templateId } : {}), ...(aspectRatio ? { aspect_ratio: aspectRatio } : {}) })).run
 }
 
 

@@ -109,7 +109,7 @@ def frame(repository, project_id, run_id, expected_revision_id, frame_number, co
             else:
                 effects.append(effect)
         still_clip = replace(clip, effects=tuple(effects))
-        filters = f"scale={timeline.width}:{timeline.height}:force_original_aspect_ratio=decrease,pad={timeline.width}:{timeline.height}:(ow-iw)/2:(oh-ih)/2"
+        filters = FfmpegPreviewRenderer.fill_filter(clip, timeline)
         filters += FfmpegPreviewRenderer._video_effect_filters(still_clip, timeline) + grade_filters(clip)
         with tempfile.TemporaryDirectory(prefix="clipen-edit-frame-") as temporary:
             output = Path(temporary) / "source.png"

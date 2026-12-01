@@ -37,7 +37,7 @@
 
 ## 寫法
 
-- 頁面就是整個畫面（window.clipen.width × height，例如 1920×1080）。只畫元件本身，其餘保持透明，讓素材透出來。用 vw／vh 或依 window.clipen 計算尺寸，不同解析度才會一致。
+- 頁面就是整個畫面（window.clipen.width × height，依影片比例而定，例如 16:9 是 1920×1080、9:16 是 1080×1920）。只畫元件本身，其餘保持透明，讓素材透出來。用 vw／vh 或依 window.clipen 計算尺寸，不同解析度才會一致。
 - 時間由 Clipen 控制：CSS 動畫與 Web Animations 會逐格精準播放；用程式畫的話，定義 `window.clipenFrame = (frame, seconds) => {...}`，在裡面畫出那一格。requestAnimationFrame 迴圈、計時器與真實時鐘不會前進。第 0 格是元件出現的第一格，window.clipen 也提供 fps 與 durationFrames。
 - 沒有網路：圖片與圖形請內嵌（data: URL、inline SVG）。
 - 字型完全自由：用字型名稱就能用（`font-family: '名稱'`）。可用的有這台 Mac 安裝的所有字型、Clipen 內附的字型（中文手寫 Clipen Chenyu、楷書筆意 Clipen Iansui；日文手寫 Yusei Magic、Yomogi、Zen Kurenaido、Hachi Maru Pop；日文標題 Dela Gothic One、RocknRoll One、Zen Maru Gothic；英文 Bebas Neue、Anton、Caveat、Playfair Display），以及 Google Fonts 上任何開源字型：先用 get_font 取得（例如 Noto Serif TC、LXGW WenKai TC），之後就能用名稱。用外觀時寫成 `var(--look-font-鍵名)`，缺字會整組換成同感覺且字齊全的字型。選字型前確認它有你要顯示的每個字，繁體中文要選有繁體字的字型。

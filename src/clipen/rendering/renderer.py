@@ -258,9 +258,7 @@ class FfmpegPreviewRenderer:
                 base_label = f"vbase{len(video_labels)}"
                 filters.append(
                     f"[{input_index}:{stream}]trim=duration={duration},setpts=PTS-STARTPTS,"
-                    f"scale={timeline.width}:{timeline.height}:"
-                    "force_original_aspect_ratio=decrease,"
-                    f"pad={timeline.width}:{timeline.height}:(ow-iw)/2:(oh-ih)/2,"
+                    f"{self.fill_filter(item, timeline)},"
                     f"fps={timeline.frame_rate.numerator}/"
                     f"{timeline.frame_rate.denominator}[{base_label}]"
                 )
@@ -606,6 +604,18 @@ class FfmpegPreviewRenderer:
                 raise PreviewRenderError("cancelled")
             if code != 0 or not output.is_file() or output.stat().st_size < 1:
                 raise PreviewRenderError("ffmpeg_render_failed")
+
+    @staticmethod
+    def fill_filter(item: MediaClip, timeline: EditTimeline) -> str:
+        """Scale footage to cover the film's frame and crop the rest: footage of another shape (a landscape
+        clip in a vertical film) keeps the part the shot's reframe points at, the middle unless the AI chose."""
+        frame = next((e.parameters for e in item.effects if e.effect_id == "video.reframe"), {})
+        x = min(1.0, max(0.0, float(frame.get("x", 0.5))))
+        y = min(1.0, max(0.0, float(frame.get("y", 0.5))))
+        return (
+            f"scale={timeline.width}:{timeline.height}:force_original_aspect_ratio=increase,"
+            f"crop={timeline.width}:{timeline.height}:(iw-ow)*{x:.4f}:(ih-oh)*{y:.4f},setsar=1"
+        )
 
     @staticmethod
     def _video_effect_filters(item: MediaClip, timeline: EditTimeline) -> str:

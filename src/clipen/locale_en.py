@@ -267,6 +267,8 @@ MESSAGES = {
     "請指定要往前或往後移動幾格。": "Say how many frames to move it earlier or later.",
     "找不到這個鏡頭。": "That shot was not found.",
     "微調設定無效。": "The slip settings are invalid.",
+    # editing/aspect.py
+    "畫面比例必須是 16:9、9:16、1:1 或 4:5。": "The aspect ratio must be 16:9, 9:16, 1:1 or 4:5.",
     # editing/production_preview.py
     "請先使用 validate_sequence 修正時間軸。": "Fix the timeline with validate_sequence first.",
     "這一版用到的配樂或音效找不到了，請重新選一首配樂再輸出。": "The music or sound effects in this version are missing; pick the music again, then render.",
@@ -551,4 +553,5 @@ PATTERNS = (
         re.compile(r"這個鏡頭最多只能往前 ([0-9.]+) 秒、往後 ([0-9.]+) 秒，再過去就沒有毛片了。"),
         "This shot can move at most {0} s earlier and {1} s later; past that there is no footage.",
     ),
+    (re.compile(r"這支影片是 (\S+)，畫布只能是 (\S+)。"), "This film is {0}; its canvas can only be {1}."),
 )

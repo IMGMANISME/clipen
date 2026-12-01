@@ -1476,7 +1476,7 @@ video { background: #000; }
   .review-notes { grid-template-columns: minmax(0, 1fr); }
   .review-note-list { grid-column: 1; grid-row: auto; max-height: none; }
 }
-.review-player video, .production-output video, .film-player video { display: block; width: 100%; aspect-ratio: 16 / 9; height: auto; }
+.review-player video, .production-output video, .film-player video { display: block; width: 100%; aspect-ratio: var(--film-aspect, 16 / 9); height: auto; max-height: 70vh; object-fit: contain; background: #000; }
 .review-player { padding: 10px; border: 0; background: var(--surface-0); }
 .production-workbench fieldset { margin-top: 20px; padding: 16px 0 0; border: 0; border-top: 1px solid var(--line); }
 .production-workbench legend { padding: 0; color: var(--text); font-size: 14px; font-weight: 500; }
@@ -1582,7 +1582,7 @@ video { background: #000; }
 .rv-stage { grid-area: stage; display: grid; place-items: center; min-width: 0; overflow: hidden; border-radius: 12px; background: #000; }
 /* The film takes the screen; 100vh - 300px leaves the page header, the project bar and the review's own
    row above it, and the top of the timeline in view below. */
-.rv-stage > video, .rv-compare video { display: block; width: 100%; max-height: max(300px, calc(100vh - 350px)); min-height: 220px; aspect-ratio: 16 / 9; object-fit: contain; background: #000; }
+.rv-stage > video, .rv-compare video { display: block; width: 100%; max-height: max(300px, calc(100vh - 350px)); min-height: 220px; aspect-ratio: var(--film-aspect, 16 / 9); object-fit: contain; background: #000; }
 .rv-still { position: relative; display: grid; place-items: center; width: 100%; touch-action: none; }
 .rv-still img { width: 100%; height: 100%; object-fit: contain; display: block; transition: opacity .15s; user-select: none; }
 .rv-still.is-loading img { opacity: .55; }
@@ -1820,6 +1820,16 @@ video { background: #000; }
 @media (max-width: 720px) {
   .next-step-body { flex-direction: column; align-items: stretch; }
 }
+.aspect-picker { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; }
+.aspect-picker button { display: grid; justify-items: center; align-content: start; gap: 6px; padding: 12px 8px; border: 1px solid var(--line); border-radius: 10px; color: var(--text-2); background: var(--surface-1); font-size: 13px; cursor: pointer; }
+.aspect-picker button:hover:not(:disabled) { border-color: var(--line-strong); color: var(--text); }
+.aspect-picker button[aria-checked='true'] { border-color: var(--accent); color: var(--text); background: var(--accent-soft); }
+.aspect-picker button:disabled { cursor: default; opacity: .6; }
+.aspect-picker button[aria-checked='true']:disabled { opacity: 1; }
+.aspect-picker small { color: var(--text-3); font-size: 11px; line-height: 1.35; text-align: center; }
+.aspect-frame { display: grid; place-items: center; height: 28px; margin-bottom: 2px; }
+.aspect-shape { display: block; border: 2px solid currentColor; border-radius: 3px; box-sizing: border-box; }
+@media (max-width: 640px) { .aspect-picker { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 .production-step { display: flex; align-items: center; gap: 10px; margin: 28px 0 12px; font-size: 16px; font-weight: 600; }
 .production-brief > .production-step:first-of-type { margin-top: 4px; }
 .production-step > span { display: grid; place-items: center; width: 22px; height: 22px; border-radius: 50%; color: var(--accent-ink); background: var(--accent); font: 600 12px var(--mono); }

@@ -56,7 +56,9 @@ def draw_program_subtitle(draw, font_path, timeline, item, profile, relative_fra
     opacity = 255 if item.duration_frames - relative > 2 else 180
     stroke = max(2, round(size * 0.095))
     line_height = round(size * 1.35)
-    baseline = round(timeline.height * 0.90) - (len(lines) - 1) * line_height
+    # A tall film is watched in Reels, Shorts and TikTok, whose buttons and captions cover its lowest fifth.
+    low = 0.78 if timeline.height > timeline.width * 1.5 else 0.90
+    baseline = round(timeline.height * low) - (len(lines) - 1) * line_height
     offset = 0
     for line in lines:
         x = (timeline.width - draw.textlength(line, font=font)) / 2

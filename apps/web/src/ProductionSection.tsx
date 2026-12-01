@@ -1,9 +1,11 @@
 import { plural, t } from './i18n'
 import { PowerNotice } from './PowerNotice'
 import { useEffect, useRef, useState } from 'react'
+import type { CSSProperties } from 'react'
 import { createPortal } from 'react-dom'
 import { cancelEditAgent, getEditAgent, getProductionSkills, resumeProduction, startProduction } from './api'
-import type { EditAgentStatus, ProductionSkill } from './api'
+import type { AspectRatio, EditAgentStatus, ProductionSkill } from './api'
+import { AspectPicker } from './AspectPicker'
 import { ProductionStatusPanel } from './ProductionStatusPanel'
 import { ProductionMusicPicker } from './ProductionMusicPicker'
 import { ProductionWorkbench } from './ProductionWorkbench'
@@ -31,6 +33,8 @@ export function ProductionSection({ projectId, csrf, brief, sourceReady, viewSlo
   const [templateId, setTemplateId] = useState(homeChoice?.templateId ?? 'travel-vlog')
   const [fontStyleId, setFontStyleId] = useState(homeChoice?.fontStyleId ?? 'variety-tw')
   const [targetMinutes, setTargetMinutes] = useState('10')
+  // The film's shape: the template suggests it, the person decides, and it stays for every revision.
+  const [aspect, setAspect] = useState<AspectRatio>(homeChoice?.aspectRatio ?? '16:9')
   const targetDuration = Math.round(Number(targetMinutes) * 60)
   const durationValid = targetMinutes.trim() !== '' && Number.isFinite(targetDuration) && targetDuration >= 30 && targetDuration <= 1200
   const [intent, setIntent] = usePromptDraft(projectId, 'production', brief || t('以人物對話與實際體驗串起一段旅遊節目，有清楚故事、節目字幕、配樂、適合的轉場、節目主標、動態大字與有設計感的畫面內動畫。保留人物與現場，不使用獨立字卡代替敘事。',
@@ -96,7 +100,7 @@ export function ProductionSection({ projectId, csrf, brief, sourceReady, viewSlo
     askToNotify()
     setBusy(true); setError(null)
     try {
-      await startProduction(csrf, projectId, skillId, intent, visualStyleId, fontStyleId, targetDuration, musicId || undefined, templateId || undefined)
+      await startProduction(csrf, projectId, skillId, intent, visualStyleId, fontStyleId, targetDuration, musicId || undefined, templateId || undefined, aspect)
       forgetTemplateChoice(projectId)
       setStatus(await getEditAgent(projectId)); setBriefOpen(false); setView('overview')
     } catch (caught) {
@@ -151,10 +155,13 @@ export function ProductionSection({ projectId, csrf, brief, sourceReady, viewSlo
     setTemplateId(owner.templates?.find((t) => t.visual_style_id === style)?.template_id ?? '')
     setFontStyleId(production.skill.selected_font_style_id ?? 'default')
     setTargetMinutes(String(Number(((production.intent.target_duration_seconds ?? 60) / 60).toFixed(3))))
+    setAspect(production.intent.aspect_ratio ?? '16:9')
     setIntent(production.intent.brief); setMusicId(production.intent.music_choice?.asset_id ?? '')
   }
 
-  return <section className="production-workspace" aria-labelledby="production-heading" onPlayCapture={(event) => {
+  // Every player here takes the film's own shape.
+  const shape = timeline?.canvas ? { ['--film-aspect']: `${timeline.canvas.width} / ${timeline.canvas.height}` } as CSSProperties : undefined
+  return <section className="production-workspace" style={shape} aria-labelledby="production-heading" onPlayCapture={(event) => {
     event.currentTarget.querySelectorAll('video').forEach((video) => { if (video !== event.target) video.pause() })
   }}>
     <h2 id="production-heading" className="sr-only">{t('AI 節目製作', 'AI production')}</h2>
@@ -230,10 +237,12 @@ export function ProductionSection({ projectId, csrf, brief, sourceReady, viewSlo
       <h3 className="production-step"><span>2</span>{t('選樣板', 'Template')}</h3>
       {active && production ? <p className="skill-picker-active">{t('本次使用的剪輯樣板：', 'Template for this film: ')}<strong>{production.skill.name}</strong></p>
         : skills.length > 0 && <SkillPicker skills={skills} skillId={skillId} templateId={templateId} disabled={busy} onChoose={(choice) => {
-          setSkillId(choice.skillId); setTemplateId(choice.templateId); setVisualStyleId(choice.visualStyleId); setFontStyleId(choice.fontStyleId)
+          setSkillId(choice.skillId); setTemplateId(choice.templateId); setVisualStyleId(choice.visualStyleId); setFontStyleId(choice.fontStyleId); setAspect(choice.aspectRatio ?? '16:9')
           if (choice.defaultDurationSeconds && choice.defaultDurationSeconds % 60 === 0) setTargetMinutes(String(choice.defaultDurationSeconds / 60))
         }} />}
-      <h3 className="production-step"><span>3</span>{t('片長與配樂', 'Length and music')}</h3>
+      <h3 className="production-step"><span>3</span>{t('畫面比例', 'Shape')}</h3>
+      <AspectPicker value={active ? production?.intent.aspect_ratio ?? '16:9' : aspect} disabled={active || busy} onChange={setAspect} />
+      <h3 className="production-step"><span>4</span>{t('片長與配樂', 'Length and music')}</h3>
       <label htmlFor="production-duration">{t('片長（分鐘）', 'Length (minutes)')}</label>
       <input id="production-duration" type="number" min={0.5} max={20} step="any" inputMode="decimal"
         value={active ? Number(production?.intent.target_duration_seconds ?? 60) / 60 : targetMinutes}
@@ -244,7 +253,7 @@ export function ProductionSection({ projectId, csrf, brief, sourceReady, viewSlo
       <ProductionMusicPicker projectId={projectId} csrf={csrf} value={musicId} onChange={setMusicId} disabled={active || busy} />
       {!sourceReady && <p className="inline-message" role="status">{t('讀不到毛片資料夾。回到「素材」確認磁碟有接上，再開始製作。', 'The footage folder cannot be read. Check the drive is connected on the Footage page, then start.')}</p>}
       {!active && <div className="production-start">
-        <h3 className="production-step"><span>4</span>{t('開始製作', 'Start')}</h3>
+        <h3 className="production-step"><span>5</span>{t('開始製作', 'Start')}</h3>
         <p>{production ? t('會另外做一支新影片，目前這支會保留。', 'This makes a separate new film; the current one is kept. ') : ''}{durationValid ? t(`片長約 ${clock(targetDuration)}；越長，需要的時間和 AI 額度越多。`, `About ${clock(targetDuration)} long; longer films take more time and AI usage.`) : ''}</p>
         <PowerNotice />
         <label className="consent-check"><input type="checkbox" checked={consent} onChange={(event) => setConsent(event.target.checked)} />

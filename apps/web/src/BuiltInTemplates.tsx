@@ -15,6 +15,6 @@ export function BuiltInTemplates({ onStart }: { onStart: (choice: TemplateChoice
   }, [])
   if (!gallery) return null
   const start = (template: VideoTemplate) => onStart({ name: template.name, skillId: gallery.skill_id, templateId: template.template_id,
-    visualStyleId: template.visual_style_id, fontStyleId: template.font_style_id })
+    visualStyleId: template.visual_style_id, fontStyleId: template.font_style_id, aspectRatio: template.aspect_ratio })
   return <div className="home-templates"><TemplateLibrary skillId={gallery.skill_id} templates={gallery.templates ?? []} selectedId="" disabled onStart={start} /></div>
 }
