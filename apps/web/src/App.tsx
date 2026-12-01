@@ -819,6 +819,8 @@ function MaterialsWorkspace({
   const [selectedStage, setSelectedStage] = useState<WorkspaceStage | null>(null)
   // The production's own views sit in the project bar, so the film gets the room a second row of tabs took.
   const [viewSlot, setViewSlot] = useState<HTMLLIElement | null>(null)
+  // Where a view puts its own tools: the right end of the project bar, so the page below keeps its height.
+  const [toolSlot, setToolSlot] = useState<HTMLDivElement | null>(null)
 
   function selectStage(stage: WorkspaceStage) {
     // A step that is not open yet says what opens it instead of silently doing nothing.
@@ -1182,6 +1184,7 @@ function MaterialsWorkspace({
           })}
           <li className="workspace-views" ref={setViewSlot} />
         </ol>
+        <div className="workspace-page-tools" ref={setToolSlot} />
         {toolStages.map((stage) => <button key={stage.id} type="button" className={`workspace-tool ${activeStage === stage.id ? 'is-active' : ''}`} aria-disabled={!stageAvailable(stage.id)} title={stageAvailable(stage.id) ? t('AI 剪片時聽到的每句話：可以查看、更正說錯或聽錯的地方，讓字幕和剪輯更準。', 'Every line the AI heard: check it and correct anything misheard, so captions and cuts come out right.') : t('先選擇毛片資料夾並檢查素材', 'Choose the footage folder and check it first')} onClick={() => selectStage(stage.id)}>{stage.label}</button>)}
       </nav>
       <div className="workspace-layout">
@@ -1272,7 +1275,7 @@ function MaterialsWorkspace({
               </button>
             </div>
           </section></details></div>}
-          {activeStage === 'production' && currentInventoryId && <ProductionSection key={project.project_id} projectId={project.project_id} csrf={csrf} brief={project.brief} sourceReady={source?.availability === 'available'} viewSlot={viewSlot} />}
+          {activeStage === 'production' && currentInventoryId && <ProductionSection key={project.project_id} projectId={project.project_id} csrf={csrf} brief={project.brief} sourceReady={source?.availability === 'available'} viewSlot={viewSlot} toolSlot={toolSlot} />}
           {activeStage === 'analysis' && currentInventoryId && <div className="stage-view">
             <EvidenceSection key={`${project.project_id}:${currentInventoryId}`} projectId={project.project_id} csrf={csrf} inventoryId={currentInventoryId} />
             <AnalysisSection
