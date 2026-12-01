@@ -11,6 +11,8 @@ import { ReviewNotes } from './ReviewNotes'
 import { ComponentLooks } from './ComponentLooks'
 import { ChangeReportView } from './ChangeReportView'
 import { StudioIcon } from './StudioIcon'
+import { StarCard } from './StarAsk'
+import { useStarAsk } from './star'
 import { askToNotify, doneTitles, notifyDone } from './notice'
 import type { StudioIconName } from './StudioIcon'
 import { clock, composePrompt, usageText, versionTitle, when } from './reviewModel'
@@ -40,6 +42,7 @@ export function ProductionWorkbench({ visible, projectId, csrf, runId, revisionI
   const [compare, setCompare] = useState<FilmVersion | null>(null)
   const [returning, setReturning] = useState<FilmVersion | null>(null)
   const [reading, setReading] = useState<FilmVersion | null>(null)
+  const [starOpen, askForStar, closeStar] = useStarAsk()
   // The side panel with the AI's report and the notes folds away so the film can take the width.
   const [side, setSide] = useState(() => { try { return localStorage.getItem('clipen:review-side') !== 'closed' } catch { return true } })
   function showSide(open: boolean) { setSide(open); try { localStorage.setItem('clipen:review-side', open ? 'open' : 'closed') } catch { /* Opens again next time. */ } }
@@ -179,7 +182,7 @@ export function ProductionWorkbench({ visible, projectId, csrf, runId, revisionI
         })}</ol></>}</Menu>
         <Menu label={exporting ? t('匯出中…', 'Exporting…') : t('下載影片', 'Download')} icon="download" primary disabled={!data || exporting}>{(close) => <div className="rv-menu-list">
           {RESOLVE_EXPORT && <button type="button" disabled={busy || active} onClick={() => { close(); exportResolve() }}><strong>DaVinci Resolve</strong><span>{t('自己動手細剪，素材、元件和配樂一起帶過去', 'Fine-cut it yourself; footage, graphics and music come along')}</span></button>}
-          {video ? <a href={video.media_url} download onClick={close}><strong>{t('下載這一版影片', 'Download this film')}</strong><span>MP4</span></a>
+          {video ? <a href={video.media_url} download onClick={() => { close(); askForStar() }}><strong>{t('下載這一版影片', 'Download this film')}</strong><span>MP4</span></a>
             : <button type="button" disabled><strong>{t('下載這一版影片', 'Download this film')}</strong><span>{rendering ? t('新影片輸出好就能下載', 'Ready to download once the new film renders') : t('先按「輸出這一版」，好了就能下載', 'Press “Render this version” first, then download it')}</span></button>}
         </div>}</Menu>
       </div>
@@ -189,6 +192,7 @@ export function ProductionWorkbench({ visible, projectId, csrf, runId, revisionI
       `This plays the film from ${earlierVersion ? when(earlierVersion.created_at) : 'the previous version'}, without your latest change. Press “Render this version” to update it.`)}</p>}
     {error && <p className="rv-alert" role="alert">{error}<button type="button" className="rv-icon" aria-label={t('關閉', 'Close')} onClick={() => setError('')}>×</button></p>}
     {message && <p className="rv-toast" role="status">{message}</p>}
+    {starOpen && <StarCard onClose={closeStar} />}
     {data && <ReviewNotes side={side} report={fresh?.report && <section className="rv-report" aria-label={t('AI 這次的修改說明', "The AI's report on this change")}>
       <div className="rv-report-head"><strong>{t('AI 這次的修改說明', "The AI's report on this change")}</strong><span>{when(fresh.created_at)}</span>
         <button type="button" className="rv-icon" aria-label={t('知道了', 'Got it')} onClick={() => markRead(fresh.revision_id)}>×</button></div>

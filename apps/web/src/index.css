@@ -1570,6 +1570,11 @@ video { background: #000; }
 .rv-alert { display: flex; align-items: center; gap: 10px; margin: 0; padding: 8px 8px 8px 14px; border-radius: 10px; color: var(--danger); background: var(--danger-soft); font-size: 13px; }
 .rv-toast { position: fixed; left: 50%; bottom: 104px; z-index: 40; margin: 0; padding: 8px 16px; border: 1px solid var(--line-strong); border-radius: 999px; color: var(--text); background: var(--surface-3); box-shadow: 0 10px 30px rgba(0, 0, 0, .45); font-size: 13px; transform: translateX(-50%); animation: rv-rise .2s ease-out; }
 @keyframes rv-rise { from { opacity: 0; transform: translate(-50%, 6px); } }
+.star-card { position: fixed; right: 24px; bottom: 24px; z-index: 41; display: flex; align-items: flex-start; gap: 8px; width: min(340px, calc(100vw - 32px)); padding: 16px 10px 16px 18px; border: 1px solid var(--line-strong); border-radius: 12px; background: var(--surface-2); box-shadow: 0 14px 40px rgba(0, 0, 0, .45); animation: star-rise .24s ease-out; }
+.star-card strong { display: block; margin-bottom: 4px; color: var(--text); font-size: 14px; }
+.star-card p { margin: 0 0 12px; color: var(--text-2); font-size: 13px; line-height: 1.5; }
+.star-card .button { gap: 6px; }
+@keyframes star-rise { from { opacity: 0; transform: translateY(8px); } }
 
 .rv-studio { display: grid; grid-template-columns: minmax(0, 1fr) 340px; grid-template-rows: auto auto auto; grid-template-areas: 'stage panel' 'composer panel' 'timeline timeline'; gap: 12px 14px; min-width: 0; }
 .rv-studio.is-wide { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto auto auto; grid-template-areas: 'stage' 'composer' 'timeline'; }
@@ -1849,6 +1854,9 @@ video { background: #000; }
 .production-status-panel:not(.is-active):not(.has-problem) h3::before { background: var(--ok); }
 /* Interface language, beside the AI status. */
 .topbar-end { display: flex; align-items: center; gap: 10px; }
+.star-link { display: inline-flex; align-items: center; gap: 6px; height: 30px; padding: 0 10px; border: 1px solid var(--line); border-radius: 8px; color: var(--text-3); background: var(--surface-1); font-size: 12px; text-decoration: none; }
+.star-link:hover { color: var(--text); }
+.star-link:hover svg { color: var(--accent); }
 .language-switch { display: inline-flex; padding: 2px; border: 1px solid var(--line); border-radius: 8px; background: var(--surface-1); }
 .language-switch button { min-width: 38px; height: 26px; padding: 0 8px; border: 0; border-radius: 6px; color: var(--text-3); background: transparent; font-size: 12px; cursor: pointer; }
 .language-switch button:hover { color: var(--text); }
@@ -1891,6 +1899,8 @@ html:lang(en) .nle-lane.is-new::after { content: 'New lane'; }
 @media (max-width: 600px) {
   /* On a phone the top bar keeps one line: the AI's name shortens, the language switch narrows. */
   .topbar-end { gap: 6px; min-width: 0; }
+  .star-link { padding: 0 8px; font-size: 0; gap: 0; }
+  .star-card { right: 16px; bottom: 16px; }
   .provider-badge > summary { max-width: 42vw; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .language-switch button { min-width: 30px; padding: 0 6px; }
 }

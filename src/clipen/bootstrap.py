@@ -1149,12 +1149,20 @@ def _print_usage(stream: TextIO, repo_root: Path | None = None) -> None:
 
     terminal.note(tr("開始剪片", "Start editing"), rows(start), [hint])
     terminal.note(tr("其他指令", "Other commands"), rows(other))
-    terminal.outro(
-        terminal.dim(tr("讓 AI 幫你剪影片，再用審片注記修改。", "AI edits your film; you revise it with review notes."))
-    )
+    terminal.outro(_star(terminal))
 
 
 _NPM_PACKAGE = "@clipen/clipen-cli"
+GITHUB = "https://github.com/IMGMANISME/clipen"
+
+
+def _star(terminal: Terminal) -> str:
+    """The one line that asks for a star, closing the screens people see when things went well."""
+    return (
+        terminal.brand("★ ")
+        + terminal.dim(tr("喜歡 Clipen 的話，到 GitHub 給顆星：", "Like Clipen? Give it a star on GitHub: "))
+        + terminal.link(GITHUB)
+    )
 
 
 def _latest_version() -> str:
@@ -1323,14 +1331,12 @@ def _main(repo_root: Path, arguments: Sequence[str]) -> int:
                             f"{terminal.brand('2')}  cd to the folder for your projects",
                         ),
                         tr(
-                            f"{terminal.brand('3')}  輸入 {terminal.bold('clipen codex')}",
-                            f"{terminal.brand('3')}  Type {terminal.bold('clipen codex')}",
+                            f"{terminal.brand('3')}  輸入 {terminal.bold('clipen claude')} 或 {terminal.bold('clipen codex')}",
+                            f"{terminal.brand('3')}  Type {terminal.bold('clipen claude')} or {terminal.bold('clipen codex')}",
                         ),
                     ],
                 )
-                terminal.outro(
-                    terminal.dim(tr("想改用 Claude Code？輸入 clipen claude", "Prefer Claude Code? Type clipen claude"))
-                )
+                terminal.outro(_star(terminal))
             return 0
         if list(arguments) == ["uninstall"]:
             uninstall_installation()

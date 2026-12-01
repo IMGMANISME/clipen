@@ -262,6 +262,7 @@ function formatHelp(command, helper) {
     ...rows(helper.visibleOptions(command), (option) => option.flags, (option) => option.description),
     '',
     chalk.dim(t('第一次使用：npx @clipen/clipen-cli', 'First time: npx @clipen/clipen-cli')),
+    `${brand('★')} ${chalk.dim(t('喜歡 Clipen 的話，到 GitHub 給顆星：', 'Like Clipen? Give it a star on GitHub: '))}https://github.com/IMGMANISME/clipen`,
     '',
   ].join('\n')
 }
