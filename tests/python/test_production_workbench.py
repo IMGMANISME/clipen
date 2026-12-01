@@ -436,6 +436,59 @@ class ProductionWorkbenchTests(unittest.TestCase):
             asset["asset_id"],
         )
 
+    def test_music_survives_the_project_being_copied_but_not_being_changed(self):
+        import os
+        import shutil
+
+        from clipen.editing.production_media import AgentAudioStore
+        from clipen.finishing.audio import open_asset
+
+        store = AgentAudioStore(self.f.projects, self.project)
+        directory = store.directory / "upload-copy"
+        directory.mkdir()
+        path = directory / "music.wav"
+        subprocess.run(
+            ["ffmpeg", "-v", "error", "-f", "lavfi", "-i", "sine=frequency=440:duration=3", "-y", str(path)],
+            check=True,
+            capture_output=True,
+        )
+        asset = import_music(self.repository, self.project, path, "我的配樂.wav")
+        # A restore or a move to another Mac: new folder inode, new file mtimes, same bytes.
+        moved = directory.with_name("moved")
+        shutil.copytree(directory, moved, copy_function=shutil.copyfile)
+        shutil.rmtree(directory)
+        moved.rename(directory)
+        fd, _ = open_asset(store.context(asset["asset_id"]), asset["asset_id"])
+        os.close(fd)
+
+        path.write_bytes(path.read_bytes()[:-1] + b"\x01")
+        with self.assertRaises(ProjectError) as raised:
+            open_asset(store.context(asset["asset_id"]), asset["asset_id"])
+        self.assertEqual(raised.exception.code, "media_changed")
+
+    def test_a_render_that_cannot_start_tells_the_person_what_to_do(self):
+        self.stop()
+        from clipen.editing.workbench import tools_for
+
+        cases = (
+            ([{"code": "finishing_library_offline"}], "sequence_audio_missing", "重新選一首配樂"),
+            ([{"code": "audio_out_of_bounds"}], "sequence_invalid", "交給 AI 修改"),
+        )
+        for issues, code, advice in cases:
+            tools = tools_for(self.repository, self.project, self.run)
+            with (
+                patch.object(
+                    tools,
+                    "_production_validate_sequence",
+                    return_value=type("Result", (), {"payload": {"render_issues": issues}})(),
+                ),
+                self.assertRaises(ProjectError) as raised,
+            ):
+                tools.production_call("render_preview", {})
+            self.assertEqual(raised.exception.code, code)
+            self.assertIn(advice, str(raised.exception))
+            self.assertNotIn("validate_sequence", str(raised.exception))
+
     def test_authenticated_upload_edit_export_and_refinement_api(self):
         import asyncio
 

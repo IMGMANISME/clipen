@@ -57,7 +57,17 @@ def render_preview(tools):
     validation = tools._production_validate_sequence({}).payload
     issues = validation["render_issues"]
     if issues:
-        raise ProjectError("agent_sequence_invalid", "請先使用 validate_sequence 修正時間軸。", status_code=422)
+        if not getattr(tools, "_user_edit", False):
+            raise ProjectError("agent_sequence_invalid", "請先使用 validate_sequence 修正時間軸。", status_code=422)
+        # The person never sees validate_sequence; say what they can do about it.
+        audio = {"finishing_library_offline", "finishing_asset_missing", "agent_audio_missing", "media_changed"}
+        if any(issue.get("code") in audio for issue in issues):
+            raise ProjectError(
+                "sequence_audio_missing", "這一版用到的配樂或音效找不到了，請重新選一首配樂再輸出。", status_code=422
+            )
+        raise ProjectError(
+            "sequence_invalid", "這一版有地方需要修正才能輸出，請交給 AI 修改，或回到上一個版本。", status_code=422
+        )
     store = PreviewRenderRepository(tools.repository.projects)
     # The exact revision is the cache key. Polling/reviewing never rerenders it.
     with tools.repository.projects.connect(tools.project_id) as db:
