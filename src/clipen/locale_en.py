@@ -265,6 +265,8 @@ MESSAGES = {
     "混音片段超出影片或來源長度。": "An audio piece runs past the film or its source.",
     # editing/production_preview.py
     "請先使用 validate_sequence 修正時間軸。": "Fix the timeline with validate_sequence first.",
+    "這一版用到的配樂或音效找不到了，請重新選一首配樂再輸出。": "The music or sound effects in this version are missing; pick the music again, then render.",
+    "這一版有地方需要修正才能輸出，請交給 AI 修改，或回到上一個版本。": "This version needs fixing before it can render; hand it to AI, or go back to an earlier version.",
     "預覽不屬於這次剪輯。": "That preview belongs to another edit.",
     "預覽檔案已遺失或變更。": "The preview file is missing or changed.",
     "檢視時間超出預覽範圍。": "That time is outside the preview.",

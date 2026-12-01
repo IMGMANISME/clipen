@@ -83,9 +83,20 @@ class AgentAudioStore:
             raise ProjectError("agent_audio_missing", "找不到這個作品已取得的音訊。", status_code=404)
         asset = record["asset"]
         reference = record["reference"]
-        path = Path(reference["canonical_path"])
-        if path.parent != self.directory or path.is_symlink():
+        path = self.directory / Path(reference["canonical_path"]).name
+        if path.is_symlink():
             raise ProjectError("storage_unsafe", "音訊來源不在本作品的管理範圍。", status_code=409)
+        if not path.is_dir():
+            raise ProjectError("agent_audio_missing", "找不到這個作品已取得的音訊。", status_code=404)
+        # The folder is this project's own, so it is found where the project now is: a project copied,
+        # restored or moved to another Mac keeps its music although the path, inode and mtimes change.
+        # The file is still checked against its saved size and fingerprint.
+        info = path.stat()
+        reference = {**reference, "canonical_path": str(path), "device": info.st_dev, "inode": info.st_ino}
+        try:
+            asset = {**asset, "mtime_ns": (path / asset["relative_path"]).lstat().st_mtime_ns}
+        except OSError:
+            pass
         return {"assets": [asset], "directories": {asset["role"]: reference}}
 
 
