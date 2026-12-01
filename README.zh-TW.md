@@ -15,7 +15,7 @@
 
 <br />
 
-<img src=".github/assets/workbench.jpg" alt="Clipen 工作台：預覽畫面、審片注記與多軌時間線" />
+<img src=".github/assets/workbench.zh-TW.jpg" alt="Clipen 工作台：預覽畫面、審片注記與多軌時間線" />
 
 </div>
 
