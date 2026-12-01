@@ -1410,7 +1410,8 @@ h1, h2, h3, h4 { color: var(--text); letter-spacing: -.01em; }
 p { color: inherit; }
 .topbar { height: 52px; padding-inline: 20px; background: var(--surface-0); border-bottom: 1px solid var(--line); }
 .brand { font-size: 18px; gap: 8px; color: var(--text); }
-.brand-mark { width: 26px; height: 26px; border-radius: 7px; transform: none; background: var(--accent); color: var(--accent-ink); }
+.brand-mark { width: 26px; height: 26px; border-radius: 22%; transform: none; overflow: hidden; }
+.brand-mark svg { display: block; }
 .brand-studio { display: none; }
 .connection-badge, .connection-badge.is-ready { background: transparent; border-color: var(--line); color: var(--text-2); }
 .button { min-height: 36px; padding: 7px 14px; border-radius: 8px; font-weight: 500; }
