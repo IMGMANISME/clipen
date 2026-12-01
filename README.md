@@ -20,7 +20,7 @@
 ## 開始使用
 
 ```bash
-npx @clipen/clipen-cli          # 安裝或更新
+npx @clipen/clipen-cli          # 安裝
 cd 要存放作品的資料夾
 clipen claude                   # 或 clipen codex
 ```
@@ -74,7 +74,7 @@ npx @clipen/clipen-cli
 | 指令 | 做什麼 |
 | --- | --- |
 | `clipen claude`／`clipen codex` | 在目前資料夾啟動工作台 |
-| `npx @clipen/clipen-cli@latest` | 更新到最新版，作品資料保留 |
+| `clipen update` | 更新到最新版，作品資料保留 |
 | `clipen uninstall` | 移除 Clipen 的程式、模型與指令，保留作品、毛片與匯出檔 |
 | `clipen language en`／`zh-TW`／`auto` | 指定 Clipen 的語言（Terminal、網頁與 AI 寫的字），`auto` 跟著系統；網頁右上角也能切換 |
 

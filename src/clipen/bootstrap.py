@@ -1129,7 +1129,8 @@ def _print_usage(stream: TextIO, repo_root: Path | None = None) -> None:
         ("clipen codex", tr("用 Codex 開啟", "Open with Codex")),
     ]
     other = [
-        *([] if npm else [("clipen install", tr("安裝或更新", "Install or update"))]),
+        *([] if npm else [("clipen install", tr("安裝", "Install"))]),
+        ("clipen update", tr("更新到最新版", "Update to the latest version")),
         ("clipen language", tr("介面語言：en、zh-TW 或 auto", "Language: en, zh-TW or auto")),
         ("clipen uninstall", tr("移除 Clipen，作品資料保留", "Remove Clipen; projects are kept")),
     ]
@@ -1149,12 +1150,57 @@ def _print_usage(stream: TextIO, repo_root: Path | None = None) -> None:
     terminal.note(tr("開始剪片", "Start editing"), rows(start), [hint])
     terminal.note(tr("其他指令", "Other commands"), rows(other))
     terminal.outro(
-        terminal.dim(tr("更新到新版：", "Update: ")) + terminal.brand("npx @clipen/clipen-cli")
-        if npm
-        else terminal.dim(
-            tr("讓 AI 幫你剪影片，再用審片注記修改。", "AI edits your film; you revise it with review notes.")
-        )
+        terminal.dim(tr("讓 AI 幫你剪影片，再用審片注記修改。", "AI edits your film; you revise it with review notes."))
     )
+
+
+_NPM_PACKAGE = "@clipen/clipen-cli"
+
+
+def _latest_version() -> str:
+    """The newest Clipen published on npm."""
+    from urllib.request import Request, urlopen
+
+    request = Request(f"https://registry.npmjs.org/{_NPM_PACKAGE}/latest", headers={"User-Agent": "Clipen"})
+    with urlopen(request, timeout=15) as response:
+        return str(json.load(response)["version"])
+
+
+def _version_key(version: str) -> tuple[int, ...]:
+    return tuple(int(part) for part in re.findall(r"\d+", version.split("-")[0]))
+
+
+def _update(repo_root: Path) -> int:
+    """`clipen update`: install the newest Clipen from npm, through the same installer npx runs."""
+    terminal = Terminal()
+    terminal.intro(f"Clipen {__version__}")
+    if not (repo_root / ".clipen-npm").is_file():
+        terminal.outro(
+            tr(
+                f"這份 Clipen 是從原始碼安裝的：在 {repo_root} 執行 git pull，再執行 ./clipen install。",
+                f"This Clipen was installed from source: in {repo_root}, run git pull, then ./clipen install.",
+            )
+        )
+        return 0
+    try:
+        with terminal.spinner(tr("正在檢查新版", "Checking for a new version")) as spinner:
+            latest = _latest_version()
+            spinner.done(tr("已檢查新版", "Checked for a new version"))
+    except (OSError, ValueError, KeyError) as error:
+        terminal.error(
+            tr("無法檢查新版，請確認網路後再試。", "Could not check for a new version; check your connection.")
+        )
+        terminal.outro(terminal.dim(str(error)))
+        return 1
+    if _version_key(latest) <= _version_key(__version__):
+        terminal.outro(tr(f"已經是最新版 Clipen {__version__}", f"Clipen {__version__} is the latest version"))
+        return 0
+    npx = shutil.which("npx")
+    if npx is None:
+        terminal.outro(tr("更新需要 Node.js：https://nodejs.org", "Updating needs Node.js: https://nodejs.org"))
+        return 1
+    terminal.outro(tr(f"開始更新到 {latest}…", f"Updating to {latest}…"))
+    return subprocess.run([npx, "--yes", f"{_NPM_PACKAGE}@{latest}", "install"], check=False).returncode
 
 
 def _language(arguments: Sequence[str]) -> int:
@@ -1195,6 +1241,8 @@ def _main(repo_root: Path, arguments: Sequence[str]) -> int:
         return 0
     from clipen.provider_registry import PROVIDERS
 
+    if list(arguments) == ["update"]:
+        return _update(repo_root)
     launch = len(arguments) == 1 and arguments[0] in PROVIDERS
     if list(arguments) not in (["install"], ["uninstall"]) and not launch:
         terminal = Terminal(sys.stderr)
