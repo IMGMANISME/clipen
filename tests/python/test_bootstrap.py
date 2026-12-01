@@ -774,3 +774,32 @@ class WebBuildTests(unittest.TestCase):
         with mock.patch.object(bootstrap.shutil, "which", return_value=None):
             with self.assertRaisesRegex(bootstrap.BootstrapError, "Node.js"):
                 bootstrap.ensure_web_build(self.repo, io.StringIO())
+
+
+class UsageTests(unittest.TestCase):
+    def usage(self, repo_root, arguments):
+        out, err = io.StringIO(), io.StringIO()
+        with mock.patch("sys.stdout", out), mock.patch("sys.stderr", err):
+            status = bootstrap._main(repo_root, arguments)
+        return status, out.getvalue(), err.getvalue()
+
+    def test_bare_clipen_lists_the_commands_it_can_run(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            status, out, _ = self.usage(root, [])
+            self.assertEqual(status, 0)
+            for name in ("claude", "codex", "install", "uninstall", "language"):
+                self.assertIn(f"  {name}", out)
+            self.assertNotIn("./clipen", out)
+
+            (root / ".clipen-npm").write_text("1.0.9\n")
+            status, out, _ = self.usage(root, ["--help"])
+            self.assertEqual(status, 0)
+            self.assertNotIn("  install", out)
+            self.assertIn("npx @clipen/clipen-cli", out)
+
+    def test_an_unknown_command_is_named_and_points_to_the_list(self):
+        status, out, err = self.usage(Path("."), ["foo"])
+        self.assertEqual(status, 2)
+        self.assertEqual(out, "")
+        self.assertIn("foo", err)

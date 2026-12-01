@@ -1118,23 +1118,39 @@ def uninstall_installation(
 
 
 def _print_usage(stream: TextIO, repo_root: Path | None = None) -> None:
+    """The commands, laid out as the npm launcher's `clipen --help` lays them out."""
     npm = repo_root is not None and (repo_root / ".clipen-npm").is_file()
-    print(
-        tr(
-            f"第一次安裝：{'npx @clipen/clipen-cli' if npm else './clipen install'}",
-            f"First install: {'npx @clipen/clipen-cli' if npm else './clipen install'}",
+    terminal = Terminal(stream)
+    commands = [
+        ("claude", tr("在目前目錄用 Claude Code 開啟 Clipen", "Open Clipen here with Claude Code")),
+        ("codex", tr("在目前目錄用 Codex 開啟 Clipen", "Open Clipen here with Codex")),
+        *([] if npm else [("install", tr("安裝或更新 Clipen", "Install or update Clipen"))]),
+        (
+            "uninstall",
+            tr(
+                "移除 Clipen 程式與執行環境（作品資料保留）",
+                "Remove the Clipen program and runtime (projects are kept)",
+            ),
         ),
-        file=stream,
-    )
-    print(tr("啟動 Clipen：clipen codex 或 clipen claude", "Start Clipen: clipen codex or clipen claude"), file=stream)
-    print(
+        ("language", tr("顯示或設定介面語言：en、zh-TW 或 auto", "Show or set the language: en, zh-TW or auto")),
+    ]
+    width = max(len(name) for name, _ in commands)
+    lines = [
+        f"{terminal.bold(tr('用法：', 'Usage: '))}clipen {terminal.dim(tr('[指令]', '[command]'))}",
+        "",
         tr(
-            f"移除 Clipen：{'clipen uninstall' if npm else './clipen uninstall'}",
-            f"Remove Clipen: {'clipen uninstall' if npm else './clipen uninstall'}",
+            "讓 AI 用 Claude Code 或 Codex 幫你剪影片，再用時間線上的審片注記修改",
+            "Let AI edit your videos with Claude Code or Codex, then revise them with review notes on the timeline",
         ),
-        file=stream,
-    )
-    print(tr("介面語言：clipen language en｜zh-TW｜auto", "Language: clipen language en | zh-TW | auto"), file=stream)
+        "",
+        terminal.bold(tr("指令：", "Commands:")),
+        *(f"  {terminal.brand(name.ljust(width))}  {summary}" for name, summary in commands),
+    ]
+    if npm:
+        lines += ["", terminal.dim(tr("更新到新版：npx @clipen/clipen-cli", "Update: npx @clipen/clipen-cli"))]
+    for line in lines:
+        terminal.write(line)
+    terminal.write()
 
 
 def _language(arguments: Sequence[str]) -> int:
@@ -1170,14 +1186,18 @@ def main(repo_root: Path, arguments: Sequence[str]) -> int:
 
 
 def _main(repo_root: Path, arguments: Sequence[str]) -> int:
-    if list(arguments) in (["--help"], ["-h"]):
+    if list(arguments) in ([], ["--help"], ["-h"]):
         _print_usage(sys.stdout, repo_root)
         return 0
     from clipen.provider_registry import PROVIDERS
 
     launch = len(arguments) == 1 and arguments[0] in PROVIDERS
     if list(arguments) not in (["install"], ["uninstall"]) and not launch:
-        _print_usage(sys.stderr, repo_root)
+        terminal = Terminal(sys.stderr)
+        terminal.write(
+            f"{terminal.paint('31', '✗')} {tr('沒有這個指令：', 'No such command: ')}{terminal.bold(' '.join(arguments))}"
+        )
+        terminal.write(terminal.dim(tr("執行 clipen 查看可用指令。", "Run clipen to see the commands.")))
         return 2
     try:
         _require_posix_file_locking()
