@@ -1,5 +1,7 @@
+import type { AspectRatio } from './api'
+
 /** A template chosen on the home page, kept until the new project's first film is set up with it. */
-export type TemplateChoice = { skillId: string; templateId: string; visualStyleId: string; fontStyleId: string }
+export type TemplateChoice = { skillId: string; templateId: string; visualStyleId: string; fontStyleId: string; aspectRatio?: AspectRatio }
 
 const key = (projectId: string) => `clipen:template-choice:${projectId}`
 
