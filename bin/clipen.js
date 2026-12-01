@@ -48,7 +48,8 @@ const LOGO = [
   ' ╚═════╝╚══════╝╚═╝╚═╝     ╚══════╝╚═╝  ╚═══╝',
 ]
 const LOGO_COLOURS = [[246, 211, 122], [240, 198, 100], [233, 180, 76], [226, 160, 62], [218, 140, 52], [208, 120, 44]]
-const ENGLISH_DESCRIPTION = 'Let AI edit your videos with Claude Code or Codex, then revise them with review notes on the timeline'
+// The npm page shows the English description from package.json; Clipen's Chinese help says it in Chinese.
+const CHINESE_DESCRIPTION = '讓 AI 用 Claude Code 或 Codex 幫你剪影片，再用時間線上的審片注記修改'
 const megabytes = (bytes) => Math.round(bytes / 1e6)
 
 class SetupError extends Error {}
@@ -270,7 +271,7 @@ function formatHelp(command, helper) {
 async function main() {
   let status = 0
   const cli = new Command('clipen')
-    .description(t(DESCRIPTION, ENGLISH_DESCRIPTION))
+    .description(t(CHINESE_DESCRIPTION, DESCRIPTION))
     .version(VERSION, '-v, --version', t('顯示版本', 'Show the version'))
     .helpOption('-h, --help', t('顯示說明', 'Show help'))
     .helpCommand(false)
