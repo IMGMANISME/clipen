@@ -1229,7 +1229,7 @@ class SkillProductionTests(unittest.TestCase):
         db.close()
         self.assertEqual(self.repository.current_revision(pid, run_id), original)
         with self.projects.connect(pid) as db:
-            self.assertEqual(db.execute("PRAGMA user_version").fetchone()[0], 19)
+            self.assertEqual(db.execute("PRAGMA user_version").fetchone()[0], 20)
             self.assertEqual(db.execute("PRAGMA foreign_key_check").fetchall(), [])
             self.assertEqual(db.execute("PRAGMA foreign_keys").fetchone()[0], 1)
 

@@ -73,7 +73,7 @@ class AgentRunTests(unittest.TestCase):
         self.assertEqual(revision.timeline.duration_frames, 0)
         self.assertIsNone(revision.timeline.plan_id)
         with self.projects.connect(self.project.project_id) as database:
-            self.assertEqual(database.execute("PRAGMA user_version").fetchone()[0], 19)
+            self.assertEqual(database.execute("PRAGMA user_version").fetchone()[0], 20)
 
     def test_runs_require_a_production_session(self):
         with self.assertRaises(TypeError):

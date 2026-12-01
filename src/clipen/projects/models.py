@@ -35,6 +35,8 @@ class ProjectError(RuntimeError):
 class DirectoryRole(str, Enum):
     SOURCE = "source"
     REFERENCE = "reference"
+    # Footage added later, from anywhere: copied into the project's own folder, checked beside the footage folder.
+    ADDED = "added"
 
 
 class DirectoryAvailability(str, Enum):

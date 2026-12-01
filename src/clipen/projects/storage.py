@@ -36,7 +36,7 @@ from .preview_schema import PREVIEW_SCHEMA
 from .timeline_schema import TIMELINE_SCHEMA
 from .validation_schema import VALIDATION_WORKFLOW_SCHEMA
 
-PROJECT_SCHEMA_VERSION = 19
+PROJECT_SCHEMA_VERSION = 20
 # Tables of the retired confirmed-plan flow, children before parents. Version 19
 # archives any rows they still hold beside the database and drops them.
 RETIRED_PLANNING_TABLES = ("current_plan", "plan_revisions", "planning_runs", "plan_command_receipts")
@@ -76,7 +76,7 @@ CREATE TABLE inventory_command_receipts (
 CREATE TABLE assets (
     asset_id TEXT PRIMARY KEY,
     project_id TEXT NOT NULL REFERENCES project(project_id),
-    role TEXT NOT NULL CHECK (role IN ('source', 'reference')),
+    role TEXT NOT NULL CHECK (role IN ('source', 'reference', 'added')),
     relative_path TEXT NOT NULL,
     first_seen_at TEXT NOT NULL,
     UNIQUE(project_id, role, relative_path)
@@ -452,6 +452,40 @@ class ProjectRepository:
             ),
         )
 
+    ADDED_FOOTAGE = "added-footage"
+
+    def added_footage_folder(self, project_id: str) -> Path:
+        """The project's own folder for footage added later, made and registered on first use.
+
+        It is the project's, so it is found where the project now is: a project copied, restored or
+        moved keeps its added footage, though the folder's path and inode change with it."""
+        validate_project_id(project_id)
+        folder = self.root / project_id / self.ADDED_FOOTAGE
+        if folder.is_symlink():
+            raise ProjectError("storage_unsafe", "追加素材資料夾不安全。", status_code=409)
+        folder.mkdir(mode=0o700, exist_ok=True)
+        info = folder.stat()
+        with self.connect(project_id) as connection:
+            connection.execute("BEGIN IMMEDIATE")
+            row = connection.execute(
+                "SELECT canonical_path, device, inode FROM project_directories WHERE role = 'added'"
+            ).fetchone()
+            if row is None or (row["canonical_path"], row["device"], row["inode"]) != (
+                str(folder),
+                info.st_dev,
+                info.st_ino,
+            ):
+                connection.execute(
+                    "INSERT INTO project_directories "
+                    "(role, canonical_path, display_path, display_name, device, inode, saved_at) "
+                    "VALUES ('added', ?, ?, ?, ?, ?, ?) "
+                    "ON CONFLICT(role) DO UPDATE SET canonical_path = excluded.canonical_path, "
+                    "display_path = excluded.display_path, device = excluded.device, inode = excluded.inode",
+                    (str(folder), str(folder), "追加素材", info.st_dev, info.st_ino, utc_now()),
+                )
+            connection.commit()
+        return folder
+
     def set_directory(
         self,
         project_id: str,
@@ -621,7 +655,7 @@ class ProjectRepository:
                     updated_at TEXT NOT NULL
                 );
                 CREATE TABLE project_directories (
-                    role TEXT PRIMARY KEY CHECK (role IN ('source', 'reference')),
+                    role TEXT PRIMARY KEY CHECK (role IN ('source', 'reference', 'added')),
                     canonical_path TEXT NOT NULL,
                     display_path TEXT NOT NULL,
                     display_name TEXT NOT NULL,
@@ -649,7 +683,7 @@ class ProjectRepository:
                 + PRODUCTION_SESSION_SCHEMA
                 + FINISHING_SCHEMA
                 + """
-                PRAGMA user_version = 19;
+                PRAGMA user_version = 20;
                 """
             )
             connection.execute(
@@ -746,6 +780,9 @@ class ProjectRepository:
             if version == 18:
                 self._migrate_v18_to_v19(connection, project_dir)
                 version = 19
+            if version == 19:
+                self._migrate_v19_to_v20(connection)
+                version = 20
             if version != PROJECT_SCHEMA_VERSION:
                 connection.close()
                 raise ProjectError(
@@ -786,6 +823,49 @@ class ProjectRepository:
             raise
         finally:
             connection.execute("PRAGMA foreign_keys=ON")
+
+    @staticmethod
+    def _migrate_v19_to_v20(connection: sqlite3.Connection) -> None:
+        """Let footage added later sit beside the footage folder, under its own 'added' role.
+
+        SQLite cannot change a CHECK in place, so both tables are rebuilt with the new role allowed
+        and their rows copied; foreign keys are off for the swap and must still hold afterwards."""
+        connection.execute("PRAGMA foreign_keys = OFF")
+        try:
+            connection.execute("BEGIN IMMEDIATE")
+            connection.execute(
+                "CREATE TABLE project_directories_v20 ("
+                "role TEXT PRIMARY KEY CHECK (role IN ('source', 'reference', 'added')), "
+                "canonical_path TEXT NOT NULL, display_path TEXT NOT NULL, display_name TEXT NOT NULL, "
+                "device INTEGER NOT NULL, inode INTEGER NOT NULL, saved_at TEXT NOT NULL)"
+            )
+            connection.execute(
+                "INSERT INTO project_directories_v20 SELECT role, canonical_path, display_path, display_name, "
+                "device, inode, saved_at FROM project_directories"
+            )
+            connection.execute("DROP TABLE project_directories")
+            connection.execute("ALTER TABLE project_directories_v20 RENAME TO project_directories")
+            connection.execute(
+                "CREATE TABLE assets_v20 ("
+                "asset_id TEXT PRIMARY KEY, project_id TEXT NOT NULL REFERENCES project(project_id), "
+                "role TEXT NOT NULL CHECK (role IN ('source', 'reference', 'added')), "
+                "relative_path TEXT NOT NULL, first_seen_at TEXT NOT NULL, "
+                "UNIQUE(project_id, role, relative_path))"
+            )
+            connection.execute(
+                "INSERT INTO assets_v20 SELECT asset_id, project_id, role, relative_path, first_seen_at FROM assets"
+            )
+            connection.execute("DROP TABLE assets")
+            connection.execute("ALTER TABLE assets_v20 RENAME TO assets")
+            if connection.execute("PRAGMA foreign_key_check").fetchone() is not None:
+                raise sqlite3.DatabaseError("allowing added footage broke foreign keys")
+            connection.execute("PRAGMA user_version = 20")
+            connection.commit()
+        except Exception:
+            connection.rollback()
+            raise
+        finally:
+            connection.execute("PRAGMA foreign_keys = ON")
 
     @staticmethod
     def _migrate_v18_to_v19(connection: sqlite3.Connection, project_dir: Path) -> None:

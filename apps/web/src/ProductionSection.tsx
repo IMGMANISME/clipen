@@ -19,9 +19,9 @@ import { useProvider } from './providerContext'
 import { clock, when } from './reviewModel'
 
 /** viewSlot is where the film, review and new-film views are offered: the project bar when there is one. */
-type Props = { projectId: string; csrf: string; brief: string; sourceReady: boolean; viewSlot?: Element | null; toolSlot?: Element | null }
+type Props = { projectId: string; csrf: string; brief: string; sourceReady: boolean; viewSlot?: Element | null; toolSlot?: Element | null; onAddFootage?: () => void }
 
-export function ProductionSection({ projectId, csrf, brief, sourceReady, viewSlot, toolSlot }: Props) {
+export function ProductionSection({ projectId, csrf, brief, sourceReady, viewSlot, toolSlot, onAddFootage }: Props) {
   const provider = useProvider()
   const [skills, setSkills] = useState<ProductionSkill[]>([])
   const [musicId, setMusicId] = useState('')
@@ -217,7 +217,7 @@ export function ProductionSection({ projectId, csrf, brief, sourceReady, viewSlo
       {run && !run.usage && <p>{t('實際 AI 用量尚未取得，不代表零用量。', 'The actual AI usage is not known yet; that does not mean zero.')}</p>}
       </details>
     </div>}
-    {production && run && timeline && timeline.duration_frames > 0 && <div hidden={view !== 'edit'}><ProductionWorkbench key={run.run_id} visible={view === 'edit'} toolSlot={toolSlot} runProvider={run.provider} projectId={projectId} csrf={csrf} runId={run.run_id} revisionId={production.draft.revision_id} previews={[latestPreview, draft, finished, production.last_successful_preview]} aiReview={production.ai_review ?? null} active={active} onChanged={() => setRefreshKey((value) => value + 1)} musicId={musicId} onMusicChange={setMusicId} /></div>}
+    {production && run && timeline && timeline.duration_frames > 0 && <div hidden={view !== 'edit'}><ProductionWorkbench key={run.run_id} visible={view === 'edit'} toolSlot={toolSlot} onAddFootage={onAddFootage} runProvider={run.provider} projectId={projectId} csrf={csrf} runId={run.run_id} revisionId={production.draft.revision_id} previews={[latestPreview, draft, finished, production.last_successful_preview]} aiReview={production.ai_review ?? null} active={active} onChanged={() => setRefreshKey((value) => value + 1)} musicId={musicId} onMusicChange={setMusicId} /></div>}
     {!loading && <details className="production-editor" hidden={Boolean(production) && view !== 'new'} open={!production || briefOpen}
       onToggle={(event) => setBriefOpen(event.currentTarget.open)}>
       <summary>{production ? active ? t('本次製作需求', 'This production') : t('製作下一支影片', 'Make another film') : t('設定你的影片', 'Set up your film')}</summary>

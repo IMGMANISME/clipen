@@ -188,7 +188,7 @@ class MediaDiscovery:
                         "non_media",
                     )
                     continue
-                kind = _kind_for_name(name)
+                kind = kind_for_name(name)
                 yield DiscoveredAsset(
                     role,
                     relative,
@@ -205,7 +205,7 @@ class MediaDiscovery:
             raise DiscoveryError("too_many_files")
 
 
-def _kind_for_name(name: str) -> AssetKind:
+def kind_for_name(name: str) -> AssetKind:
     extension = PurePosixPath(name).suffix.lower()
     if extension in _VIDEO_EXTENSIONS:
         return AssetKind.VIDEO

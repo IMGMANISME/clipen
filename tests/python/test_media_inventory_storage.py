@@ -473,7 +473,7 @@ class MediaInventoryStorageTests(unittest.TestCase):
         migrated = ProjectRepository(self.projects_root)
         self.assertEqual(migrated.get_project(self.project.project_id), before)
         with migrated.connect(self.project.project_id) as checked:
-            self.assertEqual(checked.execute("PRAGMA user_version").fetchone()[0], 19)
+            self.assertEqual(checked.execute("PRAGMA user_version").fetchone()[0], 20)
             tables = {
                 row[0] for row in checked.execute("SELECT name FROM sqlite_master WHERE type = 'table'").fetchall()
             }

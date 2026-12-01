@@ -263,6 +263,13 @@ MESSAGES = {
     "指定來源沒有這個影像串流。": "That source has no such video stream.",
     "取樣時間沒有可解碼畫面。": "There is no decodable frame at that time.",
     "混音片段超出影片或來源長度。": "An audio piece runs past the film or its source.",
+    # controller/app.py: footage added later
+    "只能加入影片或聲音檔。": "Only video or sound files can be added.",
+    "檔名無效。": "The file name is invalid.",
+    "檔案是空的。": "The file is empty.",
+    "素材正在檢查，等檢查完成再加入。": "The footage is being checked; add files once it is done.",
+    # projects/storage.py
+    "追加素材資料夾不安全。": "The added-footage folder is unsafe.",
     # editing/production_preview.py
     "請先使用 validate_sequence 修正時間軸。": "Fix the timeline with validate_sequence first.",
     "這一版用到的配樂或音效找不到了，請重新選一首配樂再輸出。": "The music or sound effects in this version are missing; pick the music again, then render.",

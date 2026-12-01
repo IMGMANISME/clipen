@@ -44,6 +44,7 @@ import type {
 import { StudioIcon } from './StudioIcon'
 import { GitHubLink } from './StarAsk'
 import { BrandMark } from './BrandMark'
+import { AddFootage } from './AddFootage'
 import './index.css'
 import { ProviderContext } from './providerContext'
 import { BuiltInTemplates } from './BuiltInTemplates'
@@ -1232,6 +1233,9 @@ function MaterialsWorkspace({
             loadingMore={inventoryMoreLoading}
             loadMoreError={inventoryMoreError}
           />
+          {source?.availability === 'available' && <AddFootage csrf={csrf} projectId={project.project_id}
+            disabled={inventoryActionBusy || Boolean(inventory?.latest && ['queued', 'running', 'cancelling'].includes(inventory.latest.state))}
+            onAdded={() => void inspectMedia()} />}
           <details className="project-settings">
           <summary>{t('作品名稱與刪除', 'Name and delete')}</summary>
           <form className="project-form" aria-labelledby="project-details-title" onSubmit={(event) => event.preventDefault()}>
@@ -1275,7 +1279,8 @@ function MaterialsWorkspace({
               </button>
             </div>
           </section></details></div>}
-          {activeStage === 'production' && currentInventoryId && <ProductionSection key={project.project_id} projectId={project.project_id} csrf={csrf} brief={project.brief} sourceReady={source?.availability === 'available'} viewSlot={viewSlot} toolSlot={toolSlot} />}
+          {activeStage === 'production' && currentInventoryId && <ProductionSection key={project.project_id} projectId={project.project_id} csrf={csrf} brief={project.brief} sourceReady={source?.availability === 'available'} viewSlot={viewSlot} toolSlot={toolSlot}
+            onAddFootage={() => { setSelectedStage('materials'); window.setTimeout(() => document.querySelector('.add-footage')?.scrollIntoView({ behavior: 'smooth', block: 'center' }), 60) }} />}
           {activeStage === 'analysis' && currentInventoryId && <div className="stage-view">
             <EvidenceSection key={`${project.project_id}:${currentInventoryId}`} projectId={project.project_id} csrf={csrf} inventoryId={currentInventoryId} />
             <AnalysisSection

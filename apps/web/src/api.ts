@@ -550,6 +550,28 @@ async function command<T>(path: string, csrf: string, body: object): Promise<T> 
   })
 }
 
+/** Copies one file into the project's added footage, from any folder or dropped on the page. Uses XHR, not
+ * fetch, so a large clip can report how much has been copied. */
+export function addFootage(csrf: string, projectId: string, file: File, onProgress?: (fraction: number) => void): Promise<{ name: string; size_bytes: number }> {
+  return new Promise((resolve, reject) => {
+    const xhr = new XMLHttpRequest()
+    xhr.open('POST', `/api/projects/${projectId}/footage?filename=${encodeURIComponent(file.name)}`)
+    xhr.setRequestHeader('Content-Type', 'application/octet-stream')
+    xhr.setRequestHeader('X-Clipen-CSRF', csrf)
+    xhr.setRequestHeader('X-Clipen-Locale', locale)
+    xhr.upload.onprogress = (event) => { if (event.lengthComputable) onProgress?.(event.loaded / event.total) }
+    xhr.onerror = () => reject(new ApiError('request_failed', t('Clipen 沒有回應，請確認它還開著。', 'Clipen did not answer; check it is still running.'), 0))
+    xhr.onload = () => {
+      let payload: { error?: { code?: unknown; message?: unknown } } & { name?: string; size_bytes?: number } = {}
+      try { payload = JSON.parse(xhr.responseText) } catch { /* Reported below. */ }
+      if (xhr.status >= 200 && xhr.status < 300 && typeof payload.name === 'string') resolve({ name: payload.name, size_bytes: payload.size_bytes ?? 0 })
+      else reject(new ApiError(typeof payload.error?.code === 'string' ? payload.error.code : 'request_failed',
+        typeof payload.error?.message === 'string' ? payload.error.message : t('Clipen 無法完成這次操作。', 'Clipen could not finish that.'), xhr.status))
+    }
+    xhr.send(file)
+  })
+}
+
 export async function connectLocalSession(): Promise<void> {
   await request<{ connected: true }>('/api/session/connect', { method: 'POST' })
 }

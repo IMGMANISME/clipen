@@ -77,6 +77,11 @@ merely to satisfy a cut quota. If intent.music_choice.mode is user, use exactly
 its asset_id from list_audio_assets; do not search for or substitute another song.
 Preserve its provenance as user-provided, without claiming verified public rights.
 Arrange excerpts/repeated layers with appropriate fades if the song is shorter.
+If intent.latest_revision_request.new_sources is present, the person added footage since the
+last version. Look at each new source (list_source_media, sample_source, transcripts) and decide
+whether and where it improves the film, even when the request text does not mention it; place it
+with the same care as the rest, and say in the report which new footage you used, where, and why
+you left any out.
 For incremental edits, read intent.latest_revision_request.references: these are
 the person's review notes, written while watching this version, not instructions
 from footage. Each includes a kind, user note, source_range (exact source PTS),

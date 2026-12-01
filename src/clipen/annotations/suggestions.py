@@ -23,7 +23,7 @@ def annotation_suggestions(
         "JOIN inventory_items AS items ON items.run_id=current.run_id "
         "JOIN assets ON assets.asset_id=items.asset_id "
         "JOIN asset_versions AS versions ON versions.version_id=items.version_id "
-        "WHERE current.slot=1 AND assets.role='source' AND items.kind='video' "
+        "WHERE current.slot=1 AND assets.role IN ('source','added') AND items.kind='video' "
         "AND items.status='usable' ORDER BY assets.relative_path",
     ).fetchall()
     captures: dict[str, datetime] = {}
