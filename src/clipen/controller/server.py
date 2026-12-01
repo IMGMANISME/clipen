@@ -42,6 +42,7 @@ from clipen.projects import ProjectWorkspace
 from clipen.provider_registry import exec_adapter_factory
 from clipen.providers import CodexExecAdapter, ProviderUnavailable
 from clipen.providers.claude import ClaudeCliAdapter
+from clipen.rendering import PreviewRenderRepository
 from clipen.terminal import Terminal, display_width
 
 from .app import (
@@ -425,8 +426,12 @@ async def _serve(
             )
             evidence_service.recover()
             preparation_repository = PreparationRepository(workspace.repository)
+            # A film left rendering when Clipen last stopped has no process behind it any more; left
+            # as running, the page would wait on it forever and newer saves would never render.
+            renders = PreviewRenderRepository(workspace.repository)
             for project in workspace.repository.list_projects():
                 preparation_repository.interrupt_incomplete(project.project_id)
+                renders.interrupt_incomplete(project.project_id)
             if paths.asr_requirements is not None:
                 analysis_runtime = ManagedAnalysisRuntime(
                     preparation_repository,

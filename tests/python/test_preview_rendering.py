@@ -642,5 +642,27 @@ class FinishedFilmApiTests(unittest.TestCase):
             self.assertIn("no-store", response[1]["cache-control"])
 
 
+class RenderRecoveryTests(unittest.TestCase):
+    def test_a_render_left_running_by_a_stopped_controller_is_interrupted(self) -> None:
+        from clipen.projects import ProjectRepository
+        from clipen.rendering import PreviewRenderRepository
+
+        with tempfile.TemporaryDirectory() as directory:
+            projects = ProjectRepository(Path(directory) / "projects")
+            project = projects.create_project("render-recovery", "輸出中斷").project_id
+            renders = PreviewRenderRepository(projects)
+            left = renders.create(project, "request_" + "1" * 32, "timeline_a")
+            renders.mark_running(project, left["render_id"])
+            done = renders.create(project, "request_" + "2" * 32, "timeline_b")
+            renders.mark_running(project, done["render_id"])
+            renders.complete(project, done["render_id"], f"previews/{done['render_id']}.mp4", 10)
+
+            renders.interrupt_incomplete(project)
+
+            self.assertEqual(renders.get(project, left["render_id"])["state"], "interrupted")
+            self.assertEqual(renders.get(project, left["render_id"])["error_code"], "controller_restarted")
+            self.assertEqual(renders.get(project, done["render_id"])["state"], "succeeded")
+
+
 if __name__ == "__main__":
     unittest.main()
