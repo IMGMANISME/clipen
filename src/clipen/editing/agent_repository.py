@@ -64,6 +64,7 @@ class EditAgentRepository:
                 "target_duration_seconds",
                 "music_asset_id",
                 "template_id",
+                "aspect_ratio",
             }
         ):
             raise ProjectError("production_input_invalid", "請選擇剪輯樣板並填寫影片需求。", status_code=422)
@@ -102,6 +103,10 @@ class EditAgentRepository:
             # The template skill was chosen directly; keep its design brief in the intent.
             template = skill["template"]
             skill["selected_template_id"] = template["template_id"]
+        from .aspect import DEFAULT_ASPECT, canvas, checked
+
+        # The shape is chosen with the film; a template suggests one (short-form is vertical).
+        aspect = checked(production.get("aspect_ratio", (template or {}).get("aspect_ratio", DEFAULT_ASPECT)))
         target = production.get("target_duration_seconds", skill.get("default_duration_seconds", 60))
         if isinstance(target, bool) or not isinstance(target, int) or not 30 <= target <= 1200:
             raise ProjectError("production_input_invalid", "預計片長必須為 30 到 1200 秒。", status_code=422)
@@ -121,6 +126,7 @@ class EditAgentRepository:
             **({"font_style_id": selected_font} if font_supplied else {}),
             **({"target_duration_seconds": target} if "target_duration_seconds" in production else {}),
             **({"music_asset_id": production["music_asset_id"]} if "music_asset_id" in production else {}),
+            **({"aspect_ratio": aspect} if "aspect_ratio" in production else {}),
         }
         creative_direction = {**PROGRAM_DIRECTION, "production_requirements": FULL_PRODUCTION_REQUIREMENTS}
         creative_direction = validate_direction(creative_direction)
@@ -186,8 +192,7 @@ class EditAgentRepository:
                     None,
                     None,
                     Rational(30, 1),
-                    1280,
-                    720,
+                    *canvas(aspect),
                     0,
                     (Track("video-main", TrackKind.VIDEO, ()),),
                     production_session_id=run_id,
@@ -231,6 +236,7 @@ class EditAgentRepository:
                                 "visual_style_id": selected,
                                 "font_style_id": selected_font,
                                 "target_duration_seconds": target,
+                                "aspect_ratio": aspect,
                                 "music_choice": selected_music,
                                 # The AI writes in the language of the person who asked.
                                 **({"language": "en"} if english() else {}),

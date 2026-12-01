@@ -1,9 +1,9 @@
 import { t } from './i18n'
 import { useId, useState } from 'react'
-import type { ProductionSkill, VideoTemplate } from './api'
+import type { AspectRatio, ProductionSkill, VideoTemplate } from './api'
 import { TemplateLibrary } from './TemplateLibrary'
 
-type SkillChoice = { skillId: string; templateId: string; visualStyleId: string; fontStyleId: string; defaultDurationSeconds?: number }
+type SkillChoice = { skillId: string; templateId: string; visualStyleId: string; fontStyleId: string; defaultDurationSeconds?: number; aspectRatio?: AspectRatio }
 type Props = { skills: ProductionSkill[]; skillId: string; templateId: string; disabled: boolean; onChoose: (choice: SkillChoice) => void }
 
 /** Choose an editing template: the user's own first, then the built-in gallery. */
@@ -19,7 +19,7 @@ export function SkillPicker({ skills, skillId, templateId, disabled, onChoose }:
   const [browsing, setBrowsing] = useState(!selected)
 
   function chooseTemplate(value: VideoTemplate) {
-    if (gallery) onChoose({ skillId: gallery.skill_id, templateId: value.template_id, visualStyleId: value.visual_style_id, fontStyleId: value.font_style_id })
+    if (gallery) onChoose({ skillId: gallery.skill_id, templateId: value.template_id, visualStyleId: value.visual_style_id, fontStyleId: value.font_style_id, aspectRatio: value.aspect_ratio })
     setBrowsing(false)
   }
   function chooseSkill(skill: ProductionSkill) {

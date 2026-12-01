@@ -435,7 +435,7 @@ export type EditAgentStatus = {
   latest_run: EditAgentRun | null
   result: EditAgentResult | null
   production?: {
-    intent: { authority: string; brief: string; target_duration_seconds?: number; music_choice?: { mode: string; asset_id: string; name: string } | null }
+    intent: { authority: string; brief: string; target_duration_seconds?: number; aspect_ratio?: AspectRatio; music_choice?: { mode: string; asset_id: string; name: string } | null }
     skill: ProductionSkill & { limitations: string[] }
     draft: { revision_id: string; ordinal: number; summary: string; timeline: EditAgentTimeline }
     preview: (PreviewRender & { stale: boolean; revision_id: string; media_url: string; stage?: string | null }) | null
@@ -454,7 +454,7 @@ export type EditAgentStatus = {
 
 export type VisualStyle = { visual_style_id: string; name: string; description: string; preview_resource?: string }
 export type FontStyle = { font_style_id: string; name: string; description: string; preview_resource?: string }
-export type VideoTemplate = { template_id: string; name: string; category: string; description: string; visual_style_id: string; font_style_id: string; editorial_direction: string; skill_resource?: string; skill?: { skill_id: string; version: string; resource: string; content_hash: string }; design_direction?: string; references?: { creator: string; title: string; url: string; takeaway: string }[]; sample_duration_seconds?: number; sample_title: string; sample_detail: string; music_direction: string; preview_resource: string; sample_resource: string; tags: string[] }
+export type VideoTemplate = { template_id: string; name: string; category: string; description: string; visual_style_id: string; font_style_id: string; editorial_direction: string; skill_resource?: string; skill?: { skill_id: string; version: string; resource: string; content_hash: string }; design_direction?: string; references?: { creator: string; title: string; url: string; takeaway: string }[]; sample_duration_seconds?: number; aspect_ratio?: AspectRatio; sample_title: string; sample_detail: string; music_direction: string; preview_resource: string; sample_resource: string; tags: string[] }
 export type ProductionSkill = { kind?: 'genre' | 'template' | 'custom'; source?: 'builtin' | 'custom'; chain?: string[]; default_duration_seconds?: number; custom?: { binding: SkillBinding; ignored: string[] }; templates?: VideoTemplate[]; skill_id: string; name: string; description?: string; version: string; content_hash: string; visual_styles?: VisualStyle[]; selected_visual_style_id?: string; font_styles?: FontStyle[]; selected_font_style_id?: string }
 
 export type SkillBinding = { extends?: string; visual_style_id?: string; font_style_id?: string; components?: string[]; default_duration_seconds?: number }
@@ -481,9 +481,12 @@ export async function getProductionSkills(): Promise<ProductionSkill[]> {
   return (await request<{ skills: ProductionSkill[] }>('/api/production/skills')).skills
 }
 
-export async function startProduction(csrf: string, projectId: string, skillId: string, intent: string, visualStyleId?: string, fontStyleId?: string, targetDurationSeconds?: number, musicAssetId?: string, templateId?: string): Promise<EditAgentRun> {
+/** A film's shape, chosen when it is set up; a template suggests one. */
+export type AspectRatio = '16:9' | '9:16' | '1:1' | '4:5'
+
+export async function startProduction(csrf: string, projectId: string, skillId: string, intent: string, visualStyleId?: string, fontStyleId?: string, targetDurationSeconds?: number, musicAssetId?: string, templateId?: string, aspectRatio?: AspectRatio): Promise<EditAgentRun> {
   return (await command<{ run: EditAgentRun }>(`/api/projects/${projectId}/production/commands/start`, csrf,
-    { request_id: crypto.randomUUID(), consent: true, skill_id: skillId, intent, ...(visualStyleId ? { visual_style_id: visualStyleId } : {}), ...(fontStyleId ? { font_style_id: fontStyleId } : {}), ...(targetDurationSeconds ? { target_duration_seconds: targetDurationSeconds } : {}), ...(musicAssetId ? { music_asset_id: musicAssetId } : {}), ...(templateId ? { template_id: templateId } : {}) })).run
+    { request_id: crypto.randomUUID(), consent: true, skill_id: skillId, intent, ...(visualStyleId ? { visual_style_id: visualStyleId } : {}), ...(fontStyleId ? { font_style_id: fontStyleId } : {}), ...(targetDurationSeconds ? { target_duration_seconds: targetDurationSeconds } : {}), ...(musicAssetId ? { music_asset_id: musicAssetId } : {}), ...(templateId ? { template_id: templateId } : {}), ...(aspectRatio ? { aspect_ratio: aspectRatio } : {}) })).run
 }
 
 
@@ -982,6 +985,8 @@ export type MusicAsset = { asset_id: string; name: string; role: string; duratio
 export type ProductionWorkbenchState = { ai_usage?: TokenUsage | null;
   /** Captions drawn by the AI's design, which the review page can play live. */
   captions?: Record<string, { delivery: string; emphasis: string[]; live: boolean }>
+  /** How far each shot can slip in its footage, in frames, and where its footage starts now. */
+  shots?: Record<string, { earlier: number; later: number; source_start_seconds: number }>
   revision: { revision_id: string; ordinal: number; summary: string; timeline: EditAgentTimeline }
   references?: ReferenceState
   sent_notes?: { instruction: string | null; created_at: string | null; items: RefinementReference[] } | null
@@ -1057,8 +1062,14 @@ export function saveProductionPrompt(csrf: string, projectId: string, kind: 'pro
 
 type EditingFrame = { revision_id: string; frame: number; source_item_id: string; image_data_url: string; scope: string; component_box?: { x: number; y: number; width: number; height: number } | null }
 /** One still of the current version; with a component draft it shows that graphic's unsaved settings and where it sits. */
-export function getEditingFrame(csrf: string, projectId: string, runId: string, revisionId: string, frame: number, signal?: AbortSignal, component?: ComponentDraft): Promise<EditingFrame> {
-  return request(`/api/projects/${projectId}/production/${runId}/workbench/frame`, { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Clipen-CSRF': csrf }, body: JSON.stringify({ expected_revision_id: revisionId, frame, ...(component ? { component } : {}) }), signal })
+export function getEditingFrame(csrf: string, projectId: string, runId: string, revisionId: string, frame: number, signal?: AbortSignal, component?: ComponentDraft, slip?: SlipDraft): Promise<EditingFrame> {
+  return request(`/api/projects/${projectId}/production/${runId}/workbench/frame`, { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Clipen-CSRF': csrf }, body: JSON.stringify({ expected_revision_id: revisionId, frame, ...(component ? { component } : {}), ...(slip ? { slip } : {}) }), signal })
+}
+
+/** A shot shown from an earlier (negative) or later stretch of its footage, in frames; its place in the film stays. */
+export type SlipDraft = { item_id: string; frames: number }
+export function slipShot(csrf: string, projectId: string, runId: string, expectedRevision: string, draft: SlipDraft): Promise<unknown> {
+  return command(`/api/projects/${projectId}/production/${runId}/workbench/edit`, csrf, { tool: 'slip_clip', arguments: { ...draft, summary: t('使用者微調鏡頭片段', 'Slipped a shot') }, expected_revision_id: expectedRevision, mutation_id: crypto.randomUUID() })
 }
 
 export type RefinementReference = {

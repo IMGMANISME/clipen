@@ -118,6 +118,11 @@ There is no required legacy analysis or confirmed plan. Discover source footage,
 obtain evidence as needed, choose a coherent event and produce it with the skill's
 actual graphics, subtitles, sound and editing tools. Source facts must be grounded.
 An empty transcript search means unknown coverage, not that footage has no speech.
+Read intent.aspect_ratio (16:9, 9:16, 1:1 or 4:5; absent means 16:9): the person chose the
+film's shape and it never changes. Footage of another shape fills the frame and is cropped,
+so a landscape clip in a vertical film keeps only a slice. For every such shot, look at its
+sample frames and set video.reframe {x,y} so faces, hands and the action stay in frame; the
+middle is only the default. Place captions and graphics for that shape too.
 Read intent.target_duration_seconds and list_editing_tools production limits.
 If the latest user revision request changes the desired duration, use
 set_target_duration with an exact request excerpt before editing or finishing.

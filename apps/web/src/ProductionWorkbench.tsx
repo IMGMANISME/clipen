@@ -3,7 +3,7 @@ import { PowerNotice } from './PowerNotice'
 import { useEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import type { ReactNode } from 'react'
-import { exportToResolve, getProductionWorkbench, refineProduction, renderProduction, restoreProduction, editCaption, editComponent, editComponentLook, removeComponent } from './api'
+import { exportToResolve, getProductionWorkbench, refineProduction, renderProduction, restoreProduction, editCaption, editComponent, editComponentLook, removeComponent, slipShot } from './api'
 import type { FilmPreview, FilmVersion, ProductionWorkbenchState, ResolveExport } from './api'
 import { ProductionMusicPicker } from './ProductionMusicPicker'
 import { usePromptDraft } from './usePromptDraft'
@@ -221,6 +221,7 @@ export function ProductionWorkbench({ visible, toolSlot, onAddFootage, projectId
       onChanged={(references) => setData((value) => value ? { ...value, references } : value)} onDirty={setNoteOpen}
       onSaveComponent={(draft) => action(() => renderAfter(editComponent(csrf, projectId, runId, data.revision.revision_id, draft)), t('存好了，正在輸出新影片。', 'Saved; rendering the new film.'))}
       onSaveCaption={(draft) => action(() => renderAfter(editCaption(csrf, projectId, runId, data.revision.revision_id, draft)), t('字幕改好了，正在輸出新影片。', 'Caption saved; rendering the new film.'))}
+      onSaveSlip={(draft) => action(() => renderAfter(slipShot(csrf, projectId, runId, data.revision.revision_id, draft)), t('鏡頭片段調好了，正在輸出新影片。', 'Shot slipped; rendering the new film.'))}
       onRemoveComponent={(elementId) => action(() => renderAfter(removeComponent(csrf, projectId, runId, data.revision.revision_id, elementId)), t('元件刪掉了，正在輸出新影片。可以從「版本」還原。', 'Graphic removed; rendering the new film. You can bring it back from History.'))} />}
     <Dialog open={confirming} label={t('交給 AI 修改', 'Hand to the AI')} onClose={() => setConfirming(false)}>
       <h3>{t(`交給 ${provider.name} 修改`, `Hand to ${provider.name}`)}</h3>

@@ -315,6 +315,14 @@ class SkillTools:
             changed.update({"caption_text_edited": True, "wording_authority": "user", "verification": "user_corrected"})
         return replace(item, text=text, style_id="agent.text." + digest(changed)[:24]), changed
 
+    def _slip_clip(self, args):
+        """A person slips one shot: same place and length in the film, an earlier or later stretch of its footage."""
+        self._require_keys(args, {"item_id", "frames"}, optional={"summary"})
+        from .slip import slipped
+
+        timeline, details = slipped(self, args["item_id"], args["frames"])
+        return self._save(timeline, "微調鏡頭片段", **details)
+
     def _edit_caption(self, args):
         """A person corrects one caption: its words, how it is delivered, which words stand out."""
         from .production_media import atomic_json, load_text_styles, text_style_path

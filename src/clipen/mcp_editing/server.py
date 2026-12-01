@@ -124,7 +124,9 @@ _TOOLS = (
                 "description": (
                     "Use {} for safe defaults, or exact numeric keys: "
                     "punch_in {scale,center_x,center_y}; slow_push "
-                    "{scale_from,scale_to}; reframe {x,y}; speed_ramp {rate}."
+                    "{scale_from,scale_to}; reframe {x,y}; speed_ramp {rate}. "
+                    "Footage always fills the film's frame and the overflow is cropped; reframe "
+                    "{x,y} picks what stays: x 0 keeps the left edge, 1 the right; y 0 the top, 1 the bottom."
                 ),
                 "properties": {
                     "scale": {"type": "number", "minimum": 1.01, "maximum": 2},

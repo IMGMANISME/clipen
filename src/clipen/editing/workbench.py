@@ -12,7 +12,14 @@ from .refinement_references import public_state, sent
 
 # Changes go through review notes to the AI; the user picks which version is current and edits graphics directly.
 USER_TOOLS = frozenset(
-    {"restore_revision", "edit_component", "edit_component_look", "remove_program_component", "edit_caption"}
+    {
+        "restore_revision",
+        "edit_component",
+        "edit_component_look",
+        "remove_program_component",
+        "edit_caption",
+        "slip_clip",
+    }
 )
 
 
@@ -32,6 +39,30 @@ def _captions(repository, project_id, timeline):
                 "emphasis": profile.get("emphasis", []),
                 "live": bool(styles.get(profile.get("design") or "")),
             }
+    return result
+
+
+def _shots(repository, project_id, run_id, timeline):
+    """How far each shot can slip in its footage, in frames earlier and later."""
+    from clipen.domain import TrackKind
+
+    from .slip import room
+
+    try:
+        tools = tools_for(repository, project_id, run_id)
+        video = next(t for t in timeline.tracks if t.kind is TrackKind.VIDEO)
+    except (ProjectError, StopIteration):
+        return {}
+    result = {}
+    for item in video.items:
+        earlier, later = room(tools, item)
+        span = item.source.span
+        unit = span.time_base.numerator / span.time_base.denominator
+        result[item.item_id] = {
+            "earlier": earlier,
+            "later": later,
+            "source_start_seconds": round(int(span.start_pts) * unit, 3),
+        }
     return result
 
 
@@ -92,6 +123,7 @@ def state(repository, project_id, run_id):
         "revision": revision.to_public(include_timeline=True),
         "component_editing": editing,
         "captions": _captions(repository, project_id, revision.timeline),
+        "shots": _shots(repository, project_id, run_id, revision.timeline),
         "history": history,
         "ai_usage": usage,
         "references": public_state(intent, revision.timeline),

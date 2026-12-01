@@ -1080,7 +1080,7 @@ def create_app(
                     payload.get("delete_id"),
                 )
             elif operation == "frame":
-                require_fields(payload, {"expected_revision_id", "frame"}, {"component"})
+                require_fields(payload, {"expected_revision_id", "frame"}, {"component", "slip"})
                 from clipen.editing.visual_preview import frame
 
                 result = await run_in_threadpool(
@@ -1091,6 +1091,7 @@ def create_app(
                     payload["expected_revision_id"],
                     payload["frame"],
                     payload.get("component"),
+                    payload.get("slip"),
                 )
             elif operation == "render":
                 require_fields(payload, {"expected_revision_id"})

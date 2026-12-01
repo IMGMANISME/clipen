@@ -53,6 +53,7 @@ _MANUAL = {
     "set_component_text": "元件文字",
     "edit_component": "修改元件",
     "edit_caption": "修改字幕",
+    "slip_clip": "微調鏡頭片段",
     "edit_component_look": "元件外觀",
 }
 
@@ -79,6 +80,7 @@ _MANUAL_EN = {
     "set_component_text": "graphic text",
     "edit_component": "edited a graphic",
     "edit_caption": "edited a caption",
+    "slip_clip": "slipped a shot",
     "edit_component_look": "graphic look",
 }
 

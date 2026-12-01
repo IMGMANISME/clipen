@@ -129,8 +129,15 @@ EXTRA_TOOLS = (
     ),
     schema(
         "set_canvas",
-        "Choose a bounded SDR preview canvas before styling. Changes the revision and invalidates previous render review; source media and timing remain intact.",
-        {"width": {"enum": [640, 1280, 1920]}, "height": {"enum": [360, 720, 1080]}, **SUMMARY},
+        "Choose a bounded SDR preview canvas before styling, in the film's shape (intent.aspect_ratio: 16:9, 9:16, 1:1 or 4:5; "
+        "the person chose it and it cannot change). Sizes by the shorter side: 360, 720 or 1080 pixels, e.g. 1280x720 for 16:9, "
+        "720x1280 for 9:16, 720x720 for 1:1, 720x900 for 4:5. Changes the revision and invalidates previous render review; "
+        "source media and timing remain intact.",
+        {
+            "width": {"type": "integer", "minimum": 360, "maximum": 1920},
+            "height": {"type": "integer", "minimum": 360, "maximum": 1920},
+            **SUMMARY,
+        },
     ),
     schema(
         "set_target_duration",
@@ -455,7 +462,7 @@ CAPTION_DESIGN_HELP = (
 CUSTOM_COMPONENT_HELP = (
     "Design an in-picture graphic freely as one self-contained web page: any HTML, CSS, SVG, Canvas or JavaScript, any layout, "
     "typeface, colour, shape or motion. Every graphic in the film is made this way; there are no built-in components. "
-    "The page is the whole picture (window.clipen.width x window.clipen.height pixels, e.g. 1920x1080); draw only the graphic and leave "
+    "The page is the whole picture (window.clipen.width x window.clipen.height pixels in the film's shape, e.g. 1920x1080 for 16:9, 1080x1920 for 9:16); draw only the graphic and leave "
     "the rest transparent, so the footage shows through. Clipen sets the time: CSS animations and the Web Animations API play by "
     "themselves, frame-accurately; for script-driven drawing define window.clipenFrame = (frame, seconds) => {...} (may be async) "
     "and draw that exact frame there. requestAnimationFrame loops, timers and real clocks do not advance. Frame 0 is the first frame "
