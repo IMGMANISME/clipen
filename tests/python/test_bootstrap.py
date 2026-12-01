@@ -843,10 +843,64 @@ class UpdateTests(unittest.TestCase):
             self.assertEqual(status, 1)
             run.assert_not_called()
 
-    def test_a_source_checkout_is_told_how_to_update_itself(self):
+    def test_a_source_checkout_pulls_its_branch_and_installs_again(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+
+            def git(cwd, *arguments):
+                subprocess.run(["git", "-C", str(cwd), *arguments], check=True, capture_output=True)
+
+            git(root, "init", "-q", "--bare", "-b", "main", "origin.git")
+            git(root, "clone", "-q", str(root / "origin.git"), "clipen")
+            git(root, "clone", "-q", str(root / "origin.git"), "upstream")
+            checkout, upstream = root / "clipen", root / "upstream"
+            for repository in (checkout, upstream):
+                git(repository, "config", "user.email", "test@example.com")
+                git(repository, "config", "user.name", "Test")
+            (upstream / "a.txt").write_text("1")
+            git(upstream, "add", "a.txt")
+            git(upstream, "commit", "-qm", "one")
+            git(upstream, "push", "-q", "origin", "HEAD:main")
+            git(checkout, "pull", "-q", "origin", "main")
+            git(checkout, "branch", "-q", "--set-upstream-to=origin/main")
+
+            real_run = subprocess.run
+            installs = []
+
+            def run(command, *args, **kwargs):
+                if command[-1] == "install":
+                    installs.append(command)
+                    return subprocess.CompletedProcess(command, 0)
+                return real_run(command, *args, **kwargs)
+
+            with mock.patch.object(bootstrap.subprocess, "run", side_effect=run):
+                status, out = self.update(checkout)
+                self.assertEqual((status, installs), (0, []))
+                self.assertIn("main", out)
+
+                (upstream / "a.txt").write_text("2")
+                git(upstream, "commit", "-qam", "two")
+                git(upstream, "push", "-q", "origin", "HEAD:main")
+                status, _ = self.update(checkout)
+                self.assertEqual(status, 0)
+                self.assertEqual((checkout / "a.txt").read_text(), "2")
+                self.assertEqual(installs[-1][-2:], [str(checkout / "clipen"), "install"])
+
+                git(checkout, "switch", "-qc", "local-only")
+                status, out = self.update(checkout)
+                self.assertEqual(status, 1)
+                self.assertIn("local-only", out)
+                git(checkout, "switch", "-q", "main")
+
+                (checkout / "a.txt").write_text("my change")
+                status, out = self.update(checkout)
+                self.assertEqual(status, 1)
+                self.assertEqual(len(installs), 1)
+                self.assertEqual((checkout / "a.txt").read_text(), "my change")
+
+    def test_a_folder_that_is_not_a_checkout_says_it_cannot_update(self):
         with tempfile.TemporaryDirectory() as directory:
             with mock.patch.object(bootstrap, "_latest_version") as latest:
-                status, out = self.update(Path(directory))
-            self.assertEqual(status, 0)
-            self.assertIn("git pull", out)
+                status, _ = self.update(Path(directory))
+            self.assertEqual(status, 1)
             latest.assert_not_called()

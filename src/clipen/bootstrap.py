@@ -1183,13 +1183,7 @@ def _update(repo_root: Path) -> int:
     terminal = Terminal()
     terminal.intro(f"Clipen {__version__}")
     if not (repo_root / ".clipen-npm").is_file():
-        terminal.outro(
-            tr(
-                f"這份 Clipen 是從原始碼安裝的：在 {repo_root} 執行 git pull，再執行 ./clipen install。",
-                f"This Clipen was installed from source: in {repo_root}, run git pull, then ./clipen install.",
-            )
-        )
-        return 0
+        return _update_source(terminal, repo_root)
     try:
         with terminal.spinner(tr("正在檢查新版", "Checking for a new version")) as spinner:
             latest = _latest_version()
@@ -1209,6 +1203,61 @@ def _update(repo_root: Path) -> int:
         return 1
     terminal.outro(tr(f"開始更新到 {latest}…", f"Updating to {latest}…"))
     return subprocess.run([npx, "--yes", f"{_NPM_PACKAGE}@{latest}", "install"], check=False).returncode
+
+
+def _update_source(terminal: Terminal, repo_root: Path) -> int:
+    """A source checkout pulls its branch and installs again; it never merges or discards local work."""
+    git = shutil.which("git")
+    if git is None or not (repo_root / ".git").exists():
+        terminal.outro(
+            tr(
+                f"這份 Clipen 不是 git 專案，無法自動更新：請重新下載 {repo_root} 的原始碼。",
+                f"This Clipen is not a git checkout and cannot update itself; download {repo_root} again.",
+            )
+        )
+        return 1
+
+    def git_run(*arguments: str) -> subprocess.CompletedProcess[str]:
+        return subprocess.run([git, "-C", str(repo_root), *arguments], capture_output=True, text=True, check=False)
+
+    if git_run("status", "--porcelain", "--untracked-files=no").stdout.strip():
+        terminal.outro(
+            tr(
+                f"{repo_root} 有還沒提交的修改，先提交或收起來再更新。",
+                f"{repo_root} has uncommitted changes; commit or stash them, then update.",
+            )
+        )
+        return 1
+    branch = git_run("rev-parse", "--abbrev-ref", "HEAD").stdout.strip()
+    if git_run("rev-parse", "--abbrev-ref", "@{upstream}").returncode != 0:
+        terminal.outro(
+            tr(
+                f"{branch} 分支沒有對應的遠端分支，切回 main 再更新。",
+                f"{branch} has no remote branch to update from; switch to main, then update.",
+            )
+        )
+        return 1
+    before = git_run("rev-parse", "HEAD").stdout.strip()
+    try:
+        with terminal.spinner(tr(f"正在取得 {branch} 的最新程式碼", f"Getting the latest {branch}")) as spinner:
+            pulled = git_run("pull", "--ff-only")
+            if pulled.returncode != 0:
+                raise BootstrapError(next(iter((pulled.stderr or pulled.stdout).strip().splitlines()[-1:]), ""))
+            spinner.done(tr(f"已取得 {branch} 的最新程式碼", f"Got the latest {branch}"))
+    except BootstrapError as error:
+        terminal.outro(
+            tr(
+                f"無法自動更新 {branch}，請在 {repo_root} 手動執行 git pull。{error}",
+                f"Could not update {branch}; run git pull in {repo_root} yourself. {error}",
+            ).rstrip()
+        )
+        return 1
+    if git_run("rev-parse", "HEAD").stdout.strip() == before:
+        terminal.outro(tr(f"已經是最新版（{branch}）", f"Already up to date ({branch})"))
+        return 0
+    terminal.outro(tr("程式碼已更新，接著重新安裝…", "Code updated; installing again…"))
+    # The pulled code installs itself, in a new process, rather than this already-loaded older one.
+    return subprocess.run([sys.executable, "-I", str(repo_root / "clipen"), "install"], check=False).returncode
 
 
 def _language(arguments: Sequence[str]) -> int:
