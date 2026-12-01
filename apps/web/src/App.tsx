@@ -214,7 +214,7 @@ function CreateProjectPanel({
       <div>
         <p className="eyebrow">{t('建立作品', 'New project')}</p>
         <h2 id="create-title">{t('先替這次剪輯取個名字', 'Name this project first')}</h2>
-        <p>{t('建立後再選擇毛片、參考作品並填寫剪輯需求。', 'Then choose the footage and say what you want.')}</p>
+        <p>{t('建立後再選擇放毛片的資料夾。', 'Then choose the folder with your footage.')}</p>
         {template && <p>{t('樣板：', 'Template: ')}<strong>{template}</strong></p>}
       </div>
       <form onSubmit={submit}>
@@ -353,19 +353,16 @@ function ProjectCover({ projectId, version }: { projectId: string; version: stri
 }
 
 function DirectoryCard({
-  role,
   reference,
   busy,
   onChoose,
   onRemove,
 }: {
-  role: DirectoryRole
   reference?: DirectoryReference
   busy: boolean
   onChoose: () => void
   onRemove: () => void
 }) {
-  const isSource = role === 'source'
   const copy = reference ? availabilityCopy[reference.availability] : null
   return (
     <article className={`directory-card ${reference ? 'has-directory' : ''}`}>
@@ -373,8 +370,8 @@ function DirectoryCard({
       <div className="directory-content">
         <div className="directory-title-row">
           <div>
-            <h3>{isSource ? t('毛片資料夾', 'Footage folder') : t('參考作品資料夾', 'Reference folder')}</h3>
-            <p>{isSource ? t('剪輯會使用的原始影片與聲音', 'The original video and sound to edit') : t('用來理解風格，可稍後再加入', 'For the style; you can add it later')}</p>
+            <h3>{t('毛片資料夾', 'Footage folder')}</h3>
+            <p>{t('剪輯會使用的原始影片與聲音', 'The original video and sound to edit')}</p>
           </div>
           {reference && <span className={`availability ${reference.availability}`}>{copy?.label}</span>}
         </div>
@@ -394,7 +391,7 @@ function DirectoryCard({
           </>
         ) : (
           <button className="button secondary choose-button" onClick={onChoose} disabled={busy}>
-            {busy ? t('請在 macOS 視窗選擇…', 'Choose in the macOS window…') : isSource ? t('選擇毛片資料夾', 'Choose footage folder') : t('選擇參考資料夾', 'Choose reference folder')}
+            {busy ? t('請在 macOS 視窗選擇…', 'Choose in the macOS window…') : t('選擇毛片資料夾', 'Choose footage folder')}
           </button>
         )}
       </div>
@@ -533,13 +530,7 @@ function InventorySection({
 
       {current && sourceReady && (
         <div className="inventory-results">
-          <div className="result-title-row">
-            <div>
-              <strong>{current.counts.issues ? t('素材已檢查，部分檔案需要注意', 'Checked; some files need a look') : t('素材已準備好', 'Footage ready')}</strong>
-              <p>{t(`${current.counts.discovered.toLocaleString()} 個檔案完成整理`, `${current.counts.discovered.toLocaleString()} files sorted`)}</p>
-            </div>
-            <span className="result-ready">{t('檢查完成', 'Checked')}</span>
-          </div>
+          {current.counts.issues > 0 && <p className="inventory-attention">{t('部分檔案需要注意，打開下方的媒體清單查看原因。', 'Some files need a look; open the media list below to see why.')}</p>}
           <div className="inventory-counts" aria-label={t('素材檢查摘要', 'Footage check summary')}>
             <div><strong>{current.counts.usable.toLocaleString()}</strong><span>{t('可使用媒體', 'Usable')}</span></div>
             <div className={current.counts.issues ? 'attention' : ''}><strong>{current.counts.issues.toLocaleString()}</strong><span>{t('需要注意', 'Need a look')}</span></div>
@@ -570,7 +561,7 @@ function InventorySection({
               })}
               {page.next_offset !== null && <button type="button" className="button secondary" disabled={loadingMore} onClick={onLoadMore}>{loadingMore ? t('正在載入…', 'Loading…') : t('載入更多素材', 'Load more')}</button>}
               {loadMoreError && <p role="alert" className="inline-message error">{loadMoreError}</p>}
-              <p className="asset-limit">{t(`已讀取 ${page.items.length.toLocaleString()} / ${page.total.toLocaleString()} 筆；略過的其他檔案不列入媒體清單。`, `${page.items.length.toLocaleString()} of ${page.total.toLocaleString()} read; skipped files are not listed.`)}</p>
+              <p className="asset-limit">{t('略過的其他檔案不列入媒體清單。', 'Skipped files are not listed.')}</p>
               </div>
             </details>
           )}
@@ -840,7 +831,6 @@ function MaterialsWorkspace({
   }
 
   const source = project.directories.find((directory) => directory.role === 'source')
-  const reference = project.directories.find((directory) => directory.role === 'reference')
 
   useEffect(() => {
     let mounted = true
@@ -976,7 +966,7 @@ function MaterialsWorkspace({
     setError(errorMessage(caught))
   }
 
-  // Name and brief save themselves a moment after typing stops; the badge at the top says when.
+  // Name and brief save themselves a moment after typing stops; the badge beside the name says when.
   const edits = useRef(0)
   useEffect(() => { if (dirty) edits.current += 1 }, [dirty, name, brief])
   async function saveDetails() {
@@ -1151,7 +1141,7 @@ function MaterialsWorkspace({
         selection.selection_token,
       )
       onProject(updated)
-      setNotice(role === 'source' ? t('毛片位置已保存', 'Footage folder saved') : t('參考作品位置已保存', 'Reference folder saved'))
+      setNotice(t('毛片位置已保存', 'Footage folder saved'))
     } catch (caught) {
       await recoverConflict(caught)
     } finally {
@@ -1198,9 +1188,6 @@ function MaterialsWorkspace({
             <div>
               <h1 id="materials-title">{t('準備這次剪輯', 'Get ready to edit')}</h1>
             </div>
-            <div className={`save-state ${dirty ? 'unsaved' : ''}`} aria-live="polite">
-              <span aria-hidden="true" />{saving ? t('保存中', 'Saving') : dirty ? t('尚未保存', 'Not saved') : t('已保存', 'Saved')}
-            </div>
           </div>}
 
           {(error || notice) && (
@@ -1221,18 +1208,10 @@ function MaterialsWorkspace({
               <div><h2>{t('素材位置', 'Footage')}</h2></div>
             </div>
             <DirectoryCard
-              role="source"
               reference={source}
               busy={busyRole === 'source'}
               onChoose={() => void choose('source')}
               onRemove={() => void remove('source')}
-            />
-            <DirectoryCard
-              role="reference"
-              reference={reference}
-              busy={busyRole === 'reference'}
-              onChoose={() => void choose('reference')}
-              onRemove={() => void remove('reference')}
             />
           </div>
 
@@ -1249,7 +1228,7 @@ function MaterialsWorkspace({
             loadMoreError={inventoryMoreError}
           />
           <details className="project-settings">
-          <summary>{t('作品名稱、需求與刪除', 'Name, brief and delete')}</summary>
+          <summary>{t('作品名稱與刪除', 'Name and delete')}</summary>
           <form className="project-form" aria-labelledby="project-details-title" onSubmit={(event) => event.preventDefault()}>
             <h2 id="project-details-title">{t('作品資料', 'Project details')}</h2>
             <label htmlFor="workspace-name">{t('作品名稱', 'Project name')}</label>
@@ -1259,18 +1238,9 @@ function MaterialsWorkspace({
               value={name}
               onChange={(event) => { setName(event.target.value); setDirty(true); setNotice(null) }}
             />
-            <label htmlFor="workspace-brief">{t('剪輯需求', 'Brief')}<small>{t('選填', 'optional')}</small></label>
-            <textarea
-              id="workspace-brief"
-              maxLength={8000}
-              rows={5}
-              placeholder={t('例如：剪成 30 秒的手沖教學，步驟清楚、節奏俐落，保留沖水聲。', 'For example: a 30-second pour-over tutorial with clear steps, a brisk pace and the sound of the pour.')}
-              value={brief}
-              onChange={(event) => { setBrief(event.target.value); setDirty(true); setNotice(null) }}
-            />
             <div className="form-footer">
-              <span>{brief.length.toLocaleString()} / 8,000</span>
               <span>{!name.trim() ? t('作品名稱不能空白', 'The name cannot be empty') : t('修改會自動保存', 'Changes save automatically')}</span>
+              <span className={`save-state ${dirty ? 'unsaved' : ''}`} aria-live="polite"><span aria-hidden="true" />{saving ? t('保存中', 'Saving') : dirty ? t('尚未保存', 'Not saved') : t('已保存', 'Saved')}</span>
             </div>
           </form>
 

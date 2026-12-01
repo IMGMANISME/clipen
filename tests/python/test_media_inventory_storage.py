@@ -329,6 +329,30 @@ class MediaInventoryStorageTests(unittest.TestCase):
         )
         self.assertIsNone(self.inventories.current_run(self.project.project_id))
 
+    def test_a_reference_folder_from_an_older_project_is_not_checked(self) -> None:
+        reference = self.root / "reference"
+        reference.mkdir()
+        identity = reference.stat()
+        self.project = self.projects.set_directory(
+            self.project.project_id,
+            "request-inventory-old-reference",
+            "f" * 64,
+            self.project.revision,
+            DirectoryReference(
+                DirectoryRole.REFERENCE,
+                str(reference.resolve()),
+                str(reference),
+                "reference",
+                identity.st_dev,
+                identity.st_ino,
+                "2026-09-01T00:00:01+00:00",
+            ),
+        )
+        running = self.start("request-inventory-without-reference")
+        self.assertEqual([root.role for root in running.roots], [DirectoryRole.SOURCE])
+        self.inventories.stage_items(self.project.project_id, running.run_id, (self.usable_video(),))
+        self.inventories.publish(self.project.project_id, running.run_id)
+
     def test_restart_marks_incomplete_runs_interrupted_without_replaying(self) -> None:
         running = self.start("request-inventory-restart")
         restarted = InventoryRepository(ProjectRepository(self.projects_root))
