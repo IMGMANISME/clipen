@@ -25,15 +25,23 @@ from clipen.rendering.titles import TitleCardRenderer, TitleRenderError
 from .production_media import load_text_styles
 
 
-def frame(repository, project_id, run_id, expected_revision_id, frame_number, component=None):
+def frame(repository, project_id, run_id, expected_revision_id, frame_number, component=None, slip=None):
     """One still of the current version.
 
     component ({element_id, ...unsaved settings}) draws that graphic as the person's changes would
-    leave it, and the result says where it sits so the page can let them drag it."""
+    leave it, and the result says where it sits so the page can let them drag it. slip ({item_id,
+    frames}) shows a shot slipped in its footage before the person saves it."""
     revision = repository.current_revision(project_id, run_id)
     timeline = revision.timeline
     if revision.revision_id != expected_revision_id:
         raise ProjectError("revision_conflict", "影片已更新，正在重新讀取編輯畫面。", status_code=409)
+    if slip is not None:
+        if not isinstance(slip, dict) or set(slip) != {"item_id", "frames"}:
+            raise ProjectError("frame_invalid", "微調設定無效。", status_code=422)
+        from .slip import slipped
+        from .workbench import tools_for
+
+        timeline, _ = slipped(tools_for(repository, project_id, run_id), slip["item_id"], slip["frames"])
     if (
         isinstance(frame_number, bool)
         or not isinstance(frame_number, int)

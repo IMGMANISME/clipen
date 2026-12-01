@@ -263,6 +263,10 @@ MESSAGES = {
     "指定來源沒有這個影像串流。": "That source has no such video stream.",
     "取樣時間沒有可解碼畫面。": "There is no decodable frame at that time.",
     "混音片段超出影片或來源長度。": "An audio piece runs past the film or its source.",
+    # editing/slip.py
+    "請指定要往前或往後移動幾格。": "Say how many frames to move it earlier or later.",
+    "找不到這個鏡頭。": "That shot was not found.",
+    "微調設定無效。": "The slip settings are invalid.",
     # editing/production_preview.py
     "請先使用 validate_sequence 修正時間軸。": "Fix the timeline with validate_sequence first.",
     "這一版用到的配樂或音效找不到了，請重新選一首配樂再輸出。": "The music or sound effects in this version are missing; pick the music again, then render.",
@@ -543,4 +547,8 @@ PATTERNS = (
     ),
     (re.compile(r"畫自由設計元件 (\d+)/(\d+)"), "Drawing custom graphic {0}/{1}"),
     (re.compile(r"畫字幕 (\d+) 句"), "Drawing {0} captions"),
+    (
+        re.compile(r"這個鏡頭最多只能往前 ([0-9.]+) 秒、往後 ([0-9.]+) 秒，再過去就沒有毛片了。"),
+        "This shot can move at most {0} s earlier and {1} s later; past that there is no footage.",
+    ),
 )

@@ -2,7 +2,7 @@ import { t } from './i18n'
 import { useEffect, useRef, useState } from 'react'
 import type { KeyboardEvent, PointerEvent } from 'react'
 import { getEditingFrame } from './api'
-import type { ComponentDraft, ComponentEditing, ComponentSettings, EditAgentTimeline } from './api'
+import type { ComponentDraft, ComponentEditing, ComponentSettings, EditAgentTimeline, SlipDraft } from './api'
 import { SHIFT, clamp, componentChanged, retime, shotAt } from './componentEdit'
 import type { ComponentEdit, Values } from './componentEdit'
 import { clock, parseClock } from './reviewModel'
@@ -71,13 +71,16 @@ export function ComponentInspector({ edit, settings, editing, fps, busy, disable
 type StillProps = {
   projectId: string; csrf: string; runId: string; revisionId: string; timeline: EditAgentTimeline; frame: number
   component?: ComponentDraft; onMove?: (x: number, y: number) => void; limits?: { x: number[]; y: number[] }
+  /** A shot slipped in its footage but not saved yet. */
+  slip?: SlipDraft
 }
 /** A still of the current version, rendered on demand. With a component draft it shows the unsaved
  * graphic and a box around it that can be dragged, or nudged with the arrow keys. */
-export function StillFrame({ projectId, csrf, runId, revisionId, timeline, frame, component, onMove, limits = SHIFT }: StillProps) {
+export function StillFrame({ projectId, csrf, runId, revisionId, timeline, frame, component, slip, onMove, limits = SHIFT }: StillProps) {
   const fps = timeline.frame_rate.num / timeline.frame_rate.den
   const draftKey = component ? JSON.stringify(component) : ''
-  const key = `${revisionId}:${frame}:${draftKey}`
+  const slipKey = slip ? JSON.stringify(slip) : ''
+  const key = `${revisionId}:${frame}:${draftKey}:${slipKey}`
   // The last answer stays on screen (dimmed) while the next one renders.
   const [shown, setShown] = useState<{ key: string; image: string; error: string; box: { x: number; y: number; width: number; height: number } | null; at: { x: number; y: number } | null }>({ key: '', image: '', error: '', box: null, at: null })
   const surface = useRef<HTMLDivElement>(null)
@@ -86,12 +89,12 @@ export function StillFrame({ projectId, csrf, runId, revisionId, timeline, frame
     const abort = new AbortController()
     const timer = window.setTimeout(() => {
       const draft = draftKey ? JSON.parse(draftKey) as ComponentDraft : undefined
-      void getEditingFrame(csrf, projectId, runId, revisionId, frame, abort.signal, draft)
+      void getEditingFrame(csrf, projectId, runId, revisionId, frame, abort.signal, draft, slipKey ? JSON.parse(slipKey) as SlipDraft : undefined)
         .then((value) => { if (!abort.signal.aborted) setShown({ key, image: value.image_data_url, error: '', box: value.component_box ?? null, at: draft ? { x: draft.x ?? 0, y: draft.y ?? 0 } : null }) })
         .catch((e) => { if (!abort.signal.aborted) setShown((last) => ({ ...last, key, error: e instanceof Error ? e.message : t('暫時無法讀取畫面。', 'The picture cannot be read right now.') })) })
     }, 300)
     return () => { window.clearTimeout(timer); abort.abort() }
-  }, [csrf, projectId, runId, revisionId, frame, draftKey, key])
+  }, [csrf, projectId, runId, revisionId, frame, draftKey, slipKey, key])
   const { image, error, box, at } = shown
   // The box follows the pointer at once; the picture catches up when the new still arrives.
   const place = box && at && component && onMove ? { left: box.x + (component.x ?? at.x) - at.x, top: box.y + (component.y ?? at.y) - at.y } : null

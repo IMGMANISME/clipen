@@ -2,7 +2,7 @@ import { t } from './i18n'
 import { useEffect, useRef, useState } from 'react'
 import type { ReactNode } from 'react'
 import { getProductionWorkbench, updateProductionReference } from './api'
-import type { CaptionDraft, ComponentDraft, FilmPreview, ProductionWorkbenchState, RefinementReference, ReferenceState } from './api'
+import type { CaptionDraft, ComponentDraft, FilmPreview, ProductionWorkbenchState, RefinementReference, ReferenceState, SlipDraft } from './api'
 import { ComponentInspector, StillFrame } from './ComponentEditor'
 import { SHIFT, componentDraft, lanes, openComponent, retime } from './componentEdit'
 import type { ComponentEdit } from './componentEdit'
@@ -21,6 +21,8 @@ type Props = {
   onSaveComponent: (draft: ComponentDraft) => Promise<boolean>
   onSaveCaption: (draft: CaptionDraft) => Promise<boolean>
   onRemoveComponent: (elementId: string) => Promise<boolean>
+  /** Show a shot from another stretch of its footage, keeping its place in the film. */
+  onSaveSlip: (draft: SlipDraft) => Promise<boolean>
   /** Shown in place of the player, e.g. an older version being compared. */
   stage?: ReactNode
   /** Texts and graphics the AI never looked at in this version, marked on the timeline. */
@@ -34,7 +36,7 @@ type Props = {
 }
 
 /** Watch the film, note what to change, and edit its graphics: player, side panel and timeline. */
-export function ReviewNotes({ visible, projectId, csrf, runId, data, video, disabled, locked, onChanged, onDirty, onSaveComponent, onSaveCaption, onRemoveComponent, stage, unreviewed = [], side = true, report, composer }: Props) {
+export function ReviewNotes({ visible, projectId, csrf, runId, data, video, disabled, locked, onChanged, onDirty, onSaveComponent, onSaveCaption, onRemoveComponent, onSaveSlip, stage, unreviewed = [], side = true, report, composer }: Props) {
   const timeline = data.revision.timeline
   const fps = timeline.frame_rate.num / timeline.frame_rate.den
   const state = data.references ?? { version: 0, items: [] }
@@ -52,6 +54,10 @@ export function ReviewNotes({ visible, projectId, csrf, runId, data, video, disa
   // The caption being corrected: its words, delivery and emphasised words, before it is saved.
   const [caption, setCaption] = useState<{ text: string; delivery: string; emphasis: string } | null>(null)
   const captions = data.captions ?? {}
+  // A shot being slipped: how many frames later (or earlier, below zero) in its footage it would play.
+  const [slip, setSlip] = useState<{ id: string; frames: number } | null>(null)
+  const slipped = slip ? clips(timeline).find((item) => item.item_id === slip.id) : undefined
+  const slipRoom = slip ? data.shots?.[slip.id] : undefined
   const watched = watching ? timeline.tracks.find((track) => track.track_id === 'agent-subtitles')?.items.find((item) => item.item_id === watching) : undefined
   const editing = data.component_editing
   const settings = selection ? editing?.components[selection.id] : undefined
@@ -92,17 +98,29 @@ export function ReviewNotes({ visible, projectId, csrf, runId, data, video, disa
     const item = timeline.tracks.find((track) => track.track_id === 'agent-subtitles')?.items.find((entry) => entry.item_id === id)
     if (!item) return
     player.current?.pause()
-    setError(''); setSelection(null); setWatching(id)
+    setError(''); setSelection(null); setSlip(null); setWatching(id)
     const facts = (data.captions ?? {})[id]
     setCaption({ text: item.text ?? '', delivery: facts?.delivery ?? 'dialogue', emphasis: (facts?.emphasis ?? []).join('、') })
     seek((item.start_frame + item.duration_frames / 2) / fps)
+  }
+  function chooseShot(id: string) {
+    if (form) return
+    const item = clips(timeline).find((entry) => entry.item_id === id)
+    if (!item || !data.shots?.[id]) return
+    player.current?.pause()
+    setError(''); setSelection(null); setWatching(null); setSlip({ id, frames: 0 })
+    seek(item.start_frame / fps)
+  }
+  function nudgeSlip(frames: number) {
+    if (!slip || !slipRoom) return
+    setSlip({ ...slip, frames: Math.max(-slipRoom.earlier, Math.min(slipRoom.later, slip.frames + frames)) })
   }
   function select(id: string) {
     if (form) return
     const edit = openComponent(timeline, editing, id)
     if (!edit) { setError(t('這個元件不能直接編輯，請記一筆注記交給 AI。', 'This graphic cannot be edited directly. Leave a note for the AI instead.')); return }
     player.current?.pause()
-    setError(''); setWatching(null); setSelection(edit)
+    setError(''); setWatching(null); setSlip(null); setSelection(edit)
     seek((edit.at + edit.duration / 2) / fps)
   }
   /** A graphic dragged, stretched or moved to another lane on the timeline: an unsaved change, like a drag on the picture. */
@@ -128,9 +146,16 @@ export function ReviewNotes({ visible, projectId, csrf, runId, data, video, disa
     function key(event: KeyboardEvent) {
       if (event.key === 'Escape' && selection) { setSelection(null); return }
       if (event.key === 'Escape' && watching) { setWatching(null); return }
+      if (event.key === 'Escape' && slip) { setSlip(null); return }
       const field = (event.target as HTMLElement | null)?.closest('input, textarea, select, [contenteditable="true"]')
       const otherPlayer = (event.target as HTMLElement | null)?.closest('video')
       if (field || (otherPlayer && otherPlayer !== player.current) || disabled || busy || selection || event.metaKey || event.ctrlKey || event.altKey) return
+      // With a shot open, the arrows slip it in its footage: a frame at a time, a second with Shift.
+      if (slip && (event.key === 'ArrowLeft' || event.key === 'ArrowRight')) {
+        event.preventDefault()
+        nudgeSlip((event.key === 'ArrowLeft' ? -1 : 1) * (event.shiftKey ? Math.round(fps) : 1))
+        return
+      }
       if (event.key.toLowerCase() === 'm' && !form) { event.preventDefault(); mark() }
       else if (event.key === 'ArrowLeft' || event.key === 'ArrowRight') {
         event.preventDefault()
@@ -206,6 +231,29 @@ export function ReviewNotes({ visible, projectId, csrf, runId, data, video, disa
   if (selection && settings && editing) panel = <ComponentInspector edit={selection} settings={settings} editing={editing} fps={fps} busy={busy} disabled={disabled || Boolean(locked)} locked={locked}
     onChange={setSelection} onCancel={() => setSelection(null)} onSave={() => void finish(() => onSaveComponent(componentDraft(selection)), true)}
     onRemove={() => void finish(() => onRemoveComponent(selection.id))} />
+  else if (slip && slipped && slipRoom) {
+    const seconds = Math.abs(slip.frames) / fps
+    const from = slipRoom.source_start_seconds + slip.frames / fps
+    panel = <div className="rv-inspector">
+      <div className="rv-panel-head"><h4>{t('微調取用片段', 'Slip the shot')}</h4><span className="rv-time">{clock(slipped.start_frame / fps)}</span>
+        <button type="button" className="rv-icon" aria-label={t('關閉', 'Close')} onClick={() => setSlip(null)}>×</button></div>
+      <p className="rv-slip-amount" aria-live="polite">{slip.frames === 0 ? t('還沒移動', 'Not moved yet')
+        : slip.frames > 0 ? t(`取用往後 ${seconds.toFixed(2)} 秒`, `${seconds.toFixed(2)} s later in the footage`) : t(`取用往前 ${seconds.toFixed(2)} 秒`, `${seconds.toFixed(2)} s earlier in the footage`)}</p>
+      <p className="rv-hint">{t(`毛片 ${clock(from, true)}–${clock(from + slipped.duration_frames / fps, true)}`, `Footage ${clock(from, true)}–${clock(from + slipped.duration_frames / fps, true)}`)}</p>
+      <div className="rv-row rv-slip-steps">
+        <button type="button" className="button secondary" disabled={busy || slip.frames <= -slipRoom.earlier} onClick={() => nudgeSlip(-1)}>{t('← 往前一格', '← A frame earlier')}</button>
+        <button type="button" className="button secondary" disabled={busy || slip.frames >= slipRoom.later} onClick={() => nudgeSlip(1)}>{t('往後一格 →', 'A frame later →')}</button>
+      </div>
+      <p className="rv-hint">{t('按 ← → 一次移一格，加 Shift 一次移一秒。這個鏡頭在影片裡的位置和長度不變，只換成毛片裡前後的畫面；這段的原音和字幕會跟著移動，其他鏡頭都不受影響。',
+        'Press ← → to move a frame, with Shift a second. The shot keeps its place and length in the film and shows an earlier or later stretch of its footage; its sound and captions move with it, and no other shot changes.')}</p>
+      <p className="rv-hint">{t(`最多往前 ${(slipRoom.earlier / fps).toFixed(1)} 秒、往後 ${(slipRoom.later / fps).toFixed(1)} 秒。`, `Up to ${(slipRoom.earlier / fps).toFixed(1)} s earlier and ${(slipRoom.later / fps).toFixed(1)} s later.`)}</p>
+      <div className="rv-row">
+        <button type="button" className="button primary" disabled={disabled || busy || Boolean(locked) || slip.frames === 0}
+          onClick={() => { setBusy(true); void onSaveSlip({ item_id: slip.id, frames: slip.frames }).then((done) => { if (done) setSlip(null) }).finally(() => setBusy(false)) }}>{busy ? t('儲存中…', 'Saving…') : t('儲存', 'Save')}</button>
+        <button type="button" className="button ghost" onClick={() => setSlip(null)}>{t('取消', 'Cancel')}</button>
+      </div>
+    </div>
+  }
   else if (watched && captions[watched.item_id] && caption) {
     const facts = captions[watched.item_id]
     const draft = { element_id: watched.item_id, text: caption.text.trim(), delivery: caption.delivery, emphasis: caption.emphasis.split(/[、,，\s]+/).filter(Boolean) }
@@ -269,13 +317,19 @@ export function ReviewNotes({ visible, projectId, csrf, runId, data, video, disa
   </>
 
   // A note being written or a graphic being edited needs the panel, even when it is folded away.
-  const panelShown = side || Boolean(form) || Boolean(selection) || Boolean(watched)
+  const panelShown = side || Boolean(form) || Boolean(selection) || Boolean(watched) || Boolean(slip)
   // The AI's report and the notes share the panel as two tabs; editing takes the whole panel.
-  const tabs = Boolean(report) && !form && !selection && !watched
+  const tabs = Boolean(report) && !form && !selection && !watched && !slip
   const showing = tabs ? tab : 'notes'
   return <section className={`rv-studio${panelShown ? '' : ' is-wide'}`} aria-label={t('審片', 'Review')}>
     <div className="rv-stage">
-      {stage ?? (selection
+      {stage ?? (slip && slipped
+        ? <div className="rv-slip-stage">
+          {([[t('開頭', 'Start'), slipped.start_frame], [t('結尾', 'End'), slipped.start_frame + slipped.duration_frames - 1]] as const).map(([label, at]) => <figure key={label}>
+            <StillFrame projectId={projectId} csrf={csrf} runId={runId} revisionId={data.revision.revision_id} timeline={timeline} frame={at} slip={slip.frames ? { item_id: slip.id, frames: slip.frames } : undefined} />
+            <figcaption>{label}</figcaption></figure>)}
+        </div>
+        : selection
         ? <LiveFrame projectId={projectId} csrf={csrf} runId={runId} revisionId={data.revision.revision_id} timeline={timeline} frame={editFrame}
           component={componentDraft(selection)} at={selection.at} duration={selection.duration} limits={SHIFT} onMove={(x, y) => setSelection({ ...selection, x, y })} />
         : watched && captions[watched.item_id]?.live
@@ -297,7 +351,8 @@ export function ReviewNotes({ visible, projectId, csrf, runId, data, video, disa
       {showing === 'report' ? report : panel}
     </aside>}
     {composer}
-    <ReviewTimeline unreviewed={unreviewed} timeline={timeline} now={now} video={video?.media_url ?? null} selected={selection?.id ?? watching ?? null} onSelect={form ? undefined : select} liveCaptions={Object.keys(captions)} onSelectCaption={form ? undefined : watchCaption}
+    <ReviewTimeline unreviewed={unreviewed} timeline={timeline} now={now} video={video?.media_url ?? null} selected={selection?.id ?? watching ?? slip?.id ?? null} onSelect={form ? undefined : select} liveCaptions={Object.keys(captions)} onSelectCaption={form ? undefined : watchCaption}
+      onSelectShot={form || disabled || locked ? undefined : chooseShot}
       hidden={lanes(timeline).flatMap((track) => track.items).filter((item) => !editing?.components[item.item_id]).map((item) => item.item_id)}
       draft={selection ? { id: selection.id, start: selection.at, end: selection.at + selection.duration, lane: selection.lane } : null}
       onPlace={form || disabled || locked || busy ? undefined : place}

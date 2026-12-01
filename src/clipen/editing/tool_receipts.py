@@ -37,6 +37,7 @@ TIMELINE_MUTATIONS = frozenset(
         "update_custom_component",
         "edit_component",
         "edit_caption",
+        "slip_clip",
         "set_component_look",
         "set_caption_design",
         "edit_component_look",

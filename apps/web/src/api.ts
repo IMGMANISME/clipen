@@ -960,6 +960,8 @@ export type MusicAsset = { asset_id: string; name: string; role: string; duratio
 export type ProductionWorkbenchState = { ai_usage?: TokenUsage | null;
   /** Captions drawn by the AI's design, which the review page can play live. */
   captions?: Record<string, { delivery: string; emphasis: string[]; live: boolean }>
+  /** How far each shot can slip in its footage, in frames, and where its footage starts now. */
+  shots?: Record<string, { earlier: number; later: number; source_start_seconds: number }>
   revision: { revision_id: string; ordinal: number; summary: string; timeline: EditAgentTimeline }
   references?: ReferenceState
   sent_notes?: { instruction: string | null; created_at: string | null; items: RefinementReference[] } | null
@@ -1035,8 +1037,14 @@ export function saveProductionPrompt(csrf: string, projectId: string, kind: 'pro
 
 type EditingFrame = { revision_id: string; frame: number; source_item_id: string; image_data_url: string; scope: string; component_box?: { x: number; y: number; width: number; height: number } | null }
 /** One still of the current version; with a component draft it shows that graphic's unsaved settings and where it sits. */
-export function getEditingFrame(csrf: string, projectId: string, runId: string, revisionId: string, frame: number, signal?: AbortSignal, component?: ComponentDraft): Promise<EditingFrame> {
-  return request(`/api/projects/${projectId}/production/${runId}/workbench/frame`, { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Clipen-CSRF': csrf }, body: JSON.stringify({ expected_revision_id: revisionId, frame, ...(component ? { component } : {}) }), signal })
+export function getEditingFrame(csrf: string, projectId: string, runId: string, revisionId: string, frame: number, signal?: AbortSignal, component?: ComponentDraft, slip?: SlipDraft): Promise<EditingFrame> {
+  return request(`/api/projects/${projectId}/production/${runId}/workbench/frame`, { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Clipen-CSRF': csrf }, body: JSON.stringify({ expected_revision_id: revisionId, frame, ...(component ? { component } : {}), ...(slip ? { slip } : {}) }), signal })
+}
+
+/** A shot shown from an earlier (negative) or later stretch of its footage, in frames; its place in the film stays. */
+export type SlipDraft = { item_id: string; frames: number }
+export function slipShot(csrf: string, projectId: string, runId: string, expectedRevision: string, draft: SlipDraft): Promise<unknown> {
+  return command(`/api/projects/${projectId}/production/${runId}/workbench/edit`, csrf, { tool: 'slip_clip', arguments: { ...draft, summary: t('使用者微調鏡頭片段', 'Slipped a shot') }, expected_revision_id: expectedRevision, mutation_id: crypto.randomUUID() })
 }
 
 export type RefinementReference = {
