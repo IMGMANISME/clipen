@@ -71,7 +71,7 @@ class ProjectCoverRepository:
             videos = database.execute(
                 "SELECT versions.version_id FROM asset_versions AS versions "
                 "JOIN assets ON assets.asset_id=versions.asset_id "
-                "WHERE assets.project_id=? AND assets.role='source' AND versions.probe_status='ready' "
+                "WHERE assets.project_id=? AND assets.role IN ('source','added') AND versions.probe_status='ready' "
                 "AND EXISTS(SELECT 1 FROM media_streams AS streams "
                 "WHERE streams.version_id=versions.version_id AND streams.kind='video') "
                 "ORDER BY assets.relative_path, versions.created_at DESC LIMIT ?",

@@ -106,6 +106,11 @@ class MediaPreviewRepository:
                 row["inode"],
                 row["saved_at"],
             )
+            if root.role is DirectoryRole.ADDED:
+                # The project's own folder: wherever the project is now, not where it was checked.
+                folder = self.projects.added_footage_folder(project_id)
+                info = folder.stat()
+                root = InventoryRoot(DirectoryRole.ADDED, str(folder), info.st_dev, info.st_ino, row["saved_at"])
             descriptor = open_file_beneath(root, row["relative_path"])
             details = os.fstat(descriptor)
             if details.st_size != row["size_bytes"] or details.st_mtime_ns != row["mtime_ns"]:

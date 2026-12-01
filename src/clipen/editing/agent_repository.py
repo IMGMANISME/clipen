@@ -363,6 +363,7 @@ class EditAgentRepository:
         expected_references_version=None,
         provider=None,
     ):
+        from .production_media import source_rows
         from .refinement_references import hand_over, public_state, references
         from .workbench import music_choice
 
@@ -384,6 +385,8 @@ class EditAgentRepository:
                 **({"provider": provider} if provider is not None else {}),
             }
         )
+        # Footage checked since the film began (added later, or new in the footage folder) joins it now.
+        checked = source_rows(self.projects, project_id)
         with self.projects.connect(project_id) as db:
             db.execute("BEGIN IMMEDIATE")
             receipt = db.execute("SELECT * FROM edit_agent_command_receipts WHERE request_id=?", (request,)).fetchone()
@@ -400,7 +403,9 @@ class EditAgentRepository:
                 raise ProjectError("edit_agent_busy", "請先停止目前的 AI 製作。", status_code=409)
             if run.current_revision_id != expected_revision_id:
                 raise ProjectError("revision_conflict", "影片已更新，請重新讀取後提出修改。", status_code=409)
-            session = db.execute("SELECT intent_json FROM production_sessions WHERE run_id=?", (normalized,)).fetchone()
+            session = db.execute(
+                "SELECT intent_json, sources_json FROM production_sessions WHERE run_id=?", (normalized,)
+            ).fetchone()
             if session is None:
                 raise ProjectError("production_required", "這個版本不支援持續修訂。", status_code=422)
             intent = json.loads(session["intent_json"])
@@ -418,6 +423,21 @@ class EditAgentRepository:
                 "created_at": utc_now(),
                 "references": reference_snapshot,
             }
+            # Footage the film has not had yet is granted, kept beside every source it already uses,
+            # and named for the AI so it decides whether and where it belongs.
+            granted = json.loads(session["sources_json"])
+            held = {(s["version_id"], s["stream_index"]) for s in granted}
+            arrived = [s for s in checked if (s["version_id"], s["stream_index"]) not in held]
+            if arrived:
+                inventory = db.execute("SELECT run_id FROM current_inventory WHERE slot=1").fetchone()
+                db.execute(
+                    "UPDATE production_sessions SET sources_json=?, inventory_run_id=? WHERE run_id=?",
+                    (encoded(granted + arrived), inventory["run_id"], normalized),
+                )
+                intent["latest_revision_request"]["new_sources"] = [
+                    {k: s[k] for k in ("version_id", "stream_index", "display_name", "kind", "duration_seconds")}
+                    for s in arrived
+                ]
             # What the last change left for the person goes with the next request, so it is not lost.
             from .change_report import carried
 

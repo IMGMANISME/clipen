@@ -261,7 +261,7 @@ class ProjectStorageTests(unittest.TestCase):
         restarted = ProjectRepository(self.projects)
         self.assertEqual(restarted.get_project(created.project_id), created)
         with restarted.connect(created.project_id) as connection:
-            self.assertEqual(connection.execute("PRAGMA user_version").fetchone()[0], 19)
+            self.assertEqual(connection.execute("PRAGMA user_version").fetchone()[0], 20)
             observation = connection.execute(
                 "SELECT state FROM evidence_observations WHERE observation_id = 'obs_test'"
             ).fetchone()
@@ -279,7 +279,7 @@ class ProjectStorageTests(unittest.TestCase):
         restarted = ProjectRepository(self.projects)
         self.assertEqual(restarted.get_project(created.project_id), created)
         with restarted.connect(created.project_id) as connection:
-            self.assertEqual(connection.execute("PRAGMA user_version").fetchone()[0], 19)
+            self.assertEqual(connection.execute("PRAGMA user_version").fetchone()[0], 20)
             tables = {
                 row["name"]
                 for row in connection.execute(
@@ -301,7 +301,7 @@ class ProjectStorageTests(unittest.TestCase):
         restarted = ProjectRepository(self.projects)
         self.assertEqual(restarted.get_project(created.project_id), created)
         with restarted.connect(created.project_id) as connection:
-            self.assertEqual(connection.execute("PRAGMA user_version").fetchone()[0], 19)
+            self.assertEqual(connection.execute("PRAGMA user_version").fetchone()[0], 20)
             columns = {row["name"]: row for row in connection.execute("PRAGMA table_info(transcript_annotations)")}
         self.assertIn("discarded", columns)
         self.assertEqual(columns["discarded"]["dflt_value"], "0")
@@ -353,7 +353,7 @@ class ProjectStorageTests(unittest.TestCase):
         restarted = ProjectRepository(self.projects)
         self.assertEqual(restarted.get_project(created.project_id), created)
         with restarted.connect(created.project_id) as connection:
-            self.assertEqual(connection.execute("PRAGMA user_version").fetchone()[0], 19)
+            self.assertEqual(connection.execute("PRAGMA user_version").fetchone()[0], 20)
             self.assertEqual(self._retired_tables(connection), set())
             self.assertEqual(connection.execute("PRAGMA foreign_key_check").fetchall(), [])
         archive = directory / "retired-planning.json"
@@ -372,7 +372,7 @@ class ProjectStorageTests(unittest.TestCase):
             connection.executescript(self._RETIRED_PLANNING_SCHEMA)
             connection.execute("PRAGMA user_version = 18")
         with ProjectRepository(self.projects).connect(created.project_id) as connection:
-            self.assertEqual(connection.execute("PRAGMA user_version").fetchone()[0], 19)
+            self.assertEqual(connection.execute("PRAGMA user_version").fetchone()[0], 20)
             self.assertEqual(self._retired_tables(connection), set())
         self.assertFalse((directory / "retired-planning.json").exists())
 
@@ -394,7 +394,7 @@ class ProjectStorageTests(unittest.TestCase):
         restarted = ProjectRepository(self.projects)
         self.assertEqual(restarted.get_project(created.project_id), created)
         with restarted.connect(created.project_id) as connection:
-            self.assertEqual(connection.execute("PRAGMA user_version").fetchone()[0], 19)
+            self.assertEqual(connection.execute("PRAGMA user_version").fetchone()[0], 20)
             tables = {
                 row["name"]
                 for row in connection.execute(

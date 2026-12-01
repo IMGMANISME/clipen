@@ -89,6 +89,9 @@ class InventoryRepository:
         revision = validate_revision(expected_revision)
         request_hash = command_digest({"expected_revision": revision})
         run_id = make_run_id(project_id, normalized_request)
+        # Added footage lives in the project's own folder; point at it where the project is now.
+        if (self.projects.root / project_id / self.projects.ADDED_FOOTAGE).is_dir():
+            self.projects.added_footage_folder(project_id)
         with self.projects.connect(project_id) as connection:
             try:
                 connection.execute("BEGIN IMMEDIATE")
@@ -119,7 +122,7 @@ class InventoryRepository:
                         status_code=409,
                     )
                 rows = connection.execute(
-                    "SELECT role, canonical_path, device, inode, saved_at FROM project_directories WHERE role = 'source'"
+                    "SELECT role, canonical_path, device, inode, saved_at FROM project_directories WHERE role IN ('source', 'added') ORDER BY role"
                 ).fetchall()
                 roots = tuple(
                     InventoryRoot(
@@ -399,7 +402,7 @@ class InventoryRepository:
                         status_code=409,
                     )
                 root_rows = connection.execute(
-                    "SELECT role, canonical_path, device, inode, saved_at FROM project_directories WHERE role = 'source'"
+                    "SELECT role, canonical_path, device, inode, saved_at FROM project_directories WHERE role IN ('source', 'added') ORDER BY role"
                 ).fetchall()
                 current_roots = tuple(
                     InventoryRoot(

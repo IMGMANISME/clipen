@@ -1168,6 +1168,49 @@ def create_app(
 
                 shutil.rmtree(directory)
 
+    async def add_footage(request: Request) -> Response:
+        """One file added to the project's footage, from any folder or dropped on the page: copied into the
+        project's own added-footage folder, ready for the next footage check."""
+        from clipen.media.discovery import kind_for_name
+        from clipen.media.models import AssetKind
+
+        project = request.path_params["project_id"]
+        target = None
+        try:
+            projects = require_workspace().repository
+            projects.get_project(project)
+            with projects.connect(project) as db:
+                if db.execute(
+                    "SELECT 1 FROM inventory_runs WHERE state IN ('queued','running','cancelling')"
+                ).fetchone():
+                    raise ProjectError("inventory_busy", "素材正在檢查，等檢查完成再加入。", status_code=409)
+            name = request.query_params.get("filename", "")
+            if not name or len(name) > 200 or "/" in name or "\\" in name or "\x00" in name or name.startswith("."):
+                raise ProjectError("footage_invalid", "檔名無效。", status_code=422)
+            if kind_for_name(name) not in {AssetKind.VIDEO, AssetKind.AUDIO}:
+                raise ProjectError("footage_invalid", "只能加入影片或聲音檔。", status_code=422)
+            folder = await run_in_threadpool(projects.added_footage_folder, project)
+            # Never replace a file already added: a second "IMG_0001.MOV" becomes "IMG_0001 2.MOV".
+            stem, suffix = Path(name).stem, Path(name).suffix
+            target, n = folder / name, 2
+            while target.exists():
+                target, n = folder / f"{stem} {n}{suffix}", n + 1
+            size = 0
+            with target.open("xb") as output:
+                target.chmod(0o600)
+                async for chunk in request.stream():
+                    size += len(chunk)
+                    output.write(chunk)
+            if not size:
+                raise ProjectError("footage_invalid", "檔案是空的。", status_code=422)
+            added, target = target.name, None
+            return JSONResponse({"name": added, "size_bytes": size}, status_code=201)
+        except ProjectError as error:
+            return await project_error_response(error)
+        finally:
+            if target is not None:
+                target.unlink(missing_ok=True)
+
     async def resume_production(request: Request) -> Response:
         try:
             payload = await read_json(request)
@@ -1541,6 +1584,7 @@ def create_app(
                 "/api/projects/{project_id}/production/commands/resume/{run_id}", resume_production, methods=["POST"]
             ),
             Route("/api/projects/{project_id}/production/music", production_music, methods=["GET", "POST"]),
+            Route("/api/projects/{project_id}/footage", add_footage, methods=["POST"]),
             Route("/api/projects/{project_id}/production/{run_id}/workbench", production_workbench, methods=["GET"]),
             Route("/api/projects/{project_id}/production/{run_id}/live/{part}", workbench_live, methods=["GET"]),
             Route("/component-fonts/{name:path}", component_font, methods=["GET"]),
