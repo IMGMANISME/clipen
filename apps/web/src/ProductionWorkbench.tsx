@@ -1,6 +1,7 @@
 import { plural, t } from './i18n'
 import { PowerNotice } from './PowerNotice'
 import { useEffect, useRef, useState } from 'react'
+import { createPortal } from 'react-dom'
 import type { ReactNode } from 'react'
 import { exportToResolve, getProductionWorkbench, refineProduction, renderProduction, restoreProduction, editCaption, editComponent, editComponentLook, removeComponent } from './api'
 import type { FilmPreview, FilmVersion, ProductionWorkbenchState, ResolveExport } from './api'
@@ -18,14 +19,14 @@ import type { StudioIconName } from './StudioIcon'
 import { clock, composePrompt, usageText, versionTitle, when } from './reviewModel'
 import { providerName, useProvider } from './providerContext'
 
-type Props = { visible: boolean; runProvider?: string; projectId: string; csrf: string; runId: string; revisionId: string; active: boolean; onChanged: () => void; musicId: string; previews: Array<FilmPreview | null | undefined>; onMusicChange: (id: string) => void
+type Props = { visible: boolean; toolSlot?: Element | null; runProvider?: string; projectId: string; csrf: string; runId: string; revisionId: string; active: boolean; onChanged: () => void; musicId: string; previews: Array<FilmPreview | null | undefined>; onMusicChange: (id: string) => void
   aiReview?: { revision_id: string; total: number; unreviewed_item_ids: string[] } | null }
 const MAX_INSTRUCTION = 8000
 // The DaVinci Resolve export is hidden for now; set this to true to offer it in the 匯出 menu again.
 const RESOLVE_EXPORT = false
 
 /** Review the film: watch, note, reword graphics, and hand the notes to the AI. Everything else waits in menus. */
-export function ProductionWorkbench({ visible, projectId, csrf, runId, revisionId, active, onChanged, musicId, onMusicChange, previews, runProvider, aiReview = null }: Props) {
+export function ProductionWorkbench({ visible, toolSlot, projectId, csrf, runId, revisionId, active, onChanged, musicId, onMusicChange, previews, runProvider, aiReview = null }: Props) {
   const provider = useProvider()
   // A revision may hand the draft to the AI Clipen was started with.
   const switching = Boolean(runProvider && provider.id && runProvider !== provider.id)
@@ -153,8 +154,12 @@ export function ProductionWorkbench({ visible, projectId, csrf, runId, revisionI
       <button type="button" className="button ghost" onClick={() => setCompare(null)}>{t('回到現在', 'Back to now')}</button></div>
   </div> : undefined
 
-  return <section className="rv" aria-label={t('審片修改', 'Review')}>
-    <header className="rv-bar">
+  // While it is on screen the review fills the window: the film takes what the notes and timeline leave.
+  useEffect(() => {
+    document.documentElement.classList.toggle('is-reviewing', visible)
+    return () => document.documentElement.classList.remove('is-reviewing')
+  }, [visible])
+  const bar = <header className="rv-bar">
       <div className="rv-title"><h3>{t('審片', 'Review')}</h3>{data && <span>{current ? t(`已儲存 · ${when(current.created_at)}`, `Saved · ${when(current.created_at)}`) : t('目前的影片', 'Current film')} · {clock(seconds)}</span>}</div>
       <div className="rv-tools">
         <button type="button" className="button secondary rv-side-toggle" aria-pressed={side} onClick={() => showSide(!side)}><StudioIcon name="sidebar" size={16} />{side ? t('收起側欄', 'Hide panel') : t(`顯示側欄${notes.length ? `（${notes.length}）` : ''}`, `Show panel${notes.length ? ` (${notes.length})` : ''}`)}</button>
@@ -187,6 +192,9 @@ export function ProductionWorkbench({ visible, projectId, csrf, runId, revisionI
         </div>}</Menu>
       </div>
     </header>
+
+  return <section className="rv" aria-label={t('審片修改', 'Review')}>
+    {visible && toolSlot ? createPortal(bar, toolSlot) : bar}
     {job && <RenderStatus job={job} playing={playable ? (earlierVersion ? t(`${when(earlierVersion.created_at)} `, when(earlierVersion.created_at)) : t('上一版', 'the previous version')) : null} />}
     {data && !video && !rendering && playable && <p className="rv-stale">{t(`現在播的是${earlierVersion ? `${when(earlierVersion.created_at)} ` : '上一版'}的影片，還看不到剛改的地方。按「輸出這一版」更新。`,
       `This plays the film from ${earlierVersion ? when(earlierVersion.created_at) : 'the previous version'}, without your latest change. Press “Render this version” to update it.`)}</p>}

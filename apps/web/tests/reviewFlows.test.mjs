@@ -11,6 +11,14 @@ function harness(t, { values = new Map(), api = {} } = {}) {
     removeItem: (key) => values.delete(key),
   } })
   t.after(() => { if (previousStorage) Object.defineProperty(globalThis, 'localStorage', previousStorage); else delete globalThis.localStorage })
+  // The review marks the page while it is shown, so it can fill the window.
+  const pageClasses = new Set()
+  const previousDocument = Object.getOwnPropertyDescriptor(globalThis, 'document')
+  Object.defineProperty(globalThis, 'document', { configurable: true, value: { documentElement: { classList: {
+    toggle: (name, on) => (on ? pageClasses.add(name) : pageClasses.delete(name)),
+    remove: (name) => pageClasses.delete(name),
+  } } } })
+  t.after(() => { if (previousDocument) Object.defineProperty(globalThis, 'document', previousDocument); else delete globalThis.document })
   const slots = []
   let cursor = 0, effects = [], cleanups = []
   const react = {
