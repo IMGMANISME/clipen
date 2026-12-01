@@ -774,3 +774,79 @@ class WebBuildTests(unittest.TestCase):
         with mock.patch.object(bootstrap.shutil, "which", return_value=None):
             with self.assertRaisesRegex(bootstrap.BootstrapError, "Node.js"):
                 bootstrap.ensure_web_build(self.repo, io.StringIO())
+
+
+class UsageTests(unittest.TestCase):
+    def usage(self, repo_root, arguments):
+        out, err = io.StringIO(), io.StringIO()
+        with mock.patch("sys.stdout", out), mock.patch("sys.stderr", err):
+            status = bootstrap._main(repo_root, arguments)
+        return status, out.getvalue(), err.getvalue()
+
+    def test_bare_clipen_lists_the_commands_it_can_run(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            status, out, _ = self.usage(root, [])
+            self.assertEqual(status, 0)
+            for name in ("claude", "codex", "install", "uninstall", "language"):
+                self.assertIn(f"clipen {name}", out)
+            self.assertNotIn("./clipen", out)
+
+            (root / ".clipen-npm").write_text("1.0.9\n")
+            status, out, _ = self.usage(root, ["--help"])
+            self.assertEqual(status, 0)
+            self.assertNotIn("clipen install", out)
+            self.assertIn("clipen update", out)
+
+    def test_an_unknown_command_is_named_and_points_to_the_list(self):
+        status, out, err = self.usage(Path("."), ["foo"])
+        self.assertEqual(status, 2)
+        self.assertEqual(out, "")
+        self.assertIn("foo", err)
+
+
+class UpdateTests(unittest.TestCase):
+    def update(self, repo_root):
+        with mock.patch("sys.stdout", io.StringIO()) as out:
+            status = bootstrap._main(repo_root, ["update"])
+        return status, out.getvalue()
+
+    def test_an_npm_install_runs_the_newest_installer_only_when_there_is_one(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            (root / ".clipen-npm").write_text("1.0.9\n")
+            with (
+                mock.patch.object(bootstrap, "__version__", "1.0.9"),
+                mock.patch.object(bootstrap.shutil, "which", return_value="/usr/local/bin/npx"),
+                mock.patch.object(bootstrap.subprocess, "run") as run,
+            ):
+                for latest, ran in (("1.0.9", False), ("1.0.8", False), ("1.0.10", True)):
+                    run.reset_mock()
+                    run.return_value.returncode = 0
+                    with mock.patch.object(bootstrap, "_latest_version", return_value=latest):
+                        status, _ = self.update(root)
+                    self.assertEqual(status, 0)
+                    self.assertEqual(run.called, ran)
+                run.assert_called_once_with(
+                    ["/usr/local/bin/npx", "--yes", "@clipen/clipen-cli@1.0.10", "install"], check=False
+                )
+
+    def test_no_connection_fails_without_installing(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            (root / ".clipen-npm").write_text("1.0.9\n")
+            with (
+                mock.patch.object(bootstrap, "_latest_version", side_effect=OSError("offline")),
+                mock.patch.object(bootstrap.subprocess, "run") as run,
+            ):
+                status, _ = self.update(root)
+            self.assertEqual(status, 1)
+            run.assert_not_called()
+
+    def test_a_source_checkout_is_told_how_to_update_itself(self):
+        with tempfile.TemporaryDirectory() as directory:
+            with mock.patch.object(bootstrap, "_latest_version") as latest:
+                status, out = self.update(Path(directory))
+            self.assertEqual(status, 0)
+            self.assertIn("git pull", out)
+            latest.assert_not_called()
