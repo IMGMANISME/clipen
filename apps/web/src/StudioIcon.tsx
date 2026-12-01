@@ -14,6 +14,7 @@ const paths = {
   check: 'm5 12 4 4L19 6',
   'arrow-left': 'M19 12H5m6-6-6 6 6 6',
   sidebar: 'M3 4h18v16H3zM15 4v16',
+  star: 'm12 3 2.8 5.7 6.2.9-4.5 4.4 1.1 6.2L12 17.3l-5.6 2.9 1.1-6.2L3 9.6l6.2-.9L12 3Z',
 }
 export type StudioIconName = keyof typeof paths
 export function StudioIcon({ name, size = 18, style }: { name: StudioIconName; size?: number; style?: CSSProperties }) {

@@ -42,6 +42,7 @@ import type {
   StatusPayload,
 } from './api'
 import { StudioIcon } from './StudioIcon'
+import { GitHubLink } from './StarAsk'
 import './index.css'
 import { ProviderContext } from './providerContext'
 import { BuiltInTemplates } from './BuiltInTemplates'
@@ -1380,6 +1381,7 @@ function App() {
       <header className="topbar">
         <button className="brand" onClick={() => navigate(null)} aria-label={t('Clipen 作品首頁', 'Clipen home')}><span className="brand-mark"><StudioIcon name="film" size={21} /></span>clipen<span className="brand-studio">STUDIO</span></button>
         <div className="topbar-end">
+        <GitHubLink />
         <LanguageSwitch />
         <ProviderBadge ready={ready} providerReady={providerReady}
           providerName={ready ? application.status.provider.name : ''}
