@@ -119,7 +119,7 @@ class InventoryRepository:
                         status_code=409,
                     )
                 rows = connection.execute(
-                    "SELECT role, canonical_path, device, inode, saved_at FROM project_directories ORDER BY role"
+                    "SELECT role, canonical_path, device, inode, saved_at FROM project_directories WHERE role = 'source'"
                 ).fetchall()
                 roots = tuple(
                     InventoryRoot(
@@ -399,7 +399,7 @@ class InventoryRepository:
                         status_code=409,
                     )
                 root_rows = connection.execute(
-                    "SELECT role, canonical_path, device, inode, saved_at FROM project_directories ORDER BY role"
+                    "SELECT role, canonical_path, device, inode, saved_at FROM project_directories WHERE role = 'source'"
                 ).fetchall()
                 current_roots = tuple(
                     InventoryRoot(
