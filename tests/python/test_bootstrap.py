@@ -789,13 +789,13 @@ class UsageTests(unittest.TestCase):
             status, out, _ = self.usage(root, [])
             self.assertEqual(status, 0)
             for name in ("claude", "codex", "install", "uninstall", "language"):
-                self.assertIn(f"  {name}", out)
+                self.assertIn(f"clipen {name}", out)
             self.assertNotIn("./clipen", out)
 
             (root / ".clipen-npm").write_text("1.0.9\n")
             status, out, _ = self.usage(root, ["--help"])
             self.assertEqual(status, 0)
-            self.assertNotIn("  install", out)
+            self.assertNotIn("clipen install", out)
             self.assertIn("npx @clipen/clipen-cli", out)
 
     def test_an_unknown_command_is_named_and_points_to_the_list(self):

@@ -31,7 +31,7 @@ from clipen.asr_release import (
 )
 from clipen.i18n import current, normalize, save_language, saved_language, speaking, system_language, tr
 from clipen.own_python import sealed_environment
-from clipen.terminal import FRAME_OPEN, Terminal
+from clipen.terminal import FRAME_OPEN, Terminal, display_width
 
 try:
     import fcntl as _fcntl
@@ -1118,39 +1118,43 @@ def uninstall_installation(
 
 
 def _print_usage(stream: TextIO, repo_root: Path | None = None) -> None:
-    """The commands, laid out as the npm launcher's `clipen --help` lays them out."""
+    """What `clipen` can do, in the frame the installer draws: the logo, how to start, the other commands."""
     npm = repo_root is not None and (repo_root / ".clipen-npm").is_file()
     terminal = Terminal(stream)
-    commands = [
-        ("claude", tr("在目前目錄用 Claude Code 開啟 Clipen", "Open Clipen here with Claude Code")),
-        ("codex", tr("在目前目錄用 Codex 開啟 Clipen", "Open Clipen here with Codex")),
-        *([] if npm else [("install", tr("安裝或更新 Clipen", "Install or update Clipen"))]),
-        (
-            "uninstall",
-            tr(
-                "移除 Clipen 程式與執行環境（作品資料保留）",
-                "Remove the Clipen program and runtime (projects are kept)",
-            ),
-        ),
-        ("language", tr("顯示或設定介面語言：en、zh-TW 或 auto", "Show or set the language: en, zh-TW or auto")),
+    terminal.logo(tr(f"v{__version__} · AI 剪輯工作台", f"v{__version__} · AI video editing studio"))
+    terminal.intro(f"Clipen {__version__}")
+
+    start = [
+        ("clipen claude", tr("用 Claude Code 開啟", "Open with Claude Code")),
+        ("clipen codex", tr("用 Codex 開啟", "Open with Codex")),
     ]
-    width = max(len(name) for name, _ in commands)
-    lines = [
-        f"{terminal.bold(tr('用法：', 'Usage: '))}clipen {terminal.dim(tr('[指令]', '[command]'))}",
-        "",
-        tr(
-            "讓 AI 用 Claude Code 或 Codex 幫你剪影片，再用時間線上的審片注記修改",
-            "Let AI edit your videos with Claude Code or Codex, then revise them with review notes on the timeline",
-        ),
-        "",
-        terminal.bold(tr("指令：", "Commands:")),
-        *(f"  {terminal.brand(name.ljust(width))}  {summary}" for name, summary in commands),
+    other = [
+        *([] if npm else [("clipen install", tr("安裝或更新", "Install or update"))]),
+        ("clipen language", tr("介面語言：en、zh-TW 或 auto", "Language: en, zh-TW or auto")),
+        ("clipen uninstall", tr("移除 Clipen，作品資料保留", "Remove Clipen; projects are kept")),
     ]
-    if npm:
-        lines += ["", terminal.dim(tr("更新到新版：npx @clipen/clipen-cli", "Update: npx @clipen/clipen-cli"))]
-    for line in lines:
-        terminal.write(line)
-    terminal.write()
+    hint = tr(
+        "在放毛片的資料夾裡執行，Clipen 會在瀏覽器打開。", "Run it in your footage folder; Clipen opens in the browser."
+    )
+    # One column for every command and one width for both boxes, so the two read as one list.
+    width = max(len(name) for name, _ in start + other)
+    inner = max([display_width(hint)] + [width + 2 + display_width(summary) for _, summary in start + other])
+
+    def rows(commands: Sequence[tuple[str, str]]) -> list[str]:
+        return [
+            f"{terminal.brand(name.ljust(width))}  {summary}" + " " * (inner - width - 2 - display_width(summary))
+            for name, summary in commands
+        ]
+
+    terminal.note(tr("開始剪片", "Start editing"), rows(start), [hint])
+    terminal.note(tr("其他指令", "Other commands"), rows(other))
+    terminal.outro(
+        terminal.dim(tr("更新到新版：", "Update: ")) + terminal.brand("npx @clipen/clipen-cli")
+        if npm
+        else terminal.dim(
+            tr("讓 AI 幫你剪影片，再用審片注記修改。", "AI edits your film; you revise it with review notes.")
+        )
+    )
 
 
 def _language(arguments: Sequence[str]) -> int:
