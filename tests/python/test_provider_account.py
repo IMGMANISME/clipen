@@ -10,6 +10,19 @@ from clipen.providers.account import _claude_name, claude_account, codex_account
 
 
 class ProviderAccountTests(unittest.TestCase):
+    def test_explicit_model_wins_over_cli_settings(self):
+        from clipen.providers.claude import model_arguments
+        from clipen.providers.codex import model_config
+
+        with (
+            patch("clipen.providers.codex.codex_preferences", return_value=("configured", "high")),
+            patch("clipen.providers.account.available_models", return_value=[]),
+        ):
+            self.assertEqual(model_config("/bin/codex", {}, model="selected"), ("-c", 'model="selected"'))
+
+        with patch("clipen.providers.claude.claude_preferences", return_value=("opus", "high")):
+            self.assertEqual(model_arguments({}, model="haiku"), ("--model", "haiku", "--effort", "high"))
+
     def test_codex_reports_the_default_model_and_live_limits(self):
         answers = {
             1: {
@@ -147,7 +160,8 @@ class ProviderAccountTests(unittest.TestCase):
                     },
                 ],
             )
-            account = claude_account(root, {"HOME": "/nonexistent"})
+            with patch("clipen.providers.account.time.time", return_value=1792771199):
+                account = claude_account(root, {"HOME": "/nonexistent"})
             self.assertEqual(
                 (account["model"]["id"], account["model"]["name"]), ("claude-sonnet-5-20261001", "Claude Sonnet 5")
             )
@@ -156,6 +170,10 @@ class ProviderAccountTests(unittest.TestCase):
             self.assertTrue(account["quota"]["limited"])
             self.assertEqual(account["quota"]["resets_at"], 1792771200)
             self.assertEqual(account["quota"]["windows"], [])
+            with patch("clipen.providers.account.time.time", return_value=1792771200):
+                expired = claude_account(root, {"HOME": "/nonexistent"})
+            self.assertIsNone(expired["quota"])
+            self.assertEqual(expired["model"], account["model"])
             (root / "claude-account.json").write_text("{not json")
             self.assertEqual(claude_account(root, {"HOME": "/nonexistent"}), {"model": None, "quota": None})
 

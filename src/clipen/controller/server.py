@@ -166,28 +166,35 @@ class ServerPaths:
 def provider_account(provider_id: str, attempt_root: Path, ttl: float = 60.0) -> Callable[[], dict]:
     """A cached, read-only lookup of the running model and remaining quota."""
     from clipen.providers.account import claude_account, codex_account
+    from clipen.providers.model_selection import CLAUDE_MODELS, selected_model
 
     lock, cache = threading.Lock(), {}
 
-    def lookup() -> dict:
+    def lookup(selection: str | None) -> dict:
         if provider_id == "claude":
             from clipen.providers.claude import claude_environment
 
-            return claude_account(attempt_root, claude_environment())
+            return {
+                **claude_account(attempt_root, claude_environment(), model_override=selection),
+                "models": [{"id": model, "name": name} for model, name in CLAUDE_MODELS.items()],
+            }
         if provider_id != "codex":
             return {"model": None, "quota": None}
         try:
             adapter = CodexExecAdapter(attempt_root)
         except ProviderUnavailable:
             return {"model": None, "quota": None}
-        return codex_account(adapter.binary, adapter._environment)
+        return codex_account(adapter.binary, adapter._environment, model_override=selection, include_models=True)
 
     def cached() -> dict:
+        selection = selected_model(attempt_root, provider_id)
+        if provider_id == "claude":
+            return {**lookup(selection), "selected_model": selection}
         with lock:
-            if cache and time.monotonic() - cache["at"] < ttl:
+            if cache and cache["selection"] == selection and time.monotonic() - cache["at"] < ttl:
                 return cache["value"]
-            value = lookup()
-            cache.update(at=time.monotonic(), value=value)
+            value = {**lookup(selection), "selected_model": selection}
+            cache.update(at=time.monotonic(), value=value, selection=selection)
             return value
 
     return cached
@@ -459,6 +466,7 @@ async def _serve(
             media_previews=media_previews,
             edit_agents=edit_agents,
             provider_account=provider_account(provider.provider_id, paths.attempt_root),
+            provider_model_root=paths.attempt_root,
         )
         config = uvicorn.Config(
             app,

@@ -34,6 +34,7 @@ from .errors import (
     ProviderUnavailable,
     ProviderUsageLimitError,
 )
+from .model_selection import model_lock, selected_model
 from .recovery import (
     AttemptReceiptError,
     AttemptReceiptStore,
@@ -150,19 +151,26 @@ def codex_preferences(environment: Mapping[str, str] | None = None) -> tuple[str
     return (model if model and _MODEL.fullmatch(model) else None, effort if effort in _EFFORTS else None)
 
 
-def model_config(binary: str | Path, environment: Mapping[str, str] | None = None) -> tuple[str, ...]:
+def model_config(
+    binary: str | Path, environment: Mapping[str, str] | None = None, *, model: str | None = None
+) -> tuple[str, ...]:
     """`-c` overrides for the user's model and effort, kept only when this account supports them."""
-    preferences = codex_preferences(environment)
+    configured, effort = codex_preferences(environment)
+    preferences = (model or configured, effort)
     if preferences == (None, None):
         return ()
     from .account import available_models, resolve_codex_model
 
     resolved = resolve_codex_model(preferences, available_models(binary, environment or os.environ))
-    if resolved is None:
-        return ()
+    applied_model = model or (resolved["id"] if resolved and resolved["apply_model"] else None)
+    applied_effort = (
+        resolved["effort"]
+        if resolved and resolved["apply_effort"] and (model is None or resolved["id"] == model)
+        else None
+    )
     return (
-        *(("-c", f"model={json.dumps(resolved['id'])}") if resolved["apply_model"] else ()),
-        *(("-c", f"model_reasoning_effort={json.dumps(resolved['effort'])}") if resolved["apply_effort"] else ()),
+        *(("-c", f"model={json.dumps(applied_model)}") if applied_model else ()),
+        *(("-c", f"model_reasoning_effort={json.dumps(applied_effort)}") if applied_effort else ()),
     )
 
 
@@ -510,7 +518,7 @@ class CodexExecAdapter:
             "--output-last-message",
             str(resolved_output),
             *(part for image in attempt.images for part in ("--image", str(image.resolve()))),
-            *model_config(self._binary, self._environment),
+            *model_config(self._binary, self._environment, model=selected_model(self._attempt_root, "codex")),
             "--cd",
             str(workspace),
             "-",
@@ -521,6 +529,10 @@ class CodexExecAdapter:
         attempt: CodexAttempt,
         cancel_token: CancellationToken | None = None,
     ) -> CodexAttemptResult:
+        with model_lock(self._attempt_root):
+            return self._execute(attempt, cancel_token)
+
+    def _execute(self, attempt: CodexAttempt, cancel_token: CancellationToken | None) -> CodexAttemptResult:
         if cancel_token is not None and cancel_token.is_set():
             raise ProviderCancelled(f"Codex attempt {attempt.attempt_id} was cancelled")
         workspace = _isolated_workspace(attempt.workspace)

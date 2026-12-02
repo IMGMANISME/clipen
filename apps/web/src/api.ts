@@ -582,7 +582,9 @@ export async function connectLocalSession(): Promise<void> {
 export type QuotaWindow = { kind: 'five_hour' | 'weekly' | 'other'; minutes: number | null; used_percent: number; resets_at: number | null }
 export type ProviderAccount = {
   provider: { id: string; name: string }
-  model: { id: string; name: string; effort: string | null; source?: 'last_run' | 'codex_config' | 'claude_config' | 'default'; unavailable?: string | null } | null
+  models?: { id: string; name: string }[]
+  selected_model?: string | null
+  model: { id: string; name: string; effort: string | null; source?: 'clipen' | 'last_run' | 'codex_config' | 'claude_config' | 'default'; unavailable?: string | null } | null
   quota: { source: 'live' | 'last_run'; plan: string | null; windows: QuotaWindow[]; limited: boolean; warning?: boolean;
     resets_at?: number | null; kind?: string | null; observed_at?: number | null } | null
 }
@@ -595,6 +597,14 @@ export async function getPowerStatus(): Promise<PowerStatus> {
 
 export async function getProviderAccount(): Promise<ProviderAccount> {
   return request<ProviderAccount>('/api/provider/account')
+}
+
+export function getModelSelectionStatus(): Promise<{ locked: boolean }> {
+  return request('/api/provider/model-selection')
+}
+
+export async function chooseProviderModel(csrf: string, model: string | null): Promise<void> {
+  await command('/api/provider/commands/choose-model', csrf, { model })
 }
 
 export async function getStatus(): Promise<StatusPayload> {

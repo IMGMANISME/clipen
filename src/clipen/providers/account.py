@@ -154,16 +154,36 @@ def resolve_codex_model(preferences: tuple[str | None, str | None], models: list
     }
 
 
-def codex_account(binary: str | Path, environment: Mapping[str, str], timeout: float = 10.0) -> dict:
+def codex_account(
+    binary: str | Path,
+    environment: Mapping[str, str],
+    timeout: float = 10.0,
+    *,
+    model_override: str | None = None,
+    include_models: bool = False,
+) -> dict:
     """The model Clipen runs (see resolve_codex_model) and live usage limits."""
     from .codex import codex_preferences
 
     answers = _rpc(str(binary), environment, [("account/rateLimits/read", None), ("model/list", {})], timeout)
     limits = (answers.get(1) or {}).get("rateLimits")
-    resolved = resolve_codex_model(codex_preferences(environment), _models((answers.get(2) or {}).get("data")))
+    models = _models((answers.get(2) or {}).get("data"))
+    configured, effort = codex_preferences(environment)
+    resolved = resolve_codex_model((model_override or configured, effort), models)
     model = (
         None if resolved is None else {key: resolved[key] for key in ("id", "name", "effort", "source", "unavailable")}
     )
+    if model_override:
+        if model and model["id"] == model_override:
+            model["source"] = "clipen"
+        else:
+            model = {
+                "id": model_override,
+                "name": model_override,
+                "effort": None,
+                "source": "clipen",
+                "unavailable": model_override if models else None,
+            }
     quota = None
     if isinstance(limits, dict):
         windows = [w for w in (_window(limits.get("primary")), _window(limits.get("secondary"))) if w]
@@ -173,7 +193,10 @@ def codex_account(binary: str | Path, environment: Mapping[str, str], timeout: f
             "windows": windows,
             "limited": bool(limits.get("rateLimitReachedType")),
         }
-    return {"model": model, "quota": quota}
+    result = {"model": model, "quota": quota}
+    if include_models:
+        result["models"] = [{"id": entry["model"], "name": entry["name"] or entry["model"]} for entry in models]
+    return result
 
 
 def record_claude_account(attempt_root: Path, events: list[dict], requested: str | None = None) -> None:
@@ -209,12 +232,16 @@ def _claude_name(model: str) -> str:
     return " ".join(words) or model
 
 
-def claude_account(attempt_root: Path, environment: Mapping[str, str] | None = None) -> dict:
+def claude_account(
+    attempt_root: Path, environment: Mapping[str, str] | None = None, *, model_override: str | None = None
+) -> dict:
     """The last run's model and limit status, with the effort and model chosen in Claude Code settings."""
     from .claude import claude_preferences
 
     wanted, effort = claude_preferences(environment)
     source = "claude_config" if wanted or effort else "default"
+    if model_override:
+        wanted, source = model_override, "clipen"
     path = attempt_root / _SNAPSHOT
     try:
         if path.is_symlink() or path.stat().st_size > 4096:
@@ -228,11 +255,15 @@ def claude_account(attempt_root: Path, environment: Mapping[str, str] | None = N
     # A model chosen after the last run is what the next run uses.
     if wanted and (not isinstance(model, str) or snapshot.get("requested") != wanted):
         model = wanted
+    elif not wanted and snapshot.get("requested"):
+        model = None
     limit = snapshot.get("limit") if isinstance(snapshot.get("limit"), dict) else {}
+    reset = limit.get("resetsAt")
+    resets_at = reset if type(reset) is int and reset > 0 else None
     observed = snapshot.get("observed_at") if isinstance(snapshot.get("observed_at"), int) else None
     quota = (
         None
-        if not limit
+        if not limit or (resets_at is not None and resets_at <= time.time())
         else {
             "source": "last_run",
             "observed_at": observed,
@@ -240,7 +271,7 @@ def claude_account(attempt_root: Path, environment: Mapping[str, str] | None = N
             "windows": [],
             "limited": limit.get("status") not in (None, "allowed", "allowed_warning"),
             "warning": limit.get("status") == "allowed_warning",
-            "resets_at": limit.get("resetsAt") if isinstance(limit.get("resetsAt"), int) else None,
+            "resets_at": resets_at,
             "kind": limit.get("rateLimitType") if isinstance(limit.get("rateLimitType"), str) else None,
         }
     )

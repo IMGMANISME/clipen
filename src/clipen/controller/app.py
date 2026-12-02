@@ -298,6 +298,7 @@ def create_app(
     media_previews: MediaPreviewRepository | None = None,
     edit_agents: EditAgentCoordinator | None = None,
     provider_account=None,
+    provider_model_root: Path | None = None,
 ) -> ASGIApp:
     static_root = config.static_root.resolve(strict=True)
 
@@ -359,6 +360,57 @@ def create_app(
             else {"model": None, "quota": None}
         )
         return JSONResponse({"provider": {"id": provider.provider_id, "name": provider.name}, **details})
+
+    async def model_selection_status(_: Request) -> Response:
+        from clipen.providers.model_selection import model_selection_locked
+
+        locked = provider_model_root is None or await run_in_threadpool(model_selection_locked, provider_model_root)
+        return JSONResponse({"locked": locked})
+
+    async def choose_model(request: Request) -> Response:
+        from clipen.providers.model_selection import model_selection_locked, save_model, valid_model_id
+
+        def busy_error() -> ProjectError:
+            return ProjectError(
+                "model_selection_locked",
+                tr("AI 正在執行，完成後才能切換模型。", "Wait for the AI to finish before switching models."),
+                status_code=409,
+            )
+
+        try:
+            if provider_model_root is None or provider_account is None or provider.state is not ProviderState.READY:
+                raise ProjectError(
+                    "provider_unavailable", tr("AI 尚未準備就緒。", "The AI provider is not ready."), status_code=503
+                )
+            if await run_in_threadpool(model_selection_locked, provider_model_root):
+                raise busy_error()
+            payload = await read_json(request)
+            require_fields(payload, {"model"})
+            model = payload["model"]
+            if model is not None:
+                if not valid_model_id(model):
+                    raise ProjectError("model_invalid", tr("模型名稱無效。", "Invalid model name."), status_code=400)
+                details = await run_in_threadpool(provider_account)
+                if not any(entry["id"] == model for entry in details.get("models", [])):
+                    raise ProjectError(
+                        "model_unavailable",
+                        tr("目前無法選用這個模型。", "This model is currently unavailable."),
+                        status_code=400,
+                    )
+            await run_in_threadpool(save_model, provider_model_root, provider.provider_id, model)
+            return Response(status_code=204)
+        except ProjectError as error:
+            return await project_error_response(error)
+        except BlockingIOError:
+            return await project_error_response(busy_error())
+        except OSError:
+            return await project_error_response(
+                ProjectError(
+                    "model_save_failed",
+                    tr("無法儲存模型選擇。", "Could not save the model selection."),
+                    status_code=500,
+                )
+            )
 
     async def power(request: Request) -> Response:
         # Lets the UI warn before production: on battery a closed lid still sleeps the Mac.
@@ -1615,6 +1667,8 @@ def create_app(
             Route("/api/instance/reopen", reopen_instance, methods=["POST"]),
             Route("/api/status", status, methods=["GET"]),
             Route("/api/provider/account", account, methods=["GET"]),
+            Route("/api/provider/model-selection", model_selection_status, methods=["GET"]),
+            Route("/api/provider/commands/choose-model", choose_model, methods=["POST"]),
             Route("/api/system/power", power, methods=["GET"]),
             Route(
                 "/api/system/commands/remove-asr",

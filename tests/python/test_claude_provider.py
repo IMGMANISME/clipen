@@ -124,6 +124,8 @@ class ClaudeEditingAgentTests(unittest.TestCase):
         self.assertEqual(agent.environment["MCP_TOOL_TIMEOUT"], "600000")
 
     def test_success_records_cached_and_created_input_as_usage(self):
+        from clipen.providers.model_selection import model_selection_locked, save_model
+
         with tempfile.TemporaryDirectory() as temporary:
             outcomes = []
             finished = SimpleNamespace(provider="claude", state="succeeded", final_revision_id="editrev_" + "c" * 32)
@@ -133,14 +135,20 @@ class ClaudeEditingAgentTests(unittest.TestCase):
                 record_provider_outcome=lambda *args, **kwargs: outcomes.append(kwargs) or finished,
             )
             agent = self.agent(Path(temporary), repository)
+            save_model(agent.attempt_root, "claude", "haiku")
 
             def success(command, workspace, events, diagnostics, timeout, cancel):
-                events.write_text(stream(INIT, {"type": "assistant"}, SUCCESS))
+                self.assertEqual(command[command.index("--model") + 1], "haiku")
+                self.assertTrue(model_selection_locked(agent.attempt_root))
+                events.write_text(stream({**INIT, "model": "claude-haiku-5-5"}, {"type": "assistant"}, SUCCESS))
                 diagnostics.write_text("")
                 return 0
 
             with patch.object(agent, "_run", side_effect=success):
                 result = agent.execute(PROJECT, RUN)
+            self.assertFalse(model_selection_locked(agent.attempt_root))
+            account = json.loads((agent.attempt_root / "claude-account.json").read_text())
+            self.assertEqual(account["requested"], "haiku")
         self.assertEqual(result.event_types, ("system.init", "assistant", "result.success"))
         self.assertEqual(
             outcomes[0]["usage"], {"input_tokens": 93120, "cached_input_tokens": 90000, "output_tokens": 4500}

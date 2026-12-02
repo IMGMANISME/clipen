@@ -1393,6 +1393,7 @@ function App() {
         <GitHubLink />
         <LanguageSwitch />
         <ProviderBadge ready={ready} providerReady={providerReady}
+          csrf={ready ? application.status.session.csrf_token : ''}
           providerName={ready ? application.status.provider.name : ''}
           label={application.kind === 'connecting' ? t('正在連接', 'Connecting') : t('連線中斷', 'Disconnected')} />
         </div>

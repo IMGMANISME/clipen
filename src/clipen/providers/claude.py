@@ -36,6 +36,7 @@ from .errors import (
     ProviderUnavailable,
     ProviderUsageLimitError,
 )
+from .model_selection import selected_model
 from .recovery import ProviderUsage
 
 # Flags the bounded editing attempt depends on; an older CLI without them
@@ -86,8 +87,9 @@ def claude_preferences(environment: Mapping[str, str] | None = None) -> tuple[st
     )
 
 
-def model_arguments(environment: Mapping[str, str] | None = None) -> tuple[str, ...]:
-    model, effort = claude_preferences(environment)
+def model_arguments(environment: Mapping[str, str] | None = None, *, model: str | None = None) -> tuple[str, ...]:
+    configured, effort = claude_preferences(environment)
+    model = model or configured
     return (*(("--model", model) if model else ()), *(("--effort", effort) if effort else ()))
 
 
@@ -329,7 +331,7 @@ class ClaudeExecAdapter(CodexExecAdapter):
             "project",
             "--no-session-persistence",
             "--disable-slash-commands",
-            *model_arguments(self._environment),
+            *model_arguments(self._environment, model=selected_model(self._attempt_root, "claude")),
         )
 
     def _stdin_payload(self, attempt: CodexAttempt) -> bytes:
