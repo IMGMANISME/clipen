@@ -893,6 +893,7 @@ def create_app(
                     "target_duration_seconds",
                     "music_asset_id",
                     "template_id",
+                    "aspect_ratio",
                 },
             )
             run = await run_in_threadpool(
@@ -912,6 +913,7 @@ def create_app(
                                 "target_duration_seconds",
                                 "music_asset_id",
                                 "template_id",
+                                "aspect_ratio",
                             )
                             if key in payload
                         }
