@@ -1851,8 +1851,13 @@ video { background: #000; }
 .production-hint { margin: 6px 0 0; color: var(--text-3); font-size: 12px; }
 .production-hint.is-error { color: var(--error); }
 .production-reuse { display: flex; justify-content: flex-end; }
-.production-start { margin-top: 8px; padding-top: 4px; border-top: 1px solid var(--line); }
+.production-start { display: grid; gap: 12px; margin-top: 8px; padding-top: 18px; border-top: 1px solid var(--line); }
+.production-start > .production-step, .production-start > p { margin: 0; }
+.production-start > .button { justify-self: start; }
 .production-start > p:empty { display: none; }
+@media (max-width: 640px) {
+  .production-start > .button { justify-self: stretch; }
+}
 .skill-picker-current { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 12px 14px; border: 1px solid var(--line); border-radius: 10px; background: var(--surface-2); }
 .skill-picker-current p { margin: 0; }
 .skill-picker-current p span { display: block; margin-top: 3px; color: var(--text-3); font-size: 12px; }
