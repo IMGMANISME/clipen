@@ -635,6 +635,42 @@ class ProductionWorkbenchTests(unittest.TestCase):
         finally:
             coordinator.close()
 
+    def test_rendering_a_version_again_plays_the_film_it_already_has(self):
+        from clipen.editing.production_preview import _event
+        from clipen.rendering import PreviewRenderRepository
+
+        class Renderer:
+            def render(self, project, timeline, output, cancel, progress):
+                output.write_bytes(b"preview")
+                progress(1)
+
+        self.f.tools.preview_renderer = Renderer()
+        renders = PreviewRenderRepository(self.f.projects)
+        with (
+            patch("clipen.editing.production_preview.verify_output"),
+            patch.object(
+                self.f.tools,
+                "_production_validate_sequence",
+                return_value=type("Result", (), {"payload": {"render_issues": []}})(),
+            ),
+        ):
+            first = self.f.tools.production_call("render_preview", {}).payload["render"]["render_id"]
+            for cancel, thread in self.f.tools._preview_jobs.values():
+                thread.join(3)
+            # A later version's film is the latest, then the person comes back to this version.
+            later = renders.create(self.project, "request_" + "9" * 32, "a-later-version")
+            _event(self.f.tools, "production_preview", {"render_id": later["render_id"], "revision_id": "a-later-version"})
+            again = self.f.tools.production_call("render_preview", {}).payload
+
+        self.assertTrue(again["reused"])
+        with self.f.projects.connect(self.project) as db:
+            latest = db.execute(
+                "SELECT payload_json FROM edit_agent_events WHERE run_id=? AND event_type='production_preview' "
+                "ORDER BY sequence DESC LIMIT 1",
+                (self.run,),
+            ).fetchone()
+        self.assertEqual(json.loads(latest["payload_json"])["render_id"], first)
+
     def test_second_ai_round_can_render_after_preview_budget_is_renewed(self):
         from clipen.rendering import PreviewRenderRepository
 
