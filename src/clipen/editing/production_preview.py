@@ -80,6 +80,13 @@ def render_preview(tools):
         if entry["revision_id"] == revision.revision_id and entry.get("recipe_id") == recipe_id:
             saved = store.get(tools.project_id, entry["render_id"])
             if saved["state"] in {"queued", "running", "succeeded"}:
+                # Back on a version rendered before (after an undo or going back in History): its film is
+                # the latest one again, so the review page plays it.
+                _event(
+                    tools,
+                    "production_preview",
+                    {"render_id": saved["render_id"], "revision_id": revision.revision_id, "recipe_id": recipe_id},
+                )
                 return ToolResult({"render": saved, "revision_id": revision.revision_id, "reused": True})
     current = store.current(tools.project_id)
     if current and current["state"] in {"queued", "running", "cancelling"}:
