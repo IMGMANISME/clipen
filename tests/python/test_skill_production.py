@@ -1294,6 +1294,7 @@ class SkillProductionTests(unittest.TestCase):
                 "intent": "從來源直接製作節目",
                 "visual_style_id": "editorial",
                 "font_style_id": "street",
+                "aspect_ratio": "9:16",
             }
             route = f"/api/projects/{self.project.project_id}/production/commands/start"
             self.assertEqual(request("POST", route, payload, mutation)[0], 422)
@@ -1306,6 +1307,7 @@ class SkillProductionTests(unittest.TestCase):
             self.assertEqual(json.loads(body)["production"]["skill"]["skill_id"], "travel-program")
             self.assertEqual(json.loads(body)["production"]["skill"]["selected_visual_style_id"], "editorial")
             self.assertEqual(json.loads(body)["production"]["skill"]["selected_font_style_id"], "street")
+            self.assertEqual(json.loads(body)["production"]["intent"]["aspect_ratio"], "9:16")
             image_code, image_headers, image_body = request(
                 "GET", "/api/production/skills/travel-program/styles/editorial/preview", headers={"cookie": cookie}
             )
