@@ -17,6 +17,11 @@ export const PLACES = [
   ['apps/web/package.json', /^(\s*"version": ")([^"]+)(")/m],
   ['pyproject.toml', /^(version = ")([^"]+)(")/m],
   ['src/clipen/__init__.py', /^(__version__ = ")([^"]+)(")/m],
+  // A lockfile states it twice: at the top and for the package itself.
+  ['package-lock.json', /^(  "version": ")([^"]+)(")/m],
+  ['package-lock.json', /("": \{\n\s*"name": "[^"]+",\n\s*"version": ")([^"]+)(")/],
+  ['apps/web/package-lock.json', /^(  "version": ")([^"]+)(")/m],
+  ['apps/web/package-lock.json', /("": \{\n\s*"name": "[^"]+",\n\s*"version": ")([^"]+)(")/],
 ]
 
 /** The version after `bump` (patch, minor, major or an explicit x.y.z) is applied to `current`. */
@@ -46,7 +51,9 @@ export function write(root, version) {
   })
   const versions = [...new Set(found.map((place) => place.current))]
   if (versions.length !== 1) throw new Error(`版本號不一致：${found.map((p) => `${p.file}=${p.current}`).join('、')}`)
-  for (const place of found) writeFileSync(path.join(root, place.file), place.text.replace(place.pattern, `$1${version}$3`))
+  const texts = new Map()
+  for (const place of found) texts.set(place.file, (texts.get(place.file) ?? place.text).replace(place.pattern, `$1${version}$3`))
+  for (const [file, text] of texts) writeFileSync(path.join(root, file), text)
   return versions[0]
 }
 
@@ -65,7 +72,7 @@ function main() {
   const published = spawnSync('npm', ['view', `${PACKAGE}@${version}`, 'version'], { cwd: ROOT, encoding: 'utf8' }).stdout.trim()
   if (published) throw new Error(`${PACKAGE}@${version} 已經發布過，同一個版本號不能再用。`)
   write(ROOT, version)
-  console.log(`版本號：${current} → ${version}（${PLACES.map(([file]) => file).join('、')}）`)
+  console.log(`版本號：${current} → ${version}（${[...new Set(PLACES.map(([file]) => file))].join('、')}）`)
   run('重建前端', 'npm', ['run', 'build'], path.join(ROOT, 'apps/web'))
   run('前端測試', 'npm', ['test'], path.join(ROOT, 'apps/web'))
   run('套件測試', 'npm', ['test'])
