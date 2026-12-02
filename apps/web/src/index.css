@@ -380,11 +380,11 @@ input:focus, textarea:focus { border-color: var(--line-strong); box-shadow: 0 0 
 .lock-icon { position: relative; flex: 0 0 auto; width: 19px; height: 17px; margin: 8px 2px 0; border: 1.7px solid var(--line-strong); border-radius: 4px; }
 .lock-icon::before { content: ''; position: absolute; left: 3px; top: -9px; width: 9px; height: 9px; border: 1.7px solid var(--line-strong); border-bottom: 0; border-radius: 7px 7px 0 0; }
 
-.inventory-section { margin-top: 34px; padding-top: 34px; border-top: 1px solid var(--line); }
-.inventory-heading { display: flex; align-items: flex-start; justify-content: space-between; gap: 34px; }
-.inventory-heading h2 { margin-bottom: 8px; font-size: 23px; letter-spacing: -.03em; }
+.inventory-section { margin-top: 24px; padding: clamp(14px, 2.4vw, 24px); border: 1px solid var(--line); border-radius: 14px; background: var(--surface-1); }
+.inventory-heading { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 16px; }
+.inventory-heading h2 { margin: 0 0 6px; font-size: 23px; letter-spacing: -.03em; }
 .inventory-heading > div > p:last-child { max-width: 620px; margin-bottom: 0; color: var(--muted); font-size: 13px; line-height: 1.65; }
-.inventory-heading > .button { flex: 0 0 auto; margin-top: 19px; }
+.inventory-heading > .button { justify-self: end; }
 
 .inventory-empty,
 .inventory-progress,
@@ -750,8 +750,8 @@ input:focus, textarea:focus { border-color: var(--line-strong); box-shadow: 0 0 
 .mark-reviewed,
 .transcript-discard { font-size: var(--material-xs); }
 
-.inventory-results { overflow: hidden; border-color: var(--line-strong); background: var(--surface-1); }
-.inventory-attention { margin: 18px 22px 0; color: var(--accent); font-size: 12px; }
+.inventory-results { border: 0; border-radius: 0; background: transparent; }
+.inventory-attention { margin: 0 0 12px; color: var(--accent); font-size: 12px; }
 .result-ready { flex: 0 0 auto; padding: 5px 8px; border-radius: 999px; color: var(--text-2); background: var(--surface-2); font-size: 10px; font-weight: 750; }
 .add-footage { margin-top: 18px; border: 1px dashed var(--line-strong); border-radius: 14px; background: var(--surface-1); transition: border-color .15s, background .15s; }
 .add-footage.is-over { border-color: var(--accent); background: var(--accent-soft); }
@@ -767,12 +767,13 @@ input:focus, textarea:focus { border-color: var(--line-strong); box-shadow: 0 0 
 .add-footage-list li.has-error small { color: var(--danger); }
 .add-footage-list progress { width: 100%; accent-color: var(--accent); }
 @media (max-width: 640px) { .add-footage-body { flex-wrap: wrap; } }
-.inventory-counts { display: grid; grid-template-columns: repeat(3, 1fr); margin: 22px; border: 1px solid var(--line); border-radius: 12px; background: var(--surface-1); }
+.inventory-counts { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); border: 1px solid var(--line); border-radius: 10px; background: var(--surface-2); }
 .inventory-counts > div { padding: 16px 18px; border-right: 1px solid var(--line); }
 .inventory-counts > div:last-child { border-right: 0; }
 .inventory-counts strong { display: block; margin-bottom: 3px; color: var(--text-2); font-size: 22px; letter-spacing: -.04em; }
 .inventory-counts .attention strong { color: var(--accent); }
-.inventory-counts span { color: var(--muted); font-size: 11px; }
+.inventory-counts span { display: block; color: var(--muted); font-size: 12px; overflow-wrap: anywhere; }
+.inventory-results > .asset-list { margin-top: 12px; }
 
 .asset-list { border-top: 1px solid var(--line); background: var(--surface-1); }
 .asset-list > summary { cursor: pointer; list-style: none; }
@@ -931,7 +932,7 @@ a.button { display: inline-flex; align-items: center; justify-content: center; t
   .materials-panel { padding: 28px; }
   .create-panel { gap: 28px; padding: 32px; grid-template-columns: minmax(0, .8fr) minmax(0, 1.2fr); }
   .project-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-  .panel-heading, .inventory-heading { gap: 16px; flex-wrap: wrap; }
+  .panel-heading { gap: 16px; flex-wrap: wrap; }
 }
 
 @media (max-width: 900px) {
@@ -969,7 +970,7 @@ a.button { display: inline-flex; align-items: center; justify-content: center; t
   .workspace-layout { gap: 12px; }
   .panel-heading { flex-direction: column; gap: 12px; margin-bottom: 20px; }
   .panel-heading h1 { font-size: 29px; line-height: 1.2; }
-  .section-title-row, .form-footer, .directory-title-row, .inventory-heading, .analysis-heading,
+  .section-title-row, .form-footer, .directory-title-row, .analysis-heading,
   .stage-next, .danger-actions, .preview-render-heading, .planning-start, .plan-review-callout { flex-direction: column; align-items: stretch; gap: 12px; }
   .button { min-height: 44px; max-width: 100%; white-space: normal; line-height: 1.5; }
   .text-button { min-height: 44px; }
@@ -983,7 +984,7 @@ a.button { display: inline-flex; align-items: center; justify-content: center; t
   .selected-path { padding: 10px; }
   .selected-path span { white-space: normal; overflow-wrap: anywhere; }
   .scope-note { padding: 16px; }
-  .inventory-counts { margin: 16px 12px; grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .inventory-heading { grid-template-columns: minmax(0, 1fr); gap: 12px; }
   .inventory-counts > div { padding: 12px 8px; }
   .inventory-counts strong { font-size: 20px; }
   .asset-list-heading { padding: 14px; gap: 10px; }
@@ -1092,7 +1093,7 @@ legend { color: var(--text-2); font-size: 12px; font-weight: 600; padding-inline
 .materials-panel:has(.production-workspace) { background: transparent; border: 0; padding: 0; box-shadow: none; }
 .panel-heading h1 { font-size: 31px; font-weight: 650; letter-spacing: -1px; }
 .panel-heading p:not(.eyebrow) { font-size: 13px; color: var(--muted); max-width: 630px; }
-.directory-card, .inventory-section, .asset-list { border-radius: 10px; border-color: var(--line); background: var(--surface-1); }
+.directory-card, .asset-list { border-radius: 10px; border-color: var(--line); background: var(--surface-1); }
 .directory-card { background: var(--surface-1); }
 .directory-icon { border-color: var(--line-strong); }
 .selected-path { background: var(--surface-2); border-color: var(--line); }
