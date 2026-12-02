@@ -9,7 +9,6 @@ from typing import Mapping
 from .claude import (
     _stream_events,
     claude_environment,
-    claude_preferences,
     model_arguments,
     raise_for_claude_failure,
     raise_for_failed_result,
@@ -19,6 +18,7 @@ from .claude import (
 from .codex import _decode_capture
 from .editing_agent import _MAX_CAPTURE_BYTES, _MCP_TOOLS, BoundedEditingAgent, mcp_server_arguments
 from .errors import ProviderProtocolError
+from .model_selection import selected_model
 from .recovery import ProviderUsage
 
 MCP_SERVER = "clipen"
@@ -76,21 +76,20 @@ class ClaudeEditingAgent(BoundedEditingAgent):
             "--setting-sources",
             "project",
             "--disable-slash-commands",
-            *model_arguments(self.environment),
+            *model_arguments(self.environment, model=selected_model(self.attempt_root, "claude")),
         )
 
     def events_and_usage(self, stdout: bytes) -> tuple[tuple[str, ...], ProviderUsage | None]:
         events = _stream_events(stdout, _MAX_CAPTURE_BYTES)
         return stream_event_types(events), stream_usage(events)
 
-    def record_account(self, stdout: bytes) -> None:
+    def record_account(self, stdout: bytes, command: tuple[str, ...]) -> None:
         # Claude Code has no quota query; keep what this attempt reported.
         from .account import record_claude_account
 
         try:
-            record_claude_account(
-                self.attempt_root, _stream_events(stdout, _MAX_CAPTURE_BYTES), claude_preferences(self.environment)[0]
-            )
+            model = command[command.index("--model") + 1] if "--model" in command else None
+            record_claude_account(self.attempt_root, _stream_events(stdout, _MAX_CAPTURE_BYTES), model)
         except (OSError, ProviderProtocolError):
             pass
 

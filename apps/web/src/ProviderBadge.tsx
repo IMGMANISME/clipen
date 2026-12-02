@@ -1,9 +1,9 @@
 import { english, intl, t } from './i18n'
-import { useEffect, useState } from 'react'
-import { getProviderAccount } from './api'
+import { useCallback, useEffect, useRef, useState } from 'react'
+import { ApiError, chooseProviderModel, getModelSelectionStatus, getProviderAccount } from './api'
 import type { ProviderAccount, QuotaWindow } from './api'
 
-type Props = { label: string; ready: boolean; providerReady: boolean; providerName: string }
+type Props = { label: string; ready: boolean; providerReady: boolean; providerName: string; csrf: string }
 
 const EFFORTS: Record<string, string> = english
   ? { minimal: 'minimal', low: 'low', medium: 'medium', high: 'high', xhigh: 'very high', max: 'max', ultra: 'ultra' }
@@ -24,17 +24,72 @@ function resetLabel(seconds: number | null | undefined): string | null {
 function remaining(window: QuotaWindow): number { return Math.max(0, 100 - window.used_percent) }
 
 /** Which AI, which model and how much quota is left; nothing here calls a model. */
-export function ProviderBadge({ label, ready, providerReady, providerName }: Props) {
+export function ProviderBadge({ label, ready, providerReady, providerName, csrf }: Props) {
   const [account, setAccount] = useState<ProviderAccount | null>(null)
+  const [open, setOpen] = useState(false)
+  const [locked, setLocked] = useState<boolean | null>(null)
+  const [saving, setSaving] = useState(false)
+  const [saveError, setSaveError] = useState('')
+  const requestVersion = useRef(0)
+  const invalidate = useCallback(() => { requestVersion.current++ }, [])
+  const load = useCallback(async () => {
+    const version = ++requestVersion.current
+    try {
+      const value = await getProviderAccount()
+      if (version === requestVersion.current) setAccount(value)
+    } catch {
+      // Keep the last known account until the next refresh.
+    }
+  }, [])
+
   useEffect(() => {
     if (!providerReady) return
-    let disposed = false
-    const load = () => void getProviderAccount().then((value) => { if (!disposed) setAccount(value) }).catch(() => {})
-    load()
+    const initial = window.setTimeout(load, 0)
     const timer = window.setInterval(load, 120000)
     window.addEventListener('focus', load)
-    return () => { disposed = true; window.clearInterval(timer); window.removeEventListener('focus', load) }
-  }, [providerReady])
+    return () => {
+      invalidate()
+      window.clearTimeout(initial)
+      window.clearInterval(timer)
+      window.removeEventListener('focus', load)
+    }
+  }, [providerReady, load, invalidate])
+
+  useEffect(() => {
+    if (!providerReady || !open) return
+    let disposed = false
+    const refreshLock = async () => {
+      try {
+        const status = await getModelSelectionStatus()
+        if (!disposed) setLocked(status.locked)
+      } catch {
+        if (!disposed) setLocked(null)
+      }
+    }
+    void refreshLock()
+    const timer = window.setInterval(refreshLock, 1000)
+    return () => { disposed = true; window.clearInterval(timer) }
+  }, [open, providerReady])
+
+  async function chooseModel(value: string) {
+    if (locked !== false || saving) return
+    setSaving(true)
+    setSaveError('')
+    try {
+      await chooseProviderModel(csrf, value || null)
+      invalidate()
+      setAccount((previous) => previous && { ...previous, selected_model: value || null })
+      await load()
+    } catch (error) {
+      if (error instanceof ApiError && error.code === 'model_selection_locked') {
+        setLocked(true)
+        return
+      }
+      setSaveError(error instanceof Error ? error.message : t('無法儲存模型選擇。', 'Could not save the model selection.'))
+    } finally {
+      setSaving(false)
+    }
+  }
 
   const model = account?.model
   const app = providerName === 'Claude' ? 'Claude Code' : providerName
@@ -47,11 +102,29 @@ export function ProviderBadge({ label, ready, providerReady, providerName }: Pro
   if (!ready || !providerReady) {
     return <div className="connection-badge" aria-live="polite"><span aria-hidden="true" />{summary}</div>
   }
-  return <details className="provider-badge">
+  return <details className="provider-badge" onToggle={(event) => {
+    setLocked(null)
+    setOpen(event.currentTarget.open)
+  }}>
     <summary className={`connection-badge is-ready ${low ? 'is-low' : ''}`} aria-label={t(`目前使用 ${summary}${pill ? `，${pill}` : ''}，查看模型與額度`, `Using ${summary}${pill ? `, ${pill}` : ''}. See model and usage`)}>
       <span aria-hidden="true" />{summary}{pill && <em className="provider-quota-pill">{pill}</em>}
     </summary>
     <div className="provider-popover">
+      {account && (Boolean(account.models?.length) || account.selected_model) && <div className="provider-model-setting">
+        <label htmlFor="provider-model">{t('下次啟動的模型', 'Model for new AI runs')}</label>
+        <select id="provider-model" value={account.selected_model ?? ''} disabled={saving || locked !== false || !csrf}
+          onChange={(event) => void chooseModel(event.target.value)}>
+          <option value="">{t(`沿用 ${app} 設定`, `Use ${app} settings`)}</option>
+          {account.selected_model && !account.models?.some(({ id }) => id === account.selected_model) &&
+            <option value={account.selected_model} disabled>{account.selected_model}</option>}
+          {account.models?.map(({ id, name }) => <option key={id} value={id}>{name}</option>)}
+        </select>
+        {locked === true && <p role="status">{t('AI 正在執行，完成後即可切換。', 'You can switch models when the AI finishes.')}</p>}
+        {saving && <p role="status">{t('正在儲存…', 'Saving…')}</p>}
+        {saveError && <p role="alert">{saveError}</p>}
+      </div>}
+      {account?.provider.id === 'codex' && !account.models?.length &&
+        <p>{t('暫時讀不到 Codex 模型清單。', 'The Codex model list is temporarily unavailable.')}</p>}
       <dl>
         <div><dt>AI</dt><dd>{providerName}{quota?.plan ? t(`（${quota.plan.charAt(0).toUpperCase()}${quota.plan.slice(1)} 方案）`, ` (${quota.plan.charAt(0).toUpperCase()}${quota.plan.slice(1)} plan)`) : ''}</dd></div>
         <div><dt>{t('模型', 'Model')}</dt><dd>{model ? <>{model.name}{model.effort ? t(`，推理強度${EFFORTS[model.effort] ?? model.effort}`, `, ${EFFORTS[model.effort] ?? model.effort} reasoning`) : ''}</> : t('第一次製作後顯示', 'Shown after the first film')}</dd></div>
@@ -62,10 +135,11 @@ export function ProviderBadge({ label, ready, providerReady, providerName }: Pro
         </div>)}
         {quota?.source === 'last_run' && <div><dt>{t('額度', 'Usage')}</dt><dd>{quota.limited ? t('已達上限', 'Limit reached') : quota.warning ? t('快用完了', 'Almost used up') : t('可以使用', 'Available')}
           {resetLabel(quota.resets_at) ? t(`，${resetLabel(quota.resets_at)}`, `, ${resetLabel(quota.resets_at)}`) : ''}</dd></div>}
-        {!quota && <div><dt>{t('額度', 'Usage')}</dt><dd>{providerName === 'Claude' ? t('第一次製作後顯示', 'Shown after the first film') : t('暫時讀不到', 'Not available right now')}</dd></div>}
+        {!quota && <div><dt>{t('額度', 'Usage')}</dt><dd>{providerName === 'Claude' ? t('等下次製作時回報', 'Reported on the next film') : t('暫時讀不到', 'Not available right now')}</dd></div>}
       </dl>
       {quota?.source === 'last_run' && <p>{t('Claude Code 不提供剩餘百分比，這是最近一次製作時回報的狀態。', 'Claude Code does not report a percentage left; this is what it said during the last film.')}</p>}
-      {model?.unavailable && <p>{t(`你在 ${app} 設定的模型 ${model.unavailable} 目前不能用在這個帳號，改用預設模型${model.source === 'codex_config' ? '；推理強度沿用你的設定' : ''}。`,
+      {model?.source === 'clipen' && model.unavailable && <p>{t('此模型已不在帳號清單中，請選擇其他模型。', 'This model is no longer listed for your account. Select another model.')}</p>}
+      {model?.source !== 'clipen' && model?.unavailable && <p>{t(`你在 ${app} 設定的模型 ${model.unavailable} 目前不能用在這個帳號，改用預設模型${model.source === 'codex_config' ? '；推理強度沿用你的設定' : ''}。`,
         `The model you set in ${app}, ${model.unavailable}, is not available on this account, so the default model is used${model.source === 'codex_config' ? ' with your reasoning setting' : ''}.`)}</p>}
       {model && !model.unavailable && (model.source === 'codex_config' || model.source === 'claude_config') && <p>{t(`沿用你在 ${app} 設定的模型與推理強度。`, `Uses the model and reasoning you set in ${app}.`)}</p>}
       {model && model.source === 'default' && !model.unavailable && <p>{t(`你沒有在 ${app} 設定模型，使用帳號的預設模型。`, `No model is set in ${app}, so your account's default is used.`)}</p>}

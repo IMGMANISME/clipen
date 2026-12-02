@@ -23,6 +23,7 @@ from .editing_agent import (
     EditingResult,
     mcp_server_arguments,
 )
+from .model_selection import selected_model
 from .recovery import ProviderUsage
 
 __all__ = ["CodexEditingAgent", "CodexEditingResult", "_MCP_TOOLS", "_PRODUCTION_PROMPT", "_PROMPT"]
@@ -78,7 +79,7 @@ class CodexEditingAgent(BoundedEditingAgent):
             'mcp_servers.clipen.default_tools_approval_mode="approve"',
             "-c",
             f"mcp_servers.clipen.enabled_tools={json.dumps(_MCP_TOOLS)}",
-            *model_config(self.binary, self.environment),
+            *model_config(self.binary, self.environment, model=selected_model(self.attempt_root, "codex")),
             "--cd",
             str(workspace),
             "-",

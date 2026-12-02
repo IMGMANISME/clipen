@@ -23,6 +23,7 @@ from typing import Mapping
 from clipen.editing.agent import AgentRun, EditAgentRepository
 from clipen.editing.production_catalog import AGENT_NAMES
 from clipen.providers import liveness
+from clipen.providers.model_selection import model_lock
 from clipen.providers.recovery import ProviderUsage
 
 from .errors import (
@@ -430,6 +431,17 @@ class BoundedEditingAgent:
         timeout_seconds: float | None = None,
         cancel: threading.Event | None = None,
     ) -> EditingResult:
+        with model_lock(self.attempt_root):
+            return self._execute(project_id, run_id, timeout_seconds=timeout_seconds, cancel=cancel)
+
+    def _execute(
+        self,
+        project_id: str,
+        run_id: str,
+        *,
+        timeout_seconds: float | None,
+        cancel: threading.Event | None,
+    ) -> EditingResult:
         session = self.repository.production_session(project_id, run_id)
         if timeout_seconds is None:
             target = session["intent"].get("target_duration_seconds", 60) if session else 60
@@ -467,7 +479,7 @@ class BoundedEditingAgent:
             # Read the (possibly large) event log once for every check.
             stdout = events.read_bytes()
             event_types, usage = self.events_and_usage(stdout)
-            self.record_account(stdout)
+            self.record_account(stdout, command)
             self.raise_for_failure(stdout, diagnostics.read_bytes(), returncode)
             del stdout
             finished = self.repository.get(project_id, run_id)
@@ -571,7 +583,7 @@ class BoundedEditingAgent:
             except OSError:
                 pass
 
-    def record_account(self, stdout: bytes) -> None:
+    def record_account(self, stdout: bytes, command: tuple[str, ...]) -> None:
         """Remember account details the provider reported, for the status bar."""
 
     def closing_message(self, stdout: bytes, final_message: Path) -> str | None:

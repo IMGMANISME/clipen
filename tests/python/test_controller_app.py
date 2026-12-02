@@ -36,6 +36,8 @@ async def asgi_request(
     method: str,
     path: str,
     headers: dict[str, str] | None = None,
+    *,
+    body: bytes = b"",
 ) -> ASGIResponse:
     header_items = {
         "host": "localhost:4200",
@@ -63,7 +65,7 @@ async def asgi_request(
         if received:
             return {"type": "http.disconnect"}
         received = True
-        return {"type": "http.request", "body": b"", "more_body": False}
+        return {"type": "http.request", "body": body, "more_body": False}
 
     async def send(message):
         messages.append(message)
@@ -145,6 +147,55 @@ class ControllerAppTests(unittest.TestCase):
         self.assertEqual(payload["provider"], {"id": "codex", "name": "Codex"})
         self.assertEqual(payload["model"]["name"], "GPT-5.6-Sol")
         self.assertEqual(payload["quota"]["plan"], "plus")
+
+    def test_model_selection_is_session_protected_and_persists_for_each_provider(self) -> None:
+        from clipen.providers.model_selection import model_lock, selected_model
+
+        cookie = (self.connect().header("set-cookie") or "").split(";", 1)[0]
+        csrf = self.request("GET", "/api/status", {"cookie": cookie}).json()["session"]["csrf_token"]
+        headers = {
+            "cookie": cookie,
+            "origin": "http://localhost:4200",
+            "sec-fetch-site": "same-origin",
+            "content-type": "application/json",
+        }
+
+        for provider_id, model in (("codex", "gpt-5.6-sol"), ("claude", "sonnet")):
+            with self.subTest(provider=provider_id):
+                self.app = create_app(
+                    ControllerConfig(self.static_root),
+                    ProviderStatus(provider_id, ProviderState.READY, "ready", provider_id=provider_id),
+                    self.authority,
+                    provider_account=lambda: {"models": [{"id": model, "name": model}]},
+                    provider_model_root=self.static_root,
+                )
+
+                def choose(value, *, token=csrf):
+                    return asyncio.run(
+                        asgi_request(
+                            self.app,
+                            "POST",
+                            "/api/provider/commands/choose-model",
+                            {**headers, "x-clipen-csrf": token},
+                            body=json.dumps({"model": value}).encode(),
+                        )
+                    )
+
+                self.assertEqual(choose(model, token="invalid").status, 403)
+                self.assertEqual(choose("unlisted").status, 400)
+                self.assertEqual(choose(model).status, 204)
+                self.assertEqual(selected_model(self.static_root, provider_id), model)
+                status_path = "/api/provider/model-selection"
+                with model_lock(self.static_root), model_lock(self.static_root):
+                    self.assertTrue(self.request("GET", status_path, {"cookie": cookie}).json()["locked"])
+                    self.assertEqual(choose(None).status, 409)
+                    self.assertEqual(choose(model).status, 409)
+                    self.assertEqual(selected_model(self.static_root, provider_id), model)
+                self.assertFalse(self.request("GET", status_path, {"cookie": cookie}).json()["locked"])
+        self.assertEqual(selected_model(self.static_root, "codex"), "gpt-5.6-sol")
+        self.assertEqual(choose(None).status, 204)
+        self.assertIsNone(selected_model(self.static_root, "claude"))
+        self.assertEqual(selected_model(self.static_root, "codex"), "gpt-5.6-sol")
 
     def test_fixed_localhost_url_connects_each_browser_without_fragment_token(self) -> None:
         first = self.request(
