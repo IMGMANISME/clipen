@@ -462,6 +462,8 @@ CAPTION_DESIGN_HELP = (
 CUSTOM_COMPONENT_HELP = (
     "Design an in-picture graphic freely as one self-contained web page: any HTML, CSS, SVG, Canvas or JavaScript, any layout, "
     "typeface, colour, shape or motion. Every graphic in the film is made this way; there are no built-in components. "
+    "One graphic is one appearance, at most 20 seconds: make each title, place, fact or reaction its own graphic on the shot where it "
+    "appears, never several appearances in one page timed by its animation, so a person can move, edit or delete each on the timeline. "
     "The page is the whole picture (window.clipen.width x window.clipen.height pixels in the film's shape, e.g. 1920x1080 for 16:9, 1080x1920 for 9:16); draw only the graphic and leave "
     "the rest transparent, so the footage shows through. Clipen sets the time: CSS animations and the Web Animations API play by "
     "themselves, frame-accurately; for script-driven drawing define window.clipenFrame = (frame, seconds) => {...} (may be async) "
