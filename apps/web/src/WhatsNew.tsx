@@ -27,15 +27,20 @@ export function UpdateBanner({ status }: { status: UpdateStatus | null }) {
   </div>
 }
 
-/** After an update, a button in the top bar opens what this version changed, until it has been read. */
+/** The version in the top bar. After an update it stands out as what's new until read; after that it
+ * stays a quiet label that still opens this version's notes. */
 export function WhatsNewButton({ status }: { status: UpdateStatus | null }) {
   const [seen, setSeen] = useState(() => stored(SEEN))
   const [open, setOpen] = useState(false)
-  const notes = status?.notes[status.current]
-  if (!notes || (seen === notes.version && !open)) return null
+  if (!status) return null
+  const notes = status.notes[status.current]
+  if (!notes) return <span className="version-label" title={t('目前的 Clipen 版本', 'The Clipen version you have')}>v{status.current}</span>
+  const fresh = seen !== notes.version
   function close() { store(SEEN, notes!.version); setSeen(notes!.version); setOpen(false) }
   return <>
-    <button type="button" className="whats-new-button" onClick={() => setOpen(true)}><i aria-hidden="true" />{t(`${notes.version} 更新了什麼`, `What's new in ${notes.version}`)}</button>
+    {fresh
+      ? <button type="button" className="whats-new-button" onClick={() => setOpen(true)}><i aria-hidden="true" />{t(`${notes.version} 更新了什麼`, `What's new in ${notes.version}`)}</button>
+      : <button type="button" className="version-label" onClick={() => setOpen(true)} title={t(`看 ${notes.version} 更新了什麼`, `What's new in ${notes.version}`)}>v{notes.version}</button>}
     <WhatsNewDialog notes={notes} open={open} onClose={close} />
   </>
 }
