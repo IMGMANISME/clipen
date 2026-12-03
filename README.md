@@ -38,8 +38,6 @@ A template sets how the story is told, the pace, and the look of captions and gr
 
 <img src=".github/assets/templates.jpg" alt="The nine editing templates built into Clipen" />
 
-Custom templates are paused for now. They will return as templates the AI learns from films you have already edited.
-
 ### 📝 Review notes
 
 Leave a note at any moment as you watch: Change, Remove, Keep, Play up, Place or Sound. A note can point at a whole shot or at one caption or graphic; send them and the AI works through each one and reports back.
