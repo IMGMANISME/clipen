@@ -33,7 +33,7 @@ const overlaps = (a: { start: number; end: number }, b: { start: number; end: nu
 const STEPS = [1, 2, 5, 10, 15, 30, 60, 120, 300]
 
 /** Small stills of each shot, cut from the review film itself so nothing extra is rendered. */
-function useThumbnails(source: string | null, times: number[]) {
+function useThumbnails(source: string | null, times: number[], ratio: number) {
   const [thumbs, setThumbs] = useState<Record<number, string>>({})
   const key = times.join(',')
   useEffect(() => {
@@ -41,7 +41,8 @@ function useThumbnails(source: string | null, times: number[]) {
     let cancelled = false
     const video = document.createElement('video')
     video.muted = true; video.preload = 'auto'; video.crossOrigin = 'anonymous'; video.src = source
-    const canvas = document.createElement('canvas'); canvas.width = 112; canvas.height = 63
+    // A vertical film gets narrow stills rather than squashed wide ones.
+    const canvas = document.createElement('canvas'); canvas.height = 63; canvas.width = Math.round(63 * ratio)
     const pen = canvas.getContext('2d')
     let index = 0
     const found: Record<number, string> = {}
@@ -59,7 +60,7 @@ function useThumbnails(source: string | null, times: number[]) {
       next()
     })
     return () => { cancelled = true; video.removeAttribute('src'); video.load() }
-  }, [source, key]) // eslint-disable-line react-hooks/exhaustive-deps
+  }, [source, key, ratio]) // eslint-disable-line react-hooks/exhaustive-deps
   return thumbs
 }
 
@@ -74,6 +75,8 @@ export function ReviewTimeline({ timeline, now, notes, video, onSeek, selected =
   const [zoom, setZoom] = useState(0)  // 0 fits the whole film; each step doubles the scale
   const dragging = useRef(false)
   const grab = useRef<{ id: string; mode: 'move' | 'left' | 'right'; x: number; y: number; row: number; from: Place; moved: boolean } | null>(null)
+  // A shot or caption pressed: a click opens it, a drag scrubs through it like the empty timeline.
+  const press = useRef<{ id: string; shot: boolean; x: number; moved: boolean } | null>(null)
   const [moving, setMoving] = useState(false)
   useEffect(() => {
     const element = scroller.current
@@ -121,7 +124,7 @@ export function ReviewTimeline({ timeline, now, notes, video, onSeek, selected =
     const after = unseen.find((span) => span.start > Math.round(now * fps)) ?? unseen[0]
     if (after) onSeek(after.start / fps)
   }
-  const thumbs = useThumbnails(video, shots.map((shot) => (shot.start + Math.min(fps, (shot.end - shot.start) / 2)) / fps))
+  const thumbs = useThumbnails(video, shots.map((shot) => (shot.start + Math.min(fps, (shot.end - shot.start) / 2)) / fps), timeline.canvas.width / timeline.canvas.height)
 
   // Ruler ticks: the smallest step that leaves room for a label.
   const step = STEPS.find((value) => value * perSecond >= 64) ?? 600
@@ -183,8 +186,9 @@ export function ReviewTimeline({ timeline, now, notes, video, onSeek, selected =
     onPlace(held.id, start, end - start, lane)
   }
   function release() {
-    const held = grab.current
-    grab.current = null; dragging.current = false
+    const held = grab.current, pressed = press.current
+    grab.current = null; press.current = null; dragging.current = false
+    if (pressed && !pressed.moved) (pressed.shot ? onSelectShot : onSelectCaption)?.(pressed.id)
     if (!held) return
     if (held.moved) setMoving(false)
     else onSelect?.(held.id)
@@ -206,12 +210,17 @@ export function ReviewTimeline({ timeline, now, notes, video, onSeek, selected =
           // A graphic is picked for editing, or dragged, rather than scrubbed through.
           const pick = (event.target as HTMLElement).closest<HTMLElement>('[data-pick]')
           if (pick && onSelect) { hold(event, pick); return }
-          // A caption is only watched, never dragged.
+          // Shots and captions are never dragged themselves: a press is a click that opens one, or the start of a scrub.
           const watch = (event.target as HTMLElement).closest<HTMLElement>('[data-watch]')
-          if (watch?.dataset.shot && onSelectShot) { onSelectShot(watch.dataset.watch!); return }
-          if (watch && onSelectCaption) { onSelectCaption(watch.dataset.watch!); return }
-          dragging.current = true; event.currentTarget.setPointerCapture(event.pointerId); scrub(event) }}
-        onPointerMove={(event) => { if (grab.current) drag(event); else if (dragging.current) scrub(event) }}
+          const shot = Boolean(watch?.dataset.shot)
+          if (watch && (shot ? onSelectShot : onSelectCaption)) press.current = { id: watch.dataset.watch!, shot, x: event.clientX, moved: false }
+          dragging.current = true; event.currentTarget.setPointerCapture(event.pointerId)
+          if (!press.current) scrub(event) }}
+        onPointerMove={(event) => {
+          if (grab.current) { drag(event); return }
+          const pressed = press.current
+          if (pressed && !pressed.moved) { if (Math.abs(event.clientX - pressed.x) < 4) return; pressed.moved = true }
+          if (dragging.current) scrub(event) }}
         onPointerUp={release} onPointerCancel={release}>
         <div className="nle-ruler">
           <div className="nle-corner" />
@@ -225,7 +234,7 @@ export function ReviewTimeline({ timeline, now, notes, video, onSeek, selected =
           <div className="nle-heads"><strong>{track.name}</strong><span>{track.label}</span></div>
           <div className={`nle-lane${track.lane !== undefined && moving && !track.spans.length ? ' is-new' : ''}`} style={{ width }}>
             {track.spans.map((span, index) => <div key={span.id} className={`nle-clip${span.selectable || span.watchable ? ' is-pickable' : ''}${span.selectable && onPlace ? ' is-movable' : ''}${span.id === selected ? ' is-selected' : ''}${span.unchecked ? ' is-unseen' : ''}`} data-pick={span.selectable ? span.id : undefined} data-watch={span.watchable ? span.id : undefined} data-shot={track.kind === 'shot' && span.watchable ? '1' : undefined} style={{ left: x(span.start), width: Math.max(2, x(span.end) - x(span.start)), ...(track.kind === 'shot' && thumbs[index] ? { backgroundImage: `url(${thumbs[index]})` } : {}), ...(span.tone ? { backgroundColor: span.tone } : {}) }}
-              title={`${clock(span.start / fps)}–${clock(span.end / fps)} ${span.kind ? `［${span.kind}］` : ''}${span.label}${span.unchecked ? t('（AI 沒看過）', ' (the AI did not see this)') : ''}${span.selectable ? (onPlace ? t('（點一下編輯，拖曳改時間或換軌，拉兩端改長度）', ' (click to edit, drag to move it or change lanes, pull an end to change its length)') : t('（點一下編輯）', ' (click to edit)')) : span.watchable ? t('（點一下即時預覽）', ' (click to watch it live)') : ''}`}>
+              title={`${clock(span.start / fps)}–${clock(span.end / fps)} ${span.kind ? `［${span.kind}］` : ''}${span.label}${span.unchecked ? t('（AI 沒看過）', ' (the AI did not see this)') : ''}${span.selectable ? (onPlace ? t('（點一下編輯，拖曳改時間或換軌，拉兩端改長度）', ' (click to edit, drag to move it or change lanes, pull an end to change its length)') : t('（點一下編輯）', ' (click to edit)')) : span.watchable ? (track.kind === 'shot' ? t('（點一下微調取用片段，拖曳可拉動播放位置）', ' (click to slip it in its footage; drag to scrub)') : t('（點一下即時預覽）', ' (click to watch it live)')) : ''}`}>
               {x(span.end) - x(span.start) > 44 && <span>{span.label}</span>}
             </div>)}
           </div>
