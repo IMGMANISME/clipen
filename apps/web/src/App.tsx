@@ -44,6 +44,8 @@ import type {
 import { StudioIcon } from './StudioIcon'
 import { GitHubLink } from './StarAsk'
 import { BrandMark } from './BrandMark'
+import { UpdateBanner, WhatsNewButton } from './WhatsNew'
+import { useUpdates } from './useUpdates'
 import { AddFootage } from './AddFootage'
 import './index.css'
 import { ProviderContext } from './providerContext'
@@ -1383,6 +1385,7 @@ function App() {
   }
 
   const ready = application.kind === 'ready'
+  const updates = useUpdates(ready)
   const providerReady = ready && application.status.provider.state === 'ready'
 
   return (
@@ -1390,6 +1393,7 @@ function App() {
       <header className="topbar">
         <button className="brand" onClick={() => navigate(null)} aria-label={t('Clipen 作品首頁', 'Clipen home')}><BrandMark />clipen<span className="brand-studio">STUDIO</span></button>
         <div className="topbar-end">
+        <WhatsNewButton status={updates} />
         <GitHubLink />
         <LanguageSwitch />
         <ProviderBadge ready={ready} providerReady={providerReady}
@@ -1410,6 +1414,7 @@ function App() {
       {ready && (
         <ProviderContext.Provider value={{ name: application.status.provider.name, id: application.status.provider.id }}>
           <ProviderNotice status={application.status} />
+          <UpdateBanner status={updates} />
           {selectedProjectId && !selectedProject ? (
             <main className="system-main"><section className="system-card warning"><span className="notice-symbol">!</span><div><p className="eyebrow">{t('找不到作品', 'Project not found')}</p><h1>{t('這個作品不存在或無法讀取', 'This project does not exist or cannot be read')}</h1><button className="button primary" onClick={() => navigate(null)}>{t('回到作品首頁', 'Back to home')}</button></div></section></main>
           ) : selectedProject ? (

@@ -58,6 +58,7 @@ Thirteen Chinese and Japanese typefaces are included, and every graphic the AI m
 
 - Speech recognition and video processing run locally. AI editing can provide your brief, review notes, footage-related text (including transcript excerpts), and image snapshots to the selected AI tool. This content may be sent to its service under that provider’s data policies
 - The AI is called only after you confirm on screen, using Claude Code's or Codex's own sign-in and plan
+- To tell you about new versions, Clipen reads the latest version number on npm and the public release notes on clipen.app. Nothing about your projects, footage or account is sent
 - Clipen records source and license information for selected music. Check the track’s terms for your intended use before publishing
 - Export an MP4, review the result, and confirm you have permission to publish the footage and music
 

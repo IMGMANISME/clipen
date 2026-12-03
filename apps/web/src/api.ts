@@ -591,6 +591,14 @@ export type ProviderAccount = {
 
 export type PowerStatus = { on_battery: boolean | null; percent: number | null }
 
+type Pair = { zh: string; en: string }
+export type ReleaseNotes = { version: string; published_at: string | null; summary: Pair; changes: { zh: string[]; en: string[] }; media: Array<{ src: string; poster: string | null; alt: Pair; caption: Pair | null }>; url: string }
+/** The newest Clipen on npm, and the notes clipen.app gives for this version and that one. */
+export type UpdateStatus = { current: string; latest: string | null; update_available: boolean; notes: Record<string, ReleaseNotes> }
+export async function getUpdateStatus(): Promise<UpdateStatus> {
+  return request<UpdateStatus>('/api/system/updates')
+}
+
 export async function getPowerStatus(): Promise<PowerStatus> {
   return request<PowerStatus>('/api/system/power')
 }
