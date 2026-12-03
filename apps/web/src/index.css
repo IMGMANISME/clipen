@@ -1994,6 +1994,9 @@ html:lang(en) .nle-lane.is-new::after { content: 'New lane'; }
 .whats-new-button { display: inline-flex; align-items: center; gap: 8px; height: 32px; padding: 0 12px; border: 1px solid var(--accent); border-radius: 999px; color: var(--text); background: var(--accent-soft); font: inherit; font-size: 13px; white-space: nowrap; cursor: pointer; }
 .whats-new-button:hover { background: rgba(233, 180, 76, .22); }
 .whats-new-button i { width: 7px; height: 7px; border-radius: 50%; background: var(--accent); }
+.version-label { display: inline-flex; align-items: center; height: 32px; padding: 0 10px; border: 1px solid var(--line); border-radius: 999px; color: var(--text-3); background: transparent; font: 12px var(--mono); white-space: nowrap; }
+button.version-label { cursor: pointer; }
+button.version-label:hover { border-color: var(--line-strong); color: var(--text); }
 .whats-new { width: min(720px, calc(100vw - 32px)); max-height: calc(100dvh - 48px); padding: 0; border: 1px solid var(--line-strong); border-radius: 16px; color: var(--text); background: var(--surface-1); box-shadow: 0 24px 80px rgba(0, 0, 0, .6); }
 .whats-new::backdrop { background: rgba(0, 0, 0, .6); backdrop-filter: blur(3px); }
 .whats-new-body { display: grid; gap: 14px; padding: 22px 24px; }
