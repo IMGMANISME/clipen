@@ -1974,3 +1974,29 @@ html:lang(en) .nle-lane.is-new::after { content: 'New lane'; }
   html.is-reviewing .rv-studio > .nle .nle-toolbar { height: 34px; }
   html.is-reviewing .rv-studio > .nle .nle-scroll { max-height: none; }
 }
+
+/* A newer Clipen, and what this one changed: a line under the top bar, a button in it, and the notes. */
+.update-banner { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; margin: 12px 20px 0; padding: 10px 12px 10px 14px; border: 1px solid var(--accent); border-radius: 12px; color: var(--text-2); background: var(--accent-soft); font-size: 14px; }
+.update-banner strong { color: var(--text); font-weight: 650; }
+.update-banner code { padding: 3px 7px; border-radius: 6px; color: var(--text); background: var(--surface-0); font: 12px var(--mono); }
+.update-banner-end { display: flex; gap: 6px; margin-left: auto; }
+.update-banner .button { min-height: 30px; padding: 2px 12px; font-size: 13px; }
+.whats-new-button { display: inline-flex; align-items: center; gap: 8px; height: 32px; padding: 0 12px; border: 1px solid var(--accent); border-radius: 999px; color: var(--text); background: var(--accent-soft); font: inherit; font-size: 13px; white-space: nowrap; cursor: pointer; }
+.whats-new-button:hover { background: rgba(233, 180, 76, .22); }
+.whats-new-button i { width: 7px; height: 7px; border-radius: 50%; background: var(--accent); }
+.whats-new { width: min(720px, calc(100vw - 32px)); max-height: calc(100dvh - 48px); padding: 0; border: 1px solid var(--line-strong); border-radius: 16px; color: var(--text); background: var(--surface-1); box-shadow: 0 24px 80px rgba(0, 0, 0, .6); }
+.whats-new::backdrop { background: rgba(0, 0, 0, .6); backdrop-filter: blur(3px); }
+.whats-new-body { display: grid; gap: 14px; padding: 22px 24px; }
+.whats-new-head { display: flex; justify-content: space-between; align-items: start; gap: 16px; }
+.whats-new-head .eyebrow { margin: 0; color: var(--accent); }
+.whats-new-head h3 { margin: 4px 0 2px; font-size: 22px; letter-spacing: -.3px; }
+.whats-new-head small { color: var(--text-3); font-size: 12px; }
+.whats-new-summary { margin: 0; color: var(--text-2); font-size: 14px; line-height: 1.65; }
+.whats-new figure { margin: 0; overflow: hidden; border: 1px solid var(--line); border-radius: 10px; background: var(--surface-0); }
+.whats-new figure img { display: block; width: 100%; height: auto; }
+.whats-new figcaption { padding: 8px 12px; color: var(--text-3); font-size: 12px; }
+.whats-new ul { display: grid; gap: 8px; margin: 0; padding-left: 20px; font-size: 14px; line-height: 1.6; }
+.whats-new li::marker { color: var(--accent); }
+.whats-new-foot { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 12px; padding-top: 14px; border-top: 1px solid var(--line); }
+.whats-new-foot a { color: var(--text-2); font-size: 13px; }
+@media (max-width: 640px) { .whats-new-button { padding: 0 10px; font-size: 12px; } .update-banner { margin-inline: 12px; } }

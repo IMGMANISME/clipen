@@ -239,7 +239,8 @@ class LocalRequestGuard:
                 headers = MutableHeaders(scope=message)
                 headers["content-security-policy"] = (
                     "default-src 'self'; script-src 'self'; style-src 'self'; "
-                    "img-src 'self' data: blob:; media-src 'self' blob:; "
+                    # Pictures of what a release changed come from clipen.app, the only outside origin.
+                    "img-src 'self' data: blob: https://clipen.app; media-src 'self' blob:; "
                     "connect-src 'self'; object-src 'none'; base-uri 'none'; "
                     "frame-ancestors 'none'; form-action 'self'"
                 )
@@ -422,6 +423,17 @@ def create_app(
         from clipen.power import power_status
 
         return JSONResponse(await run_in_threadpool(power_status))
+
+    async def updates(request: Request) -> Response:
+        # A newer Clipen and what this one changed, read from npm and clipen.app.
+        if authority.authenticate(_cookie_value(request.headers, _SESSION_COOKIE)) is None:
+            return JSONResponse(
+                {"error": {"code": "session_required", "message": tr("請從 Clipen Terminal 重新開啟工作台。")}},
+                status_code=401,
+            )
+        from clipen.updates import update_status
+
+        return JSONResponse(await run_in_threadpool(update_status))
 
     async def reopen_instance(request: Request) -> Response:
         supplied = request.headers.get(_INSTANCE_HEADER)
@@ -1670,6 +1682,7 @@ def create_app(
             Route("/api/provider/model-selection", model_selection_status, methods=["GET"]),
             Route("/api/provider/commands/choose-model", choose_model, methods=["POST"]),
             Route("/api/system/power", power, methods=["GET"]),
+            Route("/api/system/updates", updates, methods=["GET"]),
             Route(
                 "/api/system/commands/remove-asr",
                 remove_asr,
