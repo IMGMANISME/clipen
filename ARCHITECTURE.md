@@ -485,7 +485,7 @@ PATH 最前面，不寫進 shell profile；使用者自己裝的 ffmpeg 不受�
 ├── models/
 ├── cache/
 ├── logs/
-├── workspace-instances/<workspace-id>/
+├── workspace-instances/<workspace-id>/   # Controller 鎖，以及工作區路徑與最後開啟時間
 └── install-receipt.json
 ```
 

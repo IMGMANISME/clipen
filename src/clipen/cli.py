@@ -17,6 +17,7 @@ from clipen.workspace import (
     WorkspaceError,
     inspect_workspace_projects,
     prepare_workspace,
+    remember_workspace,
 )
 
 
@@ -64,6 +65,8 @@ def _main(arguments: Sequence[str] | None) -> int:
         terminal.intro(f"Clipen {__version__}")
         with terminal.spinner(tr("正在啟動 Clipen", "Starting Clipen")) as spinner:
             inspection = inspect_workspace_projects(workspace)
+            instance_root = data_root / "workspace-instances" / workspace.workspace_id
+            remember_workspace(instance_root, workspace)
             attempt_root = data_root / "provider-attempts"
             attempt_root.mkdir(mode=0o700, parents=True, exist_ok=True)
             spinner.update(tr(f"正在連接 {descriptor.display_name}", f"Connecting to {descriptor.display_name}"))
@@ -83,7 +86,7 @@ def _main(arguments: Sequence[str] | None) -> int:
                 static_root=repo_root / "apps" / "web" / "dist",
                 attempt_root=attempt_root,
                 projects_root=workspace.projects_root,
-                instance_root=data_root / "workspace-instances" / workspace.workspace_id,
+                instance_root=instance_root,
                 asr_requirements=repo_root / "requirements" / "asr-runtime.txt",
             ),
             provider,
