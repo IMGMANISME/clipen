@@ -7,7 +7,7 @@
 **Let AI do the cutting. You decide how it's cut.**
 
 Pick an editing template, hand over your footage, and Clipen edits the film with the Claude Code or Codex you already use.<br />
-Leave notes on the timeline as you watch, and the AI follows them. Nothing is uploaded; it all happens on your Mac.
+Leave notes on the timeline as you watch, and the AI follows them. Speech recognition and video processing run on your Mac; AI editing uses your selected Claude Code or Codex service.
 
 **English** · [繁體中文](README.zh-TW.md)
 
@@ -23,11 +23,12 @@ Leave notes on the timeline as you watch, and the AI follows them. Nothing is up
 
 ```bash
 npx @clipen/clipen-cli          # install
+# Open a new Terminal after installation
 cd the-folder-for-your-projects
 clipen claude                   # or clipen codex
 ```
 
-The workbench opens in your browser: create a project, point it at your footage folder, pick a template and press Start.
+After installation, open a new Terminal before running `clipen`. Keep the workbench’s Terminal running. In the browser, confirm your AI provider is connected, then create a project, point it at your footage folder, pick a template and press Start.
 
 ## Features
 
@@ -43,7 +44,7 @@ You can add templates others share or make your own. A template is just text and
 
 Leave a note at any moment as you watch: Change, Remove, Keep, Play up, Place or Sound. A note can point at a whole shot or at one caption or graphic; send them and the AI works through each one and reports back.
 
-Only what needs your decision, or what Clipen truly cannot do, is left open, and it carries over to the next round.
+Unresolved notes remain visible for the next round. Review the AI’s replies and results before accepting a revision.
 
 ### ✏️ Fix it yourself
 
@@ -51,24 +52,24 @@ For small things you don't want to wait for the AI on, change them directly and 
 
 - **Captions**: change the words, mark the word to stress, change the delivery
 - **Graphics**: drag, stretch or move title cards and place labels to another track, or retype their text
-- **Made a mistake**: <kbd>⌘Z</kbd> undoes and <kbd>⇧⌘Z</kbd> redoes; every round of edits is kept as a version you can go back to
+- **Made a mistake**: <kbd>⌘Z</kbd> undoes and <kbd>⇧⌘Z</kbd> redoes; version history lets you review and restore earlier saved results
 
-Thirteen Chinese and Japanese typefaces are included, and every graphic the AI makes shares one look; what you change by hand is kept the next time the AI edits.
+Thirteen Chinese and Japanese typefaces are included, and every graphic the AI makes shares one look; review the details you changed by hand after each AI revision.
 
-### 🔒 Stays on your computer
+### 🔒 Local processing and AI services
 
-- Speech recognition runs locally; transcripts and captions never leave your Mac
+- Speech recognition and video processing run locally. AI editing can provide your brief, review notes, footage-related text (including transcript excerpts), and image snapshots to the selected AI tool. This content may be sent to its service under that provider’s data policies
 - The AI is called only after you confirm on screen, using Claude Code's or Codex's own sign-in and plan
-- Music comes from licensed sources and is credited automatically
-- Download the MP4 and post it
+- Clipen records source and license information for selected music. Check the track’s terms for your intended use before publishing
+- Export an MP4, review the result, and confirm you have permission to publish the footage and music
 
 ## Requirements
 
 - A Mac with Apple silicon (M series)
-- [Node.js](https://nodejs.org) 20.12 or later
+- [Node.js](https://nodejs.org) 20.12 or later, running natively as `arm64`
 - [Claude Code](https://claude.com/claude-code) or the [Codex CLI](https://github.com/openai/codex), signed in
 
-It installs in one line, with nothing else to set up:
+Once the prerequisites above are ready, run this in an interactive Terminal and follow the confirmation prompts:
 
 ```sh
 npx @clipen/clipen-cli
@@ -76,8 +77,8 @@ npx @clipen/clipen-cli
 
 - **Everything in one folder**: `~/Library/Application Support/Clipen` holds the runtime, the speech model (about 3 GB), the browser that draws the graphics, and ffmpeg, downloaded only when your Mac has none
 - **Leaves your other software alone**: it installs, upgrades or changes none of the tools you already have, and never needs sudo
-- **One line of setup**: it adds a PATH line to `~/.zshrc` so you can type `clipen`
-- **One line to remove**: `clipen uninstall` deletes all of the above, that line included; your projects, footage and exports are kept
+- **Shell command setup**: it adds a managed PATH block to `~/.zshrc` (or `~/.bash_profile` for bash on macOS) so you can type `clipen`
+- **One line to remove**: `clipen uninstall` deletes all of the above, the managed PATH block included; your projects, footage and exports are kept
 
 | Command | What it does |
 | --- | --- |
