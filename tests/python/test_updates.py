@@ -13,6 +13,7 @@ NOTES = {
             "media": [
                 {"src": "https://clipen.app/updates/media/slip.gif", "alt": {"zh": "微調", "en": "Slip"}},
                 {"src": "https://elsewhere.example/tracker.gif"},
+                {"src": "https://www.clipen.app/updates/media/whats-new.gif"},
             ],
             "url": "https://clipen.app/updates/v1",
         },
@@ -42,7 +43,10 @@ class UpdateTests(unittest.TestCase):
         notes = status["notes"][__version__]
         self.assertEqual(notes["summary"]["en"], "Smoother review.")
         # Only pictures from clipen.app itself are shown.
-        self.assertEqual([m["src"] for m in notes["media"]], ["https://clipen.app/updates/media/slip.gif"])
+        self.assertEqual(
+            [m["src"] for m in notes["media"]],
+            ["https://clipen.app/updates/media/slip.gif", "https://www.clipen.app/updates/media/whats-new.gif"],
+        )
         self.assertNotIn("0.0.1", status["notes"])
 
     def test_the_same_version_is_not_an_update(self):
@@ -56,6 +60,16 @@ class UpdateTests(unittest.TestCase):
         self.assertEqual((status["latest"], status["update_available"]), (None, False))
         # Cached only briefly, so the reminder appears once the network is back.
         self.assertLessEqual(updates._cached[0] - updates.time.monotonic(), updates._RETRY_SECONDS)
+
+    def test_a_permanent_redirect_is_followed(self):
+        # clipen.app sends readers to www.clipen.app with a 308, which Python 3.10 would stop at.
+        from urllib.request import Request
+
+        handler = updates._Redirects()
+        moved = handler.redirect_request(
+            Request(updates.NOTES_URL), None, 308, "Permanent Redirect", {}, "https://www.clipen.app/whats-new.json"
+        )
+        self.assertEqual(moved.full_url, "https://www.clipen.app/whats-new.json")
 
 
 if __name__ == "__main__":

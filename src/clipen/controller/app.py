@@ -240,7 +240,7 @@ class LocalRequestGuard:
                 headers["content-security-policy"] = (
                     "default-src 'self'; script-src 'self'; style-src 'self'; "
                     # Pictures of what a release changed come from clipen.app, the only outside origin.
-                    "img-src 'self' data: blob: https://clipen.app; media-src 'self' blob:; "
+                    "img-src 'self' data: blob: https://clipen.app https://www.clipen.app; media-src 'self' blob:; "
                     "connect-src 'self'; object-src 'none'; base-uri 'none'; "
                     "frame-ancestors 'none'; form-action 'self'"
                 )
