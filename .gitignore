@@ -15,11 +15,15 @@ CLAUDE.md
 /skills/dev/
 /skills/development/
 
-# Development docs stay local; publish only user docs and video-editing Skills
+# Development docs stay local; publish only user docs, community files and video-editing Skills
 *.md
 !/README.md
 !/README.zh-TW.md
 !/ARCHITECTURE.md
+!/SECURITY.md
+!/CONTRIBUTING.md
+!/CODE_OF_CONDUCT.md
+!/.github/**/*.md
 !/src/clipen/skills/**/*.md
 !/resources/system-skills/**/*.md
 !/examples/skills/**/*.md
