@@ -1,6 +1,6 @@
 import { t } from './i18n'
 import { useEffect, useRef, useState } from 'react'
-import type { ReactNode } from 'react'
+import type { PointerEvent, ReactNode } from 'react'
 import { getProductionWorkbench, updateProductionReference } from './api'
 import type { CaptionDraft, ComponentDraft, FilmPreview, ProductionWorkbenchState, RefinementReference, ReferenceState, SlipDraft } from './api'
 import { ComponentInspector, StillFrame } from './ComponentEditor'
@@ -111,10 +111,11 @@ export function ReviewNotes({ visible, projectId, csrf, runId, data, video, disa
     setError(''); setSelection(null); setWatching(null); setSlip({ id, frames: 0 })
     seek(item.start_frame / fps)
   }
-  function nudgeSlip(frames: number) {
+  function slipTo(frames: number) {
     if (!slip || !slipRoom) return
-    setSlip({ ...slip, frames: Math.max(-slipRoom.earlier, Math.min(slipRoom.later, slip.frames + frames)) })
+    setSlip({ ...slip, frames: Math.max(-slipRoom.earlier, Math.min(slipRoom.later, Math.round(frames))) })
   }
+  const nudgeSlip = (frames: number) => slipTo((slip?.frames ?? 0) + frames)
   function select(id: string) {
     if (form) return
     const edit = openComponent(timeline, editing, id)
@@ -239,14 +240,17 @@ export function ReviewNotes({ visible, projectId, csrf, runId, data, video, disa
         <button type="button" className="rv-icon" aria-label={t('關閉', 'Close')} onClick={() => setSlip(null)}>×</button></div>
       <p className="rv-slip-amount" aria-live="polite">{slip.frames === 0 ? t('還沒移動', 'Not moved yet')
         : slip.frames > 0 ? t(`取用往後 ${seconds.toFixed(2)} 秒`, `${seconds.toFixed(2)} s later in the footage`) : t(`取用往前 ${seconds.toFixed(2)} 秒`, `${seconds.toFixed(2)} s earlier in the footage`)}</p>
+      <SlipBar fps={fps} earlier={slipRoom.earlier} later={slipRoom.later} length={slipped.duration_frames} frames={slip.frames} disabled={busy} onChange={slipTo} />
       <p className="rv-hint">{t(`毛片 ${clock(from, true)}–${clock(from + slipped.duration_frames / fps, true)}`, `Footage ${clock(from, true)}–${clock(from + slipped.duration_frames / fps, true)}`)}</p>
-      <div className="rv-row rv-slip-steps">
-        <button type="button" className="button secondary" disabled={busy || slip.frames <= -slipRoom.earlier} onClick={() => nudgeSlip(-1)}>{t('← 往前一格', '← A frame earlier')}</button>
-        <button type="button" className="button secondary" disabled={busy || slip.frames >= slipRoom.later} onClick={() => nudgeSlip(1)}>{t('往後一格 →', 'A frame later →')}</button>
+      <div className="rv-slip-steps">
+        {([[-fps, t('−1 秒', '−1 s'), '⇧←'], [-Math.round(fps / 2), t('−½ 秒', '−½ s'), ''], [-1, t('−1 格', '−1 frame'), '←'],
+          [1, t('+1 格', '+1 frame'), '→'], [Math.round(fps / 2), t('+½ 秒', '+½ s'), ''], [fps, t('+1 秒', '+1 s'), '⇧→']] as const).map(([amount, label, key]) =>
+          <button key={label} type="button" className="button secondary" disabled={busy || (amount < 0 ? slip.frames <= -slipRoom.earlier : slip.frames >= slipRoom.later)}
+            onClick={() => nudgeSlip(Math.round(amount))}>{label}{key && <kbd>{key}</kbd>}</button>)}
       </div>
-      <p className="rv-hint">{t('按 ← → 一次移一格，加 Shift 一次移一秒。這個鏡頭在影片裡的位置和長度不變，只換成毛片裡前後的畫面；這段的原音和字幕會跟著移動，其他鏡頭都不受影響。',
-        'Press ← → to move a frame, with Shift a second. The shot keeps its place and length in the film and shows an earlier or later stretch of its footage; its sound and captions move with it, and no other shot changes.')}</p>
-      <p className="rv-hint">{t(`最多往前 ${(slipRoom.earlier / fps).toFixed(1)} 秒、往後 ${(slipRoom.later / fps).toFixed(1)} 秒。`, `Up to ${(slipRoom.earlier / fps).toFixed(1)} s earlier and ${(slipRoom.later / fps).toFixed(1)} s later.`)}</p>
+      {slip.frames !== 0 && <button type="button" className="rv-link" onClick={() => slipTo(0)}>{t('回到原本的片段', 'Back to the original stretch')}</button>}
+      <p className="rv-hint">{t('拖曳上方的框選取要用的片段。鏡頭在影片裡的位置和長度不變，只換成毛片裡前後的畫面；這段的原音和字幕會跟著移動，其他鏡頭都不受影響。',
+        'Drag the box above to pick the stretch to use. The shot keeps its place and length in the film and shows an earlier or later stretch of its footage; its sound and captions move with it, and no other shot changes.')}</p>
       <div className="rv-row">
         <button type="button" className="button primary" disabled={disabled || busy || Boolean(locked) || slip.frames === 0}
           onClick={() => { setBusy(true); void onSaveSlip({ item_id: slip.id, frames: slip.frames }).then((done) => { if (done) setSlip(null) }).finally(() => setBusy(false)) }}>{busy ? t('儲存中…', 'Saving…') : t('儲存', 'Save')}</button>
@@ -337,7 +341,7 @@ export function ReviewNotes({ visible, projectId, csrf, runId, data, video, disa
           caption={watched.item_id} at={watched.start_frame} duration={watched.duration_frames}
           captionDraft={caption ? { text: caption.text.trim() || (watched.text ?? ''), delivery: caption.delivery, emphasis: caption.emphasis.split(/[、,，\s]+/).filter(Boolean) } : undefined} />
         : watched
-        ? <StillFrame projectId={projectId} csrf={csrf} runId={runId} revisionId={data.revision.revision_id} timeline={timeline} frame={Math.round(watched.start_frame + watched.duration_frames / 2)} />
+        ? <StillFrame projectId={projectId} csrf={csrf} runId={runId} revisionId={data.revision.revision_id} timeline={timeline} frame={Math.max(watched.start_frame, Math.min(watched.start_frame + watched.duration_frames - 1, frame))} />
         : !video
         ? <StillFrame projectId={projectId} csrf={csrf} runId={runId} revisionId={data.revision.revision_id} timeline={timeline} frame={editFrame} />
         : <video ref={player} controls preload="metadata" src={video.media_url} aria-label={t('審片用影片', 'Film under review')} onLoadedMetadata={(e) => { e.currentTarget.currentTime = now }} onTimeUpdate={(e) => setNow(e.currentTarget.currentTime)} onSeeked={(e) => setNow(e.currentTarget.currentTime)} />)}
@@ -360,7 +364,43 @@ export function ReviewNotes({ visible, projectId, csrf, runId, data, video, disa
         const index = editing?.looks?.findIndex((look) => look.look_id === (id === selection?.id ? selection.look : settings.look_id)) ?? -1
         return index >= 0 ? [[id, { name: editing!.looks![index].name, index }]] : []
       }))}
-      onSeek={(seconds) => { seek(seconds); if (form) setForm({ ...form, at: seconds }) }}
+      onSeek={(seconds) => {
+        // Scrubbing goes back to the film unless a slip is waiting to be saved.
+        if (slip && slip.frames === 0) setSlip(null)
+        seek(seconds); if (form) setForm({ ...form, at: seconds }) }}
       notes={notes.map(({ item, at, target: label }) => ({ id: item.reference_id, at, label: `${kindLabel[item.kind]} ${label}`, kind: item.kind }))} />
   </section>
+}
+
+type SlipProps = { fps: number; earlier: number; later: number; length: number; frames: number; disabled: boolean; onChange: (frames: number) => void }
+/** The shot's whole footage as a bar, with the stretch the film uses as a box to drag along it. */
+function SlipBar({ fps, earlier, later, length, frames, disabled, onChange }: SlipProps) {
+  const bar = useRef<HTMLDivElement>(null)
+  const grab = useRef<{ x: number; frames: number } | null>(null)
+  const total = earlier + length + later
+  const at = (value: number) => `${(value / total) * 100}%`
+  function down(event: PointerEvent<HTMLDivElement>) {
+    if (disabled || !bar.current) return
+    event.currentTarget.setPointerCapture(event.pointerId)
+    // Pressing beside the box first centres it there, then the drag carries on from that spot.
+    if (!(event.target as HTMLElement).closest('.rv-slip-window')) {
+      const rect = bar.current.getBoundingClientRect()
+      const centred = Math.round(((event.clientX - rect.left) / rect.width) * total - length / 2) - earlier
+      onChange(centred)
+      grab.current = { x: event.clientX, frames: Math.max(-earlier, Math.min(later, centred)) }
+    } else grab.current = { x: event.clientX, frames }
+  }
+  function move(event: PointerEvent<HTMLDivElement>) {
+    const start = grab.current, rect = bar.current?.getBoundingClientRect()
+    if (!start || !rect) return
+    onChange(start.frames + ((event.clientX - start.x) / rect.width) * total)
+  }
+  return <div className="rv-slip-bar" ref={bar} onPointerDown={down} onPointerMove={move} onPointerUp={() => { grab.current = null }} onPointerCancel={() => { grab.current = null }}>
+    <span className="rv-slip-origin" style={{ left: at(earlier), width: at(length) }} aria-hidden="true" />
+    <div className="rv-slip-window" role="slider" tabIndex={0} aria-label={t('取用的片段，拖曳或用方向鍵移動', 'The stretch in use; drag or use the arrow keys')}
+      aria-valuemin={-earlier} aria-valuemax={later} aria-valuenow={frames} aria-valuetext={t(`${frames >= 0 ? '往後' : '往前'} ${(Math.abs(frames) / fps).toFixed(2)} 秒`, `${(Math.abs(frames) / fps).toFixed(2)} s ${frames >= 0 ? 'later' : 'earlier'}`)}
+      style={{ left: at(earlier + frames), width: at(length) }} />
+    <span className="rv-slip-end">{t(`可往前 ${(earlier / fps).toFixed(1)} 秒`, `${(earlier / fps).toFixed(1)} s earlier`)}</span>
+    <span className="rv-slip-end is-later">{t(`可往後 ${(later / fps).toFixed(1)} 秒`, `${(later / fps).toFixed(1)} s later`)}</span>
+  </div>
 }

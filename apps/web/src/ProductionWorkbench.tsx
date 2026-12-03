@@ -64,9 +64,10 @@ export function ProductionWorkbench({ visible, toolSlot, onAddFootage, projectId
   const rendering = Boolean(job)
   const wasRendering = useRef(rendering)
   useEffect(() => {
-    if (wasRendering.current && !rendering && video) notifyDone(doneTitles.rendered(), t('回到 Clipen 看新的版本。', 'Come back to watch the new version.'))
+    // While the AI works it renders drafts to check them; only its own finish is news, and ProductionSection tells that.
+    if (wasRendering.current && !rendering && video && !active) notifyDone(doneTitles.rendered(), t('回到 Clipen 看新的版本。', 'Come back to watch the new version.'))
     wasRendering.current = rendering
-  }, [rendering, video])
+  }, [rendering, video, active])
   // A change while a render runs simply replaces that render with one of the newer version.
   const locked = busy || active
   const notes = data?.references?.items ?? []
