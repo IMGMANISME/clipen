@@ -38,7 +38,7 @@ A template sets how the story is told, the pace, and the look of captions and gr
 
 <img src=".github/assets/templates.jpg" alt="The nine editing templates built into Clipen" />
 
-You can add templates others share or make your own. A template is just text and reference images, in the same format as Agent Skills; start from [`examples/skills`](examples/skills).
+Custom templates are paused for now. They will return as templates the AI learns from films you have already edited.
 
 ### 📝 Review notes
 
@@ -96,4 +96,6 @@ Projects live in a `.clipen` folder inside the folder you open; your footage sta
 
 ## License
 
-[MIT](LICENSE) © [GMAN](https://github.com/IMGMANISME). The bundled fonts are under the SIL Open Font License; see [`src/clipen/rendering/fonts`](src/clipen/rendering/fonts).
+MIT © [GMAN](https://github.com/IMGMANISME)
+
+The bundled fonts are under the SIL Open Font License; see [`src/clipen/rendering/fonts`](src/clipen/rendering/fonts).
