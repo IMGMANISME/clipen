@@ -383,6 +383,17 @@ class CustomComponentToolTests(unittest.TestCase):
         editing = self.f.tools._component_editing()["components"]["free"]
         self.assertEqual(editing["name"], "手繪標題")
 
+    def test_one_graphic_is_one_appearance(self):
+        from clipen.projects import ProjectError
+
+        fps = self.f.tools._timeline().frame_rate
+        long = round(21 * fps.numerator / fps.denominator)
+        # A page that would hold the whole film's titles is refused; each appearance is its own graphic.
+        with self.assertRaises(ProjectError) as caught:
+            self.f.call("add_custom_component", look_id="base", name="全部字卡", element_id="all", item_id="agent-video-0001",
+                        start_offset_frames=0, duration_frames=long, html=SLIDE, summary="整片字卡")
+        self.assertEqual(caught.exception.code, "component_too_long")
+
 
 if __name__ == "__main__":
     unittest.main()

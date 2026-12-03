@@ -11,6 +11,10 @@ from clipen.skills import list_skills
 
 from .agent_models import ToolResult
 
+# The longest one graphic may stay on screen. A title, a place or a reaction is one moment; a page
+# that runs for most of the film is several graphics in one, which a person cannot move or edit apart.
+LONGEST_COMPONENT_SECONDS = 20
+
 # The colours a person may change on a graphic: its accent, its light and its dark colour.
 
 
@@ -586,9 +590,19 @@ class SkillTools:
             for i in t.items
         ]
         font = TitleCardRenderer._font_path()
+        fps = timeline.frame_rate.numerator / timeline.frame_rate.denominator
         issues = []
         boxes = []
         for element in elements:
+            if element.duration_frames > LONGEST_COMPONENT_SECONDS * fps:
+                issues.append(
+                    {
+                        "code": "component_too_long",
+                        "item_id": element.item_id,
+                        "message": f"這個元件超過 {LONGEST_COMPONENT_SECONDS} 秒，像是把好幾次出現寫在同一個頁面；"
+                        "拆成每次出現各一個元件，放在各自的鏡頭上，再刪掉這個。",
+                    }
+                )
             profile = styles.get(element.style_id, {})
             anchor = shots.get(profile.get("anchor_item_id"))
             if profile.get("kind") != "program_component" or anchor is None:
@@ -682,6 +696,15 @@ class SkillTools:
             ),
             **args,
         }
+        # Checked before the film's bounds: a page holding several appearances is the thing to fix first.
+        fps = timeline.frame_rate.numerator / timeline.frame_rate.denominator
+        if settings["duration_frames"] > LONGEST_COMPONENT_SECONDS * fps:
+            raise ProjectError(
+                "component_too_long",
+                f"一個元件最多顯示 {LONGEST_COMPONENT_SECONDS} 秒。每個標題、地點、資訊或反應字各做一個元件，"
+                "放在它出現的鏡頭上；不要把好幾次出現寫進同一個頁面再用動畫控制時間，使用者才能在時間軸上單獨移動、修改或刪除。",
+                status_code=422,
+            )
         shot = next((i for i in self._video().items if i.item_id == settings["item_id"]), None)
         if shot is None:
             raise ProjectError("component_anchor_missing", "畫面元件需要有效的鏡頭錨點。", status_code=422)
