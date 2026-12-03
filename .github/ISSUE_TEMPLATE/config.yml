@@ -1,0 +1,8 @@
+blank_issues_enabled: false
+contact_links:
+  - name: 安全性問題 Security vulnerability
+    url: https://github.com/IMGMANISME/clipen/security/advisories/new
+    about: 請私下回報，不要開公開 issue。Report privately instead of opening a public issue.
+  - name: 官網與實機教學 Website and guides
+    url: https://www.clipen.app
+    about: 安裝說明、實機教學與更新日誌。Installation, hands-on guides, and the changelog.
