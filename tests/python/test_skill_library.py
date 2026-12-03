@@ -426,6 +426,7 @@ class ExampleSkillTests(unittest.TestCase):
         packages = {
             folder.name: load_package(folder, design, reserved_skill_ids(builtin))
             for folder in sorted(examples.iterdir())
+            if not folder.name.startswith(".")  # Finder leaves .DS_Store here
         }
         self.assertEqual(sorted(packages), ["food-vlog", "talking-head"])
         for name, package in packages.items():

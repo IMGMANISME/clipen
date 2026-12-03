@@ -8,6 +8,7 @@ from clipen.workspace import (
     WorkspaceError,
     inspect_workspace_projects,
     prepare_workspace,
+    remember_workspace,
 )
 
 
@@ -25,6 +26,30 @@ class WorkspaceTests(unittest.TestCase):
             self.assertRegex(first.workspace_id, r"wsp_[0-9a-f]{32}")
             self.assertEqual(first.workspace_id, second.workspace_id)
             self.assertTrue(first.manifest_path.is_file())
+
+    def test_remember_workspace_records_where_the_workspace_lives(self) -> None:
+        import json
+
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary) / "work"
+            root.mkdir()
+            workspace = prepare_workspace(root)
+            instance = Path(temporary) / "data" / "workspace-instances" / workspace.workspace_id
+
+            remember_workspace(instance, workspace)
+
+            record = json.loads((instance / "workspace.json").read_text(encoding="utf-8"))
+            self.assertEqual(record["workspace_id"], workspace.workspace_id)
+            self.assertEqual(record["path"], str(root.resolve()))
+            self.assertIn("last_opened_at", record)
+
+    def test_remember_workspace_never_stops_clipen(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            workspace = prepare_workspace(Path(temporary))
+            blocked = Path(temporary) / "blocked"
+            blocked.write_text("not a folder", encoding="utf-8")
+
+            remember_workspace(blocked / workspace.workspace_id, workspace)
 
     def test_prepare_workspace_accepts_volume_without_posix_chmod(self) -> None:
         with tempfile.TemporaryDirectory() as temporary:

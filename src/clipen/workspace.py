@@ -155,6 +155,27 @@ def prepare_workspace(current_directory: Path) -> WorkspacePaths:
     )
 
 
+def remember_workspace(instance_root: Path, workspace: WorkspacePaths) -> None:
+    """Note where this workspace lives, so a later Clipen can list the workspaces it has opened.
+
+    Best effort: the record only helps find workspaces again, so failing to write it never stops Clipen."""
+    try:
+        instance_root.mkdir(mode=0o700, parents=True, exist_ok=True)
+        if instance_root.is_symlink() or not instance_root.is_dir():
+            return
+        _atomic_json(
+            instance_root / "workspace.json",
+            {
+                "schema": _WORKSPACE_SCHEMA,
+                "workspace_id": workspace.workspace_id,
+                "path": str(workspace.root),
+                "last_opened_at": _utc_now(),
+            },
+        )
+    except OSError:
+        pass
+
+
 def _read_project(database: Path) -> tuple:
     """The integrity check, schema version and project id, read without changing the project.
 
