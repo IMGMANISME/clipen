@@ -9,21 +9,39 @@ import json
 import re
 import threading
 import time
-from urllib.request import Request, urlopen
+from urllib.request import HTTPRedirectHandler, Request, build_opener
 
 from clipen import __version__
 
 NOTES_URL = "https://clipen.app/whats-new.json"
 SITE = "https://clipen.app/"
+# clipen.app answers from www.clipen.app too, and may send readers there.
+SITES = (SITE, "https://www.clipen.app/")
 _KEEP_SECONDS = 6 * 60 * 60
 _RETRY_SECONDS = 10 * 60  # after an answer that could not be read, e.g. while offline
 _lock = threading.Lock()
 _cached: tuple[float, dict] | None = None
 
 
+class _Redirects(HTTPRedirectHandler):
+    """Follows 308 as well: clipen.app moves readers to www.clipen.app with one, which Python 3.10 stops at."""
+
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        if code == 308:
+            code = 307
+        return super().redirect_request(req, fp, code, msg, headers, newurl)
+
+    http_error_308 = HTTPRedirectHandler.http_error_302
+
+
 def _read(url: str) -> object:
-    with urlopen(Request(url, headers={"User-Agent": f"Clipen/{__version__}"}), timeout=8) as response:
+    request = Request(url, headers={"User-Agent": f"Clipen/{__version__}"})
+    with build_opener(_Redirects).open(request, timeout=8) as response:
         return json.load(response)
+
+
+def _ours(url: object) -> bool:
+    return isinstance(url, str) and url.startswith(SITES)
 
 
 def _key(version: str) -> tuple[int, ...]:
@@ -51,12 +69,12 @@ def _release(entry: object) -> dict | None:
         if not isinstance(item, dict):
             continue
         src, poster = item.get("src"), item.get("poster")
-        if not isinstance(src, str) or not src.startswith(SITE):
+        if not _ours(src):
             continue
         media.append(
             {
                 "src": src,
-                "poster": poster if isinstance(poster, str) and poster.startswith(SITE) else None,
+                "poster": poster if _ours(poster) else None,
                 "alt": _pair(item.get("alt")) or {"zh": "", "en": ""},
                 "caption": _pair(item.get("caption")),
             }
@@ -68,7 +86,7 @@ def _release(entry: object) -> dict | None:
         "summary": summary,
         "changes": lists,
         "media": media[:4],
-        "url": url if isinstance(url, str) and url.startswith(SITE) else SITE + "updates",
+        "url": url if _ours(url) else SITE + "updates",
     }
 
 
