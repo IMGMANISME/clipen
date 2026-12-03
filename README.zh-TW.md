@@ -38,7 +38,7 @@ clipen claude                   # 或 clipen codex
 
 <img src=".github/assets/templates.jpg" alt="Clipen 內建的九種剪輯樣板" />
 
-也可以加入別人分享或自己做的樣板。樣板只有文字和參考圖，格式和 Agent Skills 相同，可以從 [`examples/skills`](examples/skills) 開始改。
+自訂樣板目前暫不開放；之後會改成讓 AI 從你剪好的影片學出你的剪輯風格。
 
 ### 📝 審片注記
 
@@ -96,4 +96,6 @@ npx @clipen/clipen-cli
 
 ## 授權
 
-[MIT](LICENSE) © [GMAN](https://github.com/IMGMANISME)。內附字型採用 SIL Open Font License，見 [`src/clipen/rendering/fonts`](src/clipen/rendering/fonts)。
+MIT © [GMAN](https://github.com/IMGMANISME)
+
+內附字型採用 SIL Open Font License，見 [`src/clipen/rendering/fonts`](src/clipen/rendering/fonts)。
