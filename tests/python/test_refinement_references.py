@@ -238,6 +238,10 @@ class RefinementReferenceTests(unittest.TestCase):
             intent = tools.call("get_edit_status", {}).payload["intent"]
             snapshot = intent["latest_revision_request"]["references"]
             self.assertEqual(len(snapshot["items"]), 3)
+            # The AI gets what it acts on, not the fields Clipen keeps to find the shot again.
+            self.assertNotIn("clip_source", snapshot["items"][0])
+            self.assertIn("source_range", snapshot["items"][0])
+            self.assertNotIn("user_references", intent)
             self.assertEqual(snapshot["items"][2]["source_gain_db"], -18)
             tools.call(
                 "set_source_audio",
@@ -279,8 +283,19 @@ class RefinementReferenceTests(unittest.TestCase):
         self.assertEqual(listed["references"]["version"], 4)
         self.assertEqual(len(listed["sent_notes"]["items"]), 3)
         self.assertEqual(listed["sent_notes"]["instruction"], "依註記修訂")
-        self.save(self.note(note="下一輪的新位置"), version=4, mutation="next-round-note")
-        self.assertEqual(history(self.repository, self.project)["prompts"][0]["references"], snapshot)
+        self.assertTrue(listed["references"]["items"][0]["handed_over"])
+        # A place already handled goes along as a fact, not as a note to act on again.
+        self.repository.request_refinement(
+            self.project, self.run, "refine-again", self.current().revision_id, "節奏快一點", expected_references_version=4
+        )
+        again = self.repository.production_session(self.project, self.run)["intent"]["latest_revision_request"]
+        self.assertEqual(again["references"]["items"], [])
+        self.assertEqual([place["note"] for place in again["known_places"]], [listed["references"]["items"][0]["note"]])
+        self.repository.cancel(self.project, self.run)
+        self.assertEqual(history(self.repository, self.project)["prompts"][1]["references"], snapshot)
+        # Changing the place makes it a note again.
+        self.save(self.note(note="改成另一個地名"), version=4, mutation="next-round-note")
+        self.assertFalse(state(self.repository, self.project, self.run)["references"]["items"][0].get("handed_over"))
 
     def test_audio_layer_must_belong_to_the_selected_clip(self):
         before = self.current()

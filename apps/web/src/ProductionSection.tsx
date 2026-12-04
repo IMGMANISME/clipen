@@ -177,8 +177,8 @@ export function ProductionSection({ projectId, csrf, brief, sourceReady, viewSlo
       <p>{t('以下保留上次讀取的資料；這不代表 AI 已停止。正在自動重新連線。', 'Showing what was last read; this does not mean the AI stopped. Reconnecting automatically.')}</p>
       <button type="button" className="button secondary" onClick={() => setRefreshKey((value) => value + 1)}>{t('立即重試連線', 'Reconnect now')}</button>
     </div>}
-    {status?.production && (view === 'overview' || active || ['failed', 'interrupted'].includes(run?.state ?? '')) && <ProductionStatusPanel status={status} busy={busy} compact={view !== 'overview'}
-      onView={() => setView('overview')} onRefine={timeline && timeline.duration_frames > 0 ? () => setView('edit') : undefined} onResume={() => void resume()} onCancel={() => void cancel()} onRefresh={() => setRefreshKey((value) => value + 1)}
+    {status?.production && (view === 'overview' || active || ['failed', 'interrupted'].includes(run?.state ?? '')) && <ProductionStatusPanel status={status} busy={busy}
+      onWatch={view !== 'edit' ? () => setView('edit') : undefined} onRefine={view !== 'edit' && timeline && timeline.duration_frames > 0 ? () => setView('edit') : undefined} onResume={() => void resume()} onCancel={() => void cancel()}
       onEdit={() => {
         setBriefOpen(true); setView('new')
         window.requestAnimationFrame(() => document.getElementById('production-intent')?.focus())
@@ -224,7 +224,7 @@ export function ProductionSection({ projectId, csrf, brief, sourceReady, viewSlo
       {run && !run.usage && <p>{t('實際 AI 用量尚未取得，不代表零用量。', 'The actual AI usage is not known yet; that does not mean zero.')}</p>}
       </details>
     </div>}
-    {production && run && timeline && timeline.duration_frames > 0 && <div hidden={view !== 'edit'}><ProductionWorkbench key={run.run_id} visible={view === 'edit'} toolSlot={toolSlot} onAddFootage={onAddFootage} runProvider={run.provider} projectId={projectId} csrf={csrf} runId={run.run_id} revisionId={production.draft.revision_id} previews={[latestPreview, draft, finished, production.last_successful_preview]} aiReview={production.ai_review ?? null} active={active} onChanged={() => setRefreshKey((value) => value + 1)} musicId={musicId} onMusicChange={setMusicId} /></div>}
+    {production && run && timeline && timeline.duration_frames > 0 && <div hidden={view !== 'edit'}><ProductionWorkbench key={run.run_id} visible={view === 'edit'} onStop={() => void cancel()} toolSlot={toolSlot} onAddFootage={onAddFootage} runProvider={run.provider} projectId={projectId} csrf={csrf} runId={run.run_id} revisionId={production.draft.revision_id} previews={[latestPreview, draft, finished, production.last_successful_preview]} aiReview={production.ai_review ?? null} active={active} onChanged={() => setRefreshKey((value) => value + 1)} musicId={musicId} onMusicChange={setMusicId} /></div>}
     {!loading && <details className="production-editor" hidden={Boolean(production) && view !== 'new'} open={!production || briefOpen}
       onToggle={(event) => setBriefOpen(event.currentTarget.open)}>
       <summary>{production ? active ? t('本次製作需求', 'This production') : t('製作下一支影片', 'Make another film') : t('設定你的影片', 'Set up your film')}</summary>

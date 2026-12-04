@@ -10,7 +10,7 @@ from unittest.mock import patch
 import test_skill_production as fixtures
 from free_designs import place
 
-from clipen.editing.workbench import edit, import_music, state
+from clipen.editing.workbench import edit, import_music, replay, state
 from clipen.projects import ProjectError
 
 
@@ -28,6 +28,18 @@ class ProductionWorkbenchTests(unittest.TestCase):
 
     def stop(self):
         self.repository.cancel(self.project, self.run)
+
+    def test_replay_reads_every_saved_step_in_order_with_its_cut(self):
+        first = replay(self.repository, self.project, self.run, -1)
+        ordinals = [step["ordinal"] for step in first["steps"]]
+        self.assertEqual(ordinals, sorted(ordinals))
+        self.assertEqual(ordinals[-1], first["latest"])
+        self.assertTrue(all(step["timeline"]["tracks"] is not None and step["summary"] for step in first["steps"]))
+        # Asking after the last one returns nothing new, which is how a live view waits.
+        self.assertEqual(replay(self.repository, self.project, self.run, first["latest"])["steps"], [])
+        for bad in ("1", True, -2):
+            with self.assertRaises(ProjectError):
+                replay(self.repository, self.project, self.run, bad)
 
     def test_graphics_renderer_changes_invalidate_preview_recipe(self):
         import tempfile

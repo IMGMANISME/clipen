@@ -59,7 +59,7 @@ class CodexEditingAgentTests(unittest.TestCase):
             self.assertEqual(outcomes[0]["usage"]["input_tokens"], 2443115)
             self.assertNotIn("error_code", outcomes[0])
 
-    def test_duration_budget_covers_long_form_render_and_explicit_timeout_wins(self):
+    def test_every_film_gets_the_same_backstop_and_explicit_timeout_wins(self):
         from clipen.providers.codex_editing import _PRODUCTION_PROMPT
 
         self.assertIn("intent.target_duration_seconds", _PRODUCTION_PROMPT)
@@ -101,9 +101,33 @@ class CodexEditingAgentTests(unittest.TestCase):
                     session["intent"]["target_duration_seconds"] = target
                     agent.execute("prj_" + "a" * 32, "editrun_" + "b" * 32)
                 agent.execute("prj_" + "a" * 32, "editrun_" + "b" * 32, timeout_seconds=42)
-            self.assertEqual(timeouts, [1200, 4800, 8400, 14400, 42])
+            # A short quick-cut film is no longer held to 20 minutes.
+            self.assertEqual(timeouts, [14400, 14400, 14400, 14400, 42])
             with self.assertRaises(ValueError):
                 agent.execute("p", "r", timeout_seconds=14401)
+
+    def test_silent_attempt_stops_and_one_that_keeps_writing_runs_on(self):
+        from clipen.providers import ProviderTimedOut
+        from clipen.providers import editing_agent
+
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            agent = CodexEditingAgent(
+                root,
+                root,
+                SimpleNamespace(),
+                binary="/bin/echo",
+                python="/usr/bin/python3",
+                environment={"PATH": "/usr/bin:/bin", "HOME": str(root)},
+            )
+            agent._slept = []
+            silent = ("/bin/sh", "-c", "sleep 5")
+            # Writes every 0.2 s for 1.5 s: longer than the stall window, but never quiet that long.
+            busy = ("/bin/sh", "-c", "for i in 1 2 3 4 5 6 7; do echo .; sleep 0.2; done")
+            with patch.object(editing_agent, "_STALL_SECONDS", 0.8):
+                with self.assertRaisesRegex(ProviderTimedOut, "stopped responding"):
+                    agent._run(silent, root, root / "silent.jsonl", root / "silent.log", 30, None)
+                self.assertEqual(agent._run(busy, root, root / "busy.jsonl", root / "busy.log", 30, None), 0)
 
     def test_jsonl_usage_limit_is_saved_as_quota_failure_without_tool_replay(self):
         from clipen.providers import ProviderUsageLimitError

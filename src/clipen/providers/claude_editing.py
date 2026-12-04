@@ -16,6 +16,7 @@ from .claude import (
     stream_usage,
 )
 from .codex import _decode_capture
+from .drafting import ClaudeReader
 from .editing_agent import _MAX_CAPTURE_BYTES, _MCP_TOOLS, BoundedEditingAgent, mcp_server_arguments
 from .errors import ProviderProtocolError
 from .model_selection import selected_model
@@ -58,6 +59,9 @@ class ClaudeEditingAgent(BoundedEditingAgent):
             "--output-format",
             "stream-json",
             "--verbose",
+            # Tool arguments stream as they are written, so the review page can draw a design as it
+            # grows. The same output in smaller pieces: no extra tokens.
+            "--include-partial-messages",
             "--no-session-persistence",
             "--strict-mcp-config",
             "--mcp-config",
@@ -78,6 +82,9 @@ class ClaudeEditingAgent(BoundedEditingAgent):
             "--disable-slash-commands",
             *model_arguments(self.environment, model=selected_model(self.attempt_root, "claude")),
         )
+
+    def drafting_reader(self) -> ClaudeReader:
+        return ClaudeReader(MCP_SERVER)
 
     def events_and_usage(self, stdout: bytes) -> tuple[tuple[str, ...], ProviderUsage | None]:
         events = _stream_events(stdout, _MAX_CAPTURE_BYTES)

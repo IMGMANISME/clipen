@@ -12,6 +12,7 @@ from clipen.projects import ProjectError
 
 from .agent_models import ToolResult
 from .production_catalog import validate_arguments
+from .refinement_references import without_notes
 
 
 def problem(message):
@@ -531,7 +532,32 @@ class ProductionTools:
         return self._recut(items, args["summary"])
 
     def _production_set_source_audio(self, args):
-        return self._effect(args["item_id"], "audio.source", {k: args[k] for k in ("mode", "gain_db")}, args["summary"])
+        if ("item_id" in args) == ("item_ids" in args):
+            raise problem("請給 item_id 或 item_ids 其中一個。")
+        parameters = {k: args[k] for k in ("mode", "gain_db")}
+        if "item_id" in args:
+            return self._effect(args["item_id"], "audio.source", parameters, args["summary"])
+        # The same checks as one clip, then one revision for the whole set.
+        if any(t.items for t in self._timeline().tracks if t.kind is TrackKind.AUDIO):
+            raise problem("既有獨立音軌會取代原音；請先重剪或移除獨立音軌項目，再設定鏡頭原音。")
+        video = self._video().items
+        changed = {}
+        for item_id in args["item_ids"]:
+            item = self._item(item_id)
+            if not isinstance(item, MediaClip) or item not in video:
+                raise problem(f"{item_id} 不是主畫面片段，原音只能套用於主畫面片段。")
+            effects = tuple(e for e in item.effects if e.effect_id != "audio.source")
+            changed[item_id] = replace(item, effects=effects + (EffectRequest("audio.source", parameters),))
+        timeline = self._timeline()
+        return self._save(
+            replace(
+                timeline,
+                tracks=tuple(
+                    replace(t, items=tuple(changed.get(i.item_id, i) for i in t.items)) for t in timeline.tracks
+                ),
+            ),
+            args["summary"],
+        )
 
     def _production_set_color_grade(self, args):
         return self._effect(
@@ -1104,7 +1130,7 @@ class ProductionTools:
                     self.repository.projects, self.project_id, revision.timeline
                 ),
                 "production_skill": self._skill_value(),
-                "production_intent": self._session_value()["intent"],
+                "production_intent": without_notes(self._session_value()["intent"]),
                 "creative_direction": self.repository.creative_direction(self.project_id, self.run_id),
                 "episode": read_episode(self.repository.projects, self.project_id, self.run_id, revision.timeline),
                 "subtitle_review": subtitle_status(self.repository.projects, self.project_id, revision.timeline),

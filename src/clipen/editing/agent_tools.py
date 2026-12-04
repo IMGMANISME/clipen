@@ -33,6 +33,7 @@ from .agent_repository import EditAgentRepository
 from .evidence_jobs import EvidenceTools
 from .production_catalog import EXTRA_NAMES
 from .production_tools import ProductionTools
+from .refinement_references import without_notes
 from .skill_tools import SkillTools, SourceContext
 
 
@@ -145,7 +146,7 @@ class EditAgentTools(SkillTools, EvidenceTools, ProductionTools):
             {
                 **self.repository.get(self.project_id, self.run_id).to_public(),
                 "mode": "skill_production",
-                "intent": session["intent"],
+                "intent": without_notes(session["intent"]),
                 "skill": self._skill_summary(),
                 "creative_direction": self.repository.creative_direction(self.project_id, self.run_id),
                 "source_count": len(session["sources"]),

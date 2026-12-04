@@ -1,6 +1,6 @@
 import { t } from './i18n'
 import { useEffect, useRef, useState } from 'react'
-import type { PointerEvent, ReactNode } from 'react'
+import type { PointerEvent, ReactNode, RefObject } from 'react'
 import { getProductionWorkbench, updateProductionReference } from './api'
 import type { CaptionDraft, ComponentDraft, FilmPreview, ProductionWorkbenchState, RefinementReference, ReferenceState, SlipDraft } from './api'
 import { ComponentInspector, StillFrame } from './ComponentEditor'
@@ -8,6 +8,10 @@ import { SHIFT, componentDraft, lanes, openComponent, retime } from './component
 import type { ComponentEdit } from './componentEdit'
 import { readNoteDraft } from './reviewDraft'
 import { ReviewTimeline } from './ReviewTimeline'
+import { useAiDrafting } from './aiLive'
+import type { AiLive } from './aiLive'
+import { AiDrawing } from './AiDrawing'
+import { AiStage } from './AiStage'
 import { LiveFrame } from './LiveFrame'
 import { clips, clock, describeNote, kindLabel, noteKinds, parseClock, placeholders, selfExplained, targetsAt } from './reviewModel'
 import type { NoteDraft, NoteForm as Form } from './reviewDraft'
@@ -33,14 +37,18 @@ type Props = {
   report?: ReactNode
   /** Where the next change is asked of the AI: under the side panel, or under the film when it is folded away. */
   composer?: ReactNode
+  /** While the AI edits: the cut it is working on, what its latest step changed, and how to stop it. */
+  ai?: AiLive | null
+  onStopAi?: () => void
 }
 
 /** Watch the film, note what to change, and edit its graphics: player, side panel and timeline. */
-export function ReviewNotes({ visible, projectId, csrf, runId, data, video, disabled, locked, onChanged, onDirty, onSaveComponent, onSaveCaption, onRemoveComponent, onSaveSlip, stage, unreviewed = [], side = true, report, composer }: Props) {
+export function ReviewNotes({ visible, projectId, csrf, runId, data, video, disabled, locked, onChanged, onDirty, onSaveComponent, onSaveCaption, onRemoveComponent, onSaveSlip, stage, unreviewed = [], side = true, report, composer, ai = null, onStopAi }: Props) {
   const timeline = data.revision.timeline
   const fps = timeline.frame_rate.num / timeline.frame_rate.den
   const state = data.references ?? { version: 0, items: [] }
   const player = useRef<HTMLVideoElement>(null)
+  const studio = useRef<HTMLElement>(null)
   const draftKey = `clipen:review-note-draft:${projectId}:${runId}`
   const [draft, setDraft] = useState<NoteDraft | null>(() => {
     try { return readNoteDraft(localStorage.getItem(draftKey)) } catch { return null }
@@ -83,6 +91,22 @@ export function ReviewNotes({ visible, projectId, csrf, runId, data, video, disa
   const layers = (clips(timeline).find((clip) => clip.item_id === shot?.id)?.effects ?? []).filter((effect) => effect.effect_id === 'audio.layers').flatMap((effect) => (effect.parameters.layers ?? []) as Array<Record<string, unknown>>)
   useEffect(() => { onDirty(Boolean(busy || draft)) }, [busy, draft, onDirty])
   useEffect(() => { if (!visible) player.current?.pause() }, [visible])
+  // While the AI edits, the picture shows what it just changed, from the version it just saved, like an editor at work.
+  const follow = ai?.focus ?? null
+  useEffect(() => { if (ai) player.current?.pause() }, [Boolean(ai)]) // eslint-disable-line react-hooks/exhaustive-deps
+  // The graphic the AI is writing right now, drawn as it writes, until the step that saved it is on screen.
+  const drafting = useAiDrafting(projectId, runId, Boolean(ai))
+  const drawn = useRef(new Set<string>())
+  const settled = useRef(new Map<string, number>())
+  if (drafting?.done && drafting.call_id && !settled.current.has(drafting.call_id)) settled.current.set(drafting.call_id, Date.now())
+  const savedAt = drafting?.call_id ? settled.current.get(drafting.call_id) : undefined
+  // The step whose picture the stage shows; the drawing stays over it until the step that saved the graphic is on screen.
+  const [stageStep, setStageStep] = useState(-1)
+  const live = ai && drafting?.call_id && drafting.start_frame != null && (drafting.length ?? 0) > 0
+    && !(drafting.element_id && ai.changed.includes(drafting.element_id) && savedAt !== undefined && stageStep === ai.step)
+    // A call that never saved (Clipen turned it down) gives way after a while.
+    && !(savedAt !== undefined && Date.now() - savedAt > DRAWN_HOLD_MS) ? drafting : null
+  if (live?.element_id) drawn.current.add(live.element_id)
   function seek(seconds: number) {
     setNow(seconds)
     if (player.current) player.current.currentTime = seconds
@@ -312,6 +336,7 @@ export function ReviewNotes({ visible, projectId, csrf, runId, data, video, disa
         <span className="rv-time">{time}</span><span className={`review-kind is-${item.kind}`}>{kindLabel[item.kind]}</span>
         <span className="rv-note-target">{label}</span>
         {item.note && <span className="rv-note-text">{item.note}</span>}
+        {item.handed_over && <small>{t('AI 已處理過；之後每次修改都會把這個地點記著。', 'The AI has handled this; it keeps the place in mind for every later change.')}</small>}
         {(item.current_range?.element_present === false || !item.current_range) && <small>{t('畫面已經改過，AI 會依原始素材找回位置。', 'The picture has changed; the AI finds the spot again from the original footage.')}</small>}
       </button>
       <div className="rv-note-actions"><button type="button" className="rv-text-button" disabled={disabled || busy || Boolean(draft)} onClick={() => edit(item)}>{t('修改', 'Edit')}</button>
@@ -325,9 +350,18 @@ export function ReviewNotes({ visible, projectId, csrf, runId, data, video, disa
   // The AI's report and the notes share the panel as two tabs; editing takes the whole panel.
   const tabs = Boolean(report) && !form && !selection && !watched && !slip
   const showing = tabs ? tab : 'notes'
-  return <section className={`rv-studio${panelShown ? '' : ' is-wide'}`} aria-label={t('審片', 'Review')}>
+  return <section ref={studio} className={`rv-studio${panelShown ? '' : ' is-wide'}${ai ? ' is-ai-live' : ''}`} aria-label={t('審片', 'Review')}>
+    {ai && <AiCursor studio={studio} target={ai.changed[0] ?? null} step={ai.step} drawing={ai.fresh.includes(ai.changed[0] ?? '')} />}
     <div className="rv-stage">
-      {stage ?? (slip && slipped
+      {ai && <div className="rv-ai-overlay">
+        <span className="rv-ai-badge"><span className="rv-pulse" aria-hidden="true" />{t('AI 正在剪輯', 'AI is editing')}</span>
+        {onStopAi && <button type="button" className="rv-ai-stop" onClick={onStopAi}><span aria-hidden="true">■</span>{t('停止 AI', 'Stop the AI')}</button>}
+        {live ? <Typing key={live.call_id} text={live.name ? t(`正在畫「${live.name}」`, `Drawing “${live.name}”`) : t('正在畫一個元件', 'Drawing a graphic')} />
+          : ai.summary && <Typing key={ai.step} text={ai.summary} />}
+      </div>}
+      {ai && live && <AiDrawing key={live.call_id} over projectId={projectId} csrf={csrf} runId={runId} timeline={ai.timeline ?? timeline} drafting={live} upto={live.length ?? 0} />}
+      {ai && ai.revisionId ? <AiStage projectId={projectId} csrf={csrf} runId={runId} ai={ai} drawn={drawn.current} onShown={setStageStep} />
+        : stage ?? (slip && slipped
         ? <div className="rv-slip-stage">
           {([[t('開頭', 'Start'), slipped.start_frame], [t('結尾', 'End'), slipped.start_frame + slipped.duration_frames - 1]] as const).map(([label, at]) => <figure key={label}>
             <StillFrame projectId={projectId} csrf={csrf} runId={runId} revisionId={data.revision.revision_id} timeline={timeline} frame={at} slip={slip.frames ? { item_id: slip.id, frames: slip.frames } : undefined} />
@@ -344,7 +378,7 @@ export function ReviewNotes({ visible, projectId, csrf, runId, data, video, disa
         ? <StillFrame projectId={projectId} csrf={csrf} runId={runId} revisionId={data.revision.revision_id} timeline={timeline} frame={Math.max(watched.start_frame, Math.min(watched.start_frame + watched.duration_frames - 1, frame))} />
         : !video
         ? <StillFrame projectId={projectId} csrf={csrf} runId={runId} revisionId={data.revision.revision_id} timeline={timeline} frame={editFrame} />
-        : <video ref={player} controls preload="metadata" src={video.media_url} aria-label={t('審片用影片', 'Film under review')} onLoadedMetadata={(e) => { e.currentTarget.currentTime = now }} onTimeUpdate={(e) => setNow(e.currentTarget.currentTime)} onSeeked={(e) => setNow(e.currentTarget.currentTime)} />)}
+        : <video ref={player} controls={!ai} preload="metadata" src={video.media_url} aria-label={t('審片用影片', 'Film under review')} onLoadedMetadata={(e) => { e.currentTarget.currentTime = now }} onTimeUpdate={(e) => setNow(e.currentTarget.currentTime)} onSeeked={(e) => setNow(e.currentTarget.currentTime)} />)}
     </div>
     {panelShown && <aside className={`rv-panel${tabs ? ' has-tabs' : ''}`}>
       {tabs && <div className="rv-tabs" role="tablist">
@@ -355,9 +389,9 @@ export function ReviewNotes({ visible, projectId, csrf, runId, data, video, disa
       {showing === 'report' ? report : panel}
     </aside>}
     {composer}
-    <ReviewTimeline unreviewed={unreviewed} timeline={timeline} now={now} video={video?.media_url ?? null} selected={selection?.id ?? watching ?? slip?.id ?? null} onSelect={form ? undefined : select} liveCaptions={Object.keys(captions)} onSelectCaption={form ? undefined : watchCaption}
-      onSelectShot={form || disabled || locked ? undefined : chooseShot}
-      hidden={lanes(timeline).flatMap((track) => track.items).filter((item) => !editing?.components[item.item_id]).map((item) => item.item_id)}
+    <ReviewTimeline fresh={ai?.fresh ?? []} unreviewed={ai ? [] : unreviewed} timeline={ai?.timeline ?? timeline} now={ai && follow !== null ? follow : now} video={video?.media_url ?? null} selected={ai ? ai.changed[0] ?? null : selection?.id ?? watching ?? slip?.id ?? null} onSelect={form || ai ? undefined : select} liveCaptions={ai ? [] : Object.keys(captions)} onSelectCaption={form || ai ? undefined : watchCaption}
+      onSelectShot={form || disabled || locked || ai ? undefined : chooseShot}
+      hidden={ai ? [] : lanes(timeline).flatMap((track) => track.items).filter((item) => !editing?.components[item.item_id]).map((item) => item.item_id)}
       draft={selection ? { id: selection.id, start: selection.at, end: selection.at + selection.duration, lane: selection.lane } : null}
       onPlace={form || disabled || locked || busy ? undefined : place}
       looks={Object.fromEntries(Object.entries(editing?.components ?? {}).flatMap(([id, settings]) => {
@@ -365,11 +399,59 @@ export function ReviewNotes({ visible, projectId, csrf, runId, data, video, disa
         return index >= 0 ? [[id, { name: editing!.looks![index].name, index }]] : []
       }))}
       onSeek={(seconds) => {
+        if (ai) return
         // Scrubbing goes back to the film unless a slip is waiting to be saved.
         if (slip && slip.frames === 0) setSlip(null)
         seek(seconds); if (form) setForm({ ...form, at: seconds }) }}
       notes={notes.map(({ item, at, target: label }) => ({ id: item.reference_id, at, label: `${kindLabel[item.kind]} ${label}`, kind: item.kind }))} />
   </section>
+}
+
+/** The AI's latest step, written out a few letters at a time like someone typing. */
+function Typing({ text }: { text: string }) {
+  const [shown, setShown] = useState(0)
+  useEffect(() => {
+    if (shown >= text.length) return
+    const timer = window.setTimeout(() => setShown((value) => value + 1), 28)
+    return () => window.clearTimeout(timer)
+  }, [shown, text])
+  return <p className="rv-ai-say" aria-live="polite"><strong>AI</strong>{text.slice(0, shown)}<span className="rv-ai-caret" aria-hidden="true" /></p>
+}
+
+/** A pointer the AI moves: it glides to what the latest step changed on the timeline and clicks it,
+ *  or, for something it just added, drags it out from its start to its end as the clip draws in. */
+// How long a finished design stays drawn while the view catches up to the step that saved it, or
+// when that step never comes (Clipen turned the call down).
+const DRAWN_HOLD_MS = 30000
+
+function AiCursor({ studio, target, step, drawing }: { studio: RefObject<HTMLElement | null>; target: string | null; step: number; drawing: boolean }) {
+  const [at, setAt] = useState<{ x: number; y: number; drag: boolean } | null>(null)
+  useEffect(() => {
+    const root = studio.current
+    if (!root || !target) return
+    const box = () => {
+      const element = root.querySelector<HTMLElement>(`.nle-clip[data-id="${CSS.escape(target)}"]`)
+      if (!element) return null
+      const clip = element.getBoundingClientRect(), frame = root.getBoundingClientRect()
+      return { left: clip.left - frame.left, right: clip.right - frame.left, y: clip.top - frame.top + clip.height / 2, width: clip.width }
+    }
+    const point = () => { const place = box(); if (place) setAt({ x: place.left + Math.min(place.width / 2, 40), y: place.y, drag: false }) }
+    // Bring the clip into view the way a person would scroll to it, then point at it.
+    root.querySelector<HTMLElement>(`.nle-clip[data-id="${CSS.escape(target)}"]`)?.scrollIntoView({ block: 'nearest', inline: 'center', behavior: 'smooth' })
+    const timers = drawing
+      ? [window.setTimeout(() => { const place = box(); if (place) setAt({ x: place.left, y: place.y, drag: false }) }, 220),
+        window.setTimeout(() => { const place = box(); if (place) setAt({ x: place.right, y: place.y, drag: true }) }, 950)]
+      : [window.setTimeout(point, 220)]
+    // The page can be resized or the timeline scrolled while the AI points; keep the pointer on the clip.
+    const resized = new ResizeObserver(point)
+    resized.observe(root)
+    return () => { timers.forEach((timer) => window.clearTimeout(timer)); resized.disconnect() }
+  }, [studio, target, step, drawing])
+  if (!at) return null
+  return <span className={`rv-ai-cursor${at.drag ? ' is-dragging' : ''}`} style={{ transform: `translate(${at.x}px, ${at.y}px)` }} aria-hidden="true">
+    <svg viewBox="0 0 24 24" width="22" height="22"><path d="M3 2l7 19 2.5-7.5L20 11z" /></svg>
+    <span key={step} className="rv-ai-click" /><span className="rv-ai-tag">AI</span>
+  </span>
 }
 
 type SlipProps = { fps: number; earlier: number; later: number; length: number; frames: number; disabled: boolean; onChange: (frames: number) => void }

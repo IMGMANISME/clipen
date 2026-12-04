@@ -1028,6 +1028,11 @@ export type ComponentDraft = { element_id: string; texts?: Record<string, string
 export function getProductionWorkbench(projectId: string, runId: string): Promise<ProductionWorkbenchState> {
   return request(`/api/projects/${projectId}/production/${runId}/workbench`)
 }
+export type ReplayStep = { revision_id: string; ordinal: number; summary: string; created_at: string; timeline: EditAgentTimeline }
+/** The AI's saved steps after `after`, oldest first, for watching the edit take shape. */
+export function getProductionReplay(projectId: string, runId: string, after: number): Promise<{ latest: number; steps: ReplayStep[] }> {
+  return request(`/api/projects/${projectId}/production/${runId}/replay?after=${after}`)
+}
 /** Make an earlier version current again; every other change goes through review notes. */
 export function restoreProduction(csrf: string, projectId: string, runId: string, expectedRevision: string, revisionId: string): Promise<unknown> {
   return command(`/api/projects/${projectId}/production/${runId}/workbench/edit`, csrf, { tool: 'restore_revision', arguments: { revision_id: revisionId, summary: t('使用者還原影片版本', "Restored an earlier version") }, expected_revision_id: expectedRevision, mutation_id: crypto.randomUUID() })
@@ -1080,8 +1085,26 @@ export function saveProductionPrompt(csrf: string, projectId: string, kind: 'pro
 
 type EditingFrame = { revision_id: string; frame: number; source_item_id: string; image_data_url: string; scope: string; component_box?: { x: number; y: number; width: number; height: number } | null }
 /** One still of the current version; with a component draft it shows that graphic's unsaved settings and where it sits. */
-export function getEditingFrame(csrf: string, projectId: string, runId: string, revisionId: string, frame: number, signal?: AbortSignal, component?: ComponentDraft, slip?: SlipDraft): Promise<EditingFrame> {
-  return request(`/api/projects/${projectId}/production/${runId}/workbench/frame`, { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Clipen-CSRF': csrf }, body: JSON.stringify({ expected_revision_id: revisionId, frame, ...(component ? { component } : {}), ...(slip ? { slip } : {}) }), signal })
+export function getEditingFrame(csrf: string, projectId: string, runId: string, revisionId: string, frame: number, signal?: AbortSignal, component?: ComponentDraft, slip?: SlipDraft, without?: string): Promise<EditingFrame> {
+  return request(`/api/projects/${projectId}/production/${runId}/workbench/frame`, { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Clipen-CSRF': csrf }, body: JSON.stringify({ expected_revision_id: revisionId, frame, ...(component ? { component } : {}), ...(slip ? { slip } : {}), ...(without ? { without } : {}) }), signal })
+}
+
+/** A graphic as the AI writes it (source live: the call it is writing now) or as a step saved it (source saved, replayed
+ * when the AI's provider cannot show its writing). Null source: nothing is being drawn. */
+export type Drafting = { source: 'live' | 'saved' | null; streams?: boolean; revision_id?: string; call_id?: string; tool?: string; done?: boolean
+  element_id?: string | null; name?: string; start_frame?: number | null; duration_frames?: number; x?: number; y?: number; length?: number
+  /** Where to cut its page so each cut draws one more thing (an element opening, a letter of its words). */
+  stops?: number[] }
+export type SavedGraphic = { revisionId: string; elementId: string }
+function draftingQuery(saved?: SavedGraphic) {
+  return saved ? `revision=${encodeURIComponent(saved.revisionId)}&element=${encodeURIComponent(saved.elementId)}` : ''
+}
+export function getDrafting(projectId: string, runId: string, saved?: SavedGraphic, signal?: AbortSignal): Promise<Drafting> {
+  return request(`/api/projects/${projectId}/production/${runId}/drafting?${draftingQuery(saved)}`, { signal })
+}
+/** The graphic's page as far as it is written (upto characters), sealed like any live design. */
+export function draftingPage(projectId: string, runId: string, upto: number, saved?: SavedGraphic) {
+  return `/api/projects/${encodeURIComponent(projectId)}/production/${encodeURIComponent(runId)}/live/drafting?${draftingQuery(saved)}&upto=${upto}`
 }
 
 /** A shot shown from an earlier (negative) or later stretch of its footage, in frames; its place in the film stays. */
@@ -1095,6 +1118,8 @@ export type RefinementReference = {
   start_offset_frames: number; duration_frames: number; note: string
   at_offset_frames?: number; explicit_range?: boolean; element_id?: string; element_track?: string; element_text?: string | null
   source_gain_db?: number; fill_music?: boolean; audio_layer_id?: string
+  /** A place already handed to the AI in an earlier round, kept as a fact. */
+  handed_over?: boolean
   current_range?: { item_id: string; start_frame: number; duration_frames: number; at_frame?: number; element_present?: boolean } | null
 }
 export type ReferenceState = { version: number; items: RefinementReference[] }

@@ -277,8 +277,10 @@ class FfmpegPreviewRenderer:
                 # Source PTS and fps rounding can otherwise add a frame at a
                 # cut and show the previous shot behind the next caption.
                 frame_pad = Decimal(2) * timeline.frame_rate.denominator / timeline.frame_rate.numerator
+                # A punch-in or push scales by a fraction, which leaves a sample aspect like 2073:2072
+                # that concat refuses; every shot leaves with square pixels.
                 filters.append(
-                    f"[{masked}]null{transition_filters(item, following, timeline)},tpad=stop_mode=clone:stop_duration={frame_pad},trim=end_frame={item.duration_frames},setpts=N*{timeline.frame_rate.denominator}/({timeline.frame_rate.numerator}*TB)[{label}]"
+                    f"[{masked}]null{transition_filters(item, following, timeline)},tpad=stop_mode=clone:stop_duration={frame_pad},trim=end_frame={item.duration_frames},setpts=N*{timeline.frame_rate.denominator}/({timeline.frame_rate.numerator}*TB),setsar=1[{label}]"
                 )
                 video_labels.append(f"[{label}]")
 

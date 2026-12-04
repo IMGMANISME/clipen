@@ -53,6 +53,41 @@ _PRELUDE = """
   if (Object.keys(texts).length || caption) {
     new MutationObserver((records) => records.forEach((r) => r.addedNodes.forEach((n) => { word(n); fill(n); }))).observe(document, { childList: true, subtree: true });
   }
+  // A run of Chinese or Japanese text is drawn in one face: when the first face a page asks for cannot
+  // draw every character that text shows, all of it moves to the first face in its list that can, instead
+  // of the browser swapping single characters (藍瓶咖啡 with 啡 in another face). Faces that draw none of
+  // them, such as a Latin display face, stay first for the Latin letters. Fonts the Mac has draw them all.
+  const { missing = {}, fallbacks = {} } = __FACES__;
+  const cjk = /[\u3040-\u30ff\u31f0-\u31ff\u3400-\u4dbf\u4e00-\u9fff\uf900-\ufaff\uff66-\uff9f]/g;
+  const seen = new Map();
+  const generic = /^(serif|sans-serif|monospace|cursive|fantasy|system-ui|ui-[a-z-]+)$/;
+  window.__clipenOneFace = () => {
+    if (!Object.keys(missing).length || !document.body) return;
+    const groups = new Map();
+    document.querySelectorAll('body *').forEach((el) => {
+      const own = Array.from(el.childNodes).filter((n) => n.nodeType === 3).map((n) => n.textContent).join('');
+      const chars = own.match(cjk);
+      if (!chars) return;
+      if (el.__clipenStack === undefined) el.__clipenStack = getComputedStyle(el).fontFamily;
+      if (!groups.has(el.__clipenStack)) groups.set(el.__clipenStack, []);
+      groups.get(el.__clipenStack).push(el);
+      // What a stack has shown so far stays counted, so text written over time keeps one face.
+      if (!seen.has(el.__clipenStack)) seen.set(el.__clipenStack, new Set());
+      chars.forEach((c) => seen.get(el.__clipenStack).add(c));
+    });
+    groups.forEach((els, stack) => {
+      const chars = seen.get(stack);
+      // Each carried face is followed by faces of its own feel before the page's next choice.
+      const named = stack.split(',').map((f) => f.trim().replace(/^["']|["']$/g, ''));
+      const chain = [...new Set(named.flatMap((face) => [face, ...(fallbacks[face] || [])]))];
+      const lacks = (face) => [...chars].filter((c) => (missing[face] || '').includes(c)).length;
+      const index = chain.findIndex((face) => !lacks(face));
+      if (index <= 0) return;
+      const kept = chain.slice(0, index).filter((face) => lacks(face) === chars.size);
+      const value = [...kept, ...chain.slice(index)].map((face) => generic.test(face) ? face : JSON.stringify(face)).join(', ');
+      els.forEach((el) => el.style.setProperty('font-family', value, 'important'));
+    });
+  };
   const paint = () => document.documentElement && Object.entries(colors).forEach(([key, value]) => document.documentElement.style.setProperty('--clipen-' + key, value));
   // The page is the picture: no default margins, though the page may set its own. The look it uses
   // (shared fonts and colours as --look-* variables) comes first, so the page's own rules build on it.
@@ -130,19 +165,22 @@ _SHOWN = """
 """
 
 
-def one_face_per_role(page, plan, duration, fps):
+def one_face_per_role(page, plan, duration, fps, sample=False):
     """Give each look role one face for the Chinese and Japanese it shows anywhere in the graphic, before drawing.
 
-    Text a page writes over time is read at a few fixed moments, so every run of the same graphic decides alike."""
+    Text a page writes over time is read at a few fixed moments, so every run of the same graphic decides alike.
+    sample reads those moments even without a look, for the faces the page names itself (each seek counts them)."""
     from clipen.rendering.custom_components import one_face
 
-    if not plan:
+    if not plan and not sample:
         return
     shown = {}
     for frame in sorted({0, duration // 4, duration // 2, duration * 3 // 4, duration - 1}):
         page.evaluate(_SEEK, [frame, fps])
         for family, words in page.evaluate(_SHOWN).items():
             shown.setdefault(family, []).append(words)
+    if not plan:
+        return
     stacks = {role["key"]: one_face(role, shown.get(role["chain"][0], [])) for role in plan}
     stacks = {key: stack for key, stack in stacks.items() if stack}
     if stacks:
@@ -161,6 +199,7 @@ async ([frame, fps]) => {
   hold();
   if (typeof window.clipenFrame === 'function') await window.clipenFrame(frame, ms / 1000);
   hold();
+  if (window.__clipenOneFace) window.__clipenOneFace();
   await document.fonts.ready;
   await new Promise((done) => requestAnimationFrame(() => done()));
 }
@@ -250,6 +289,7 @@ def _draw_page(context, job, one):
         _PRELUDE.replace("__INFO__", json.dumps(info))
         .replace("__EDITS__", json.dumps(one.get("edits") or {}, ensure_ascii=False))
         .replace("__LOOK__", json.dumps(job.get("look") or "", ensure_ascii=False))
+        .replace("__FACES__", json.dumps(one.get("face_rules") or {}, ensure_ascii=False))
     )
     try:
         page.goto(PAGE, wait_until="load")
@@ -266,7 +306,13 @@ def _draw_page(context, job, one):
         (out / "fields.json").write_text(json.dumps(page.evaluate(_FIELDS), ensure_ascii=False), encoding="utf-8")
     if one["frames"]:
         try:
-            one_face_per_role(page, one.get("faces"), int(one["duration"]), fps)
+            one_face_per_role(
+                page,
+                one.get("faces"),
+                int(one["duration"]),
+                fps,
+                sample=bool((one.get("face_rules") or {}).get("missing")),
+            )
         except TimeoutError:
             fail("custom_component_frame_timeout", "faces")
         except Error as error:

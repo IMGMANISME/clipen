@@ -283,7 +283,10 @@ MESSAGES = {
     "預覽不屬於這次剪輯。": "That preview belongs to another edit.",
     "預覽檔案已遺失或變更。": "The preview file is missing or changed.",
     "檢視時間超出預覽範圍。": "That time is outside the preview.",
+    "after 必須是整數。": "after must be a whole number.",
+    "AI 現在沒有在畫元件。": "The AI is not drawing a graphic right now.",
     "已達本次預覽上限，請使用已完成的版本或回報尚未完成的檢視。": "This production reached its render limit. Use a finished version or report the review that is not done.",
+    "這個版本上次輸出時 FFmpeg 失敗，原樣重試會再失敗。請修改剪輯（例如換掉或簡化失敗位置附近鏡頭的效果）產生新版本後再輸出，或在回報中說明。": "FFmpeg failed on this version last time, and the same render will fail again. Change the edit (for example, swap or simplify the effects on shots near where it failed) to make a new version first, or explain it in your report.",
     "指定時間沒有可解碼畫面。": "There is no decodable frame at that time.",
     "已取消預覽。": "The preview was cancelled.",
     # editing/production_tools.py

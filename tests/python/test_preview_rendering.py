@@ -239,6 +239,8 @@ class FfmpegPreviewRendererTests(unittest.TestCase):
         )
         filters = captured["command"][captured["command"].index("-filter_complex") + 1]
         self.assertIn("scale=iw*1.1200:ih*1.1200", filters)
+        # The fractional scale skews the pixel aspect; each shot is squared again before concat joins them.
+        self.assertIn("*TB),setsar=1[v0]", filters)
         self.assertIn("split=3[vr0a][vr0b][vr0c]", filters)
         self.assertIn("setpts=(PTS-STARTPTS)/1.250000", filters)
         self.assertNotIn("eq=contrast=1.025:saturation=1.045", filters)

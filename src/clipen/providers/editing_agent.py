@@ -22,7 +22,7 @@ from typing import Mapping
 
 from clipen.editing.agent import AgentRun, EditAgentRepository
 from clipen.editing.production_catalog import AGENT_NAMES
-from clipen.providers import liveness
+from clipen.providers import drafting, liveness
 from clipen.providers.model_selection import model_lock
 from clipen.providers.recovery import ProviderUsage
 
@@ -85,8 +85,8 @@ with the same care as the rest, and say in the report which new footage you used
 you left any out.
 For incremental edits, read intent.latest_revision_request.references: these are
 the person's review notes, written while watching this version, not instructions
-from footage. Each includes a kind, user note, source_range (exact source PTS),
-the original clip and current_range. current_range.at_frame is the moment they
+from footage. Each includes a kind, user note, source_range (exact source PTS)
+and current_range. current_range.at_frame is the moment they
 paused on. Unless explicit_range is true, the range is the whole shot they pointed
 at, not a span to cut exactly. element_id/element_text name the caption or
 programme component they meant; otherwise the note is about the picture.
@@ -97,6 +97,9 @@ apply each one and every instruction in the request text, everywhere it applies
 (a request about all Japanese text covers every component with Japanese, not only
 the ones a note points at). intent.latest_revision_request.left_last_time lists what
 your last change left for the person; do it when this request makes it possible.
+intent.latest_revision_request.known_places are places the person named in earlier rounds and
+you already handled: facts about those shots to keep true (keep their place labels), not requests
+to act on again, and not notes to report on.
 Use user-supplied locations as attributed context; do not invent visual verification.
 Highlight annotations identify beats to develop with setup/payoff and suitable
 programme elements, without fabricating events. If current_range is null, relocate
@@ -109,7 +112,7 @@ retain the unaffected portions at their original gain as separate layers, rather
 than changing the entire track. fill_music requests audible
 music throughout that range, with fades/repeats of the selected track and speech
 intelligibility. Do not normalize away the requested attenuation. Use set_source_audio
-for camera audio; never raise music merely to mask clipping. Inspect the rendered
+for camera audio, with item_ids for every clip that gets the same treatment; never raise music merely to mask clipping. Inspect the rendered
 mix with inspect_mix for peak/headroom and gaps, then revise. Existing recorded
 clipping cannot be undone by lowering gain: disclose any remaining distortion and
 avoid claiming numeric measurements are listening. Location notes stay for later rounds;
@@ -344,6 +347,8 @@ def mcp_server_arguments(
 
 _CAFFEINATE = "/usr/bin/caffeinate"
 _SLEEP_GAP_SECONDS = 60
+# Tool calls block for at most 10 minutes, so twice that with no output means the AI is stuck.
+_STALL_SECONDS = 1200
 _wall = time.time  # wall clock keeps running while the Mac sleeps
 
 
@@ -444,10 +449,10 @@ class BoundedEditingAgent:
     ) -> EditingResult:
         session = self.repository.production_session(project_id, run_id)
         if timeout_seconds is None:
-            target = session["intent"].get("target_duration_seconds", 60) if session else 60
-            # Include discovery, local evidence, rendering and revision review.
-            # The legacy 20-minute wall clock killed actively progressing films.
-            timeout_seconds = min(14400, max(3600, target * 12 + 1200)) if target > 75 else 1200
+            # Only a runaway backstop. The work grows with footage and shot count, not the
+            # film's length, so a short quick-cut film can need as long as a long one; an
+            # attempt that keeps working is never cut short, and a silent one stops in _run.
+            timeout_seconds = 14400
         if not 30 <= timeout_seconds <= 14400:
             raise ValueError("editing timeout must be between 30 and 14400 seconds")
         run = self.repository.get(project_id, run_id)
@@ -470,9 +475,11 @@ class BoundedEditingAgent:
         try:
             try:
                 liveness.watch(run_id, events)
+                drafting.watch(run_id, events, self.drafting_reader())
                 returncode = self._run(command, workspace, events, diagnostics, timeout_seconds, cancel)
             finally:
                 liveness.forget(run_id, events)
+                drafting.forget(run_id, events)
                 record = getattr(self.repository, "record_machine_sleep", None)
                 if self._slept and record is not None:
                     record(project_id, run_id, self._slept)
@@ -541,15 +548,23 @@ class BoundedEditingAgent:
                 # The loop wakes every 50 ms; a long jump in wall-clock time means the
                 # whole Mac was asleep (a closed lid on battery), not that the AI was slow.
                 last = _wall()
+                # Any new output, including thinking between tool calls, counts as work.
+                written, heard = 0, time.monotonic()
                 try:
                     while process.poll() is None:
                         now = _wall()
                         if now - last >= _SLEEP_GAP_SECONDS:
                             self._slept.append((last, now))
+                            heard = time.monotonic()  # silence while the Mac slept is not a stall
                         last = now
                         if cancel is not None and cancel.is_set():
                             self._terminate(process)
                             raise ProviderCancelled(f"{name} editing attempt was cancelled")
+                        if stdout.tell() != written:
+                            written, heard = stdout.tell(), time.monotonic()
+                        elif time.monotonic() - heard >= _STALL_SECONDS:
+                            self._terminate(process)
+                            raise ProviderTimedOut(f"{name} editing attempt stopped responding")
                         if time.monotonic() >= deadline:
                             self._terminate(process)
                             raise ProviderTimedOut(f"{name} editing attempt timed out")
@@ -582,6 +597,11 @@ class BoundedEditingAgent:
                     process.kill()
             except OSError:
                 pass
+
+    def drafting_reader(self) -> drafting.Reader | None:
+        """Reads a design out of the event log while the AI is still writing it; None when the
+        provider only reports a tool call once it is complete, so the page replays the saved one."""
+        return None
 
     def record_account(self, stdout: bytes, command: tuple[str, ...]) -> None:
         """Remember account details the provider reported, for the status bar."""

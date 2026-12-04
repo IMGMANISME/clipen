@@ -399,7 +399,7 @@ class EvidenceServiceTests(unittest.TestCase):
             evidence_service=self.service,
         )
         base = f"/api/projects/{self.pid}/evidence"
-        headers = {"cookie": "clipen_session=" + credentials.session_token}
+        headers = {"cookie": "clipen_session_4200=" + credentials.session_token}
         denied = asyncio.run(request_app(app, "GET", base))
         self.assertEqual(denied[0], 401)
         status = asyncio.run(request_app(app, "GET", base, headers=headers))

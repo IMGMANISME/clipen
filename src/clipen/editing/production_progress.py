@@ -113,7 +113,7 @@ _FAILURE_LABELS = {
     "delivery_blocked": "AI 做完草稿，但還有項目沒通過檢查",
     "provider_stopped_early": "AI 先停下來了，請看 AI 的說明",
     "provider_usage_limit": "AI 額度不足，暫停製作",
-    "provider_timed_out": "超過製作時間上限，暫停製作",
+    "provider_timed_out": "AI 很久沒有進度，暫停製作",
 }
 # What each label says in English; the Chinese label stays the key that stages are read from.
 _ENGLISH = {
@@ -144,7 +144,7 @@ _ENGLISH = {
     "AI 做完草稿，但還有項目沒通過檢查": "The AI made a draft, but some checks have not passed",
     "AI 先停下來了，請看 AI 的說明": "The AI stopped early; read what it says",
     "AI 額度不足，暫停製作": "Out of AI usage; paused",
-    "超過製作時間上限，暫停製作": "Past the time limit; paused",
+    "AI 很久沒有進度，暫停製作": "No progress from the AI for a long time; paused",
 }
 # The furthest stage reached moves only forward. Checking the cut before any
 # preview is part of editing; reviewing only counts once a film was rendered.
