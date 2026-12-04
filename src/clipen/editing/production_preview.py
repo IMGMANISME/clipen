@@ -28,6 +28,8 @@ def _event(tools, kind, payload):
 def render_recipe_id():
     """Cache executable rendering code as well as the immutable edit payload."""
     from clipen.rendering import (
+        custom_components,
+        custom_render,
         production_effects,
         program_components,
         program_subtitles,
@@ -42,6 +44,9 @@ def render_recipe_id():
         renderer,
         titles,
         program_components,
+        # The graphics the AI designs are drawn by these; a fix to how they draw must reach films already rendered.
+        custom_components,
+        custom_render,
         program_subtitles,
         production_effects,
         program_audio,
@@ -88,6 +93,15 @@ def render_preview(tools):
                     {"render_id": saved["render_id"], "revision_id": revision.revision_id, "recipe_id": recipe_id},
                 )
                 return ToolResult({"render": saved, "revision_id": revision.revision_id, "reused": True})
+            if saved.get("error_code") == "ffmpeg_render_failed" and not getattr(tools, "_user_edit", False):
+                # FFmpeg rejecting the same edit through the same renderer does so every time; another try
+                # only spends the person's time and preview budget. Local trouble (a busy disk) may retry.
+                raise ProjectError(
+                    "preview_failed_before",
+                    "這個版本上次輸出時 FFmpeg 失敗，原樣重試會再失敗。"
+                    "請修改剪輯（例如換掉或簡化失敗位置附近鏡頭的效果）產生新版本後再輸出，或在回報中說明。",
+                    status_code=409,
+                )
     current = store.current(tools.project_id)
     if current and current["state"] in {"queued", "running", "cancelling"}:
         mine = current["render_id"] in {json.loads(r["payload_json"])["render_id"] for r in prior}

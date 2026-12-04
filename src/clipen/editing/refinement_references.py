@@ -21,6 +21,19 @@ from .agent_models import bounded_text, encoded
 
 KINDS = {"change", "remove", "keep", "highlight", "location", "audio", "note"}
 LASTING = {"location"}
+# What the AI needs to find and act on a note; the rest only lets Clipen find the shot again.
+_FOR_AI = {
+    "reference_id",
+    "kind",
+    "note",
+    "explicit_range",
+    "element_id",
+    "element_text",
+    "source_gain_db",
+    "fill_music",
+    "audio_layer_id",
+    "source_range",
+}
 _OPTIONAL = {"source_gain_db", "fill_music", "audio_layer_id", "at_offset_frames", "explicit_range", "element_id"}
 
 
@@ -97,11 +110,32 @@ def sent(intent):
 
 
 def hand_over(intent):
-    """Close the round: only lasting facts stay for the next one."""
+    """Close the round: only lasting facts stay for the next one, marked as already handled."""
     state = references(intent)
-    kept = [item for item in state["items"] if item["kind"] in LASTING]
-    if len(kept) != len(state["items"]):
+    kept = [{**item, "handed_over": True} for item in state["items"] if item["kind"] in LASTING]
+    if kept != state["items"]:
         intent["user_references"] = {"version": state["version"] + 1, "items": kept}
+
+
+def for_ai(intent, timeline):
+    """This round's notes, and the places named in earlier rounds: facts to keep, not requests."""
+    state = references(intent)
+
+    def brief(item):
+        return {**{k: v for k, v in item.items() if k in _FOR_AI}, "current_range": locate(item, timeline)}
+
+    notes = [brief(item) for item in state["items"] if not item.get("handed_over")]
+    places = [
+        {k: v for k, v in brief(item).items() if k in {"reference_id", "note", "source_range", "current_range"}}
+        for item in state["items"]
+        if item.get("handed_over")
+    ]
+    return {"version": state["version"], "items": notes}, places
+
+
+def without_notes(intent):
+    """The intent as the AI reads it: the notes it acts on come in the revision request."""
+    return {k: v for k, v in intent.items() if k != "user_references"}
 
 
 def public_state(intent, timeline):

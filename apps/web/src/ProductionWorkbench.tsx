@@ -6,6 +6,7 @@ import type { ReactNode } from 'react'
 import { exportToResolve, getProductionWorkbench, refineProduction, renderProduction, restoreProduction, editCaption, editComponent, editComponentLook, removeComponent, slipShot } from './api'
 import type { FilmPreview, FilmVersion, ProductionWorkbenchState, ResolveExport } from './api'
 import { ProductionMusicPicker } from './ProductionMusicPicker'
+import { useAiLive } from './aiLive'
 import { usePromptDraft } from './usePromptDraft'
 import { useConsent } from './useConsent'
 import { ReviewNotes } from './ReviewNotes'
@@ -19,19 +20,21 @@ import type { StudioIconName } from './StudioIcon'
 import { clock, composePrompt, usageText, versionTitle, when } from './reviewModel'
 import { providerName, useProvider } from './providerContext'
 
-type Props = { visible: boolean; toolSlot?: Element | null; onAddFootage?: () => void; runProvider?: string; projectId: string; csrf: string; runId: string; revisionId: string; active: boolean; onChanged: () => void; musicId: string; previews: Array<FilmPreview | null | undefined>; onMusicChange: (id: string) => void
+type Props = { visible: boolean; toolSlot?: Element | null; onStop?: () => void; onAddFootage?: () => void; runProvider?: string; projectId: string; csrf: string; runId: string; revisionId: string; active: boolean; onChanged: () => void; musicId: string; previews: Array<FilmPreview | null | undefined>; onMusicChange: (id: string) => void
   aiReview?: { revision_id: string; total: number; unreviewed_item_ids: string[] } | null }
 const MAX_INSTRUCTION = 8000
 // The DaVinci Resolve export is hidden for now; set this to true to offer it in the 匯出 menu again.
 const RESOLVE_EXPORT = false
 
 /** Review the film: watch, note, reword graphics, and hand the notes to the AI. Everything else waits in menus. */
-export function ProductionWorkbench({ visible, toolSlot, onAddFootage, projectId, csrf, runId, revisionId, active, onChanged, musicId, onMusicChange, previews, runProvider, aiReview = null }: Props) {
+export function ProductionWorkbench({ visible, toolSlot, onStop, onAddFootage, projectId, csrf, runId, revisionId, active, onChanged, musicId, onMusicChange, previews, runProvider, aiReview = null }: Props) {
   const provider = useProvider()
   // A revision may hand the draft to the AI Clipen was started with.
   const switching = Boolean(runProvider && provider.id && runProvider !== provider.id)
   const [data, setData] = useState<ProductionWorkbenchState | null>(null)
   const [busy, setBusy] = useState(false)
+  // While the AI edits, the page follows its saved steps as if it were driving it.
+  const ai = useAiLive(projectId, runId, active && visible)
   const [error, setError] = useState('')
   const [message, setMessage] = useState('')
   const [instruction, setInstruction] = usePromptDraft(projectId, 'refinement', '', runId)
@@ -71,7 +74,9 @@ export function ProductionWorkbench({ visible, toolSlot, onAddFootage, projectId
   // A change while a render runs simply replaces that render with one of the newer version.
   const locked = busy || active
   const notes = data?.references?.items ?? []
-  const prompt = data ? composePrompt(instruction, notes, data.revision.timeline) : ''
+  // Places handed over in earlier rounds stay with the film as facts; they are not asked for again.
+  const newNotes = notes.filter((item) => !item.handed_over)
+  const prompt = data ? composePrompt(instruction, newNotes, data.revision.timeline) : ''
   const current = data?.history.find((version) => version.revision_id === revision)
   const fresh = current && current === data?.history[0] && current.kind === 'ai_complete' && current.report && read !== current.revision_id ? current : null
   const seconds = data ? data.revision.timeline.duration_frames * data.revision.timeline.frame_rate.den / data.revision.timeline.frame_rate.num : 0
@@ -96,8 +101,8 @@ export function ProductionWorkbench({ visible, toolSlot, onAddFootage, projectId
     if (!data) return
     askToNotify()
     // The notes travel as structured data too, so a very long list can fall back to the overall request.
-    const text = prompt.length <= MAX_INSTRUCTION ? prompt : t(`${instruction.trim() || '請依審片注記修改目前影片，其他部分保留。'}\n\n（共 ${notes.length} 筆審片注記，詳見附帶的注記資料。）`,
-      `${instruction.trim() || 'Change the current film as the review notes say; keep everything else.'}\n\n(${notes.length} review notes; see the attached note data.)`).slice(0, MAX_INSTRUCTION)
+    const text = prompt.length <= MAX_INSTRUCTION ? prompt : t(`${instruction.trim() || '請依審片注記修改目前影片，其他部分保留。'}\n\n（共 ${newNotes.length} 筆審片注記，詳見附帶的注記資料。）`,
+      `${instruction.trim() || 'Change the current film as the review notes say; keep everything else.'}\n\n(${newNotes.length} review notes; see the attached note data.)`).slice(0, MAX_INSTRUCTION)
     setConfirming(false)
     void action(async () => { await refineProduction(csrf, projectId, runId, data.revision.revision_id, text, musicId || undefined, data.references?.version ?? 0); setInstruction('') }, t('AI 開始修改了。', 'The AI has started on your changes.'))
   }
@@ -196,8 +201,8 @@ export function ProductionWorkbench({ visible, toolSlot, onAddFootage, projectId
 
   return <section className="rv" aria-label={t('審片修改', 'Review')}>
     {visible && toolSlot ? createPortal(bar, toolSlot) : bar}
-    {job && <RenderStatus job={job} playing={playable ? (earlierVersion ? t(`${when(earlierVersion.created_at)} `, when(earlierVersion.created_at)) : t('上一版', 'the previous version')) : null} />}
-    {data && !video && !rendering && playable && <p className="rv-stale">{t(`現在播的是${earlierVersion ? `${when(earlierVersion.created_at)} ` : '上一版'}的影片，還看不到剛改的地方。按「輸出這一版」更新。`,
+    {job && <RenderStatus aiEditing={active} job={job} playing={playable ? (earlierVersion ? t(`${when(earlierVersion.created_at)} `, when(earlierVersion.created_at)) : t('上一版', 'the previous version')) : null} />}
+    {data && !video && !rendering && !active && playable && <p className="rv-stale">{t(`現在播的是${earlierVersion ? `${when(earlierVersion.created_at)} ` : '上一版'}的影片，還看不到剛改的地方。按「輸出這一版」更新。`,
       `This plays the film from ${earlierVersion ? when(earlierVersion.created_at) : 'the previous version'}, without your latest change. Press “Render this version” to update it.`)}</p>}
     {error && <p className="rv-alert" role="alert">{error}<button type="button" className="rv-icon" aria-label={t('關閉', 'Close')} onClick={() => setError('')}>×</button></p>}
     {message && <p className="rv-toast" role="status">{message}</p>}
@@ -208,10 +213,10 @@ export function ProductionWorkbench({ visible, toolSlot, onAddFootage, projectId
       <ChangeReportView report={fresh.report} />
       <div className="rv-row"><button type="button" className="button ghost" onClick={() => markRead(fresh.revision_id)}>{t('知道了', 'Got it')}</button></div>
     </section>} composer={<footer className="rv-composer">
-      {active ? <p className="rv-working"><span className="rv-pulse" />{t('AI 正在修改這支片，好了會自動更新。', 'The AI is changing this film; it updates here when done.')}</p>
+      {active ? <p className="rv-working"><span className="rv-pulse" />{t('AI 正在剪輯，畫面和時間軸會跟著它動；這段時間不能手動修改，想自己改就按「停止 AI」。', 'The AI is editing; the film and timeline follow it. Manual edits wait until it is done; press “Stop the AI” to take over.')}</p>
         : rendering ? <p className="rv-working"><span className="rv-spinner" aria-hidden="true" />{t('新影片輸出中，好了就能交給 AI；元件和注記可以繼續改。', 'A new film is rendering; hand it to the AI once it is done. Graphics and notes can still be changed.')}</p> : <>
         <textarea aria-label={t('這一版還要怎麼改？', 'What else should change?')} rows={1} value={instruction} maxLength={MAX_INSTRUCTION} onChange={(e) => setInstruction(e.target.value)}
-          placeholder={notes.length ? t(`還有其他想法嗎？（可不填，${notes.length} 筆注記會一起交給 AI）`, `Anything else? (Optional; your ${notes.length} ${plural(notes.length, 'note goes', 'notes go')} to the AI too)`)
+          placeholder={newNotes.length ? t(`還有其他想法嗎？（可不填，${newNotes.length} 筆注記會一起交給 AI）`, `Anything else? (Optional; your ${newNotes.length} ${plural(newNotes.length, 'note goes', 'notes go')} to the AI too)`)
             : t('這一版還要怎麼改？例如：節奏再快一點，早餐段落縮短', 'What else should change? For example: faster pace, shorter breakfast part')} />
         <Menu label={t('配樂', 'Music')} disabled={busy} up>{() => <div className="rv-music">
           <ProductionMusicPicker projectId={projectId} csrf={csrf} value={musicId} onChange={onMusicChange} disabled={busy} defaultLabel={t('沿用目前配樂', 'Keep the current music')} /></div>}</Menu>
@@ -219,6 +224,7 @@ export function ProductionWorkbench({ visible, toolSlot, onAddFootage, projectId
         <button type="button" className="button primary" disabled={busy || noteOpen || !prompt} title={noteOpen ? t('先記下或取消正在寫的注記', 'Save or cancel the note you are writing first') : undefined} onClick={() => setConfirming(true)}>{t('交給 AI 修改', 'Hand to the AI')}</button>
       </>}
     </footer>} unreviewed={aiReview && aiReview.revision_id === revision ? aiReview.unreviewed_item_ids : []} visible={visible} projectId={projectId} csrf={csrf} runId={runId} data={data} video={playable} disabled={busy || active} stage={comparing}
+      ai={ai} onStopAi={onStop}
       onChanged={(references) => setData((value) => value ? { ...value, references } : value)} onDirty={setNoteOpen}
       onSaveComponent={(draft) => action(() => renderAfter(editComponent(csrf, projectId, runId, data.revision.revision_id, draft)), t('存好了，正在輸出新影片。', 'Saved; rendering the new film.'))}
       onSaveCaption={(draft) => action(() => renderAfter(editCaption(csrf, projectId, runId, data.revision.revision_id, draft)), t('字幕改好了，正在輸出新影片。', 'Caption saved; rendering the new film.'))}
@@ -265,7 +271,7 @@ export function ProductionWorkbench({ visible, toolSlot, onAddFootage, projectId
 }
 
 /** How far the new film has come, and roughly how long is left, while the page waits for it. */
-function RenderStatus({ job, playing }: { job: FilmPreview; playing: string | null }) {
+function RenderStatus({ job, playing, aiEditing = false }: { job: FilmPreview; playing: string | null; aiEditing?: boolean }) {
   const [now, setNow] = useState(() => Date.now())
   useEffect(() => { const timer = window.setInterval(() => setNow(Date.now()), 1000); return () => window.clearInterval(timer) }, [])
   const progress = job.state === 'running' ? Math.max(0, Math.min(1, job.progress)) : 0
@@ -281,7 +287,7 @@ function RenderStatus({ job, playing }: { job: FilmPreview; playing: string | nu
     <strong>{job.state === 'queued' ? t('準備輸出新影片…', 'Getting ready to render…') : t('輸出新影片', 'Rendering')}</strong>
     <div className="rv-render-bar" aria-hidden="true"><i style={{ width: `${Math.max(3, progress * 100)}%` }} /></div>
     {job.state === 'running' && <span>{Math.round(progress * 100)}% · {remaining}</span>}
-    <span className="rv-render-note">{t('可以繼續調整', 'You can keep editing')}</span>
+    <span className="rv-render-note">{aiEditing ? t('AI 輸出樣片確認效果', 'The AI is rendering to check its work') : t('可以繼續調整', 'You can keep editing')}</span>
   </div>
 }
 

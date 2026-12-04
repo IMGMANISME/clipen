@@ -22,7 +22,9 @@ type Props = { timeline: EditAgentTimeline; now: number; notes: Note[]; video: s
   /** Picking a shot to slip it in its footage. */
   onSelectShot?: (id: string) => void
   /** Graphics left from the retired built-in templates: kept in the film's data, never drawn, so not shown. */
-  hidden?: string[] }
+  hidden?: string[]
+  /** What the AI just added, drawn in from its start while it is added. */
+  fresh?: string[] }
 
 const HEAD = 72
 const EDGE = 7  // pixels at each end of a graphic that stretch it rather than move it
@@ -65,7 +67,7 @@ function useThumbnails(source: string | null, times: number[], ratio: number) {
 }
 
 /** An editing-app timeline under the review player: ruler, tracks, clips, note markers and a playhead. */
-export function ReviewTimeline({ timeline, now, notes, video, onSeek, selected = null, onSelect, draft = null, onPlace, looks = {}, unreviewed = [], liveCaptions = [], onSelectCaption, onSelectShot, hidden = [] }: Props) {
+export function ReviewTimeline({ timeline, now, notes, video, onSeek, selected = null, onSelect, draft = null, onPlace, looks = {}, unreviewed = [], liveCaptions = [], onSelectCaption, onSelectShot, hidden = [], fresh = [] }: Props) {
   const unchecked = new Set(unreviewed)
   const fps = timeline.frame_rate.num / timeline.frame_rate.den
   const total = Math.max(1, timeline.duration_frames)
@@ -233,7 +235,7 @@ export function ReviewTimeline({ timeline, now, notes, video, onSeek, selected =
         {tracks.map((track) => <div className={`nle-track is-${track.kind}`} key={track.id}>
           <div className="nle-heads"><strong>{track.name}</strong><span>{track.label}</span></div>
           <div className={`nle-lane${track.lane !== undefined && moving && !track.spans.length ? ' is-new' : ''}`} style={{ width }}>
-            {track.spans.map((span, index) => <div key={span.id} className={`nle-clip${span.selectable || span.watchable ? ' is-pickable' : ''}${span.selectable && onPlace ? ' is-movable' : ''}${span.id === selected ? ' is-selected' : ''}${span.unchecked ? ' is-unseen' : ''}`} data-pick={span.selectable ? span.id : undefined} data-watch={span.watchable ? span.id : undefined} data-shot={track.kind === 'shot' && span.watchable ? '1' : undefined} style={{ left: x(span.start), width: Math.max(2, x(span.end) - x(span.start)), ...(track.kind === 'shot' && thumbs[index] ? { backgroundImage: `url(${thumbs[index]})` } : {}), ...(span.tone ? { backgroundColor: span.tone } : {}) }}
+            {track.spans.map((span, index) => <div key={span.id} data-id={span.id} className={`nle-clip${span.selectable || span.watchable ? ' is-pickable' : ''}${span.selectable && onPlace ? ' is-movable' : ''}${span.id === selected ? ' is-selected' : ''}${span.unchecked ? ' is-unseen' : ''}${fresh.includes(span.id) ? ' is-ai-new' : ''}`} data-pick={span.selectable ? span.id : undefined} data-watch={span.watchable ? span.id : undefined} data-shot={track.kind === 'shot' && span.watchable ? '1' : undefined} style={{ left: x(span.start), width: Math.max(2, x(span.end) - x(span.start)), ...(track.kind === 'shot' && thumbs[index] ? { backgroundImage: `url(${thumbs[index]})` } : {}), ...(span.tone ? { backgroundColor: span.tone } : {}) }}
               title={`${clock(span.start / fps)}–${clock(span.end / fps)} ${span.kind ? `［${span.kind}］` : ''}${span.label}${span.unchecked ? t('（AI 沒看過）', ' (the AI did not see this)') : ''}${span.selectable ? (onPlace ? t('（點一下編輯，拖曳改時間或換軌，拉兩端改長度）', ' (click to edit, drag to move it or change lanes, pull an end to change its length)') : t('（點一下編輯）', ' (click to edit)')) : span.watchable ? (track.kind === 'shot' ? t('（點一下微調取用片段，拖曳可拉動播放位置）', ' (click to slip it in its footage; drag to scrub)') : t('（點一下即時預覽）', ' (click to watch it live)')) : ''}`}>
               {x(span.end) - x(span.start) > 44 && <span>{span.label}</span>}
             </div>)}

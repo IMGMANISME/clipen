@@ -31,7 +31,7 @@
     },
     "travel-highlight": {
       "name": "Travel highlights", "category": "Travel",
-      "description": "The whole trip in under three minutes, carried by picture and music.",
+      "description": "Highlights from the whole trip, carried by picture and music.",
       "editorial_direction": "Pick the trip's best and most telling moments and cut to the music; keep only the one or two lines that land.",
       "design_direction": "A widely spaced serif title and thin-line place labels, no stickers, everything fading in slowly so the scenery has the frame.",
       "music_direction": "Music with rises and falls sets the pace; cuts fall on the beat.",
@@ -79,7 +79,7 @@
     },
     "shorts-highlight": {
       "name": "Shorts highlight", "category": "Shorts",
-      "description": "A vertical 30–60 second highlight that grabs attention in the first second.",
+      "description": "A vertical highlight that grabs attention in the first second.",
       "editorial_direction": "Open on the funniest or most striking moment, then quickly give the context; something new every two or three seconds.",
       "design_direction": "Big vertical text with a red and black double outline, neon block labels, key words popping with the lines, large captions.",
       "music_direction": "Brisk music; cuts fall on the beat.",

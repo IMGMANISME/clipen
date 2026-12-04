@@ -199,6 +199,20 @@ def face_plan(profile):
     return plan
 
 
+def face_rules(profile):
+    """What a page needs to draw each run of Chinese or Japanese text in one face when it names faces itself
+    (font-family: 'Dela Gothic One', ...) rather than through a look: the characters of this page each face
+    Clipen carries cannot draw, and the faces of the same feel to try next, as a look's typeface has."""
+    edits = _edits(profile)
+    words = "".join(str(v) for v in (edits.get("texts") or {}).values()) + str(
+        (edits.get("caption") or {}).get("html", "")
+    )
+    needed = set(_CJK.findall(profile["html"] + words))
+    missing = {family: "".join(sorted(c for c in needed if ord(c) not in covered(family))) for family in BUNDLED}
+    missing = {family: chars for family, chars in missing.items() if chars}
+    return {"missing": missing, "fallbacks": {family: FALLBACKS[family] for family in missing if family in FALLBACKS}}
+
+
 def one_face(role, shown):
     """The stack that draws every Chinese or Japanese character a role shows in one face, or None when its own does.
 
@@ -249,8 +263,8 @@ def _key(profile, timeline, duration):
             duration,
             _edits(profile),
             page_css(profile.get("look")),
-            # Bumped when the way a role picks one face changes, so old frames are drawn again.
-            "one-face-1",
+            # Bumped when the way text picks one face changes, so old frames are drawn again.
+            "one-face-2",
         ],
         ensure_ascii=False,
         sort_keys=True,
@@ -292,6 +306,7 @@ def frames(timeline, item, profile, wanted, cancel=None):
                 "edits": _edits(profile),
                 "look": page_css(profile.get("look")),
                 "faces": face_plan(profile),
+                "face_rules": face_rules(profile),
             }
             _run(job, timeout=30 + FRAME_TIMEOUT_SECONDS + len(missing) * 1.5, cancel=cancel)
     return paths
@@ -503,6 +518,7 @@ def live_page(timeline, item, profile):
         _PRELUDE.replace("__INFO__", safe(info))
         .replace("__EDITS__", safe(_edits(profile)))
         .replace("__LOOK__", safe(page_css(profile.get("look"))))
+        .replace("__FACES__", safe(face_rules(profile)))
     )
     head = "<script>" + prelude + "</script>" + _LIVE.replace("__SEEK__", _SEEK.strip())
     html = profile["html"]
@@ -593,6 +609,7 @@ def draw_captions(timeline, captions, cancel=None, progress=None):
                     "duration": duration,
                     "edits": _edits(page),
                     "faces": face_plan(page),
+                    "face_rules": face_rules(page),
                     "frames": missing,
                 },
             )

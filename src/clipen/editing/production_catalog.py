@@ -317,8 +317,16 @@ EXTRA_TOOLS = (
     ),
     schema(
         "set_source_audio",
-        "Choose camera sound treatment and gain for one video clip.",
-        {"item_id": ID, "mode": {"enum": ["keep", "mute", "dialogue"]}, "gain_db": GAIN, **SUMMARY},
+        "Choose camera sound treatment and gain for video clips. Give item_id for one clip, or item_ids for "
+        "every clip that gets the same treatment (muting a whole montage is one call and one revision).",
+        {
+            "item_id": ID,
+            "item_ids": {"type": "array", "items": ID, "minItems": 1, "maxItems": 500, "uniqueItems": True},
+            "mode": {"enum": ["keep", "mute", "dialogue"]},
+            "gain_db": GAIN,
+            **SUMMARY,
+        },
+        ["mode", "gain_db", "summary"],
     ),
     schema(
         "set_color_grade",

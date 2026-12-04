@@ -42,9 +42,8 @@ from clipen.projects import (
 )
 from clipen.projects.models import validate_request_id
 
-_SESSION_COOKIE = "clipen_session"
 _CSRF_HEADER = "x-clipen-csrf"
-_LIVE_PAGE = re.compile(r"/api/projects/[^/]+/production/[^/]+/live/(page|caption)")
+_LIVE_PAGE = re.compile(r"/api/projects/[^/]+/production/[^/]+/live/(page|caption|drafting)")
 _INSTANCE_HEADER = "x-clipen-instance"
 _SESSION_LIFETIME_SECONDS = 12 * 60 * 60
 _MUTATING_METHODS = frozenset({"POST", "PUT", "PATCH", "DELETE"})
@@ -137,6 +136,11 @@ class LocalSessionAuthority:
         return hashlib.sha256(value.encode("utf-8")).digest()
 
 
+def _session_cookie(origin: str) -> str:
+    """Cookies ignore ports, so each Clipen open at once (one per workspace) needs its own name, or opening one signs the other out."""
+    return "clipen_session_" + origin.rsplit(":", 1)[-1]
+
+
 def _cookie_value(headers: Headers, name: str) -> str | None:
     cookie = SimpleCookie()
     try:
@@ -217,7 +221,7 @@ class LocalRequestGuard:
             "/api/session/connect",
             "/api/instance/reopen",
         }:
-            credentials = self.authority.authenticate(_cookie_value(headers, _SESSION_COOKIE))
+            credentials = self.authority.authenticate(_cookie_value(headers, _session_cookie(self.origin)))
             if credentials is None:
                 await self._reject(scope, receive, send, 401, "session_required")
                 return
@@ -302,6 +306,7 @@ def create_app(
     provider_model_root: Path | None = None,
 ) -> ASGIApp:
     static_root = config.static_root.resolve(strict=True)
+    session_cookie = _session_cookie(config.origin)
 
     async def health(_: Request) -> Response:
         return JSONResponse({"status": "ok"})
@@ -312,7 +317,7 @@ def create_app(
     def session_response(credentials: SessionCredentials) -> Response:
         response = JSONResponse({"connected": True})
         response.set_cookie(
-            _SESSION_COOKIE,
+            session_cookie,
             credentials.session_token,
             max_age=_SESSION_LIFETIME_SECONDS,
             httponly=True,
@@ -324,7 +329,7 @@ def create_app(
 
     async def status(request: Request) -> Response:
         headers = request.headers
-        credentials = authority.authenticate(_cookie_value(headers, _SESSION_COOKIE))
+        credentials = authority.authenticate(_cookie_value(headers, session_cookie))
         if credentials is None:
             return JSONResponse(
                 {
@@ -350,7 +355,7 @@ def create_app(
 
     async def account(request: Request) -> Response:
         # Which model runs and how much quota is left; read-only, never calls a model.
-        if authority.authenticate(_cookie_value(request.headers, _SESSION_COOKIE)) is None:
+        if authority.authenticate(_cookie_value(request.headers, session_cookie)) is None:
             return JSONResponse(
                 {"error": {"code": "session_required", "message": tr("請從 Clipen Terminal 重新開啟工作台。")}},
                 status_code=401,
@@ -415,7 +420,7 @@ def create_app(
 
     async def power(request: Request) -> Response:
         # Lets the UI warn before production: on battery a closed lid still sleeps the Mac.
-        if authority.authenticate(_cookie_value(request.headers, _SESSION_COOKIE)) is None:
+        if authority.authenticate(_cookie_value(request.headers, session_cookie)) is None:
             return JSONResponse(
                 {"error": {"code": "session_required", "message": tr("請從 Clipen Terminal 重新開啟工作台。")}},
                 status_code=401,
@@ -426,7 +431,7 @@ def create_app(
 
     async def updates(request: Request) -> Response:
         # A newer Clipen and what this one changed, read from npm and clipen.app.
-        if authority.authenticate(_cookie_value(request.headers, _SESSION_COOKIE)) is None:
+        if authority.authenticate(_cookie_value(request.headers, session_cookie)) is None:
             return JSONResponse(
                 {"error": {"code": "session_required", "message": tr("請從 Clipen Terminal 重新開啟工作台。")}},
                 status_code=401,
@@ -799,6 +804,36 @@ def create_app(
         except ProjectError as error:
             return await project_error_response(error)
 
+    def drafting_query(request: Request) -> tuple[str | None, str | None, int | None]:
+        # A saved graphic names its version and element; without them it is the one the AI is writing now.
+        query = request.query_params
+        revision_id, element_id = query.get("revision") or None, query.get("element") or None
+        if (revision_id is None) != (element_id is None):
+            raise ProjectError("drafting_invalid", "元件設定格式不正確。", status_code=422)
+        try:
+            upto = int(query["upto"]) if query.get("upto") else None
+        except ValueError as error:
+            raise ProjectError("drafting_invalid", "元件設定格式不正確。", status_code=422) from error
+        return revision_id, element_id, upto
+
+    async def workbench_drafting(request: Request) -> Response:
+        # The graphic the AI is drawing: what the review page needs to show it growing.
+        try:
+            from clipen.editing.visual_preview import drafting_state
+
+            revision_id, element_id, _ = drafting_query(request)
+            state = await run_in_threadpool(
+                drafting_state,
+                require_edit_agents().repository,
+                request.path_params["project_id"],
+                request.path_params["run_id"],
+                revision_id,
+                element_id,
+            )
+            return JSONResponse(state)
+        except ProjectError as error:
+            return await project_error_response(error)
+
     async def workbench_live(request: Request) -> Response:
         # A free design playing in the person's browser, and the cut it plays over.
         try:
@@ -823,6 +858,14 @@ def create_app(
                         raise ProjectError("caption_text_invalid", "字幕設定格式不正確。", status_code=422) from error
                 page = await run_in_threadpool(
                     caption_page, coordinator.repository, project, run, revision, item, draft
+                )
+                return Response(page, media_type="text/html; charset=utf-8", headers={"Cache-Control": "no-store"})
+            if request.path_params["part"] == "drafting":
+                from clipen.editing.visual_preview import drafting_page
+
+                revision_id, element_id, upto = drafting_query(request)
+                page = await run_in_threadpool(
+                    drafting_page, coordinator.repository, project, run, revision_id, element_id, upto
                 )
                 return Response(page, media_type="text/html; charset=utf-8", headers={"Cache-Control": "no-store"})
             if request.path_params["part"] != "page":
@@ -1146,7 +1189,7 @@ def create_app(
                     payload.get("delete_id"),
                 )
             elif operation == "frame":
-                require_fields(payload, {"expected_revision_id", "frame"}, {"component", "slip"})
+                require_fields(payload, {"expected_revision_id", "frame"}, {"component", "slip", "without"})
                 from clipen.editing.visual_preview import frame
 
                 result = await run_in_threadpool(
@@ -1158,6 +1201,7 @@ def create_app(
                     payload["frame"],
                     payload.get("component"),
                     payload.get("slip"),
+                    payload.get("without"),
                 )
             elif operation == "render":
                 require_fields(payload, {"expected_revision_id"})
@@ -1184,6 +1228,27 @@ def create_app(
             return await project_error_response(error)
         except (TypeError, ValueError) as error:
             return await project_error_response(ProjectError("command_invalid", str(error), status_code=422))
+
+    async def production_replay(request: Request) -> Response:
+        # The AI's saved steps, for watching the edit take shape.
+        try:
+            from clipen.editing.workbench import replay
+
+            coordinator = require_edit_agents()
+            after = request.query_params.get("after", "-1")
+            if not after.lstrip("-").isdigit():
+                raise ProjectError("command_invalid", "after 必須是整數。", status_code=422)
+            return JSONResponse(
+                await run_in_threadpool(
+                    replay,
+                    coordinator.repository,
+                    request.path_params["project_id"],
+                    request.path_params["run_id"],
+                    int(after),
+                )
+            )
+        except ProjectError as error:
+            return await project_error_response(error)
 
     async def production_music(request: Request) -> Response:
         from clipen.editing.music_choices import music_choices
@@ -1652,7 +1717,9 @@ def create_app(
             Route("/api/projects/{project_id}/production/music", production_music, methods=["GET", "POST"]),
             Route("/api/projects/{project_id}/footage", add_footage, methods=["POST"]),
             Route("/api/projects/{project_id}/production/{run_id}/workbench", production_workbench, methods=["GET"]),
+            Route("/api/projects/{project_id}/production/{run_id}/replay", production_replay, methods=["GET"]),
             Route("/api/projects/{project_id}/production/{run_id}/live/{part}", workbench_live, methods=["GET"]),
+            Route("/api/projects/{project_id}/production/{run_id}/drafting", workbench_drafting, methods=["GET"]),
             Route("/component-fonts/{name:path}", component_font, methods=["GET"]),
             Route(
                 "/api/projects/{project_id}/production/{run_id}/workbench/{operation}",

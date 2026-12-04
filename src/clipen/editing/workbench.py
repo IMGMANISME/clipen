@@ -186,3 +186,38 @@ def music_choice(repository, project_id, asset_id):
     if asset is None:
         raise ProjectError("music_missing", "指定的配樂不在本作品，請重新選擇。", status_code=422)
     return {"mode": "user", "asset_id": asset_id, "name": asset["name"]}
+
+
+# Enough steps per read to keep a replay moving without sending the whole run at once.
+_REPLAY_BATCH = 40
+
+
+def replay(repository, project_id, run_id, after):
+    """The AI's steps in order, each with the cut it left, so the person can watch the edit take shape.
+
+    Every tool change already saved a revision; nothing extra is recorded or asked of the AI."""
+    if isinstance(after, bool) or not isinstance(after, int) or after < -1:
+        raise ProjectError("command_invalid", "after 必須是整數。", status_code=422)
+    repository.get(project_id, run_id)
+    with repository.projects.connect(project_id) as db:
+        rows = db.execute(
+            "SELECT revision_id,ordinal,summary,created_at,payload_json FROM edit_agent_revisions "
+            "WHERE run_id=? AND ordinal>? ORDER BY ordinal LIMIT ?",
+            (run_id, after, _REPLAY_BATCH),
+        ).fetchall()
+        latest = db.execute(
+            "SELECT COALESCE(MAX(ordinal),-1) FROM edit_agent_revisions WHERE run_id=?", (run_id,)
+        ).fetchone()[0]
+    return {
+        "latest": latest,
+        "steps": [
+            {
+                "revision_id": row["revision_id"],
+                "ordinal": row["ordinal"],
+                "summary": row["summary"],
+                "created_at": row["created_at"],
+                "timeline": json.loads(row["payload_json"]),
+            }
+            for row in rows
+        ],
+    }

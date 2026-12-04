@@ -231,6 +231,9 @@ def _stream_events(stdout: bytes, limit: int = _MAX_CAPTURE_BYTES) -> list[dict]
             raise ProviderProtocolError("Claude stream contained invalid JSON") from error
         if not isinstance(event, dict):
             raise ProviderProtocolError("Claude stream events must be objects")
+        if event.get("type") == "stream_event":
+            # Pieces of messages that arrive whole later; only the live design view reads them.
+            continue
         # Tool results echo every thumbnail back; nothing reads them, so keep only the type.
         events.append({"type": "user"} if event.get("type") == "user" else event)
     return events

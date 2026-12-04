@@ -25,16 +25,30 @@ from clipen.rendering.titles import TitleCardRenderer, TitleRenderError
 from .production_media import load_text_styles
 
 
-def frame(repository, project_id, run_id, expected_revision_id, frame_number, component=None, slip=None):
+def frame(repository, project_id, run_id, expected_revision_id, frame_number, component=None, slip=None, without=None):
     """One still of the current version.
 
     component ({element_id, ...unsaved settings}) draws that graphic as the person's changes would
     leave it, and the result says where it sits so the page can let them drag it. slip ({item_id,
-    frames}) shows a shot slipped in its footage before the person saves it."""
+    frames}) shows a shot slipped in its footage before the person saves it. without leaves one graphic
+    out, for the picture under that graphic while the AI redraws it."""
     revision = repository.current_revision(project_id, run_id)
     timeline = revision.timeline
     if revision.revision_id != expected_revision_id:
-        raise ProjectError("revision_conflict", "影片已更新，正在重新讀取編輯畫面。", status_code=409)
+        # Following the AI while it edits shows the step it just saved, a moment behind its latest;
+        # an earlier step of the same run can be looked at, never changed.
+        if component is not None or slip is not None:
+            raise ProjectError("revision_conflict", "影片已更新，正在重新讀取編輯畫面。", status_code=409)
+        with repository.projects.connect(project_id) as db:
+            if (
+                db.execute(
+                    "SELECT 1 FROM edit_agent_revisions WHERE revision_id=? AND run_id=?",
+                    (expected_revision_id, run_id),
+                ).fetchone()
+                is None
+            ):
+                raise ProjectError("revision_conflict", "影片已更新，正在重新讀取編輯畫面。", status_code=409)
+            timeline = repository._read_revision(db, expected_revision_id).timeline
     if slip is not None:
         if not isinstance(slip, dict) or set(slip) != {"item_id", "frames"}:
             raise ProjectError("frame_invalid", "微調設定無效。", status_code=422)
@@ -48,7 +62,7 @@ def frame(repository, project_id, run_id, expected_revision_id, frame_number, co
         or not 0 <= frame_number < timeline.duration_frames
     ):
         raise ProjectError("frame_invalid", "預覽時間不在影片內。", status_code=422)
-    items = [i for t in timeline.tracks if t.kind is TrackKind.TITLE for i in t.items]
+    items = [i for t in timeline.tracks if t.kind is TrackKind.TITLE for i in t.items if i.item_id != without]
     styles = load_text_styles(repository.projects, project_id)
     draft = profile = None
     if component is not None:
@@ -210,6 +224,143 @@ def live_page(repository, project_id, run_id, expected_revision_id, component):
     if not custom_components.is_custom(profile):
         raise ProjectError("component_not_live", "這個元件不能在瀏覽器即時播放。", status_code=422)
     return custom_components.live_page(revision.timeline, draft, profile)
+
+
+def _drafted(repository, project_id, run_id, revision_id, element_id):
+    """The graphic as the AI's step saved it (revision_id and element_id) or as it is writing it now
+    (neither): its page and look, how long it shows, and where it starts in the film."""
+    from clipen.providers import drafting
+
+    from . import component_looks
+    from .workbench import tools_for
+
+    def saved(timeline, wanted):
+        item = next(
+            (i for t in timeline.tracks if t.kind is TrackKind.TITLE for i in t.items if i.item_id == wanted), None
+        )
+        profile = load_text_styles(repository.projects, project_id).get(getattr(item, "style_id", ""), {})
+        return (item, profile) if profile.get("component_id") == "custom" else (None, {})
+
+    if revision_id is not None:
+        with repository.projects.connect(project_id) as db:
+            if (
+                db.execute(
+                    "SELECT 1 FROM edit_agent_revisions WHERE revision_id=? AND run_id=?", (revision_id, run_id)
+                ).fetchone()
+                is None
+            ):
+                raise ProjectError("revision_conflict", "影片已更新，正在重新讀取編輯畫面。", status_code=409)
+            timeline = repository._read_revision(db, revision_id).timeline
+        item, profile = saved(timeline, element_id)
+        if item is None:
+            raise ProjectError("component_not_found", "找不到這個畫面元件。", status_code=404)
+        return (
+            {
+                "source": "saved",
+                "element_id": element_id,
+                "name": item.text,
+                "start_frame": item.start_frame,
+                "duration_frames": item.duration_frames,
+            },
+            timeline,
+            profile,
+        )
+    call = drafting.current(run_id)
+    revision = repository.current_revision(project_id, run_id)
+    timeline = revision.timeline
+    arguments = (call or {}).get("arguments") or {}
+    if call is None or not isinstance(arguments.get("html"), str):
+        return {"source": None, "streams": drafting.streams(run_id)}, timeline, None
+    tools = tools_for(repository, project_id, run_id)
+    previous_item, previous = (
+        saved(timeline, arguments.get("element_id")) if call["tool"] == "update_custom_component" else (None, {})
+    )
+    shots = {i.item_id: i for t in timeline.tracks if t.kind is TrackKind.VIDEO for i in t.items}
+    shot = shots.get(arguments.get("item_id") or previous.get("anchor_item_id"))
+    offset = arguments.get("start_offset_frames", previous.get("start_offset_frames", 0))
+    fps = timeline.frame_rate.numerator / timeline.frame_rate.denominator
+    duration = arguments.get("duration_frames") or getattr(previous_item, "duration_frames", None) or round(3 * fps)
+    look_id = arguments.get("look_id") or (previous.get("look") or {}).get("look_id")
+    profile = {
+        "component_id": "custom",
+        "html": arguments["html"],
+        "look": component_looks.current(tools).get(look_id) if look_id else None,
+        "x": previous.get("x", 0),
+        "y": previous.get("y", 0),
+    }
+    state = {
+        "source": "live",
+        "revision_id": revision.revision_id,
+        "call_id": call["call_id"],
+        "tool": call["tool"],
+        "done": call["done"],
+        "element_id": arguments.get("element_id"),
+        "name": arguments.get("name") or getattr(previous_item, "text", ""),
+        "start_frame": None if shot is None or not isinstance(offset, int) else shot.start_frame + offset,
+        "duration_frames": duration if isinstance(duration, int) else round(3 * fps),
+    }
+    return state, timeline, profile
+
+
+def drafting_state(repository, project_id, run_id, revision_id=None, element_id=None):
+    """What the review page needs to draw a graphic as the AI writes it: where and how long it
+    shows, where it sits, how much of its page exists, and the places to cut it so each cut shows
+    one more visible thing."""
+    state, _, profile = _drafted(repository, project_id, run_id, revision_id, element_id)
+    if profile is None:
+        return state
+    html = profile["html"]
+    return {**state, "x": profile.get("x", 0), "y": profile.get("y", 0), "length": len(html), "stops": _stops(html)}
+
+
+# A page cut more finely than this is drawn in fewer, larger steps.
+_MOST_STOPS = 400
+
+
+def _stops(html):
+    """Where to cut a page so each cut draws one more thing: each element as it opens (with everything
+    before it, such as the styles, which draw nothing by themselves) and each letter of its words.
+    Tag names and attributes, closing tags and scripts add nothing to see, so no cut falls inside them."""
+    lower, size = html.lower(), len(html)
+    stops, at = [], 0
+    while at < size:
+        if html[at] != "<":
+            if not html[at].isspace() and stops:
+                stops.append(at + 1)
+            at += 1
+            continue
+        end = html.find(">", at)
+        if end < 0:
+            break
+        name = lower[at + 1 : end].split(None, 1)[0].rstrip("/") if end > at + 1 else ""
+        at = end + 1
+        if name in ("style", "script", "title"):
+            close = lower.find("</" + name, at)
+            at = size if close < 0 else close
+        elif name and not name.startswith(("/", "!", "html", "head", "body", "meta", "link")):
+            stops.append(at)
+    if len(stops) > _MOST_STOPS:
+        stride = len(stops) / _MOST_STOPS
+        stops = [stops[int(index * stride)] for index in range(_MOST_STOPS)] + [stops[-1]]
+    return stops
+
+
+def drafting_page(repository, project_id, run_id, revision_id=None, element_id=None, upto=None):
+    """The graphic's page as far as the AI has written it, or its saved page cut at upto characters,
+    to play over a still of the film. A browser draws a page cut part way as far as it goes."""
+    from types import SimpleNamespace
+
+    from clipen.rendering import custom_components
+
+    state, timeline, profile = _drafted(repository, project_id, run_id, revision_id, element_id)
+    if profile is None:
+        raise ProjectError("drafting_missing", "AI 現在沒有在畫元件。", status_code=404)
+    html = profile["html"] if upto is None else profile["html"][: max(0, upto)]
+    # A tag cut part way would show as text.
+    if html.rfind("<") > html.rfind(">"):
+        html = html[: html.rfind("<")]
+    item = SimpleNamespace(duration_frames=state["duration_frames"])
+    return custom_components.live_page(timeline, item, {**profile, "html": html or " "})
 
 
 def caption_page(repository, project_id, run_id, expected_revision_id, item_id, draft=None):

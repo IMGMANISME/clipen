@@ -364,7 +364,7 @@ class EditAgentRepository:
         provider=None,
     ):
         from .production_media import source_rows
-        from .refinement_references import hand_over, public_state, references
+        from .refinement_references import for_ai, hand_over, references
         from .workbench import music_choice
 
         normalized = self._validate_run_id(run_id)
@@ -415,7 +415,7 @@ class EditAgentRepository:
                 or references(intent)["version"] != expected_references_version
             ):
                 raise ProjectError("reference_conflict", "參考註記已更新，請重新讀取並確認後再送出。", status_code=409)
-            reference_snapshot = public_state(intent, self._read_revision(db, run.current_revision_id).timeline)
+            reference_snapshot, places = for_ai(intent, self._read_revision(db, run.current_revision_id).timeline)
             intent["latest_revision_request"] = {
                 "authority": "user",
                 "instruction": instruction,
@@ -423,6 +423,8 @@ class EditAgentRepository:
                 "created_at": utc_now(),
                 "references": reference_snapshot,
             }
+            if places:
+                intent["latest_revision_request"]["known_places"] = places
             # Footage the film has not had yet is granted, kept beside every source it already uses,
             # and named for the AI so it decides whether and where it belongs.
             granted = json.loads(session["sources_json"])

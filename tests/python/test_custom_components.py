@@ -135,6 +135,17 @@ class CustomRenderTests(unittest.TestCase):
         )
         return image
 
+    def test_a_word_a_face_cannot_fully_draw_moves_to_one_face(self):
+        # Dela Gothic One has 藍瓶咖 but not 啡: the word moves to the face of its feel that has all four,
+        # rather than 啡 alone falling to another face.
+        page = '<p style="margin:0;font-size:60px;font-family:{}">藍瓶咖啡</p>'
+        named = self.picture(page.format("'Dela Gothic One', 'PingFang TC'"), 0)
+        whole = self.picture(page.format("'Heiti TC'"), 0)
+        self.assertEqual(named.tobytes(), whole.tobytes())
+        rules = custom_components.face_rules({"html": "<p>藍瓶咖啡</p>"})
+        self.assertEqual(rules["missing"]["Dela Gothic One"], "啡")
+        self.assertEqual(rules["fallbacks"]["Dela Gothic One"], ["Heiti TC"])
+
     def test_clipen_sets_the_time_of_css_animations(self):
         start, end = self.picture(SLIDE, 0), self.picture(SLIDE, 29)
         self.assertEqual(start.getpixel((170, 50))[:3], (255, 0, 0))
@@ -346,6 +357,53 @@ class CustomComponentToolTests(unittest.TestCase):
             self.assertEqual(raised.exception.code, "revision_conflict")
         self.assertEqual(self.f.repository.current_revision(self.f.project.project_id, self.f.run.run_id), revision)
 
+    def test_a_graphic_is_drawn_as_far_as_the_ai_has_written_it(self):
+        from clipen.editing.visual_preview import drafting_page, drafting_state
+        from clipen.providers import drafting
+
+        project, run = self.f.project.project_id, self.f.run.run_id
+        self.f.call(
+            "add_custom_component",
+            look_id="base",
+            **{"name": "手繪標題"},
+            element_id="free",
+            item_id="agent-video-0001",
+            start_offset_frames=6,
+            duration_frames=30,
+            html=SLIDE,
+            summary="自由設計標題",
+        )
+        revision = self.f.repository.current_revision(project, run).revision_id
+        with patch.object(custom_components, "_run", side_effect=AssertionError("Chrome started")):
+            # A step's saved page, replayed when the AI's writing could not be watched.
+            saved = drafting_state(self.f.repository, project, run, revision, "free")
+            self.assertEqual((saved["source"], saved["length"]), ("saved", len(SLIDE)))
+            self.assertEqual((saved["start_frame"], saved["duration_frames"]), (6, 30))
+            # Each cut draws one more thing: the first element (styles and all), then letter by letter.
+            self.assertTrue(SLIDE[: saved["stops"][0]].rstrip().endswith(">"))
+            self.assertLess(SLIDE.index("</style>"), saved["stops"][0])
+            cut = drafting_page(self.f.repository, project, run, revision, "free", 20)
+            self.assertIn(SLIDE[:20], cut)
+            self.assertNotIn(SLIDE[:21], cut)
+            # Nothing is being written: no page, and the review page waits.
+            self.assertEqual(drafting_state(self.f.repository, project, run)["source"], None)
+            # A redesign the AI is writing right now: the page so far, where the graphic sits and the look it keeps.
+            call = {
+                "tool": "update_custom_component",
+                "call_id": "t1",
+                "done": False,
+                "arguments": {"element_id": "free", "html": "<style>.card{color:red}</style><div class=card>晴"},
+            }
+            with patch.object(drafting, "current", return_value=call):
+                live = drafting_state(self.f.repository, project, run)
+                self.assertEqual((live["source"], live["element_id"], live["revision_id"]), ("live", "free", revision))
+                self.assertEqual((live["start_frame"], live["duration_frames"], live["name"]), (6, 30, "手繪標題"))
+                self.assertEqual(live["length"], len(call["arguments"]["html"]))
+                self.assertEqual(live["stops"], [len(call["arguments"]["html"]) - 1, len(call["arguments"]["html"])])
+                page = drafting_page(self.f.repository, project, run)
+                self.assertIn("<div class=card>晴", page)
+                self.assertIn("--look-accent", page)
+
     def test_agent_designs_updates_and_people_move_a_free_graphic(self):
         from clipen.projects import ProjectError
 
@@ -390,8 +448,17 @@ class CustomComponentToolTests(unittest.TestCase):
         long = round(21 * fps.numerator / fps.denominator)
         # A page that would hold the whole film's titles is refused; each appearance is its own graphic.
         with self.assertRaises(ProjectError) as caught:
-            self.f.call("add_custom_component", look_id="base", name="全部字卡", element_id="all", item_id="agent-video-0001",
-                        start_offset_frames=0, duration_frames=long, html=SLIDE, summary="整片字卡")
+            self.f.call(
+                "add_custom_component",
+                look_id="base",
+                name="全部字卡",
+                element_id="all",
+                item_id="agent-video-0001",
+                start_offset_frames=0,
+                duration_frames=long,
+                html=SLIDE,
+                summary="整片字卡",
+            )
         self.assertEqual(caught.exception.code, "component_too_long")
 
 

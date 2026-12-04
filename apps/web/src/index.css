@@ -849,69 +849,64 @@ input:focus, textarea:focus { border-color: var(--line-strong); box-shadow: 0 0 
 .production-status-line p { flex: 1; min-width: 0; margin: 0; font-size: 13px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .production-status-line small { margin-left: 8px; color: var(--muted); }
 .production-status-line .button { padding: 5px 10px; font-size: 12px; }
+.production-status-line .production-watch { padding: 6px 14px; font-weight: 700; white-space: nowrap; }
+.production-status-hint { display: block; margin-top: 2px; font-size: 12px; color: var(--text-3); white-space: normal; }
 .production-status-dot { flex: none; width: 8px; height: 8px; border-radius: 50%; background: var(--muted); }
 .production-status-line.has-problem { border-color: var(--accent); }
 .production-status-line.has-problem .production-status-dot { background: var(--accent); }
 .production-status-line.is-active .production-status-dot { background: var(--accent); animation: rv-pulse 1.4s ease-in-out infinite; }
-.production-status-panel { padding: 24px; border: 1px solid var(--line); border-radius: 18px; background: var(--surface-1); display: grid; gap: 18px; }
-.production-status-panel.has-problem { border-color: var(--accent); background: var(--surface-1); }
-.production-status-heading, .production-status-footer { display: flex; align-items: center; justify-content: space-between; gap: 16px; flex-wrap: wrap; }
-.production-status-heading h3 { margin: 5px 0 0; font-size: 23px; line-height: 1.4; }
-.production-status-panel p { margin: 0; line-height: 1.7; }
-.production-status-panel .production-status-note, .production-status-footer, .production-activity p { color: var(--muted); font-size: 13px; }
-.production-elapsed { color: var(--muted); font-size: 13px; font-variant-numeric: tabular-nums; }
-.production-stages { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); }
-.production-stages li { position: relative; display: grid; justify-items: center; gap: 6px; text-align: center; font-size: 12px; line-height: 1.35; color: var(--muted); }
-.production-stages li::before { content: ''; position: absolute; top: 6px; right: 50%; width: 100%; height: 2px; background: var(--line); }
-.production-stages li:first-child::before { display: none; }
-.production-stages li.is-done::before, .production-stages li.is-current::before, .production-stages li.is-stopped::before { background: var(--green); }
-.production-stage-dot { position: relative; width: 14px; height: 14px; border-radius: 50%; border: 2px solid var(--line); background: var(--surface-1); box-sizing: border-box; }
-.production-stages li.is-done .production-stage-dot { background: var(--green); border-color: var(--green); }
-.production-stages li.is-current .production-stage-dot { border-color: var(--green); box-shadow: 0 0 0 4px var(--green-soft); animation: production-stage-pulse 1.6s ease-in-out infinite; }
-.production-stages li.is-stopped .production-stage-dot { border-color: var(--accent); background: var(--accent-soft); }
-.production-stages li.is-done, .production-stages li.is-current, .production-stages li.is-stopped { color: var(--ink, inherit); }
-.production-stages li.is-current { font-weight: 650; }
-.production-stage-short { display: none; }
-@media (max-width: 520px) { .production-stage-name { display: none; } .production-stage-short { display: inline; } }
-@keyframes production-stage-pulse { 50% { box-shadow: 0 0 0 7px var(--green-soft); } }
-@media (prefers-reduced-motion: reduce) { .production-stages li.is-current .production-stage-dot { animation: none; } }
-.production-job { display: grid; gap: 7px; padding: 14px 16px; border-radius: 10px; background: var(--green-soft); }
-.production-job progress { width: 100%; accent-color: var(--green); }
-.production-job span { font-size: 13px; color: var(--text-2); }
-.production-blockers { margin: 4px 0 12px; padding-left: 22px; display: grid; gap: 6px; line-height: 1.6; }
-.production-ai-message { margin: 0; padding: 14px 16px; border-left: 4px solid var(--accent); border-radius: 8px; background: var(--surface-1); display: grid; gap: 6px; }
-.production-ai-message strong, .production-detail strong { font-size: 14px; }
-.production-ai-message p, .production-ai-text { white-space: pre-wrap; overflow-wrap: anywhere; }
-.production-detail { display: grid; gap: 6px; margin-top: 16px; }
-.production-more strong { font-size: 14px; font-weight: 650; }
-.production-detail p { color: var(--muted); font-size: 14px; }
-.production-detail-footer { border-top: 1px solid var(--line); padding-top: 12px; display: grid; gap: 10px; justify-items: start; }
-.production-detail-footer .production-diagnostics { border-top: 0; padding-top: 0; width: 100%; }
-.production-diagnostics .button { margin-bottom: 8px; }
-.production-checks { padding: 16px; border: 1px solid var(--accent); border-radius: 12px; background: var(--accent-soft); }
-.production-checks p { margin-top: 6px; color: var(--text-2); font-size: 14px; }
-.production-checks ul { margin: 12px 0 0; padding-left: 22px; display: grid; gap: 8px; line-height: 1.6; }
-.production-activity, .production-diagnostics { border-top: 1px solid var(--line); padding-top: 14px; min-width: 0; }
-.production-status-panel summary { cursor: pointer; font-size: 14px; font-weight: 650; }
-.production-activity ol { list-style: none; padding: 0; margin: 14px 0; display: grid; gap: 10px; }
-.production-activity li { display: grid; grid-template-columns: 85px minmax(0, 1fr); gap: 12px; font-size: 14px; }
-.production-activity time { color: var(--muted); font-variant-numeric: tabular-nums; }
-.production-diagnostics p { margin: 12px 0; font-size: 13px; color: var(--muted); }
-.production-diagnostics pre { white-space: pre-wrap; overflow-wrap: anywhere; max-height: 320px; overflow: auto; padding: 14px; background: var(--surface-2); border-radius: 8px; font-size: 12px; }
+/* While the AI edits, it drives the review page: the player lifts and glows green, plays where the AI is working,
+   and the usual timeline moves under an AI pointer. Nothing changes size, so the layout stays put. */
+.rv-studio.is-ai-live { --ai-live: #4ade80; position: relative; }
+.rv-studio.is-ai-live .rv-stage { position: relative; transform: translateY(-3px); border-radius: 12px; box-shadow: 0 0 0 2px rgba(74, 222, 128, .75), 0 0 26px 3px rgba(74, 222, 128, .32), 0 16px 32px rgba(0, 0, 0, .45);
+  animation: ai-live-glow 2.4s ease-in-out infinite; }
+@keyframes ai-live-glow { 50% { box-shadow: 0 0 0 2px rgba(74, 222, 128, .95), 0 0 38px 7px rgba(74, 222, 128, .45), 0 16px 32px rgba(0, 0, 0, .45); } }
+.rv-studio.is-ai-live .rv-stage video { pointer-events: none; }
+.rv-ai-overlay { position: absolute; inset: 0; z-index: 2; pointer-events: none; }
+.rv-ai-badge { position: absolute; top: 12px; left: 12px; display: inline-flex; align-items: center; gap: 7px; padding: 4px 11px; border-radius: 999px; font-size: 12px; font-weight: 600; color: #052e14; background: var(--ai-live); }
+.rv-ai-badge .rv-pulse { background: #052e14; }
+.rv-ai-stop { position: absolute; top: 10px; right: 12px; pointer-events: auto; display: inline-flex; align-items: center; gap: 8px; padding: 8px 16px; border: 0; border-radius: 999px; font: inherit; font-size: 14px; font-weight: 700; color: #fff; background: #dc2626; box-shadow: 0 6px 18px rgba(220, 38, 38, .45); cursor: pointer; }
+.rv-ai-stop:hover { background: #ef4444; }
+.rv-ai-stop:focus-visible { outline: 2px solid #fff; outline-offset: 2px; }
+.rv-ai-say { position: absolute; left: 12px; right: 12px; bottom: 12px; margin: 0; padding: 9px 12px; border-radius: 10px; font-size: 13px; line-height: 1.5; color: #e7fbe9; background: rgba(5, 20, 10, .78); backdrop-filter: blur(6px); }
+.rv-ai-say strong { margin-right: 8px; padding: 1px 6px; border-radius: 4px; font-size: 11px; color: #052e14; background: var(--ai-live); }
+.rv-ai-caret { display: inline-block; width: 7px; height: 1em; margin-left: 2px; vertical-align: -2px; background: var(--ai-live); animation: ai-caret 1s steps(1) infinite; }
+@keyframes ai-caret { 50% { opacity: 0; } }
+.rv-studio.is-ai-live .rv-panel { opacity: .55; pointer-events: none; transition: opacity .4s ease; }
+.rv-studio.is-ai-live .nle-canvas, .rv-studio.is-ai-live .nle-toolbar { pointer-events: none; }
+.rv-studio.is-ai-live .nle-clip { transition: left .5s ease, width .5s ease, box-shadow .4s ease; }
+.rv-studio.is-ai-live .nle-clip.is-selected { box-shadow: 0 0 0 2px var(--ai-live), 0 0 14px rgba(74, 222, 128, .6); }
+.rv-studio.is-ai-live .nle-playhead { background: var(--ai-live); transition: left .5s ease; }
+.rv-ai-cursor { position: absolute; top: 0; left: 0; z-index: 5; pointer-events: none; transition: transform .7s cubic-bezier(.3, .7, .2, 1); }
+.rv-ai-cursor svg { display: block; fill: var(--ai-live); stroke: #052e14; stroke-width: 1.4; stroke-linejoin: round; filter: drop-shadow(0 2px 4px rgba(0, 0, 0, .5)); }
+.rv-ai-tag { position: absolute; top: 18px; left: 16px; padding: 1px 6px; border-radius: 4px; font-size: 10px; font-weight: 700; color: #052e14; background: var(--ai-live); }
+.rv-ai-click { position: absolute; top: -14px; left: -14px; width: 30px; height: 30px; border: 2px solid var(--ai-live); border-radius: 50%; opacity: 0; animation: ai-click .6s .7s ease-out; }
+@keyframes ai-click { from { opacity: 1; transform: scale(.3); } to { opacity: 0; transform: scale(1.4); } }
+/* The picture: a changed shot cuts in; a graphic is drawn in over the same frame without it, behind a moving pen line. */
+/* Sized like the review player it stands in for, so the page does not jump when the AI starts or stops. */
+.rv-ai-stage { position: relative; width: 100%; max-height: max(300px, calc(100vh - 350px)); min-height: 220px; aspect-ratio: var(--film-aspect, 16 / 9); }
+.rv-ai-frame { position: absolute; inset: 0; display: block; width: 100%; height: 100%; object-fit: contain; }
+.rv-ai-frame.is-cut { animation: ai-cut .25s ease-out both; }
+/* A graphic as its page is written: the page so far over the picture without it. */
+.rv-ai-drawing { overflow: hidden; }
+.rv-ai-drawing.is-over { position: absolute; inset: 0; z-index: 1; width: auto; height: auto; max-height: none; min-height: 0; aspect-ratio: auto; background: #000; }
+.rv-ai-drawing-page { position: absolute; left: 50%; top: 50%; transform-origin: 50% 50%; pointer-events: none; overflow: hidden; }
+.rv-ai-drawing-page iframe { position: absolute; border: 0; background: transparent; color-scheme: normal; transition: opacity .12s linear; }
+.rv-ai-frame.is-drawing { animation: ai-draw 1.1s .3s cubic-bezier(.45, .05, .35, 1) both; }
+.rv-ai-pen { position: absolute; top: 0; bottom: 0; left: 0; width: 3px; background: var(--ai-live); box-shadow: 0 0 14px 4px rgba(74, 222, 128, .7); animation: ai-pen 1.1s .3s cubic-bezier(.45, .05, .35, 1) both; }
+@keyframes ai-cut { from { opacity: .2; } to { opacity: 1; } }
+@keyframes ai-draw { from { clip-path: inset(0 100% 0 0); } to { clip-path: inset(0 0 0 0); } }
+@keyframes ai-pen { 0% { left: 0; opacity: 1; } 92% { opacity: 1; } 100% { left: calc(100% - 3px); opacity: 0; } }
+/* The timeline: a clip the AI adds is pulled out from its start as the pointer drags to its end. */
+.rv-studio.is-ai-live .nle-clip.is-ai-new { animation: ai-draw .7s .95s linear both; box-shadow: 0 0 0 2px var(--ai-live), 0 0 14px rgba(74, 222, 128, .6); }
+.rv-ai-cursor.is-dragging { transition-timing-function: linear; }
+@media (prefers-reduced-motion: reduce) { .rv-studio.is-ai-live .rv-stage, .rv-ai-caret, .rv-ai-click, .rv-ai-frame, .rv-ai-pen, .rv-studio.is-ai-live .nle-clip.is-ai-new { animation: none; } .rv-ai-pen { display: none; } .rv-ai-cursor, .rv-studio.is-ai-live .nle-clip, .rv-studio.is-ai-live .nle-playhead { transition: none; } }
 .production-connection-notice { padding: 18px 22px; border: 1px solid var(--accent); border-radius: 12px; background: var(--accent-soft); }
 .production-connection-notice p { line-height: 1.6; }
-.production-recovery-actions { display: flex; flex-wrap: wrap; gap: 10px; }
-.production-recovery-actions a.button { display: inline-flex; align-items: center; justify-content: center; color: var(--green-dark); text-decoration: none; }
-.production-more { border-top: 1px solid var(--line); padding-top: 12px; }
-.production-more[open] { display: grid; gap: 16px; }
-.production-more > .button { justify-self: start; margin-top: 12px; }
-.production-more .production-checks, .production-more .production-activity { margin-top: 16px; }
 .production-editor > summary, .production-film-info > summary { cursor: pointer; font-size: 14px; font-weight: 650; }
 .production-editor > summary { padding: 16px 0; }
 .production-film-info { border-top: 1px solid var(--line); padding-top: 16px; }
 .production-film-info p { color: var(--muted); font-size: 13px; line-height: 1.7; }
-.production-status-heading h3 { margin: 0; }
-.production-recovery-actions:empty { display: none; }
 
 /* Layout follows the viewport; wide editing tools scroll within their own area. */
 .home-main, .system-main, .workspace-main { min-width: 0; }
@@ -922,9 +917,9 @@ input:focus, textarea:focus { border-color: var(--line-strong); box-shadow: 0 0 
 img, video, audio { max-width: 100%; }
 select { max-width: 100%; }
 a.button { display: inline-flex; align-items: center; justify-content: center; text-align: center; text-decoration: none; }
-.production-more summary, .production-editor > summary, .production-film-info > summary,
+.production-editor > summary, .production-film-info > summary,
 .legacy-workflow-navigation > summary { min-height: 44px; align-content: center; }
-.production-output, .production-status-panel { scroll-margin-top: 84px; }
+.production-output { scroll-margin-top: 84px; }
 
 @media (max-width: 1100px) {
   .workspace-main { width: calc(100% - 48px); }
@@ -975,7 +970,7 @@ a.button { display: inline-flex; align-items: center; justify-content: center; t
   .button { min-height: 44px; max-width: 100%; white-space: normal; line-height: 1.5; }
   .text-button { min-height: 44px; }
   .form-actions, .directory-actions { flex-wrap: wrap; gap: 8px; }
-  .form-actions .button, .production-recovery-actions .button { flex: 1 1 120px; }
+  .form-actions .button { flex: 1 1 120px; }
   .stage-next .button, .inventory-heading > .button { width: 100%; margin-top: 0; }
   input:not([type="checkbox"]):not([type="radio"]), textarea, select { min-width: 0; font-size: 16px; }
   .directory-card { grid-template-columns: 30px minmax(0, 1fr); padding: 14px; gap: 12px; }
@@ -993,13 +988,10 @@ a.button { display: inline-flex; align-items: center; justify-content: center; t
   .asset-list-heading > span { max-width: 50%; overflow-wrap: anywhere; }
   .danger-zone { padding: 16px; }
   .production-workspace { gap: 16px; }
-  .production-status-panel, .production-brief, .production-output { padding: 16px; gap: 14px; border-radius: 12px; }
-  .production-status-heading h3 { font-size: 20px; }
+  .production-brief, .production-output { padding: 16px; gap: 14px; border-radius: 12px; }
   .production-brief textarea { min-height: 140px; }
   .production-workspace .consent-check { font-size: 13px; }
   .production-output video { display: block; width: 100%; max-height: 60svh; object-fit: contain; }
-  .production-activity li { grid-template-columns: 64px minmax(0, 1fr); gap: 8px; font-size: 13px; }
-  .production-diagnostics pre { max-width: 100%; font-size: 11px; }
   .skill-grid, .planning-estimate, .blueprint-controls, .annotation-grid.compact { grid-template-columns: minmax(0, 1fr); }
   .review-filters { flex-wrap: wrap; }
   .review-filters label { min-width: 0; }
@@ -1105,15 +1097,6 @@ legend { color: var(--text-2); font-size: 12px; font-weight: 600; padding-inline
 .studio-view-nav button { display: inline-flex; align-items: center; justify-content: center; gap: 8px; padding: 14px 18px; border: 0; border-bottom: 2px solid transparent; background: none; color: var(--text-3); font-size: 13px; white-space: nowrap; cursor: pointer; }
 .studio-view-nav button:hover { color: var(--text-2); }
 .studio-view-nav button[aria-pressed='true'] { color: var(--danger); border-bottom-color: var(--danger); font-weight: 650; }
-.production-status-panel { padding: 16px 20px; border: 1px solid var(--line); border-radius: 10px; background: var(--surface-1); gap: 8px; box-shadow: none; }
-.production-status-heading h3 { font-size: 14px; letter-spacing: 0; margin: 0; display: flex; align-items: center; gap: 9px; }
-.production-status-heading h3::before { content: ''; width: 7px; height: 7px; border-radius: 50%; background: var(--surface-0); flex-shrink: 0; }
-.production-status-panel > p { font-size: 12px; color: var(--muted); margin: 2px 0; }
-.production-status-panel.has-problem { background: var(--surface-1); border-color: var(--accent); }
-.production-status-panel.has-problem h3::before { background: var(--danger); }
-.production-recovery-actions:empty { display: none; }
-.production-status-panel .production-more > summary { font-size: 11px; padding: 0; }
-.production-status-panel .production-more { margin-top: 3px; }
 .studio-screen { background: var(--surface-1); border: 1px solid var(--line); padding: 24px; border-radius: 12px; gap: 18px; }
 .screen-heading { display: flex; justify-content: space-between; align-items: center; gap: 16px; }
 .screen-heading h3 { margin: 4px 0 0; font-size: 20px; letter-spacing: -.5px; font-weight: 650; }
@@ -1182,7 +1165,6 @@ legend { color: var(--text-2); font-size: 12px; font-weight: 600; padding-inline
   .studio-view-nav { gap: 0; }
   .studio-view-nav button { flex: 1 0 auto; padding: 12px 9px; gap: 5px; font-size: 11px; }
   .studio-view-nav button svg { width: 15px; }
-  .production-status-panel { padding: 14px 16px; }
   .production-workspace { gap: 16px; }
   .studio-screen, .production-workbench { padding: 16px; border-radius: 10px; }
   .screen-heading h3 { font-size: 18px; }
@@ -1195,17 +1177,10 @@ legend { color: var(--text-2); font-size: 12px; font-weight: 600; padding-inline
   .production-workspace .consent-check { font-size: 11px; }
 }
 .project-card > strong { margin-bottom: 0; }
-.production-status-panel:not(.has-problem):not(.is-active) { grid-template-columns: minmax(0, 1fr) auto; gap: 4px 24px; }
-.production-status-panel:not(.has-problem):not(.is-active) > .production-status-heading,
-.production-status-panel:not(.has-problem):not(.is-active) > p { grid-column: 1; }
-.production-status-panel:not(.has-problem):not(.is-active) > .production-more:not([open]) { grid-column: 2; grid-row: 1 / 3; align-self: center; border: 0; padding: 0; margin: 0; }
-.production-status-panel:not(.has-problem):not(.is-active) > .production-more[open] { grid-column: 1 / -1; }
 .workbench-content { display: grid; gap: 20px; min-width: 0; }
 .workbench-content > fieldset { border: 0; padding: 0; margin: 0; gap: 20px; }
 .workbench-content > fieldset > legend { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
 @media (max-width: 600px) {
-  .production-status-panel:not(.has-problem):not(.is-active) { gap: 6px; }
-  .production-status-panel:not(.has-problem):not(.is-active) > .production-more:not([open]) { grid-column: 1 / -1; grid-row: auto; }
   .workbench-content, .workbench-content > fieldset { gap: 16px; }
 }
 
@@ -1354,7 +1329,7 @@ legend { color: var(--text-2); font-size: 12px; font-weight: 600; padding-inline
 .film-version-why { flex: 1; min-width: 12em; color: var(--muted); }
 .film-version-bar .button { padding: 5px 10px; font-size: 12px; }
 
-.power-notice, .production-slept { margin: 0; padding: 10px 12px; border-left: 3px solid var(--accent); border-radius: 6px; background: var(--accent-soft); color: var(--accent); font-size: 13px; line-height: 1.6; }
+.power-notice { margin: 0; padding: 10px 12px; border-left: 3px solid var(--accent); border-radius: 6px; background: var(--accent-soft); color: var(--accent); font-size: 13px; line-height: 1.6; }
 .power-notice { font-weight: 400; }
 .power-notice strong { font-weight: 650; }
 
@@ -1886,21 +1861,9 @@ video { background: #000; }
 @keyframes live-pulse { 0%, 100% { box-shadow: 0 0 0 0 rgba(116, 195, 147, .55); } 50% { box-shadow: 0 0 0 5px rgba(116, 195, 147, 0); } }
 @media (prefers-reduced-motion: reduce) { .project-next.is-active i { animation: none; } }
 /* Whether the AI is at work right now. */
-.production-status-heading h3 { display: flex; align-items: center; gap: 10px; }
-.production-live { flex: none; width: 10px; height: 10px; border-radius: 50%; background: var(--ok); animation: live-pulse 1.4s ease-in-out infinite; }
-.production-live.is-thinking { background: var(--accent); animation-duration: 2.4s; }
-.production-live.is-quiet { background: var(--text-3); animation: none; }
-.production-elapsed { font-family: var(--mono); font-variant-numeric: tabular-nums; }
-.production-now small { display: block; margin-top: 2px; color: var(--text-3); font-size: 12px; }
-.production-pulse { margin: 0; padding: 8px 12px; border-radius: 8px; color: var(--text-2); background: var(--surface-2); font-size: 13px; font-variant-numeric: tabular-nums; }
-.production-pulse small { display: block; margin-top: 2px; color: var(--text-3); font-size: 12px; }
-.production-pulse.is-quiet { color: var(--text); border: 1px solid var(--accent); }
 .production-status-line.is-active.is-working .production-status-dot { background: var(--ok); animation-name: live-pulse; }
 .production-status-line.is-active.is-quiet .production-status-dot { background: var(--text-3); animation: none; }
 .production-status-line small { font-variant-numeric: tabular-nums; }
-@media (prefers-reduced-motion: reduce) { .production-live { animation: none; } }
-.production-status-panel.is-active h3::before { display: none; }
-.production-status-panel:not(.is-active):not(.has-problem) h3::before { background: var(--ok); }
 /* Interface language, beside the AI status. */
 .topbar-end { display: flex; align-items: center; gap: 10px; }
 .star-link { display: inline-flex; align-items: center; gap: 6px; height: 30px; padding: 0 10px; border: 1px solid var(--line); border-radius: 8px; color: var(--text-3); background: var(--surface-1); font-size: 12px; text-decoration: none; }
@@ -1926,6 +1889,12 @@ html:lang(en) .nle-lane.is-new::after { content: 'New lane'; }
 .film-version-actions { display: flex; align-items: center; gap: 8px; margin-left: auto; }
 .film-version-bar .film-version-actions .button { padding: 7px 14px; font-size: 13px; }
 .rv-composer > .button, .rv-composer > .rv-menu .button { flex: none; white-space: nowrap; }
+@media (max-width: 1100px) {
+  /* With the review tools in it, the project bar runs out of room well before phone width: it scrolls sideways
+     instead of wrapping labels letter by letter or pushing buttons off the page. */
+  .workspace-bar { overflow-x: auto; scrollbar-width: none; }
+  .workspace-bar button, .workspace-steps, .workspace-page-tools { flex: none; white-space: nowrap; }
+}
 @media (max-width: 720px) {
   /* On a phone the project bar scrolls sideways rather than cutting off the views. */
   .workspace-bar { gap: 6px; padding: 0 10px; overflow-x: auto; scrollbar-width: none; }
@@ -1980,7 +1949,7 @@ html:lang(en) .nle-lane.is-new::after { content: 'New lane'; }
   html.is-reviewing .rv-studio { flex: 1; grid-template-rows: minmax(0, 1fr) auto auto; gap: 10px 14px; min-height: 0; }
   html.is-reviewing .rv-studio.is-wide { grid-template-rows: minmax(0, 1fr) auto auto; }
   html.is-reviewing .rv-stage { min-height: 0; }
-  html.is-reviewing .rv-stage > video { width: 100%; height: 100%; max-height: none; min-height: 0; aspect-ratio: auto; }
+  html.is-reviewing .rv-stage > video, html.is-reviewing .rv-stage > .rv-ai-stage { width: 100%; height: 100%; max-height: none; min-height: 0; aspect-ratio: auto; }
   html.is-reviewing .rv-studio > .nle .nle-toolbar { height: 34px; }
   html.is-reviewing .rv-studio > .nle .nle-scroll { max-height: none; }
 }

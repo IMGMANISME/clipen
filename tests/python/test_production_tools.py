@@ -420,6 +420,40 @@ class ProductionToolsTests(unittest.TestCase):
         self.assertEqual(error.exception.code, "preview_budget_exhausted")
         self.assertEqual(self.tools.repository.get(self.project.project_id, self.run.run_id).state, "running")
 
+    def test_an_edit_ffmpeg_rejected_is_not_rendered_again_until_it_changes(self):
+        from clipen.rendering import PreviewRenderError
+
+        class Rejects:
+            def render(self, *args):
+                raise PreviewRenderError("ffmpeg_render_failed")
+
+        self.tools.preview_renderer = Rejects()
+        started = self.call("render_preview").payload
+        self.call("inspect_preview", render_id=started["render"]["render_id"], offsets_seconds=[], wait_seconds=1)
+        with self.assertRaises(ProjectError) as error:
+            self.call("render_preview")
+        self.assertEqual(error.exception.code, "preview_failed_before")
+        # Only the first try spent the budget; a changed edit renders again.
+        self.assertEqual(self.tools.repository.get(self.project.project_id, self.run.run_id).preview_renders, 1)
+        self.call("set_source_audio", item_id="agent-video-0001", mode="mute", gain_db=0, summary="換一個版本")
+        self.assertFalse(self.call("render_preview").payload["reused"])
+
+    def test_source_audio_for_many_clips_is_one_revision(self):
+        video = [item.item_id for item in self.tools._video().items]
+        before = self.tools.repository.current_revision(self.project.project_id, self.run.run_id).revision_id
+        self.call("set_source_audio", item_ids=video, mode="mute", gain_db=0, summary="快剪蒙太奇靜音")
+        after = self.tools.repository.current_revision(self.project.project_id, self.run.run_id)
+        self.assertNotEqual(after.revision_id, before)
+        self.assertTrue(
+            all(
+                any(e.effect_id == "audio.source" and e.parameters["mode"] == "mute" for e in item.effects)
+                for item in self.tools._video().items
+            )
+        )
+        for args in ({}, {"item_id": video[0], "item_ids": video}, {"item_ids": ["not-a-clip"]}):
+            with self.assertRaises(ProjectError):
+                self.call("set_source_audio", mode="mute", gain_db=0, summary="錯誤", **args)
+
     def test_cancel_preview_does_not_cancel_or_mutate_the_edit(self):
         started_event = threading.Event()
 
@@ -488,7 +522,7 @@ class ProductionToolsTests(unittest.TestCase):
         )
         code, _, _ = asyncio.run(request_app(app, "GET", result["download_url"]))
         self.assertEqual(code, 401)
-        headers = {"cookie": f"clipen_session={credentials.session_token}"}
+        headers = {"cookie": f"clipen_session_4200={credentials.session_token}"}
         code, _, body = asyncio.run(request_app(app, "GET", result["download_url"], headers=headers))
         self.assertEqual(code, 200)
         self.assertEqual(json.loads(body)["format"], "clipen.native.v1")

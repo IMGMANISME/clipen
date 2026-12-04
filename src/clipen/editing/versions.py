@@ -15,7 +15,7 @@ from clipen.provider_registry import get_provider
 _STOPS = {"provider_failed", "run_cancelled", "run_interrupted", "budget_exhausted"}
 _STOP_REASONS = {
     "provider_usage_limit": "額度不足時停下",
-    "provider_timed_out": "超過時間上限時停下",
+    "provider_timed_out": "AI 很久沒有進度時停下",
     "provider_authentication_required": "登入過期時停下",
     "provider_stopped_early": "AI 提早結束",
     "delivery_blocked": "交付檢查未通過",
@@ -23,7 +23,7 @@ _STOP_REASONS = {
 }
 _STOP_REASONS_EN = {
     "provider_usage_limit": "stopped at a usage limit",
-    "provider_timed_out": "stopped at the time limit",
+    "provider_timed_out": "stopped when the AI made no progress",
     "provider_authentication_required": "stopped when the sign-in expired",
     "provider_stopped_early": "the AI stopped early",
     "delivery_blocked": "delivery checks not passed",
