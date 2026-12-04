@@ -189,6 +189,21 @@ class CustomRenderTests(unittest.TestCase):
         # A picture the page could not fetch is hidden, not drawn as a broken icon.
         self.assertEqual(picture.getpixel((70, 10))[:3], (0, 0, 0))
 
+    def test_an_export_larger_than_the_design_keeps_its_layout_and_draws_sharper(self):
+        large = SimpleNamespace(width=640, height=360, frame_rate=TIMELINE.frame_rate)
+        profile = {"component_id": "custom", "html": SLIDE}
+        with custom_components.designed_at(TIMELINE.width, TIMELINE.height):
+            self.assertEqual(custom_components._page(large), (320, 180, 2.0))
+            path = custom_components.frames(large, item(), profile, [29])[29]
+        self.assertEqual(custom_components._page(large), (640, 360, 1))
+        with Image.open(path) as picture:
+            self.assertEqual(picture.size, (640, 360))
+            # The card the page puts at 40,30 (100x40) on its 320x180 picture covers twice the pixels.
+            self.assertEqual(picture.getpixel((200, 90))[:3], (255, 0, 0))
+            self.assertEqual(picture.getpixel((70, 50))[3], 0)
+        # Drawn at the size it was designed for, the same page keeps its own frames.
+        self.assertNotEqual(custom_components.frames(large, item(), profile, [29])[29], path)
+
     def test_only_technical_problems_are_refused(self):
         def code(html):
             with self.assertRaises(custom_components.CustomRenderError) as caught:

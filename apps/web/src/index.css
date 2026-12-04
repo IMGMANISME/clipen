@@ -1738,6 +1738,19 @@ video { background: #000; }
 .rv-dialog ul { margin: 8px 0 0; padding-left: 18px; color: var(--text-2); font-size: 13px; }
 .rv-note { padding: 10px 12px; border-radius: 8px; background: var(--info-soft); color: var(--info) !important; font-size: 13px !important; }
 .rv-path { padding: 8px 10px; border-radius: 8px; background: var(--surface-0); color: var(--text-3) !important; font: 12px var(--mono) !important; overflow-wrap: anywhere; }
+.rv-export-choice { display: grid; gap: 8px; margin: 0; padding: 0; border: 0; }
+.rv-export-choice legend { margin-bottom: 8px; color: var(--text-2); font-size: 13px; font-weight: 600; }
+.rv-export-choice [role='radiogroup'] { display: grid; grid-template-columns: repeat(auto-fit, minmax(110px, 1fr)); gap: 8px; }
+.rv-export-choice button { display: grid; gap: 4px; padding: 10px 12px; border: 1px solid var(--line); border-radius: 10px; color: var(--text-2); background: var(--surface-1); font: inherit; text-align: left; cursor: pointer; }
+.rv-export-choice button:hover { border-color: var(--line-strong); color: var(--text); }
+.rv-export-choice button[aria-checked='true'] { border-color: var(--accent); color: var(--text); background: var(--accent-soft); }
+.rv-export-choice strong { font-size: 14px; font-weight: 600; }
+.rv-export-choice small { color: var(--text-3); font-size: 12px; line-height: 1.4; }
+.rv-export-hint { color: var(--text-3); font-size: 12px; }
+.rv-style-skill { display: grid; gap: 8px; padding-top: 12px; border-top: 1px solid var(--line); }
+.rv-style-skill .button { justify-self: start; }
+.rv-export-progress { display: grid; gap: 8px; }
+.rv-export-progress span { color: var(--text-2); font-size: 13px; }
 .rv-steps { display: grid; gap: 6px; margin: 0; padding-left: 20px; color: var(--text-2); font-size: 13px; line-height: 1.6; }
 
 @media (max-width: 1000px) {

@@ -9,7 +9,7 @@ from clipen.projects import ProjectError
 from .audio import run_process
 
 
-def verify_output(path, timeline, cancel):
+def verify_output(path, timeline, cancel, decode_timeout=90):
     raw = run_process(
         ["ffprobe", "-v", "error", "-show_streams", "-show_format", "-of", "json", str(path)], cancel, timeout=20
     )
@@ -41,5 +41,7 @@ def verify_output(path, timeline, cancel):
     if any(abs(float(s.get("duration", 0)) - duration) > max(0.1, 2 / fps) for s in (videos[0], audios[0])):
         raise ProjectError("finishing_verification_failed", "成片的影音長度與時間軸不一致。", status_code=409)
     run_process(
-        ["ffmpeg", "-v", "error", "-xerror", "-nostdin", "-i", str(path), "-f", "null", "-"], cancel, timeout=90
+        ["ffmpeg", "-v", "error", "-xerror", "-nostdin", "-i", str(path), "-f", "null", "-"],
+        cancel,
+        timeout=decode_timeout,
     )

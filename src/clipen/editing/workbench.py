@@ -129,7 +129,20 @@ def state(repository, project_id, run_id):
         "references": public_state(intent, revision.timeline),
         "sent_notes": sent(intent),
         "audio_assets": AgentAudioStore(repository.projects, project_id).public_assets(),
+        "style_skill": _style(repository, project_id, run_id),
     }
+
+
+def _style(repository, project_id, run_id):
+    """The film's own editing style, rewritten once a version is finished; never in the way of the page."""
+    from . import style_skill
+
+    try:
+        if repository.get(project_id, run_id).state in {"queued", "running"}:
+            return style_skill.summary(repository, project_id)
+        return style_skill.refresh(repository, project_id, run_id)
+    except (OSError, ProjectError, KeyError, ValueError):
+        return {"ready": False}
 
 
 def edit(repository, project_id, run_id, name, arguments, expected, mutation_id):

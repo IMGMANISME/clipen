@@ -107,8 +107,7 @@ class CodexEditingAgentTests(unittest.TestCase):
                 agent.execute("p", "r", timeout_seconds=14401)
 
     def test_silent_attempt_stops_and_one_that_keeps_writing_runs_on(self):
-        from clipen.providers import ProviderTimedOut
-        from clipen.providers import editing_agent
+        from clipen.providers import ProviderTimedOut, editing_agent
 
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)

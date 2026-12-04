@@ -182,6 +182,16 @@ const marker = (text, color) => `<span style="background:linear-gradient(transpa
 const em = (text, words, style) => words.reduce((s, w) => s.split(w).join(`<span style="${style}">${w}</span>`), text);
 
 const DESIGNS = {
+  "travel-program": {
+    items: [
+      { at: [.35, 8], x: 100, y: 220, anim: "rise", html: `<div style="border-left:12px solid #ffb27c;background:#102f30e8;padding:24px 40px;color:#fff4df;font:800 88px 'PingFang TC'">市場裡的一碗湯<div style="margin-top:12px;color:#ffb27c;font:500 38px 'PingFang TC'">跟著店主看清晨的市場</div></div>` },
+      { at: [2.05, 8], x: 100, y: 75, anim: "slide", html: `<div style="padding:12px 24px;background:#8adac4;color:#102f30;font:700 36px 'PingFang TC'">清晨市場　／　跟店主備料</div>` },
+      { at: [4.05, 8], x: 100, y: 635, anim: "wipe", html: `<div style="padding:14px 24px;background:#fff4df;color:#102f30;font:700 35px 'PingFang TC'">現場筆記　｜　湯底慢火熬煮</div>` },
+      { at: [6.0, 8], x: 1250, y: 205, anim: "fade", html: `<div style="border-top:5px solid #ffb27c;background:#102f30e8;padding:20px 30px;color:#fff4df;font:700 52px 'PingFang TC'">「這是市場的味道」</div>` },
+    ],
+    caption: { font: "700 54px 'PingFang TC'", color: "#fff4df", stroke: "8px #102f30", emph: "color:#ffb27c", y: 940 },
+    lines: [[.4, 2.9, "今天跟著店主去看看", ["店主"]], [3.1, 5.8, "這鍋湯一早就開始熬", ["一早"]], [6.0, 8, "第一口喝得到湯的甜味", ["甜味"]]],
+  },
   "travel-vlog": {
     items: [
       { at: [.35, 8], x: 120, y: 190, anim: "rise", html: `<div class="stroke" style="font:400 128px 'Yusei Magic','PingFang TC';color:#fff;-webkit-text-stroke:14px #2b2350;letter-spacing:.04em;transform:rotate(-2deg)">東京三天兩夜</div><div class="stroke" style="margin:6px 0 0 10px;font:400 58px 'Yusei Magic','PingFang TC';color:#ffd84a;-webkit-text-stroke:10px #2b2350">第一天・淺草</div>` },
@@ -277,7 +287,7 @@ const DESIGNS = {
 };
 
 const D = DESIGNS[ID];
-camera.innerHTML = SCENES[ID]();
+camera.innerHTML = SCENES[ID === "travel-program" ? "food-review" : ID]();
 if (D.letterbox) for (const top of [true, false]) {
   const bar = document.createElement("div"); bar.className = "it";
   bar.style.cssText = `width:1920px;height:${D.letterbox}px;background:#05070c;${top ? "top:0" : "top:auto;bottom:0"};left:0`;

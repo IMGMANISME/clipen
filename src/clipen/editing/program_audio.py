@@ -199,6 +199,8 @@ def mix_program_audio(media, project_id, timeline, base, output, cancel):
             "copy",
             "-c:a",
             "aac",
+            "-b:a",
+            "256k",
             "-t",
             str(seconds),
             "-movflags",

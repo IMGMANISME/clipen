@@ -296,6 +296,68 @@ class FfmpegPreviewRendererTests(unittest.TestCase):
         self.assertIn("overlay=0:0", filters)
         self.assertEqual(commands[1][commands[1].index("-map") + 1], "[composed1]")
 
+    def test_export_encodes_the_cut_near_lossless_and_only_the_last_pass_at_its_quality(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            title_image = root / "title.png"
+            title_image.write_bytes(b"png")
+            commands = []
+
+            def popen(command, **options):
+                del options
+                commands.append(command)
+                Path(command[-1]).write_bytes(b"mp4")
+                return FakeProcess()
+
+            original = timeline("prj_" + "9" * 32)
+            edit = EditTimeline(
+                original.timeline_id,
+                original.project_id,
+                original.plan_id,
+                original.plan_revision,
+                original.plan_content_hash,
+                original.frame_rate,
+                original.width,
+                original.height,
+                original.duration_frames,
+                original.tracks
+                + (Track("titles-main", TrackKind.TITLE, (TextClip("title-one", 0, 30, "東京", "title.default"),)),),
+            )
+            with patch(
+                "clipen.rendering.renderer.TitleCardRenderer.render",
+                return_value=(RenderedTitle(title_image, 0.0, 1.0),),
+            ):
+                FfmpegPreviewRenderer(FakeMedia(), popen=popen, hardware_acceleration=True, quality="best").render(
+                    edit.project_id, edit, root / "film.mp4", threading.Event(), lambda value: None
+                )
+
+        cut, film = commands
+        self.assertNotIn("h264_videotoolbox", cut)
+        self.assertEqual(cut[cut.index("-crf") + 1], "10")
+        self.assertEqual(cut[cut.index("-b:a") + 1], "320k")
+        self.assertNotIn("h264_videotoolbox", film)
+        self.assertEqual(film[film.index("-crf") + 1], "14")
+        self.assertEqual(film[film.index("-preset") + 1], "slow")
+
+    def test_export_without_text_encodes_once_at_its_quality(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            output = Path(temporary) / "film.mp4"
+            commands = []
+
+            def popen(command, **options):
+                del options
+                commands.append(command)
+                output.write_bytes(b"mp4")
+                return FakeProcess()
+
+            edit = timeline("prj_" + "8" * 32)
+            FfmpegPreviewRenderer(FakeMedia(), popen=popen, quality="standard").render(
+                edit.project_id, edit, output, threading.Event(), lambda value: None
+            )
+        (command,) = commands
+        self.assertEqual(command[command.index("-crf") + 1], "23")
+        self.assertEqual(command[command.index("-preset") + 1], "medium")
+
     def test_camera_audio_follows_video_speed_ramp_without_duration_drift(self) -> None:
         temporary = tempfile.TemporaryDirectory()
         self.addCleanup(temporary.cleanup)

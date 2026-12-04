@@ -258,7 +258,8 @@ def render(job):
             # A fresh context is a fresh, throw-away profile: nothing of the user's Chrome is visible.
             context = browser.new_context(
                 viewport={"width": width, "height": height},
-                device_scale_factor=1,
+                # Above 1 when an export is larger than the page was designed for.
+                device_scale_factor=float(job.get("scale", 1)),
                 java_script_enabled=True,
                 offline=False,
                 service_workers="block",
