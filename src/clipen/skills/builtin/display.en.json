@@ -13,6 +13,14 @@
     "YouTube 頻道": "YouTube channel"
   },
   "templates": {
+    "travel-program": {
+      "name": "People-and-experience travel show", "category": "Travel",
+      "description": "Follow people from anticipation through the experience to their real reactions and discoveries.",
+      "editorial_direction": "Open with a person's expectation or question. Keep the experience, real conversations, reactions and discoveries.",
+      "design_direction": "Use an opening title, chapter markers, place or speaker labels, info cards and quotes at key story moments.",
+      "music_direction": "Use light music during travel and transitions. Give dialogue and natural sound room during experiences and reactions.",
+      "tags": ["Personal perspective", "On-location experience", "Real reactions"]
+    },
     "travel-vlog": {
       "name": "Travel vlog", "category": "Travel",
       "description": "Take viewers along in first person: setting off, on the way, arriving, and how it felt.",

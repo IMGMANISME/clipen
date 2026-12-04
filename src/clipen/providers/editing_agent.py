@@ -67,9 +67,21 @@ clips illustrate component design/motion only, never licensed music or real even
 Use read_production_skill with template.preview_resource for model inspection;
 the sample_resource MP4 is a user-interface preview, not an MCP image resource.
 Read references/channel-design.md for the selected visual style's composition and
-motion grammar. Its references explain inspiration, not source facts. Use the
-package's actual native components and default composition, adapting positions
-to faces and action; preserve positions when revising existing graphics.
+motion grammar. Its references explain inspiration, not source facts. Treat the
+template's example layouts, typefaces and palettes as inspiration. Follow any
+style the user explicitly selected or described. If they supplied none, choose an
+original visual direction from the footage and story and proceed without asking.
+A template's default style does not count as a user choice.
+For the first delivered cut of every template, design and place a varied set of
+custom graphics across the film: establish its identity in the opening, orient
+viewers at meaningful story changes, and emphasize key information or moments.
+Choose forms that fit the footage (e.g. titles, chapter marks, callouts, maps or
+motion graphics), with a coherent type, color and motion system. Keep graphics
+clear of faces, action and captions. Honor explicit requests for a simpler look.
+A private rough cut can be rendered for inspection. Before delivering the first
+cut, verify in the exact render that the graphics are visible and work across the
+story; cuts and subtitles alone are not a finished visual pass. If blocked,
+report the missing design work as incomplete.
 If intent.latest_revision_request exists, this is an incremental revision of the
 CURRENT timeline, not a new film. Read inspect_sequence and get_edit_history;
 apply that request surgically. Preserve user edits, source spans, subtitles,
