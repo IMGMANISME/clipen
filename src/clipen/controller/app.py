@@ -1026,12 +1026,8 @@ def create_app(
                         }
                     ),
                 },
-                max_tool_calls=payload.get(
-                    "max_tool_calls", 500 if payload.get("target_duration_seconds", 60) > 75 else 120
-                ),
-                max_preview_renders=payload.get(
-                    "max_preview_renders", 6 if payload.get("target_duration_seconds", 60) > 75 else 4
-                ),
+                max_tool_calls=payload.get("max_tool_calls", 500),
+                max_preview_renders=payload.get("max_preview_renders", 8),
             )
             return JSONResponse({"run": run.to_public()}, status_code=202)
         except (TypeError, ValueError) as error:

@@ -106,6 +106,55 @@ class CodexEditingAgentTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 agent.execute("p", "r", timeout_seconds=14401)
 
+    def test_a_new_film_is_cut_then_designed_in_a_fresh_turn(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            projects = root / "projects"
+            projects.mkdir()
+            attempts = root / "attempts"
+            attempts.mkdir()
+            running = SimpleNamespace(provider="codex", state="running", final_revision_id=None)
+            finished = SimpleNamespace(provider="codex", state="succeeded", final_revision_id="editrev_" + "c" * 32)
+            session = {"intent": {"target_duration_seconds": 60}}
+            states, outcomes, prompts = [], [], []
+            repository = SimpleNamespace(
+                production_session=lambda *args: session,
+                get=lambda *args: states.pop(0) if states else finished,
+                record_provider_outcome=lambda *args, **kwargs: outcomes.append(kwargs) or finished,
+            )
+            agent = CodexEditingAgent(
+                projects,
+                attempts,
+                repository,
+                binary="/bin/echo",
+                python="/usr/bin/python3",
+                environment={"PATH": "/usr/bin", "HOME": str(root)},
+            )
+
+            def turn(command, workspace, events, diagnostics, timeout, cancel):
+                prompts.append(agent._prompt)
+                usage = {"input_tokens": 100, "cached_input_tokens": 50, "output_tokens": 10}
+                events.write_text(json.dumps({"type": "turn.completed", "usage": usage}) + "\n")
+                diagnostics.write_text("")
+                return 0
+
+            with patch.object(agent, "_run", side_effect=turn):
+                # get() is read once for the provider check, then after each turn.
+                states[:] = [running, running]
+                agent.execute("prj_" + "a" * 32, "editrun_" + "b" * 32)
+                self.assertEqual(len(prompts), 2)
+                self.assertIn("This first turn makes the cut", prompts[0])
+                self.assertIn("This turn gives the film's graphics your full", prompts[1])
+                self.assertEqual(
+                    outcomes[-1]["usage"], {"input_tokens": 200, "cached_input_tokens": 100, "output_tokens": 20}
+                )
+                # A revision changes the existing cut in one turn.
+                prompts.clear()
+                session["intent"]["latest_revision_request"] = {"request": "短一點"}
+                agent.execute("prj_" + "a" * 32, "editrun_" + "b" * 32)
+                self.assertEqual(len(prompts), 1)
+                self.assertNotIn("This run has two turns", prompts[0])
+
     def test_silent_attempt_stops_and_one_that_keeps_writing_runs_on(self):
         from clipen.providers import ProviderTimedOut, editing_agent
 

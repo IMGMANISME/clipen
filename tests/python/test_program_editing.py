@@ -141,6 +141,12 @@ class ProgramEditingTests(unittest.TestCase):
             summary="不改故事的顏色調整",
         )
         self.assertIsNotNone(current())
+        ids = [i.item_id for i in self.tools._video().items[1:4]]
+        self.call("set_color_grade", item_ids=ids, contrast=1.2, temperature=0.3, summary="整段同一個色調")
+        grades = [next(e for e in i.effects if e.effect_id == "video.grade") for i in self.tools._video().items[1:4]]
+        self.assertTrue(all(g.parameters["temperature"] == 0.3 for g in grades))
+        with self.assertRaises(ProjectError):
+            self.call("set_color_grade", contrast=1.2, summary="沒有指定片段")
         self.call("set_source_audio", item_id="agent-video-0001", mode="mute", gain_db=0, summary="拿掉支撐故事的口語")
         self.assertIsNone(current())
         self.call("plan_episode", **episode)
@@ -290,6 +296,23 @@ class ProgramEditingTests(unittest.TestCase):
             make_subtitle_items(self.tools, cue, {"text": "太近。", "source_excerpt": {"start": 0, "end": 300}})
         # Real, human-verified repetition must remain expressible.
         self.assertTrue(make_subtitle_items(self.tools, {**cue, "verification": "reviewed_source"}, {"text": text}))
+
+    def test_graphics_from_earlier_runs_do_not_use_up_the_subtitle_styles(self):
+        from clipen.editing.production_media import atomic_json, text_style_path
+        from clipen.editing.program_subtitles import make_subtitle_items
+
+        path = text_style_path(self.f.projects, self.f.project.project_id)
+        styles = load_text_styles(self.f.projects, self.f.project.project_id)
+        styles.update({f"agent.component.{n}": {"kind": "program_component"} for n in range(300)})
+        atomic_json(path, styles)
+        cue = {
+            "cue_id": "day",
+            "start_frame": 10,
+            "duration_frames": 90,
+            "text": "今天是第二天。",
+            "verification": "reviewed_source",
+        }
+        self.assertTrue(make_subtitle_items(self.tools, cue, {"text": "今天是第二天。"}))
 
     @unittest.skipUnless(shutil.which("ffmpeg") and shutil.which("ffprobe"), "FFmpeg needed")
     @unittest.skipUnless(CHROME, "needs Chrome and Playwright")

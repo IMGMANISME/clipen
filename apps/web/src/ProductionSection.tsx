@@ -29,17 +29,17 @@ export function ProductionSection({ projectId, csrf, brief, sourceReady, viewSlo
   const [skills, setSkills] = useState<ProductionSkill[]>([])
   const [musicId, setMusicId] = useState('')
   const [homeChoice] = useState(() => storedTemplateChoice(projectId))
-  const [skillId, setSkillId] = useState(homeChoice?.skillId ?? 'travel-program')
-  const [visualStyleId, setVisualStyleId] = useState(homeChoice?.visualStyleId ?? 'tpl-travel-vlog')
-  const [templateId, setTemplateId] = useState(homeChoice?.templateId ?? 'travel-vlog')
-  const [fontStyleId, setFontStyleId] = useState(homeChoice?.fontStyleId ?? 'variety-tw')
+  const [skillId, setSkillId] = useState(homeChoice?.skillId ?? 'clipen-basic')
+  const [visualStyleId, setVisualStyleId] = useState(homeChoice?.visualStyleId ?? 'variety')
+  const [templateId, setTemplateId] = useState(homeChoice?.templateId ?? '')
+  const [fontStyleId, setFontStyleId] = useState(homeChoice?.fontStyleId ?? 'default')
   const [targetMinutes, setTargetMinutes] = useState('10')
   // The film's shape: the template suggests it, the person decides, and it stays for every revision.
   const [aspect, setAspect] = useState<AspectRatio>(homeChoice?.aspectRatio ?? '16:9')
   const targetDuration = Math.round(Number(targetMinutes) * 60)
   const durationValid = targetMinutes.trim() !== '' && Number.isFinite(targetDuration) && targetDuration >= 30 && targetDuration <= 1200
-  const [intent, setIntent] = usePromptDraft(projectId, 'production', brief || t('以人物對話與實際體驗串起一段旅遊節目，有清楚故事、節目字幕、配樂、適合的轉場、節目主標、動態大字與有設計感的畫面內動畫。保留人物與現場，不使用獨立字卡代替敘事。',
-    'A travel show carried by what people say and do, with a clear story, captions, music, fitting transitions, a show title, bold animated text and well-designed on-screen motion. Keep the people and the places; no title cards in place of the story.'))
+  const [intent, setIntent] = usePromptDraft(projectId, 'production', brief || t('用素材剪出一支有清楚故事的影片：保留最值得看的瞬間與真實的對話，加上字幕、配樂、適合的轉場、片頭與跟著畫面節奏的動態設計。',
+    'Cut the footage into a film with a clear story: keep the moments most worth watching and the real conversations, with captions, music, fitting transitions, an opening title and motion design that moves with the picture.'))
   const [status, setStatus] = useState<EditAgentStatus | null>(null)
   // Asked once per AI and remembered; the person can untick it any time.
   const [consent, setConsent] = useConsent(provider.id)
@@ -157,7 +157,7 @@ export function ProductionSection({ projectId, csrf, brief, sourceReady, viewSlo
 
   function reuseSettings() {
     if (!production) return
-    const style = production.skill.selected_visual_style_id ?? 'tpl-travel-vlog'
+    const style = production.skill.selected_visual_style_id ?? 'variety'
     const owner = skills.find((s) => s.skill_id === production.skill.skill_id) ?? skills.find((s) => s.visual_styles?.some((v) => v.visual_style_id === style))
     if (!owner) { setError(t('目前影片的樣板已無法用於新製作，請選擇其他樣板。', "This film's template cannot be used for a new film. Choose another.")); return }
     setSkillId(owner.skill_id); setVisualStyleId(style)

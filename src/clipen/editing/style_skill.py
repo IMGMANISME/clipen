@@ -12,6 +12,7 @@ from __future__ import annotations
 import hashlib
 import json
 import os
+import re
 import shutil
 import statistics
 import tempfile
@@ -19,6 +20,7 @@ from datetime import datetime
 from pathlib import Path
 
 from clipen.domain import MediaClip, TextClip, TrackKind
+from clipen.i18n import speaking, tr
 from clipen.projects import ProjectError
 
 FOLDER = "style-skill"
@@ -27,6 +29,7 @@ _STATE = ".revision"
 _MAX_DESIGNS = 6
 _MAX_DESIGN_BYTES = 120 * 1024
 _MAX_REQUESTS = 20
+_MAX_SECTIONS = 12
 
 
 def _seconds(frames, timeline):
@@ -34,7 +37,7 @@ def _seconds(frames, timeline):
 
 
 def _clock(seconds):
-    return f"{seconds:.1f} 秒"
+    return tr(f"{seconds:.1f} 秒", f"{seconds:.1f} s")
 
 
 def _requests(repository, project_id, run_id):
@@ -50,16 +53,25 @@ def _requests(repository, project_id, run_id):
 def _pacing(timeline, video):
     lengths = [_seconds(item.duration_frames, timeline) for item in video]
     lines = [
-        f"- 片長約 {_clock(_seconds(timeline.duration_frames, timeline))}，畫面 {timeline.width}×{timeline.height}。",
+        tr(
+            f"- 片長約 {_clock(_seconds(timeline.duration_frames, timeline))}，畫面 {timeline.width}×{timeline.height}。",
+            f"- About {_clock(_seconds(timeline.duration_frames, timeline))} long, {timeline.width}×{timeline.height}.",
+        ),
     ]
     if lengths:
+        average, median = _clock(statistics.mean(lengths)), _clock(statistics.median(lengths))
+        shortest, longest = _clock(min(lengths)), _clock(max(lengths))
         lines.append(
-            f"- {len(lengths)} 個鏡頭：平均 {_clock(statistics.mean(lengths))}、中位數 {_clock(statistics.median(lengths))}，"
-            f"最短 {_clock(min(lengths))}、最長 {_clock(max(lengths))}。"
+            tr(
+                f"- {len(lengths)} 個鏡頭：平均 {average}、中位數 {median}，最短 {shortest}、最長 {longest}。",
+                f"- {len(lengths)} shots: average {average}, median {median}, shortest {shortest}, longest {longest}.",
+            )
         )
         quick = sum(1 for value in lengths if value < 2)
         if quick:
-            lines.append(f"- {quick} 個鏡頭短於 2 秒，用來加快節奏。")
+            lines.append(
+                tr(f"- {quick} 個鏡頭短於 2 秒，用來加快節奏。", f"- {quick} shots under 2 s keep the pace up.")
+            )
     effects = [e for item in video for e in item.effects]
     transitions = [
         e.parameters
@@ -68,45 +80,56 @@ def _pacing(timeline, video):
     ]
     cuts = max(0, len(video) - 1)
     if transitions:
-        kinds = {"dip_black": "黑場", "dip_white": "白場"}
+        kinds = {"dip_black": tr("黑場", "dip to black"), "dip_white": tr("白場", "dip to white")}
         used = {}
         for p in transitions:
             used.setdefault(kinds.get(p["kind"], p["kind"]), []).append(p.get("duration_frames", 0))
-        described = "、".join(
-            f"{name} {len(d)} 次（約 {_clock(_seconds(statistics.mean(d), timeline))}）" for name, d in used.items()
+        described = tr("、", ", ").join(
+            tr(
+                f"{name} {len(d)} 次（約 {_clock(_seconds(statistics.mean(d), timeline))}）",
+                f"{name} {len(d)} times (about {_clock(_seconds(statistics.mean(d), timeline))})",
+            )
+            for name, d in used.items()
         )
-        lines.append(f"- {cuts} 個剪接點裡 {cuts - len(transitions)} 個直接切；轉場用{described}。")
+        lines.append(
+            tr(
+                f"- {cuts} 個剪接點裡 {cuts - len(transitions)} 個直接切；轉場用{described}。",
+                f"- {cuts - len(transitions)} of {cuts} cuts are straight cuts; transitions: {described}.",
+            )
+        )
     elif cuts:
-        lines.append(f"- {cuts} 個剪接點都是直接切，不用轉場。")
+        lines.append(
+            tr(f"- {cuts} 個剪接點都是直接切，不用轉場。", f"- All {cuts} cuts are straight cuts, no transitions.")
+        )
     named = {
-        "video.speed_ramp": "變速",
-        "video.punch_in": "放大強調（punch-in）",
-        "video.slow_push": "慢推",
-        "video.fade": "淡入淡出",
-        "video.reframe": "重新構圖",
+        "video.speed_ramp": tr("變速", "speed ramp"),
+        "video.punch_in": tr("放大強調（punch-in）", "punch-in"),
+        "video.slow_push": tr("慢推", "slow push"),
+        "video.fade": tr("淡入淡出", "fade"),
+        "video.reframe": tr("重新構圖", "reframe"),
     }
     counted = [(label, sum(1 for e in effects if e.effect_id == key)) for key, label in named.items()]
-    counted = [f"{label} {count} 次" for label, count in counted if count]
+    counted = [tr(f"{label} {count} 次", f"{label} {count} times") for label, count in counted if count]
     if counted:
-        lines.append(f"- 畫面效果：{'、'.join(counted)}。")
+        lines.append(tr(f"- 畫面效果：{'、'.join(counted)}。", f"- Effects: {', '.join(counted)}."))
     return lines
 
 
 def _colour(video):
     grades = [e.parameters for item in video for e in item.effects if e.effect_id == "video.grade"]
     if not grades:
-        return ["- 保留原始色彩，不另外調色。"]
+        return [tr("- 保留原始色彩，不另外調色。", "- Original colour, no grade.")]
     names = {
-        "contrast": "對比",
-        "saturation": "飽和",
-        "brightness": "亮度",
+        "contrast": tr("對比", "contrast"),
+        "saturation": tr("飽和", "saturation"),
+        "brightness": tr("亮度", "brightness"),
         "gamma": "Gamma",
-        "temperature": "色溫",
-        "tint": "色調",
-        "shadows": "暗部",
-        "highlights": "亮部",
-        "vignette": "暗角",
-        "grain": "顆粒",
+        "temperature": tr("色溫", "temperature"),
+        "tint": tr("色調", "tint"),
+        "shadows": tr("暗部", "shadows"),
+        "highlights": tr("亮部", "highlights"),
+        "vignette": tr("暗角", "vignette"),
+        "grain": tr("顆粒", "grain"),
     }
     values = []
     for key, label in names.items():
@@ -117,7 +140,12 @@ def _colour(video):
                 if key not in {"contrast", "saturation", "gamma"}
                 else f"{label} {statistics.mean(found):.2f}"
             )
-    return [f"- {len(grades)} 個鏡頭有調色，平均設定：{'、'.join(values)}。"]
+    return [
+        tr(
+            f"- {len(grades)} 個鏡頭有調色，平均設定：{'、'.join(values)}。",
+            f"- {len(grades)} shots are graded; average settings: {', '.join(values)}.",
+        )
+    ]
 
 
 def _sound(video):
@@ -139,18 +167,27 @@ def _sound(video):
         ducked = sum(1 for layer in layers if layer.get("duck"))
         gains = [layer["gain_db"] for layer in layers if isinstance(layer.get("gain_db"), (int, float))]
         fades = [layer["fade_seconds"] for layer in layers if isinstance(layer.get("fade_seconds"), (int, float))]
-        line = f"- 疊了 {len(layers)} 段配樂或音效"
+        line = tr(f"- 疊了 {len(layers)} 段配樂或音效", f"- {len(layers)} music or sound layers")
         if gains:
-            line += f"，平均音量 {statistics.mean(gains):+.1f} dB"
+            line += tr(
+                f"，平均音量 {statistics.mean(gains):+.1f} dB", f", average level {statistics.mean(gains):+.1f} dB"
+            )
         if fades:
-            line += f"、淡入淡出約 {statistics.mean(fades):.1f} 秒"
-        lines.append(line + "。")
+            line += tr(
+                f"、淡入淡出約 {statistics.mean(fades):.1f} 秒", f", fades of about {statistics.mean(fades):.1f} s"
+            )
+        lines.append(line + tr("。", "."))
         if ducked:
-            lines.append(f"- {ducked} 段在有人說話時自動壓低，讓對白清楚。")
+            lines.append(
+                tr(
+                    f"- {ducked} 段在有人說話時自動壓低，讓對白清楚。",
+                    f"- {ducked} duck under speech so dialogue stays clear.",
+                )
+            )
     else:
-        lines.append("- 只用現場原音，不另外配樂。")
+        lines.append(tr("- 只用現場原音，不另外配樂。", "- Camera sound only, no music."))
     if muted:
-        lines.append(f"- {muted} 個鏡頭關掉原音，只留配樂。")
+        lines.append(tr(f"- {muted} 個鏡頭關掉原音，只留配樂。", f"- {muted} shots are muted and carried by music."))
     return lines
 
 
@@ -162,66 +199,179 @@ def _text(timeline, styles):
     if captions:
         minutes = _seconds(timeline.duration_frames, timeline) / 60
         lengths = [len(i.text) for i in captions]
+        per_minute, average = len(captions) / minutes, statistics.mean(lengths)
         lines.append(
-            f"- 字幕 {len(captions)} 句（每分鐘約 {len(captions) / minutes:.0f} 句），每句平均 {statistics.mean(lengths):.0f} 字。"
+            tr(
+                f"- 字幕 {len(captions)} 句（每分鐘約 {per_minute:.0f} 句），每句平均 {average:.0f} 字。",
+                f"- {len(captions)} captions (about {per_minute:.0f} a minute), {average:.0f} characters each on average.",
+            )
         )
         kinds = {}
         for i in captions:
             delivery = styles[i.style_id].get("delivery", "dialogue")
             kinds[delivery] = kinds.get(delivery, 0) + 1
         if len(kinds) > 1:
-            lines.append("- 字幕種類：" + "、".join(f"{k} {v} 句" for k, v in sorted(kinds.items())) + "。")
+            listed = tr("、", ", ").join(tr(f"{k} {v} 句", f"{k} {v}") for k, v in sorted(kinds.items()))
+            lines.append(tr(f"- 字幕種類：{listed}。", f"- Caption kinds: {listed}."))
         design_id = next((styles[i.style_id].get("design") for i in captions if styles[i.style_id].get("design")), None)
         design = styles.get(design_id or "", {})
         if design.get("html"):
-            designs.append(("字幕設計", design["html"], design.get("look")))
-            lines.append("- 字幕用自訂設計，見 references/designs 裡的「字幕設計」。")
+            designs.append((tr("字幕設計", "Caption design"), design["html"], design.get("look"), None))
+            lines.append(
+                tr(
+                    "- 字幕用自訂設計，見 references/designs 裡的「字幕設計」。",
+                    "- Captions use a custom design: see “Caption design” in references/designs.",
+                )
+            )
     else:
-        lines.append("- 不上字幕。")
+        lines.append(tr("- 不上字幕。", "- No captions."))
     if graphics:
-        lines.append(f"- 畫面元件 {len(graphics)} 個，例如：{'、'.join(dict.fromkeys(i.text for i in graphics[:8]))}。")
+        examples = dict.fromkeys(i.text for i in graphics[:8])
+        lines.append(
+            tr(
+                f"- 畫面元件 {len(graphics)} 個，例如：{'、'.join(examples)}。",
+                f"- {len(graphics)} graphics, for example: {', '.join(examples)}.",
+            )
+        )
         seen = set()
         for i in graphics:
             html = styles[i.style_id].get("html")
             if html and html not in seen:
                 seen.add(html)
-                designs.append((i.text, html, styles[i.style_id].get("look")))
+                designs.append((i.text, html, styles[i.style_id].get("look"), _seconds(i.duration_frames, timeline)))
     else:
-        lines.append("- 不加畫面元件。")
+        lines.append(tr("- 不加畫面元件。", "- No graphics."))
     return lines, designs
 
 
 def _looks(designs):
     looks = {}
-    for _, _, look in designs:
+    for _, _, look, _ in designs:
         if look:
             looks[look["look_id"]] = look
     lines = []
     for look in looks.values():
-        fonts = "、".join(f"{f.get('label') or f['key']}：{f['family']}" for f in look.get("fonts", []))
-        colours = "、".join(f"{c.get('label') or c['key']} {c['value']}" for c in look.get("colors", []))
+        fonts = tr("、", ", ").join(
+            tr(f"{f.get('label') or f['key']}：{f['family']}", f"{f.get('label') or f['key']}: {f['family']}")
+            for f in look.get("fonts", [])
+        )
+        colours = tr("、", ", ").join(f"{c.get('label') or c['key']} {c['value']}" for c in look.get("colors", []))
+        name = look.get("name", look["look_id"])
         lines.append(
-            f"- 「{look.get('name', look['look_id'])}」字型 {fonts}" + (f"；顏色 {colours}" if colours else "") + "。"
+            tr(f"- 「{name}」字型 {fonts}", f"- “{name}” fonts {fonts}")
+            + (tr(f"；顏色 {colours}", f"; colours {colours}") if colours else "")
+            + tr("。", ".")
         )
     return lines
 
 
-def _design_file(index, name, html, look):
+def _parameters(html):
+    """The words and colours the design marked as changeable, so a new film knows what to fill in."""
+    texts = []
+    for match in re.finditer(r"<[^>]*\bdata-clipen-text=\"([^\"]+)\"[^>]*>", html):
+        label = re.search(r"\bdata-clipen-label=\"([^\"]+)\"", match.group(0))
+        texts.append(f"`{match.group(1)}`" + (f"（{label.group(1)}）" if label else ""))
+    colours = [
+        f"`--clipen-{name}: {value.strip()}`" for name, value in re.findall(r"--clipen-([^:\s;]+)\s*:\s*([^;}]+)", html)
+    ]
+    return list(dict.fromkeys(texts)), list(dict.fromkeys(colours))
+
+
+def _design_file(index, name, html, look, seconds):
     fence = "~~~~"
-    body = [f"# {name}", "", "這是原片使用的設計，文字只是範例；新影片沿用它的版面、字型、顏色與動態。", ""]
+    body = [
+        f"# {name}",
+        "",
+        tr(
+            "這是原片使用的設計，文字只是範例；新影片沿用它的版面、字型、顏色與動態。",
+            "The design the original film used. Its text is only an example; a new film keeps its layout, type, colour and motion.",
+        ),
+        "",
+    ]
+    texts, colours = _parameters(html)
+    if seconds is not None:
+        body += [
+            tr(f"- 原片中出現約 {_clock(seconds)}。", f"- Shown for about {_clock(seconds)} in the original film.")
+        ]
+    if texts:
+        body += [tr(f"- 要換的文字：{'、'.join(texts)}。", f"- Words to replace: {', '.join(texts)}.")]
+    if colours:
+        body += [tr(f"- 可調整的顏色：{'、'.join(colours)}。", f"- Colours that can change: {', '.join(colours)}.")]
+    if seconds is not None or texts or colours:
+        body += [
+            tr(
+                "- 用法：用 add_custom_component 放上這段網頁，換掉文字、依新影片的設計系統調整顏色與時長，並依新鏡頭的構圖調整位置。",
+                "- How to use: place this page with add_custom_component, replace the words, adjust colours and length to the new film's design system, and its position to the new shot.",
+            ),
+            "",
+        ]
     if look:
-        body += ["外觀：", "```json", json.dumps(look, ensure_ascii=False, indent=2), "```", ""]
+        body += [tr("外觀：", "Look:"), "```json", json.dumps(look, ensure_ascii=False, indent=2), "```", ""]
     body += [f"{fence}html", html, fence, ""]
     return f"references/designs/{index:02d}.md", "\n".join(body)
+
+
+def _plan(repository, project_id, run_id):
+    """The story plan the film was cut from, if the run kept a readable one."""
+    path = repository.projects.root / project_id / "agent-production" / run_id / "analysis" / "story-plan.json"
+    try:
+        if path.is_symlink() or path.stat().st_size > 512000:
+            return {}
+        plan = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+    return plan if isinstance(plan, dict) else {}
+
+
+def _structure(plan):
+    lines = []
+    if plan.get("genre"):
+        lines += [tr("## 影片類型", "## Kind of video"), "", str(plan["genre"]).strip(), ""]
+    if plan.get("style"):
+        lines += [tr("## 整體風格", "## Overall style"), "", str(plan["style"]).strip(), ""]
+    sections = [s for s in plan.get("sections", []) if isinstance(s, dict) and s.get("purpose")][:_MAX_SECTIONS]
+    if sections:
+        lines += [
+            tr("## 段落結構", "## Structure"),
+            "",
+            tr(
+                "原片依這個順序安排段落；新影片照同樣的段落用途與處理方式剪，內容換成新素材裡對應的事件。",
+                "The original film runs in this order. Cut a new film with the same purpose and treatment for each part, "
+                "filled with the matching events from its own footage.",
+            ),
+            "",
+        ]
+        for index, section in enumerate(sections, 1):
+            treatment = str(section.get("treatment", "")).strip()
+            lines.append(f"{index}. {str(section['purpose']).strip()}")
+            if treatment:
+                lines.append(tr(f"   - 處理方式：{treatment}", f"   - Treatment: {treatment}"))
+        lines.append("")
+    return lines
 
 
 def _skill_id(project_id):
     return "style-" + hashlib.sha256(project_id.encode()).hexdigest()[:12]
 
 
+def _language(repository, project_id, run_id):
+    """The language the film was made in, which is the language its style is written in."""
+    session = repository.production_session(project_id, run_id) or {}
+    return session.get("intent", {}).get("language") or "zh-TW"
+
+
+def _name(project):
+    return tr(f"{project} 剪輯風格", f"{project} editing style")
+
+
 def build(repository, project_id, run_id) -> tuple[str, dict[str, str]]:
     """The revision the style is read from, and the package files by path."""
-    from clipen.skills.catalog import builtin_skills, design_library
+    with speaking(_language(repository, project_id, run_id)):
+        return _build(repository, project_id, run_id)
+
+
+def _build(repository, project_id, run_id):
+    from clipen.skills.catalog import RENAMED_SKILLS, builtin_skills, design_library
 
     from .production_media import load_text_styles
 
@@ -236,41 +386,64 @@ def build(repository, project_id, run_id) -> tuple[str, dict[str, str]]:
     text_lines, designs = _text(timeline, styles)
     designs = [d for d in designs if len(d[1].encode("utf-8")) <= _MAX_DESIGN_BYTES][:_MAX_DESIGNS]
     requests = _requests(repository, project_id, run_id)
-    name = f"{project.name} 剪輯風格"[:64]
+    name = _name(project.name)[:64]
     today = datetime.now().strftime("%Y-%m-%d")
 
     body = [
         f"# {name}",
         "",
-        f"這份樣板由 Clipen 從作品「{project.name}」的實際剪輯整理而來（{today}）。製作新影片時沿用下面的剪輯習慣；"
-        "內容、地點和人物以新影片的素材為準，不要照抄原片的文字。",
+        tr(
+            f"這份樣板由 Clipen 從作品「{project.name}」的實際剪輯整理而來（{today}）。製作新影片時沿用下面的剪輯習慣；"
+            "內容、地點和人物以新影片的素材為準，不要照抄原片的文字。",
+            f"Clipen wrote this template from how “{project.name}” was actually edited ({today}). Make a new film "
+            "with the habits below; its content, places and people come from the new footage, never copy the "
+            "original film's text.",
+        ),
         "",
     ]
     if intent.get("brief"):
-        body += ["## 原片的需求", "", *(f"> {line}" for line in str(intent["brief"]).strip().splitlines()), ""]
+        body += [
+            tr("## 原片的需求", "## What the original film asked for"),
+            "",
+            *(f"> {line}" for line in str(intent["brief"]).strip().splitlines()),
+            "",
+        ]
+    body += _structure(_plan(repository, project_id, run_id))
     if requests:
         body += [
-            "## 使用者修改時在意的事",
+            tr("## 使用者修改時在意的事", "## What the person cared about in review"),
             "",
-            "這些是審片時要求的修改，代表這位使用者的口味；新影片一開始就照這些方向剪。",
+            tr(
+                "這些是審片時要求的修改，代表這位使用者的口味；新影片一開始就照這些方向剪。",
+                "Changes asked for while reviewing. They show this person's taste: cut a new film this way from the start.",
+            ),
             "",
             *(f"- {text}" for text in requests),
             "",
         ]
-    body += ["## 節奏與畫面", "", *_pacing(timeline, video), "", "## 調色", "", *_colour(video), ""]
-    body += ["## 字幕與元件", "", *text_lines, *_looks(designs), ""]
-    body += ["## 聲音", "", *_sound(video), ""]
+    body += [tr("## 節奏與畫面", "## Pacing and picture"), "", *_pacing(timeline, video), ""]
+    body += [tr("## 調色", "## Colour"), "", *_colour(video), ""]
+    body += [tr("## 字幕與元件", "## Captions and graphics"), "", *text_lines, *_looks(designs), ""]
+    body += [tr("## 聲音", "## Sound"), "", *_sound(video), ""]
     if skill.get("name"):
-        body += [f"原片以「{skill['name']}」樣板製作，這份樣板延續它的做法。", ""]
+        body += [
+            tr(
+                f"原片以「{skill['name']}」樣板製作，這份樣板延續它的做法。",
+                f"The original film was made with the “{skill['name']}” template; this one carries its approach on.",
+            ),
+            "",
+        ]
 
     files = {}
-    for index, (label, html, look) in enumerate(designs, 1):
-        path, text = _design_file(index, label, html, look)
+    for index, (label, html, look, seconds) in enumerate(designs, 1):
+        path, text = _design_file(index, label, html, look, seconds)
         files[path] = text
 
-    description = (
+    description = tr(
         f"沿用「{project.name}」的剪輯風格：{len(video)} 個鏡頭的節奏、調色、字幕與元件設計、配樂方式，"
-        f"以及使用者 {len(requests)} 次修改要求反映的口味。"
+        f"以及使用者 {len(requests)} 次修改要求反映的口味。",
+        f"Reuses the editing style of “{project.name}”: the pacing of its {len(video)} shots, colour, caption and "
+        f"graphics design, music, and the taste shown in {len(requests)} review requests.",
     )[:1024]
     files["SKILL.md"] = (
         "\n".join(["---", f"name: {name}", f"description: {description}", "---", "", *body]).rstrip() + "\n"
@@ -281,9 +454,9 @@ def build(repository, project_id, run_id) -> tuple[str, dict[str, str]]:
     binding = {"skill_id": _skill_id(project_id)}
     extends = next(
         (
-            e["skill_id"]
+            RENAMED_SKILLS.get(e["skill_id"], e["skill_id"])
             for e in skill.get("skill_chain", [])
-            if e.get("source", "builtin") == "builtin" and e["skill_id"] in builtin
+            if e.get("source", "builtin") == "builtin" and RENAMED_SKILLS.get(e["skill_id"], e["skill_id"]) in builtin
         ),
         None,
     )
@@ -367,7 +540,8 @@ def export_beside(repository, project_id, run_id, destination: Path, name: str) 
 
     refresh(repository, project_id, run_id)
     source = folder(repository, project_id)
-    target = _unique(destination, f"{name} 剪輯風格")
+    with speaking(_language(repository, project_id, run_id)):
+        target = _unique(destination, _name(name))
     shutil.copytree(source, target, ignore=shutil.ignore_patterns(_STATE))
     return target
 

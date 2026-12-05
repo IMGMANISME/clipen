@@ -560,19 +560,36 @@ class ProductionTools:
         )
 
     def _production_set_color_grade(self, args):
-        return self._effect(
-            args["item_id"],
-            "video.grade",
-            {
-                "contrast": args.get("contrast", 1),
-                "saturation": args.get("saturation", 1),
-                "brightness": args.get("brightness", 0),
-                **{
-                    k: args[k]
-                    for k in ("gamma", "temperature", "tint", "shadows", "highlights", "vignette", "grain")
-                    if k in args and args[k] != (1 if k == "gamma" else 0)
-                },
+        if ("item_id" in args) == ("item_ids" in args):
+            raise problem("請給 item_id 或 item_ids 其中一個。")
+        grade = {
+            "contrast": args.get("contrast", 1),
+            "saturation": args.get("saturation", 1),
+            "brightness": args.get("brightness", 0),
+            **{
+                k: args[k]
+                for k in ("gamma", "temperature", "tint", "shadows", "highlights", "vignette", "grain")
+                if k in args and args[k] != (1 if k == "gamma" else 0)
             },
+        }
+        if "item_id" in args:
+            return self._effect(args["item_id"], "video.grade", grade, args["summary"])
+        video = self._video().items
+        changed = {}
+        for item_id in args["item_ids"]:
+            item = self._item(item_id)
+            if not isinstance(item, MediaClip) or item not in video:
+                raise problem(f"{item_id} 不是主畫面片段，調色只能套用於主畫面片段。")
+            effects = tuple(e for e in item.effects if e.effect_id != "video.grade")
+            changed[item_id] = replace(item, effects=effects + (EffectRequest("video.grade", grade),))
+        timeline = self._timeline()
+        return self._save(
+            replace(
+                timeline,
+                tracks=tuple(
+                    replace(t, items=tuple(changed.get(i.item_id, i) for i in t.items)) for t in timeline.tracks
+                ),
+            ),
             args["summary"],
         )
 

@@ -1,0 +1,6 @@
+{
+  "skill_id": "clipen-basic",
+  "version": "1.0.0",
+  "name": "不使用樣板",
+  "description": "只用 Clipen 製作核心，由 AI 依需求與素材決定影片類型與風格。"
+}

@@ -1,9 +1,9 @@
 {
   "_about": "English names and descriptions for the built-in skill and templates, shown when the interface reads English. Display only: not part of the frozen skill content.",
   "skills": {
-    "travel-program": {
-      "name": "People-and-experience travel show",
-      "description": "A travel show made from real people, conversation and experience, with consistent captions, info labels, motion and sound."
+    "clipen-basic": {
+      "name": "No template",
+      "description": "Clipen's production core only: the AI decides the kind of video and its style from the request and footage."
     }
   },
   "references": {
@@ -24,7 +24,7 @@
     "travel-vlog": {
       "name": "Travel vlog", "category": "Travel",
       "description": "Take viewers along in first person: setting off, on the way, arriving, and how it felt.",
-      "editorial_direction": "Follow your itinerary and keep the real conversations and reactions on the way; label places, transport and costs only when they help.",
+      "editorial_direction": "Roughly follow your itinerary, keeping only what is most worth watching and the real conversations and reactions; label places, transport and costs only when they help.",
       "design_direction": "Outlined handwritten titles, tape-style “place | English” labels, yellow sticker words only for funny or surprising moments.",
       "music_direction": "Light acoustic guitar or lo-fi beats that step back when people talk.",
       "tags": ["First person", "Itinerary order", "Place labels"]

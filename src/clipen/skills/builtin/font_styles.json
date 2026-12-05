@@ -145,7 +145,7 @@
   {
     "font_style_id": "variety-tw",
     "name": "綜藝粗黑＋娃娃體",
-    "description": "蘭亭黑特粗大標、娃娃體反應字，資訊用清楚的蘋方；接近台灣綜藝與 vlog 的包裝。",
+    "description": "蘭亭黑特粗大標、娃娃體反應字，資訊用清楚的黑體；接近台灣綜藝與 vlog 的包裝。",
     "roles": {
       "title": {
         "family": "lantinghei",
@@ -191,7 +191,7 @@
   {
     "font_style_id": "cinematic-tw",
     "name": "宋體電影感",
-    "description": "細宋體標題加寬字距，資訊用乾淨的蘋方，安靜留白。",
+    "description": "細宋體標題加寬字距，資訊用乾淨的黑體，安靜留白。",
     "roles": {
       "title": {
         "family": "serif",
@@ -259,8 +259,8 @@
   },
   {
     "font_style_id": "interface-tw",
-    "name": "介面蘋方",
-    "description": "蘋方半粗體，像產品介面一樣俐落清楚。",
+    "name": "介面黑體",
+    "description": "黑體半粗，像產品介面一樣俐落清楚。",
     "roles": {
       "title": {
         "family": "modern",

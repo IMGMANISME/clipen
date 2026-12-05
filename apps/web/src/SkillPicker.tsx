@@ -46,8 +46,8 @@ export function SkillPicker({ skills, skillId, templateId, disabled, onChoose }:
     {gallery && <TemplateLibrary skillId={gallery.skill_id} templates={gallery.templates ?? []}
       selectedId={template ? template.template_id : ''} disabled={disabled} onSelect={chooseTemplate} />}
     {basic && <p className="skill-picker-basic">{basic.skill_id === skillId && !template
-      ? t('目前不使用樣板，採用基本的旅遊節目設定。', 'No template: using the basic travel show settings.')
-      : <button type="button" className="link-button" disabled={disabled} onClick={() => chooseSkill(basic)}>{t('不使用樣板，採用基本設定', 'Use no template, just the basics')}</button>}</p>}
+      ? t('目前不使用樣板，由 AI 依你的需求決定影片類型與風格。', 'No template: the AI decides the kind of video and its style from your request.')
+      : <button type="button" className="link-button" disabled={disabled} onClick={() => chooseSkill(basic)}>{t('不使用樣板，由 AI 決定類型與風格', 'Use no template; let the AI decide')}</button>}</p>}
     </>}
   </section>
 }

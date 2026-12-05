@@ -136,8 +136,12 @@ FALLBACKS = {
 }
 
 
+# The last resort for Chinese: PingFang on a Mac, Microsoft JhengHei on Windows.
+_LAST = ["PingFang TC", "Microsoft JhengHei"]
+
+
 def _chain(family):
-    return list(dict.fromkeys([family, *FALLBACKS.get(family, []), "PingFang TC"]))
+    return list(dict.fromkeys([family, *FALLBACKS.get(family, []), *_LAST]))
 
 
 def _stack(chain):
@@ -145,7 +149,7 @@ def _stack(chain):
 
 
 def font_stack(family):
-    """The CSS font list for a typeface: itself, faces of the same feel for missing characters, then PingFang."""
+    """The CSS font list for a typeface: itself, faces of the same feel for missing characters, then the system Chinese face."""
     return _stack(_chain(family))
 
 

@@ -127,7 +127,7 @@ class SkillLibraryTests(unittest.TestCase):
         first = self.library.import_folder(source)
         self.assertEqual([s["skill_id"] for s in self.library.list()], ["talking-head"])
         listed = list_skills()
-        self.assertEqual(listed[0]["skill_id"], "travel-program")
+        self.assertEqual(listed[0]["skill_id"], "clipen-basic")
         self.assertEqual(
             [(s["skill_id"], s["source"]) for s in listed if s["source"] == "custom"], [("talking-head", "custom")]
         )
@@ -328,7 +328,7 @@ class SkillLibraryApiTests(unittest.TestCase):
             )
             _, _, body = request("GET", "/api/production/skills", headers={"cookie": cookie})
             ids = [s["skill_id"] for s in json.loads(body)["skills"]]
-            self.assertEqual((ids[0], ids[-1]), ("travel-program", "talking-head"))
+            self.assertEqual((ids[0], ids[-1]), ("clipen-basic", "talking-head"))
             code, _, body = request("GET", "/api/production/skills/talking-head/document", headers={"cookie": cookie})
             document = json.loads(body)
             self.assertEqual(code, 200)
@@ -385,8 +385,9 @@ class SkillCompositionTests(CustomSkillProductionTests):
         self.assertEqual(session["skill"]["core"]["skill_id"], "clipen-core")
         content = self.read(run)["content"]
         self.assertTrue(content.startswith(core["resources"]["SKILL.md"]))
-        self.assertIn(builtin["travel-program"]["resources"]["skills/travel-program/SKILL.md"], content)
-        self.assertIn("Selected built-in Skill: travel-program v3.0.0", content)
+        self.assertIn(builtin["clipen-basic"]["resources"]["skills/clipen-basic/SKILL.md"], content)
+        # The no-template skill kept loading under the name earlier versions gave it.
+        self.assertIn("Selected built-in Skill: clipen-basic v1.0.0", content)
         # Template instructions are not frozen into sessions that did not choose them.
         self.assertFalse(any(k.startswith("template-skills/") for k in session["skill"]["resources"]))
 
@@ -399,6 +400,12 @@ class SkillCompositionTests(CustomSkillProductionTests):
         )
         self.assertEqual([e["skill_id"] for e in session["skill"]["skill_chain"]], ["clipen-food-review"])
         self.assertIn("美食探店", self.read(run)["content"])
+
+    def test_a_skill_extending_the_old_no_template_name_still_loads(self):
+        source = write_skill(self.root / "old-style", clipen={"skill_id": "old-style", "extends": "travel-program"})
+        self.library.import_folder(source)
+        run, session = self.start("renamed", skill_id="old-style")
+        self.assertEqual([e["skill_id"] for e in session["skill"]["skill_chain"]], ["clipen-basic", "old-style"])
 
     def test_a_custom_skill_can_extend_a_built_in_skill(self):
         source = write_skill(self.root / "food-vlog", clipen={"skill_id": "food-vlog", "extends": "clipen-food-review"})

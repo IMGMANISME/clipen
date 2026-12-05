@@ -735,6 +735,20 @@ class ProductionWorkbenchTests(unittest.TestCase):
         from clipen.skills.catalog import builtin_skills, design_library, reserved_skill_ids
         from clipen.skills.package import load_package
 
+        plan = self.f.projects.root / self.project / "agent-production" / self.run / "analysis" / "story-plan.json"
+        plan.parent.mkdir(parents=True, exist_ok=True)
+        plan.write_text(
+            json.dumps(
+                {
+                    "intent": "跟著店主備料",
+                    "genre": "人物體驗節目：期待、體驗、反應三段",
+                    "style": "深青底板與暖杏線條，安靜淡入",
+                    "sections": [{"purpose": "開場的期待", "candidate_ids": [], "treatment": "保留原話"}],
+                },
+                ensure_ascii=False,
+            ),
+            encoding="utf-8",
+        )
         self.stop()
         summary = state(self.repository, self.project, self.run)["style_skill"]
         self.assertTrue(summary["ready"])
@@ -743,9 +757,12 @@ class ProductionWorkbenchTests(unittest.TestCase):
         text = (folder / "SKILL.md").read_text(encoding="utf-8")
         self.assertIn("## 節奏與畫面", text)
         self.assertIn("用真實對話製作節目", text)
+        self.assertIn("## 影片類型\n\n人物體驗節目：期待、體驗、反應三段", text)
+        self.assertIn("## 整體風格\n\n深青底板與暖杏線條，安靜淡入", text)
+        self.assertIn("1. 開場的期待\n   - 處理方式：保留原話", text)
         _, skills = builtin_skills()
         package = load_package(folder, {**design_library(), "extends": tuple(skills)}, reserved_skill_ids(skills))
-        self.assertEqual(package.binding["extends"], "travel-program")
+        self.assertEqual(package.binding["extends"], "clipen-basic")
         self.assertTrue(package.skill_id.startswith("style-"))
         # Reading the page again for the same version leaves the files as they are.
         written = (folder / "SKILL.md").stat().st_mtime_ns
@@ -766,6 +783,44 @@ class ProductionWorkbenchTests(unittest.TestCase):
                 )
             finally:
                 configure_library(Path(tempfile.mkdtemp()))
+
+    def test_an_exported_design_lists_what_a_new_film_fills_in(self):
+        from clipen.editing import style_skill
+
+        html = (
+            "<style>:root{--clipen-主色:#ff6a3d;--clipen-字色: #fff}</style>"
+            '<h1 data-clipen-text="title" data-clipen-label="主標">東京</h1><p data-clipen-text="sub">第一天</p>'
+        )
+        _, text = style_skill._design_file(1, "片頭", html, None, 2.5)
+        self.assertIn("- 原片中出現約 2.5 秒。", text)
+        self.assertIn("- 要換的文字：`title`（主標）、`sub`。", text)
+        self.assertIn("`--clipen-主色: #ff6a3d`", text)
+        self.assertIn("add_custom_component", text)
+
+    def test_a_film_made_in_english_writes_its_style_in_english(self):
+        from unittest import mock
+
+        from clipen.editing import style_skill
+        from clipen.i18n import current
+
+        session = self.repository.production_session
+
+        def english(project_id, run_id):
+            found = session(project_id, run_id)
+            found["intent"]["language"] = "en"
+            return found
+
+        self.stop()
+        with mock.patch.object(self.repository, "production_session", english):
+            _, files = style_skill.build(self.repository, self.project, self.run)
+        text = files["SKILL.md"]
+        self.assertIn("## Pacing and picture", text)
+        self.assertIn("editing style", text)
+        self.assertNotIn("節奏與畫面", text)
+        # The film's language is used only while writing; the caller's language is left as it was.
+        self.assertEqual(current(), "zh-TW")
+        _, chinese = style_skill.build(self.repository, self.project, self.run)
+        self.assertIn("## 節奏與畫面", chinese["SKILL.md"])
 
     def test_second_ai_round_can_render_after_preview_budget_is_renewed(self):
         from clipen.rendering import PreviewRenderRepository
