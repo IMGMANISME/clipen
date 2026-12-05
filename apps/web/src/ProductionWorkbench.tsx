@@ -22,13 +22,15 @@ import { clock, composePrompt, usageText, versionTitle, when } from './reviewMod
 import { providerName, useProvider } from './providerContext'
 
 type Props = { visible: boolean; toolSlot?: Element | null; onStop?: () => void; onAddFootage?: () => void; runProvider?: string; projectId: string; csrf: string; runId: string; revisionId: string; active: boolean; onChanged: () => void; musicId: string; previews: Array<FilmPreview | null | undefined>; onMusicChange: (id: string) => void
-  aiReview?: { revision_id: string; total: number; unreviewed_item_ids: string[] } | null }
+  aiReview?: { revision_id: string; total: number; unreviewed_item_ids: string[] } | null
+  /** A request to start from when the box is empty, such as what the delivery checks need. */
+  suggestion?: string | null }
 const MAX_INSTRUCTION = 8000
 // The DaVinci Resolve export is hidden for now; set this to true to offer it in the 匯出 menu again.
 const RESOLVE_EXPORT = false
 
 /** Review the film: watch, note, reword graphics, and hand the notes to the AI. Everything else waits in menus. */
-export function ProductionWorkbench({ visible, toolSlot, onStop, onAddFootage, projectId, csrf, runId, revisionId, active, onChanged, musicId, onMusicChange, previews, runProvider, aiReview = null }: Props) {
+export function ProductionWorkbench({ visible, toolSlot, onStop, onAddFootage, projectId, csrf, runId, revisionId, active, onChanged, musicId, onMusicChange, previews, runProvider, aiReview = null, suggestion = null }: Props) {
   const provider = useProvider()
   // A revision may hand the draft to the AI Clipen was started with.
   const switching = Boolean(runProvider && provider.id && runProvider !== provider.id)
@@ -39,6 +41,12 @@ export function ProductionWorkbench({ visible, toolSlot, onStop, onAddFootage, p
   const [error, setError] = useState('')
   const [message, setMessage] = useState('')
   const [instruction, setInstruction] = usePromptDraft(projectId, 'refinement', '', runId)
+  // Fill an empty box once per suggestion; a cleared box stays cleared.
+  const offered = useRef<string | null>(null)
+  useEffect(() => {
+    if (suggestion && suggestion !== offered.current && !instruction.trim()) setInstruction(suggestion)
+    offered.current = suggestion
+  }, [suggestion]) // eslint-disable-line react-hooks/exhaustive-deps
   const [consent, setConsent] = useConsent(provider.id)
   const [confirming, setConfirming] = useState(false)
   const [noteOpen, setNoteOpen] = useState(false)
