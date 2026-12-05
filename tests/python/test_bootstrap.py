@@ -777,11 +777,21 @@ class WebBuildTests(unittest.TestCase):
 
 
 class UsageTests(unittest.TestCase):
-    def usage(self, repo_root, arguments):
+    def usage(self, repo_root, arguments, latest=OSError("offline")):
         out, err = io.StringIO(), io.StringIO()
-        with mock.patch("sys.stdout", out), mock.patch("sys.stderr", err):
+        npm = mock.patch.object(bootstrap, "_latest_version", side_effect=[latest])
+        with npm, mock.patch("sys.stdout", out), mock.patch("sys.stderr", err):
             status = bootstrap._main(repo_root, arguments)
         return status, out.getvalue(), err.getvalue()
+
+    def test_bare_clipen_says_when_a_newer_version_is_out(self):
+        status, out, _ = self.usage(Path("."), [], latest="99.0.0")
+        self.assertEqual(status, 0)
+        self.assertIn("99.0.0", out)
+        self.assertIn("clipen update", out.split("99.0.0", 1)[1])
+        _, out, _ = self.usage(Path("."), [], latest=bootstrap.__version__)
+        self.assertNotIn(f"{bootstrap.__version__} is out", out)
+        self.assertNotIn("已推出", out)
 
     def test_bare_clipen_lists_the_commands_it_can_run(self):
         with tempfile.TemporaryDirectory() as directory:

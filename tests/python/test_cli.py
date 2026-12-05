@@ -8,6 +8,12 @@ from clipen.workspace import WorkspaceInspection, WorkspacePaths
 
 
 class CliTests(unittest.TestCase):
+    def setUp(self) -> None:
+        # No asking npm for a newer version from tests.
+        patch = mock.patch.object(cli, "start_update_check", return_value=lambda wait=2.0: None)
+        patch.start()
+        self.addCleanup(patch.stop)
+
     def test_probes_the_provider_before_starting_the_server(self) -> None:
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)

@@ -13,6 +13,7 @@ from clipen.controller.server import ServerPaths, probe_claude, probe_codex, run
 from clipen.i18n import speaking, system_language, tr
 from clipen.provider_registry import PROVIDERS
 from clipen.terminal import Terminal
+from clipen.updates import start_update_check, update_notice
 from clipen.workspace import (
     WorkspaceError,
     inspect_workspace_projects,
@@ -61,6 +62,7 @@ def _main(arguments: Sequence[str] | None) -> int:
         repo_root = _repo_root()
         data_root = _data_root()
         workspace = prepare_workspace(Path.cwd())
+        newer = start_update_check()
         terminal.logo(tr(f"v{__version__} · AI 剪輯工作台", f"v{__version__} · AI video editing studio"))
         terminal.intro(f"Clipen {__version__}")
         with terminal.spinner(tr("正在啟動 Clipen", "Starting Clipen")) as spinner:
@@ -81,6 +83,7 @@ def _main(arguments: Sequence[str] | None) -> int:
                 else tr("還沒有作品", "no projects yet")
             )
             spinner.done(f"{folder} {terminal.dim(f'· {count}')}")
+        update_notice(terminal, newer)
         return run_server(
             ServerPaths(
                 static_root=repo_root / "apps" / "web" / "dist",
