@@ -1,7 +1,7 @@
 import { t } from './i18n'
 import { useEffect, useState } from 'react'
 import type { EditAgentStatus } from './api'
-import { productionProblem } from './productionMessages'
+import { deliveryHint, productionProblem } from './productionMessages'
 import { providerName, useProvider } from './providerContext'
 
 type Props = { status: EditAgentStatus; busy: boolean; onResume: () => void; onCancel: () => void; onEdit: () => void; onRefine?: () => void
@@ -76,7 +76,8 @@ export function ProductionStatusPanel({ status, busy, onResume, onCancel, onEdit
   const slept = progress?.slept_seconds ?? 0
   const line = active && run.state !== 'queued' ? t(`${title}：${current}`, `${title}: ${current}`) : title
   // What to do next, in one short line under the status, only when something needs the person.
-  const hint = failed ? problem.next : beat?.hint ?? (slept >= 60 && active ? t('製作期間 Mac 睡著過，製作也暫停了；請接上電源或不要闔上螢幕。', 'The Mac slept during this production and the work paused; plug in or keep the lid open.') : null)
+  const blocked = run.state === 'failed' && run.error_code === 'delivery_blocked' ? deliveryHint(production.validation, production.draft.timeline.frame_rate) : null
+  const hint = failed ? blocked ?? problem.next : beat?.hint ?? (slept >= 60 && active ? t('製作期間 Mac 睡著過，製作也暫停了；請接上電源或不要闔上螢幕。', 'The Mac slept during this production and the work paused; plug in or keep the lid open.') : null)
   return <section className={`production-status-line ${failed ? 'has-problem' : ''} ${active ? 'is-active' : ''} ${beat ? `is-${beat.tone}` : ''}`} aria-label={t('製作狀態', 'Production status')}>
     <span className="production-status-dot" aria-hidden="true" />
     {/* Only the line is announced; the ticking clock beside it would interrupt every second. */}

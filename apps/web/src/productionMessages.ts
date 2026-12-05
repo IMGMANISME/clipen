@@ -1,4 +1,6 @@
-import { english } from './i18n'
+import { english, t } from './i18n'
+import type { EditAgentStatus } from './api'
+import { clock } from './reviewModel'
 /** Human explanations describe only known causes. */
 type ProductionProblem = { title: string; next: string }
 const problems: Record<string, ProductionProblem> = {
@@ -50,3 +52,29 @@ export function productionProblem(code?: string | null, provider = 'Codex'): Pro
   return { title: named(problem.title), next: named(problem.next) }
 }
 
+type Validation = NonNullable<NonNullable<EditAgentStatus['production']>['validation']>
+const SPEECH_CAPTIONS = ['program_subtitles_missing', 'subtitle_coverage_incomplete', 'subtitle_alignment_required', 'subtitle_source_range_unresolved']
+const PLAIN: Record<string, [string, string]> = {
+  production_music_required: ['影片還沒有配樂', 'the film has no music yet'],
+  user_music_mismatch: ['配樂不是你指定的那首', 'the music is not the track you chose'],
+  production_duration_below_target: ['影片比你要的長度短', 'the film is shorter than you asked for'],
+  program_graphics_missing: ['影片還沒有標題、地點這類畫面元件', 'the film has no graphics such as titles or place names yet'],
+}
+/** The one check that held a draft back, said plainly; null when no check is one a person would recognise. */
+export function deliveryHint(validation: Validation | null | undefined, frameRate: { num: number; den: number }): string | null {
+  if (!validation || validation.valid) return null
+  for (const issue of validation.issues) {
+    if (SPEECH_CAPTIONS.includes(issue.code)) {
+      // Only some caption checks say where; any of them places the line.
+      const frame = validation.issues.filter((each) => SPEECH_CAPTIONS.includes(each.code)).flatMap((each) => each.ranges ?? [])[0]?.start_frame
+      const at = frame === undefined ? '' : clock(frame * frameRate.den / frameRate.num) + ' '
+      return t(`還沒通過：${at}有說話的地方還沒有字幕。草稿已保留，到「審片修改」交給 AI 補上。`,
+        `Not passed yet: ${at ? `at ${at}` : ''}someone speaks without a caption. The draft is kept; hand it to the AI from “Review” to add it.`)
+    }
+    if (PLAIN[issue.code]) {
+      const [zh, en] = PLAIN[issue.code]
+      return t(`還沒通過：${zh}。草稿已保留，到「審片修改」交給 AI 處理。`, `Not passed yet: ${en}. The draft is kept; hand it to the AI from “Review”.`)
+    }
+  }
+  return null
+}
