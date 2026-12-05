@@ -828,7 +828,17 @@ class ProductionToolsTests(unittest.TestCase):
             self.call("finish_edit", summary="只看幾張圖還不能完成")
         ids = [i.item_id for i in self.tools._video().items]
         for n in range(0, len(ids), 3):
-            self.call("inspect_cut", item_ids=ids[n : n + 3], render_id=started["render"]["render_id"])
+            seen = self.call("inspect_cut", item_ids=ids[n : n + 3], render_id=started["render"]["render_id"])
+            # Each shot after the first opens with one sheet of its cut, in place of the lone start still.
+            self.assertEqual(len(seen.images), sum(s["image_count"] for s in seen.payload["shots"]))
+            for shot in seen.payload["shots"]:
+                self.assertEqual("cut_in" in shot, shot["item_id"] != ids[0])
+        first, second = seen.payload["shots"][0], self.call("inspect_cut", item_ids=ids[1:2])
+        self.assertEqual(first["cut_in"]["timeline_seconds"][2], self.tools._item(first["item_id"]).start_frame / 30)
+        with Image.open(second.images[0]) as sheet, Image.open(second.images[1]) as frame:
+            self.assertEqual(sheet.size, (2 * frame.width + 4, 2 * frame.height + 12))
+        self.assertEqual(second.payload["shots"][0]["cut_in"]["from_item_id"], ids[0])
+        self.assertEqual(len(second.images), 3)
         shots = [
             {"item_id": i, "observation": "測試圖案在三個時間點皆可見，轉場前後位置正確", "decision": "keep"}
             for i in ids

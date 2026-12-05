@@ -162,11 +162,48 @@ def text_targets(timeline):
     }
 
 
+def _lead(clip, fps):
+    # About a third of a second: enough to see where a movement is going, never past the clip.
+    return min(round(fps / 3), clip.duration_frames - 1)
+
+
+def cut_strip(frames, directory):
+    """One image of a cut: two frames of the outgoing shot, a yellow band, two of the incoming one.
+
+    A landscape film reads as a 2x2 grid (outgoing on top), a vertical one as a row, so
+    the sheet keeps the size of a single still once it is fitted for the model.
+    """
+    from PIL import Image
+
+    tiles = []
+    for path in frames:
+        with Image.open(path) as frame:
+            tiles.append(frame.convert("RGB"))
+    width, height = tiles[0].size
+    tiles = [tile if tile.size == (width, height) else tile.resize((width, height)) for tile in tiles]
+    gap, band = 4, 12
+    if width >= height:
+        sheet = Image.new("RGB", (2 * width + gap, 2 * height + band), (32, 32, 32))
+        sheet.paste((245, 197, 66), (0, height, sheet.width, height + band))
+        places = [(0, 0), (width + gap, 0), (0, height + band), (width + gap, height + band)]
+    else:
+        sheet = Image.new("RGB", (4 * width + 2 * gap + band, height), (32, 32, 32))
+        middle = 2 * width + gap
+        sheet.paste((245, 197, 66), (middle, 0, middle + band, height))
+        places = [(0, 0), (width + gap, 0), (middle + band, 0), (middle + band + width + gap, 0)]
+    for tile, place in zip(tiles, places):
+        sheet.paste(tile, place)
+    path = directory / ("cut-" + hashlib.sha256(b"".join(p.read_bytes() for p in frames)).hexdigest()[:24] + ".png")
+    sheet.save(path)
+    return path
+
+
 def inspect_cut(tools, args):
     revision = tools.repository.current_revision(tools.project_id, tools.run_id)
     timeline = revision.timeline
     targets = coverage_targets(timeline)
-    clips = {i.item_id: i for i in tools._video().items}
+    order = list(tools._video().items)
+    clips = {i.item_id: i for i in order}
     if any(i not in clips for i in args["item_ids"]):
         raise ProjectError("timeline_item_not_found", "指定鏡頭不在目前剪輯。", status_code=404)
     fps = Fraction(timeline.frame_rate.numerator, timeline.frame_rate.denominator)
@@ -176,6 +213,9 @@ def inspect_cut(tools, args):
     shots = []
     for identifier in args["item_ids"]:
         item = clips[identifier]
+        index = order.index(item)
+        previous = order[index - 1] if index else None
+        cut_in = None
         texts = [
             i
             for t in timeline.tracks
@@ -185,34 +225,67 @@ def inspect_cut(tools, args):
             and item.start_frame < i.start_frame + i.duration_frames
         ]
         if args.get("render_id"):
-            offsets = targets[identifier] + [text_targets(timeline)[i.item_id] for i in texts[:1]]
+            # The cut in replaces the lone start still: its third frame is this shot's first.
+            strip = []
+            if previous is not None:
+                end = previous.start_frame + previous.duration_frames - 1
+                strip = [
+                    float((end - _lead(previous, fps)) / fps),
+                    float(end / fps),
+                    float(item.start_frame / fps),
+                    float((item.start_frame + _lead(item, fps)) / fps),
+                ]
+            offsets = targets[identifier][1 if strip else 0 :] + [text_targets(timeline)[i.item_id] for i in texts[:1]]
             # Text can span shots; its midpoint must still be inspected, once.
-            offsets = sorted(set(offsets))
-            for start in range(0, len(offsets), 8):
+            offsets = sorted(set(offsets) - set(strip))
+            asked = strip + offsets
+            frames = []
+            for start in range(0, len(asked), 8):
                 result = inspect_preview(
-                    tools, {"render_id": args["render_id"], "offsets_seconds": offsets[start : start + 8]}
+                    tools, {"render_id": args["render_id"], "offsets_seconds": asked[start : start + 8]}
                 )
                 if result.payload["render"]["state"] != "succeeded" or result.payload["stale"]:
                     return ToolResult(result.payload)
-                images.extend(result.images)
+                frames.extend(result.images)
+            if strip:
+                images.append(cut_strip(frames[:4], tools._workdir("reviews")))
+                cut_in = {"from_item_id": previous.item_id, "timeline_seconds": strip}
+            images.extend(frames[len(strip) :])
             samples = [{"timeline_seconds": o} for o in offsets]
         else:
-            span = item.source.span
-            unit = Fraction(span.time_base.numerator, span.time_base.denominator)
-            duration = span.duration_pts * unit
-            last = min(Fraction(item.duration_frames - 1, 1) / fps, duration - Fraction(1, 1) / fps)
-            offsets = [0, float(max(0, last) / 2), float(max(0, last))]
             media = getattr(tools, "media", None) or MediaPreviewRepository(tools.repository.projects)
-            paths, samples = sample_frames(
-                media, tools.project_id, span, offsets, tools._workdir("samples"), tools._cancel_event()
-            )
+
+            def last_frame(clip):
+                span = clip.source.span
+                duration = span.duration_pts * Fraction(span.time_base.numerator, span.time_base.denominator)
+                return max(Fraction(0), min(Fraction(clip.duration_frames - 1, 1) / fps, duration - 1 / fps))
+
+            def sample(clip, offsets):
+                return sample_frames(
+                    media, tools.project_id, clip.source.span, offsets, tools._workdir("samples"), tools._cancel_event()
+                )
+
+            last = last_frame(item)
+            offsets = [0, float(last / 2), float(last)]
+            if previous is not None:
+                tail = last_frame(previous)
+                before, _ = sample(previous, [float(max(0, tail - _lead(previous, fps) / fps)), float(tail)])
+                head, head_samples = sample(item, [0, float(min(last, _lead(item, fps) / fps))])
+                images.append(cut_strip(before + head, tools._workdir("samples")))
+                cut_in = {
+                    "from_item_id": previous.item_id,
+                    "source_seconds": [s["source_seconds"] for s in head_samples],
+                }
+                offsets = offsets[1:]
+            paths, samples = sample(item, offsets)
             images.extend(paths)
         shots.append(
             {
                 "item_id": identifier,
                 "source": item.source.span.to_storage(),
                 "samples": samples,
-                "image_count": len(samples),
+                **({"cut_in": cut_in} if cut_in else {}),
+                "image_count": len(samples) + bool(cut_in),
                 "texts": [
                     {
                         "item_id": i.item_id,
@@ -233,8 +306,9 @@ def inspect_cut(tools, args):
             "revision_id": revision.revision_id,
             "shots": shots,
             "pacing": pacing(timeline),
-            "image_order": "shots in requested order; frames in sample order",
-            "coverage": "start/middle/end stills; continuous motion and audio remain unreviewed",
+            "image_order": "shots in requested order; for each, the cut_in sheet first (when present), then its samples",
+            "cut_in": "A shot after the first opens with one sheet of its cut: the previous shot's last third of a second, a yellow band at the cut, then this shot's first third. Landscape films stack them (previous on top); vertical films read left to right. Use it to judge whether movement, eyelines and framing carry across the cut.",
+            "coverage": "cut-in frames, middle and end stills; continuous motion and audio remain unreviewed",
             "text_coverage": "At most one additional text midpoint per shot; validate_sequence lists remaining text samples for inspect_preview.",
             "editorial_questions": [
                 "Does this show the event or only preparation/empty wall?",

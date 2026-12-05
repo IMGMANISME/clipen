@@ -349,8 +349,8 @@ Open with a meaningful moment; avoid empty walls, ceilings and preparation-only
 shots unless they serve a specific transition. Establish places before details;
 pair B-roll with the actual event or speech it explains. Do not infer a place or
 name from chronology or from a neighbouring subject. Unknown facts stay unknown.
-Use inspect_cut to see the start/middle/end of current shots efficiently before
-styling. Inspect wider raw source ranges when the current cut misses the action.
+Use inspect_cut to see each cut (frames either side on one sheet) and the middle/end
+of current shots efficiently before styling; fix in/out points where movement breaks. Inspect wider raw source ranges when the current cut misses the action.
 Use inspect_candidates to audition alternatives in batches before choosing a cut;
 single stills are inadequate evidence for an entire action or location assertion.
 When earlier evidence says no visual description or unverified metadata, the

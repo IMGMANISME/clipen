@@ -181,7 +181,7 @@ EXTRA_TOOLS = (
     ),
     schema(
         "inspect_cut",
-        "Inspect start/middle/end of up to three current shots in one call, with exact source ranges, speech repair spans and overlapping text. Omit render_id to inspect sources before decorating; provide render_id for rendered review. All shots and text must be covered before finish.",
+        "Inspect up to three current shots in one call: the cut into each (frames either side of it on one sheet), then its middle and end, with exact source ranges, speech repair spans and overlapping text. Omit render_id to inspect sources before decorating; provide render_id for rendered review. All shots and text must be covered before finish.",
         {
             "item_ids": {"type": "array", "items": ID, "minItems": 1, "maxItems": 3, "uniqueItems": True},
             "render_id": ID,
