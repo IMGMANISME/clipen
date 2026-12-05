@@ -3,6 +3,7 @@
 import asyncio
 import json
 import os
+import re
 import shutil
 import subprocess
 import threading
@@ -728,6 +729,11 @@ class ProductionToolsTests(unittest.TestCase):
         self.call("set_transition", item_id=ninth, kind="dip_black", duration_frames=12, summary="跨分批邊界的轉場")
         sampled = self.call("sample_source", candidate_id=self.candidate, offsets_seconds=[0.5, 2, 5])
         self.assertEqual(len(sampled.images), 3)
+        # Each still carries measured colours and its calmest areas, for placing graphics.
+        scene = sampled.payload["samples"][0]["scene"]
+        self.assertTrue(all(re.fullmatch(r"#[0-9a-f]{6}", c) for c in scene["colors"]))
+        self.assertEqual(len(scene["calm_areas"]), 3)
+        self.assertLessEqual({k for a in scene["calm_areas"] for k in a}, {"area", "detail", "tone", "color"})
         many = self.call("sample_source", candidate_id=self.candidate, offsets_seconds=[0.5 * n for n in range(10)])
         self.assertEqual(len(many.images), 8)
         self.assertEqual(many.payload["trimmed_to_bounds"]["offsets_seconds"]["not_read"], [4.0, 4.5])
@@ -833,6 +839,8 @@ class ProductionToolsTests(unittest.TestCase):
             self.assertEqual(len(seen.images), sum(s["image_count"] for s in seen.payload["shots"]))
             for shot in seen.payload["shots"]:
                 self.assertEqual("cut_in" in shot, shot["item_id"] != ids[0])
+                # Placement is read on the film's own frame, not the uncropped source.
+                self.assertTrue(all("scene" in sample for sample in shot["samples"]))
         first, second = seen.payload["shots"][0], self.call("inspect_cut", item_ids=ids[1:2])
         self.assertEqual(first["cut_in"]["timeline_seconds"][2], self.tools._item(first["item_id"]).start_frame / 30)
         with Image.open(second.images[0]) as sheet, Image.open(second.images[1]) as frame:

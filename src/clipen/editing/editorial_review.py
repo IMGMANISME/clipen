@@ -239,7 +239,7 @@ def inspect_cut(tools, args):
             # Text can span shots; its midpoint must still be inspected, once.
             offsets = sorted(set(offsets) - set(strip))
             asked = strip + offsets
-            frames = []
+            frames, scenes = [], []
             for start in range(0, len(asked), 8):
                 result = inspect_preview(
                     tools, {"render_id": args["render_id"], "offsets_seconds": asked[start : start + 8]}
@@ -247,11 +247,15 @@ def inspect_cut(tools, args):
                 if result.payload["render"]["state"] != "succeeded" or result.payload["stale"]:
                     return ToolResult(result.payload)
                 frames.extend(result.images)
+                scenes.extend(result.payload["scenes"])
             if strip:
                 images.append(cut_strip(frames[:4], tools._workdir("reviews")))
                 cut_in = {"from_item_id": previous.item_id, "timeline_seconds": strip}
             images.extend(frames[len(strip) :])
-            samples = [{"timeline_seconds": o} for o in offsets]
+            samples = [
+                {"timeline_seconds": o, **({"scene": scene} if scene else {})}
+                for o, scene in zip(offsets, scenes[len(strip) :])
+            ]
         else:
             media = getattr(tools, "media", None) or MediaPreviewRepository(tools.repository.projects)
 

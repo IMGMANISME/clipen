@@ -100,6 +100,54 @@ class AgentAudioStore:
         return {"assets": [asset], "directories": {asset["role"]: reference}}
 
 
+AREAS = ("top-left", "top", "top-right", "left", "center", "right", "bottom-left", "bottom", "bottom-right")
+
+
+def scene_reading(path):
+    """What a still holds for placing graphics: its main colours, and its calmest areas of a 3x3 grid
+    with their tone and average colour. Measured, so the model need not guess from a thumbnail."""
+    from PIL import Image, ImageFilter, ImageStat
+
+    def hex_colour(rgb):
+        return "#" + "".join(f"{round(v):02x}" for v in rgb[:3])
+
+    with Image.open(path) as source:
+        small = source.convert("RGB").resize((96, max(1, round(96 * source.height / source.width))))
+    counts = small.quantize(4, method=Image.Quantize.MEDIANCUT)
+    palette = counts.getpalette()
+    colours = sorted(counts.getcolors(), reverse=True)[:3]
+    edges = small.convert("L").filter(ImageFilter.FIND_EDGES)
+    width, height = small.size
+    cells = []
+    for n, name in enumerate(AREAS):
+        row, column = divmod(n, 3)
+        box = (column * width // 3, row * height // 3, (column + 1) * width // 3, (row + 1) * height // 3)
+        detail = ImageStat.Stat(edges.crop(box)).mean[0]
+        mean = ImageStat.Stat(small.crop(box)).mean
+        luma = 0.299 * mean[0] + 0.587 * mean[1] + 0.114 * mean[2]
+        cells.append((detail, name, mean, luma))
+    return {
+        "colors": [hex_colour(palette[3 * index : 3 * index + 3]) for _, index in colours],
+        "calm_areas": [
+            {
+                "area": name,
+                # Calibrated on phone footage at this size: sky and plain walls stay under 16, crowds over 30.
+                "detail": "clear" if detail < 16 else "some texture" if detail < 30 else "busy",
+                "tone": "dark" if luma < 85 else "bright" if luma > 170 else "mid",
+                "color": hex_colour(mean),
+            }
+            for detail, name, mean, luma in sorted(cells)[:3]
+        ],
+    }
+
+
+def optional_scene(path):
+    try:
+        return {"scene": scene_reading(path)}
+    except (OSError, ValueError):
+        return {}  # The still itself is the evidence; the reading only helps place graphics.
+
+
 def sample_frames(media, project_id, span, offsets, directory, cancel):
     source = media.open(project_id, span.version_id)
     paths = []
@@ -140,7 +188,8 @@ def sample_frames(media, project_id, span, offsets, directory, cancel):
             if not path.is_file() or not path.stat().st_size:
                 raise ProjectError("agent_sample_missing", "取樣時間沒有可解碼畫面。", status_code=409)
             paths.append(path)
-            manifest.append({"offset_seconds": offset, "source_seconds": float(seconds), "version_id": span.version_id})
+            entry = {"offset_seconds": offset, "source_seconds": float(seconds), "version_id": span.version_id}
+            manifest.append(entry | optional_scene(path))
     finally:
         source.close()
     return tuple(paths), manifest

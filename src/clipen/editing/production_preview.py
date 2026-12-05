@@ -343,7 +343,11 @@ def inspect_preview(tools, args):
                 "offsets_seconds": args["offsets_seconds"],
             },
         )
-    return ToolResult({**payload, "sample_offsets_seconds": args["offsets_seconds"]}, tuple(images))
+    from .production_media import optional_scene
+
+    # Read on the film's own frame: a reframed shot shows only part of its source.
+    scenes = [optional_scene(image).get("scene") for image in images]
+    return ToolResult({**payload, "sample_offsets_seconds": args["offsets_seconds"], "scenes": scenes}, tuple(images))
 
 
 def finish_review_status(tools):

@@ -163,7 +163,7 @@ EXTRA_TOOLS = (
     ),
     schema(
         "sample_source",
-        "Choose exact sample offsets inside a candidate. Returns actual frames with source timestamps; does not infer unseen motion.",
+        "Choose exact sample offsets inside a candidate. Returns actual frames with source timestamps and a measured scene reading (main colors, calmest areas) for placing graphics; does not infer unseen motion.",
         {
             "candidate_id": ID,
             "offsets_seconds": {
