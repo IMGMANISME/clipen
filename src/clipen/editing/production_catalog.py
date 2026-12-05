@@ -699,6 +699,29 @@ AGENT_NAMES = EXTRA_NAMES
 BY_NAME = {t["name"]: t for t in EXTRA_TOOLS}
 
 
+# These only bound how much one call reads. Asking for more is not worth a failed round trip:
+# read up to the bound and say what was left, so the model can page or ask again.
+READ_BOUNDS = {"limit": "maximum", "offsets_seconds": "maxItems"}
+
+
+def within_read_bounds(name, arguments):
+    """The arguments with read sizes cut to the tool's bounds, and what was cut."""
+    properties = BY_NAME[name]["inputSchema"].get("properties", {})
+    trimmed = {}
+    for field, keyword in READ_BOUNDS.items():
+        bound = properties.get(field, {}).get(keyword)
+        value = arguments.get(field)
+        if bound is None:
+            continue
+        if keyword == "maximum" and isinstance(value, int) and not isinstance(value, bool) and value > bound:
+            arguments = {**arguments, field: bound}
+            trimmed[field] = {"asked": value, "used": bound}
+        elif keyword == "maxItems" and isinstance(value, list) and len(value) > bound:
+            arguments = {**arguments, field: value[:bound]}
+            trimmed[field] = {"used": value[:bound], "not_read": value[bound:]}
+    return arguments, trimmed
+
+
 def validate_arguments(name, arguments):
     errors = list(Draft202012Validator(BY_NAME[name]["inputSchema"]).iter_errors(arguments))
     if errors:

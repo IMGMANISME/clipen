@@ -158,7 +158,10 @@ class EditAgentTools(SkillTools, EvidenceTools, ProductionTools):
     def _search_media(self, arguments: Mapping[str, object]) -> ToolResult:
         self._require_keys(arguments, set(), optional={"query", "limit", "offset"})
         query = bounded_text(arguments.get("query", ""), "搜尋文字", 200, empty=True).casefold()
+        # A page size above the bound is read as the bound; next_offset carries the rest.
         limit = arguments.get("limit", 20)
+        if isinstance(limit, int) and not isinstance(limit, bool) and limit > 50:
+            limit = 50
         if isinstance(limit, bool) or not isinstance(limit, int) or not 1 <= limit <= 50:
             raise ProjectError("agent_input_invalid", "搜尋筆數必須介於 1 到 50。", status_code=422)
         candidates = self._context_value().candidates + self._custom_candidates()

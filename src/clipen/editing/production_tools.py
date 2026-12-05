@@ -11,7 +11,7 @@ from clipen.domain import ClipSource, EffectRequest, MediaClip, SourceSpan, Text
 from clipen.projects import ProjectError
 
 from .agent_models import ToolResult
-from .production_catalog import validate_arguments
+from .production_catalog import validate_arguments, within_read_bounds
 from .refinement_references import without_notes
 
 
@@ -21,8 +21,12 @@ def problem(message):
 
 class ProductionTools:
     def production_call(self, name, arguments):
+        arguments, trimmed = within_read_bounds(name, arguments)
         validate_arguments(name, arguments)
-        return getattr(self, "_production_" + name)(arguments)
+        result = getattr(self, "_production_" + name)(arguments)
+        if not trimmed:
+            return result
+        return replace(result, payload={**result.payload, "trimmed_to_bounds": trimmed})
 
     def _timeline(self):
         return self.repository.current_revision(self.project_id, self.run_id).timeline

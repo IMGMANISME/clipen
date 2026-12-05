@@ -73,10 +73,15 @@ class ProductionToolsTests(unittest.TestCase):
         self.assertNotIn(str(self.projects.root), json.dumps(result.payload))
         paged = self.call("search_media", query="", limit=1, offset=1)
         self.assertEqual(paged.payload["returned"], 0)
+        # A page size above the bound reads the bound instead of failing the call.
+        self.assertEqual(self.call("search_media", query="", limit=500).payload["returned"], 1)
 
     def test_agent_can_revisit_the_full_source_beyond_its_registered_ranges(self):
         listed = self.call("list_source_media", limit=1).payload["sources"]
         self.assertEqual(len(listed), 1)
+        wide = self.call("list_source_media", limit=200).payload
+        self.assertEqual(wide["trimmed_to_bounds"], {"limit": {"asked": 200, "used": 50}})
+        self.assertEqual(len(wide["sources"]), wide["total"])
         self.assertNotIn(self.fixture.temporary.name, json.dumps(listed))
         candidate = self.call(
             "register_source_range",
@@ -723,6 +728,9 @@ class ProductionToolsTests(unittest.TestCase):
         self.call("set_transition", item_id=ninth, kind="dip_black", duration_frames=12, summary="跨分批邊界的轉場")
         sampled = self.call("sample_source", candidate_id=self.candidate, offsets_seconds=[0.5, 2, 5])
         self.assertEqual(len(sampled.images), 3)
+        many = self.call("sample_source", candidate_id=self.candidate, offsets_seconds=[0.5 * n for n in range(10)])
+        self.assertEqual(len(many.images), 8)
+        self.assertEqual(many.payload["trimmed_to_bounds"]["offsets_seconds"]["not_read"], [4.0, 4.5])
         with self.assertRaises(ProjectError):
             self.call("sample_source", candidate_id=self.candidate, offsets_seconds=[11])
         prepared = self.call("extract_audio", candidate_id=self.candidate, start_offset_seconds=1, duration_seconds=2)
