@@ -27,6 +27,10 @@ class FfmpegPreviewRenderer:
     """Render immutable media plus trusted, bounded presentation effects."""
 
     _BATCH_SIZE = 8
+    # A finished film's x264 settings by the quality the person picks: lower CRF keeps more detail.
+    EXPORT_QUALITIES = {"standard": (23, "medium"), "high": (18, "slow"), "best": (14, "slow")}
+    # The cut under the text layer is encoded again with the text, so it is kept close to lossless.
+    _INTERMEDIATE = (10, "veryfast")
 
     def __init__(
         self,
@@ -36,6 +40,7 @@ class FfmpegPreviewRenderer:
         popen: Callable[..., subprocess.Popen[str]] = subprocess.Popen,
         hardware_acceleration: bool = False,
         master: bool = False,
+        quality: str | None = None,
     ) -> None:
         self.media = media
         self.executable = executable
@@ -43,6 +48,14 @@ class FfmpegPreviewRenderer:
         self.hardware_acceleration = hardware_acceleration
         # Master output feeds another editor: ProRes and PCM instead of a compact preview.
         self.master = master
+        # An exported film: software x264 at the chosen quality instead of the quick preview encode.
+        self.quality = quality
+        self._intermediate = False
+
+    def video_codec(self, *, intermediate: bool = False) -> list[str]:
+        """An exported film's video encoder arguments."""
+        crf, preset = self._INTERMEDIATE if intermediate else self.EXPORT_QUALITIES[self.quality]
+        return ["-c:v", "libx264", "-preset", preset, "-crf", str(crf), "-pix_fmt", "yuv420p"]
 
     def render(self, project_id, timeline, output, cancel, progress):
         layers = any(
@@ -81,9 +94,13 @@ class FfmpegPreviewRenderer:
         try:
             with tempfile.TemporaryDirectory(prefix=".clipen-title-", dir=output.parent) as temporary:
                 directory = Path(temporary)
-                media_output = self._media_without_titles(
-                    project_id, timeline, directory, cancel, lambda value: progress(value * 0.82)
-                )
+                self._intermediate = True
+                try:
+                    media_output = self._media_without_titles(
+                        project_id, timeline, directory, cancel, lambda value: progress(value * 0.82)
+                    )
+                finally:
+                    self._intermediate = False
                 # A reused cut leaves only the text layer, so that layer is the whole of the progress.
                 share = 0.0 if media_output.parent != directory else 0.82
                 layer = lambda value: progress(share + value * (1 - share))
@@ -107,12 +124,15 @@ class FfmpegPreviewRenderer:
                         cancel,
                         styles,
                         progress=layer,
-                        hardware=self.hardware_acceleration and not self.master,
+                        hardware=self.hardware_acceleration and not self.master and self.quality is None,
+                        video=self.video_codec() if self.quality is not None else None,
                     )
                     progress(1.0)
                     return
                 titles = TitleCardRenderer(styles).render(timeline, directory)
-                FfmpegTitleCompositor(self.executable, popen=self._popen).compose(
+                FfmpegTitleCompositor(
+                    self.executable, popen=self._popen, video=self.video_codec() if self.quality is not None else None
+                ).compose(
                     media_output,
                     titles,
                     output,
@@ -170,7 +190,9 @@ class FfmpegPreviewRenderer:
         picture.pop("timeline_id", None)
         key = hashlib.sha256(
             json.dumps(
-                {"version": 1, "picture": picture, "master": self.master}, sort_keys=True, ensure_ascii=False
+                {"version": 1, "picture": picture, "master": self.master, "quality": self.quality},
+                sort_keys=True,
+                ensure_ascii=False,
             ).encode()
         ).hexdigest()[:32]
         return projects.root / project_id / "previews" / "media-cache" / f"{key}.mp4"
@@ -361,7 +383,7 @@ class FfmpegPreviewRenderer:
                     "-ar",
                     "48000",
                     "-b:a",
-                    "160k",
+                    "320k" if self.quality is not None else "160k",
                     "-movflags",
                     "+faststart",
                     "-progress",
@@ -385,6 +407,10 @@ class FfmpegPreviewRenderer:
                     "-ar",
                     "48000",
                 ]
+            elif self.quality is not None:
+                position = command.index("libx264") - 1
+                end = command.index("-crf") + 2
+                command[position:end] = self.video_codec(intermediate=self._intermediate)
             elif self.hardware_acceleration:
                 position = command.index("libx264")
                 command[position] = "h264_videotoolbox"

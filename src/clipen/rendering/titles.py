@@ -233,9 +233,12 @@ class FfmpegTitleCompositor:
         executable: str = "ffmpeg",
         *,
         popen: Callable[..., subprocess.Popen[str]] = subprocess.Popen,
+        video: list[str] | None = None,
     ) -> None:
         self.executable = executable
         self._popen = popen
+        # An exported film names its own encoder; a preview uses the quick one.
+        self.video = video or ["-c:v", "libx264", "-preset", "veryfast", "-crf", "21", "-pix_fmt", "yuv420p"]
 
     def compose(
         self,
@@ -269,14 +272,7 @@ class FfmpegTitleCompositor:
                 previous,
                 "-map",
                 "0:a?",
-                "-c:v",
-                "libx264",
-                "-preset",
-                "veryfast",
-                "-crf",
-                "21",
-                "-pix_fmt",
-                "yuv420p",
+                *self.video,
                 "-c:a",
                 "copy",
                 "-movflags",
@@ -318,7 +314,16 @@ class FfmpegTitleCompositor:
 
 
 def compose_dense_titles(
-    executable, source, timeline, directory, output, cancel, custom_styles=None, progress=None, hardware=False
+    executable,
+    source,
+    timeline,
+    directory,
+    output,
+    cancel,
+    custom_styles=None,
+    progress=None,
+    hardware=False,
+    video=None,
 ):
     """One event-based RGBA stream avoids opening dozens of full-HD inputs.
 
@@ -470,10 +475,11 @@ def compose_dense_titles(
                 str(output),
             ],
             cancel,
-            timeout=max(300, round(timeline.duration_frames / fps * 3)),
+            # An export's slower, finer encode can take many times the film's length at 4K.
+            timeout=max(300, round(timeline.duration_frames / fps * (3 if video is None else 40))),
         )
 
-    software = ["-c:v", "libx264", "-preset", "veryfast", "-crf", "21"]
+    software = video or ["-c:v", "libx264", "-preset", "veryfast", "-crf", "21"]
     try:
         if not hardware:
             encode(software)

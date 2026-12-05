@@ -349,25 +349,42 @@ class EditAgentTools(SkillTools, EvidenceTools, ProductionTools):
         return ToolResult({"revision": saved.to_public(), "created": created})
 
     def _set_clip_effect(self, arguments: Mapping[str, object]) -> ToolResult:
-        self._require_keys(arguments, {"item_id", "effect_id", "parameters", "summary"})
-        item_id = bounded_text(arguments["item_id"], "片段識別", 128)
+        self._require_keys(arguments, {"effect_id", "summary"}, optional={"item_id", "parameters", "clips"})
         effect_id = arguments["effect_id"]
         if not isinstance(effect_id, str) or effect_id not in ALLOWED_EFFECTS:
             raise ProjectError("agent_input_invalid", "效果不在允許清單中。", status_code=422)
-        parameters = arguments["parameters"]
-        if not isinstance(parameters, Mapping):
-            raise ProjectError("agent_input_invalid", "效果參數必須是物件。", status_code=422)
-        if not parameters:
-            parameters = self._default_effect_parameters(effect_id)
-        self._validate_effect_parameters(effect_id, parameters)
-        effect = EffectRequest(effect_id, parameters)
+        if "clips" in arguments:
+            if "item_id" in arguments or "parameters" in arguments:
+                raise ProjectError(
+                    "agent_input_invalid", "請給 item_id 與 parameters，或 clips 其中一種。", status_code=422
+                )
+            clips = arguments["clips"]
+            if not isinstance(clips, list) or not clips or any(not isinstance(c, Mapping) for c in clips):
+                raise ProjectError("agent_input_invalid", "clips 必須是片段清單。", status_code=422)
+            requested = [(c.get("item_id"), c.get("parameters")) for c in clips]
+        else:
+            if "item_id" not in arguments or "parameters" not in arguments:
+                raise ProjectError("agent_input_invalid", "工具參數欄位不完整或包含未知欄位。", status_code=422)
+            requested = [(arguments["item_id"], arguments["parameters"])]
+        # Every clip is checked before any changes, so a batch lands as one revision or not at all.
+        effects = {}
+        for item_id, parameters in requested:
+            item_id = bounded_text(item_id, "片段識別", 128)
+            if item_id in effects:
+                raise ProjectError("agent_input_invalid", "同一個片段只能出現一次。", status_code=422)
+            if not isinstance(parameters, Mapping):
+                raise ProjectError("agent_input_invalid", "效果參數必須是物件。", status_code=422)
+            if not parameters:
+                parameters = self._default_effect_parameters(effect_id)
+            self._validate_effect_parameters(effect_id, parameters)
+            effects[item_id] = EffectRequest(effect_id, parameters)
         revision = self.repository.current_revision(self.project_id, self.run_id)
-        found = False
+        found = set()
         tracks = []
         for track in revision.timeline.tracks:
             items = []
             for item in track.items:
-                if isinstance(item, MediaClip) and item.item_id == item_id:
+                if isinstance(item, MediaClip) and item.item_id in effects:
                     expected_prefix = "video." if track.kind is TrackKind.VIDEO else "audio."
                     if not effect_id.startswith(expected_prefix):
                         raise ProjectError(
@@ -375,12 +392,12 @@ class EditAgentTools(SkillTools, EvidenceTools, ProductionTools):
                             "這個效果不能套用在指定軌道。",
                             status_code=422,
                         )
-                    found = True
+                    found.add(item.item_id)
                     retained = tuple(value for value in item.effects if value.effect_id != effect_id)
-                    item = replace(item, effects=retained + (effect,))
+                    item = replace(item, effects=retained + (effects[item.item_id],))
                 items.append(item)
             tracks.append(replace(track, items=tuple(items)))
-        if not found:
+        if found != set(effects):
             raise ProjectError("timeline_item_not_found", "找不到指定的剪輯片段。", status_code=404)
         updated = replace(revision.timeline, tracks=tuple(tracks))
         saved, created = self.repository.save_revision(

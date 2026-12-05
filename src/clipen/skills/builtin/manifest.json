@@ -1,6 +1,6 @@
 {
   "skill_id": "clipen-core",
-  "version": "3.0.0",
+  "version": "3.1.0",
   "name": "Clipen 製作核心",
   "description": "所有影片製作 Skill 共用的取證、剪輯、字幕、聲音、畫面元件與交付流程，以及內建的畫面設計素材。",
   "renderer": "clipen.program-components.v1",

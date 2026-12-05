@@ -183,6 +183,9 @@ MESSAGES = {
     "主畫面只能使用影片候選片段。": "The main picture can use only video candidates.",
     "效果不在允許清單中。": "That effect is not allowed.",
     "效果參數必須是物件。": "Effect parameters must be an object.",
+    "clips 必須是片段清單。": "clips must be a list of clips.",
+    "同一個片段只能出現一次。": "Each clip can appear only once.",
+    "請給 item_id 與 parameters，或 clips 其中一種。": "Give item_id with parameters, or clips, not both.",
     "找不到指定的剪輯片段。": "That clip was not found.",
     "時間軸或交付條件尚未通過，請先呼叫 validate_sequence 查看實際範圍與待修項目。": "The timeline or delivery checks have not passed. Call validate_sequence to see the actual ranges and what to fix.",
     "請先逐鏡檢視目前預覽及文字，使用 review_cut 記錄判斷並修正未解決問題；validate_sequence 會列出缺少的取樣。": "Review the current preview and its text shot by shot, record your judgement with review_cut and fix what is open; validate_sequence lists the missing samples.",
@@ -276,6 +279,14 @@ MESSAGES = {
     "微調設定無效。": "The slip settings are invalid.",
     # editing/aspect.py
     "畫面比例必須是 16:9、9:16、1:1 或 4:5。": "The aspect ratio must be 16:9, 9:16, 1:1 or 4:5.",
+    # editing/film_export.py
+    "請選擇輸出的畫質。": "Choose the quality to export at.",
+    "這支影片不能輸出成這個解析度。": "This film cannot be exported at that resolution.",
+    "這支影片的畫面比例無法換算成其他解析度。": "This film's shape cannot be scaled to another resolution.",
+    "這支影片正在輸出，請等它完成或先取消。": "This film is already exporting. Wait for it to finish or cancel it first.",
+    "已取消輸出。": "Export cancelled.",
+    "影片輸出失敗，可以再試一次。": "The film could not be exported. Try again.",
+    "找不到輸出的影片，可能已被移動或刪除。": "The exported film was not found; it may have been moved or deleted.",
     # editing/production_preview.py
     "請先使用 validate_sequence 修正時間軸。": "Fix the timeline with validate_sequence first.",
     "這一版用到的配樂或音效找不到了，請重新選一首配樂再輸出。": "The music or sound effects in this version are missing; pick the music again, then render.",
@@ -533,6 +544,7 @@ MESSAGES = {
     "語音辨識套件安裝完成。": "Speech recognition packages installed.",
     "正在下載固定版本的語音辨識程式…": "Downloading the pinned speech recognition program…",
     "檢查輸出的影片": "Checking the rendered film",
+    "存到毛片資料夾": "Saving to the footage folder",
     "混合配樂與原音": "Mixing music and original sound",
     "剪接畫面與聲音": "Cutting picture and sound",
     "繪製字幕與元件": "Drawing captions and graphics",

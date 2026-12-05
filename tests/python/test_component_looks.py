@@ -41,7 +41,8 @@ class BundledFontTests(unittest.TestCase):
         from clipen.rendering.custom_components import font_stack, page_css
 
         self.assertEqual(
-            font_stack("Clipen Chenyu"), '"Clipen Chenyu", "Yomogi", "Clipen Iansui", "PingFang TC", sans-serif'
+            font_stack("Clipen Chenyu"),
+            '"Clipen Chenyu", "Yomogi", "Clipen Iansui", "PingFang TC", "Microsoft JhengHei", sans-serif',
         )
         css = page_css({"fonts": [{"key": "main", "family": "Clipen Chenyu"}], "colors": []})
         # Every carried face is declared for every page; the stack reaches them by name.
@@ -56,11 +57,14 @@ class BundledFontTests(unittest.TestCase):
         look = {"fonts": [{"key": "hand", "family": "Clipen Chenyu"}, {"key": "en", "family": "Caveat"}], "colors": []}
         hand, latin = face_plan({"html": "<b>七里ヶ浜</b><i>湘南海岸</i>", "look": look})
         # Chenyu lacks ヶ and 浜, so the whole name moves to Yomogi instead of mixing two hands.
-        self.assertEqual(one_face(hand, ["七里ヶ浜"]), '"Yomogi", "Clipen Iansui", "PingFang TC", sans-serif')
+        self.assertEqual(
+            one_face(hand, ["七里ヶ浜"]), '"Yomogi", "Clipen Iansui", "PingFang TC", "Microsoft JhengHei", sans-serif'
+        )
         self.assertIsNone(one_face(hand, ["湘南海岸"]))
         # A Latin face stays first for its letters; the Chinese and Japanese still share one face.
         self.assertEqual(
-            one_face(latin, ["KAMAKURA 七里ヶ浜"]), '"Caveat", "Yomogi", "Clipen Iansui", "PingFang TC", sans-serif'
+            one_face(latin, ["KAMAKURA 七里ヶ浜"]),
+            '"Caveat", "Yomogi", "Clipen Iansui", "PingFang TC", "Microsoft JhengHei", sans-serif',
         )
         self.assertIsNone(one_face(latin, ["KAMAKURA"]))
         self.assertEqual(face_plan({"html": "<b>DAY 4</b>", "look": look}), [])

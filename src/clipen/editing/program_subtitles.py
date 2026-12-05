@@ -121,7 +121,9 @@ def make_subtitle_items(tools, cue, row):
         )
     from .production_limits import limits_for
 
-    if len(styles) > max(256, limits_for(tools).titles * 2):
+    # The file is shared with graphics and earlier runs; only subtitle styles count here.
+    subtitles = sum(1 for style in styles.values() if style.get("kind") == "program_subtitle")
+    if subtitles > max(256, limits_for(tools).titles * 2):
         raise ProjectError("agent_input_invalid", "自訂字幕樣式索引超過上限。", status_code=422)
     atomic_json(text_style_path(tools.repository.projects, tools.project_id), styles)
     return items

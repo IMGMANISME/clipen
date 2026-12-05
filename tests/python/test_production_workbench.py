@@ -671,7 +671,9 @@ class ProductionWorkbenchTests(unittest.TestCase):
                 thread.join(3)
             # A later version's film is the latest, then the person comes back to this version.
             later = renders.create(self.project, "request_" + "9" * 32, "a-later-version")
-            _event(self.f.tools, "production_preview", {"render_id": later["render_id"], "revision_id": "a-later-version"})
+            _event(
+                self.f.tools, "production_preview", {"render_id": later["render_id"], "revision_id": "a-later-version"}
+            )
             again = self.f.tools.production_call("render_preview", {}).payload
 
         self.assertTrue(again["reused"])
@@ -682,6 +684,143 @@ class ProductionWorkbenchTests(unittest.TestCase):
                 (self.run,),
             ).fetchone()
         self.assertEqual(json.loads(latest["payload_json"])["render_id"], first)
+
+    def test_the_film_exports_at_the_chosen_size_and_quality_beside_the_footage(self):
+        from clipen.editing import film_export
+
+        seen = {}
+
+        class Renderer:
+            def __init__(self, media, **options):
+                seen["options"] = options
+
+            def render(self, project, timeline, output, cancel, progress):
+                seen["size"] = (timeline.width, timeline.height)
+                output.write_bytes(b"film")
+                progress(1)
+
+        offered = film_export.options(self.repository, self.project, self.run)
+        # The footage is 640x360: 4K would only enlarge it, so it is not offered.
+        self.assertEqual([r["label"] for r in offered["resolutions"]], ["720p", "1080p"])
+        self.assertEqual(offered["default_resolution"], 720)
+        with self.assertRaises(ProjectError):
+            film_export.start(self.repository, self.project, self.run, 2160, "high")
+        with (
+            patch("clipen.rendering.FfmpegPreviewRenderer", Renderer),
+            patch("clipen.editing.production_preview.check_renderable"),
+            patch("clipen.finishing.renderer.verify_output"),
+            patch("clipen.editing.resolve_export.reveal") as reveal,
+        ):
+            film_export.start(self.repository, self.project, self.run, 1080, "best")
+            for _ in range(100):
+                job = film_export.status(self.project, self.run)
+                if job["state"] != "running":
+                    break
+                threading.Event().wait(0.05)
+        self.assertEqual(job["state"], "succeeded", job)
+        self.assertEqual(seen["size"], (1920, 1080))
+        self.assertEqual(seen["options"]["quality"], "best")
+        path = Path(job["path"])
+        self.assertEqual(path.parent.name, "Clipen 匯出")
+        self.assertTrue(path.name.endswith("1080p.mp4"))
+        self.assertEqual(path.read_bytes(), b"film")
+        reveal.assert_called_once_with(path)
+        self.assertEqual(list((self.f.projects.root / self.project / "exports").iterdir()), [])
+
+    def test_each_finished_version_writes_the_films_style_as_a_template(self):
+        import tempfile
+
+        from clipen.editing import style_skill
+        from clipen.skills import configure_library
+        from clipen.skills.catalog import builtin_skills, design_library, reserved_skill_ids
+        from clipen.skills.package import load_package
+
+        plan = self.f.projects.root / self.project / "agent-production" / self.run / "analysis" / "story-plan.json"
+        plan.parent.mkdir(parents=True, exist_ok=True)
+        plan.write_text(
+            json.dumps(
+                {
+                    "intent": "跟著店主備料",
+                    "genre": "人物體驗節目：期待、體驗、反應三段",
+                    "style": "深青底板與暖杏線條，安靜淡入",
+                    "sections": [{"purpose": "開場的期待", "candidate_ids": [], "treatment": "保留原話"}],
+                },
+                ensure_ascii=False,
+            ),
+            encoding="utf-8",
+        )
+        self.stop()
+        summary = state(self.repository, self.project, self.run)["style_skill"]
+        self.assertTrue(summary["ready"])
+        self.assertFalse(summary["in_library"])
+        folder = style_skill.folder(self.repository, self.project)
+        text = (folder / "SKILL.md").read_text(encoding="utf-8")
+        self.assertIn("## 節奏與畫面", text)
+        self.assertIn("用真實對話製作節目", text)
+        self.assertIn("## 影片類型\n\n人物體驗節目：期待、體驗、反應三段", text)
+        self.assertIn("## 整體風格\n\n深青底板與暖杏線條，安靜淡入", text)
+        self.assertIn("1. 開場的期待\n   - 處理方式：保留原話", text)
+        _, skills = builtin_skills()
+        package = load_package(folder, {**design_library(), "extends": tuple(skills)}, reserved_skill_ids(skills))
+        self.assertEqual(package.binding["extends"], "clipen-basic")
+        self.assertTrue(package.skill_id.startswith("style-"))
+        # Reading the page again for the same version leaves the files as they are.
+        written = (folder / "SKILL.md").stat().st_mtime_ns
+        state(self.repository, self.project, self.run)
+        self.assertEqual((folder / "SKILL.md").stat().st_mtime_ns, written)
+
+        with tempfile.TemporaryDirectory() as temporary:
+            library = configure_library(Path(temporary) / "skills")
+            try:
+                added = style_skill.add_to_library(self.repository, self.project, self.run)
+                self.assertEqual(library.load(added["skill_id"]).name, package.name)
+                self.assertTrue(state(self.repository, self.project, self.run)["style_skill"]["in_library"])
+                beside = style_skill.export_beside(self.repository, self.project, self.run, Path(temporary), "片名")
+                self.assertEqual(beside.name, "片名 剪輯風格")
+                self.assertFalse((beside / ".revision").exists())
+                self.assertEqual(
+                    load_package(beside, {**design_library(), "extends": tuple(skills)}).skill_id, package.skill_id
+                )
+            finally:
+                configure_library(Path(tempfile.mkdtemp()))
+
+    def test_an_exported_design_lists_what_a_new_film_fills_in(self):
+        from clipen.editing import style_skill
+
+        html = (
+            "<style>:root{--clipen-主色:#ff6a3d;--clipen-字色: #fff}</style>"
+            '<h1 data-clipen-text="title" data-clipen-label="主標">東京</h1><p data-clipen-text="sub">第一天</p>'
+        )
+        _, text = style_skill._design_file(1, "片頭", html, None, 2.5)
+        self.assertIn("- 原片中出現約 2.5 秒。", text)
+        self.assertIn("- 要換的文字：`title`（主標）、`sub`。", text)
+        self.assertIn("`--clipen-主色: #ff6a3d`", text)
+        self.assertIn("add_custom_component", text)
+
+    def test_a_film_made_in_english_writes_its_style_in_english(self):
+        from unittest import mock
+
+        from clipen.editing import style_skill
+        from clipen.i18n import current
+
+        session = self.repository.production_session
+
+        def english(project_id, run_id):
+            found = session(project_id, run_id)
+            found["intent"]["language"] = "en"
+            return found
+
+        self.stop()
+        with mock.patch.object(self.repository, "production_session", english):
+            _, files = style_skill.build(self.repository, self.project, self.run)
+        text = files["SKILL.md"]
+        self.assertIn("## Pacing and picture", text)
+        self.assertIn("editing style", text)
+        self.assertNotIn("節奏與畫面", text)
+        # The film's language is used only while writing; the caller's language is left as it was.
+        self.assertEqual(current(), "zh-TW")
+        _, chinese = style_skill.build(self.repository, self.project, self.run)
+        self.assertIn("## 節奏與畫面", chinese["SKILL.md"])
 
     def test_second_ai_round_can_render_after_preview_budget_is_renewed(self):
         from clipen.rendering import PreviewRenderRepository

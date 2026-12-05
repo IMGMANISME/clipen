@@ -17,6 +17,7 @@ import sys
 import tempfile
 import threading
 import time
+from contextlib import contextmanager
 from pathlib import Path
 
 from .titles import TitleRenderError
@@ -26,6 +27,7 @@ FRAME_TIMEOUT_SECONDS = 10
 CUSTOM = "custom"
 _locks = {}
 _guard = threading.Lock()
+_design = threading.local()
 
 
 def is_custom(profile):
@@ -43,6 +45,25 @@ def cache_root():
 
 def _fps(timeline):
     return timeline.frame_rate.numerator / timeline.frame_rate.denominator
+
+
+@contextmanager
+def designed_at(width, height):
+    """Within this, pages keep the layout of the picture size they were designed on, however large the
+    film; Chrome draws them at a matching pixel density, so an export keeps them sharp and in place."""
+    _design.size = (width, height)
+    try:
+        yield
+    finally:
+        _design.size = None
+
+
+def _page(timeline):
+    """The page's own width and height, and how many film pixels each of its pixels covers."""
+    size = getattr(_design, "size", None)
+    if size is None or size == (timeline.width, timeline.height):
+        return timeline.width, timeline.height, 1
+    return size[0], size[1], timeline.width / size[0]
 
 
 def _edits(profile):
@@ -115,8 +136,12 @@ FALLBACKS = {
 }
 
 
+# The last resort for Chinese: PingFang on a Mac, Microsoft JhengHei on Windows.
+_LAST = ["PingFang TC", "Microsoft JhengHei"]
+
+
 def _chain(family):
-    return list(dict.fromkeys([family, *FALLBACKS.get(family, []), "PingFang TC"]))
+    return list(dict.fromkeys([family, *FALLBACKS.get(family, []), *_LAST]))
 
 
 def _stack(chain):
@@ -124,7 +149,7 @@ def _stack(chain):
 
 
 def font_stack(family):
-    """The CSS font list for a typeface: itself, faces of the same feel for missing characters, then PingFang."""
+    """The CSS font list for a typeface: itself, faces of the same feel for missing characters, then the system Chinese face."""
     return _stack(_chain(family))
 
 
@@ -253,11 +278,14 @@ def page_css(look):
 
 
 def _key(profile, timeline, duration):
+    width, height, scale = _page(timeline)
     material = json.dumps(
         [
             profile["html"],
             timeline.width,
             timeline.height,
+            # A page laid out at another size draws differently; a preview's key stays as it was.
+            *((width, height) if scale != 1 else ()),
             timeline.frame_rate.numerator,
             timeline.frame_rate.denominator,
             duration,
@@ -294,10 +322,12 @@ def frames(timeline, item, profile, wanted, cancel=None):
         missing = [n for n, path in paths.items() if not path.is_file()]
         if missing:
             folder.mkdir(parents=True, exist_ok=True)
+            width, height, scale = _page(timeline)
             job = {
                 "html": profile["html"],
-                "width": timeline.width,
-                "height": timeline.height,
+                "width": width,
+                "height": height,
+                "scale": scale,
                 "fps": _fps(timeline),
                 "duration": duration,
                 "frames": missing,
@@ -624,11 +654,13 @@ def draw_captions(timeline, captions, cancel=None, progress=None):
         size = max(MIN_CAPTIONS_PER_RUN, -(-len(group) // CAPTION_RUNS))
         for start in range(0, len(group), size):
             part = group[start : start + size]
+            width, height, scale = _page(timeline)
             jobs.append(
                 {
                     "html": design["html"],
-                    "width": timeline.width,
-                    "height": timeline.height,
+                    "width": width,
+                    "height": height,
+                    "scale": scale,
                     "fps": _fps(timeline),
                     "frame_timeout": FRAME_TIMEOUT_SECONDS,
                     "look": page_css(design.get("look")),

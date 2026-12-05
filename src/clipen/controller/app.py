@@ -1026,12 +1026,8 @@ def create_app(
                         }
                     ),
                 },
-                max_tool_calls=payload.get(
-                    "max_tool_calls", 500 if payload.get("target_duration_seconds", 60) > 75 else 120
-                ),
-                max_preview_renders=payload.get(
-                    "max_preview_renders", 6 if payload.get("target_duration_seconds", 60) > 75 else 4
-                ),
+                max_tool_calls=payload.get("max_tool_calls", 500),
+                max_preview_renders=payload.get("max_preview_renders", 8),
             )
             return JSONResponse({"run": run.to_public()}, status_code=202)
         except (TypeError, ValueError) as error:
@@ -1213,6 +1209,35 @@ def create_app(
                 result = await run_in_threadpool(
                     lambda: tools_for(coordinator.repository, project, run).production_call("export_edit", {}).payload
                 )
+            elif operation == "film_export":
+                require_fields(payload, {"expected_revision_id", "short_side", "quality"})
+                from clipen.editing import film_export
+                from clipen.editing.workbench import idle
+
+                run_state = await run_in_threadpool(idle, coordinator.repository, project, run)
+                if run_state.current_revision_id != payload["expected_revision_id"]:
+                    raise ProjectError("revision_conflict", "影片已更新，請重新讀取。", status_code=409)
+                result = await run_in_threadpool(
+                    film_export.start, coordinator.repository, project, run, payload["short_side"], payload["quality"]
+                )
+            elif operation == "film_export_cancel":
+                require_fields(payload, set())
+                from clipen.editing import film_export
+
+                result = {"job": film_export.cancel(project, run)}
+            elif operation == "style_skill_add":
+                require_fields(payload, set())
+                from clipen.editing.style_skill import add_to_library
+                from clipen.editing.workbench import idle
+
+                await run_in_threadpool(idle, coordinator.repository, project, run)
+                result = await run_in_threadpool(add_to_library, coordinator.repository, project, run)
+            elif operation == "film_export_reveal":
+                require_fields(payload, set())
+                from clipen.editing import film_export
+
+                await run_in_threadpool(film_export.reveal_last, project, run)
+                result = {}
             elif operation == "resolve":
                 require_fields(payload, set())
                 from clipen.editing.resolve_export import export_resolve, reveal
@@ -1228,6 +1253,22 @@ def create_app(
             return await project_error_response(error)
         except (TypeError, ValueError) as error:
             return await project_error_response(ProjectError("command_invalid", str(error), status_code=422))
+
+    async def film_export_status(request: Request) -> Response:
+        # The sizes this film can be exported at, and the export under way or last finished.
+        try:
+            from clipen.editing.film_export import options
+
+            return JSONResponse(
+                await run_in_threadpool(
+                    options,
+                    require_edit_agents().repository,
+                    request.path_params["project_id"],
+                    request.path_params["run_id"],
+                )
+            )
+        except ProjectError as error:
+            return await project_error_response(error)
 
     async def production_replay(request: Request) -> Response:
         # The AI's saved steps, for watching the edit take shape.
@@ -1718,6 +1759,7 @@ def create_app(
             Route("/api/projects/{project_id}/footage", add_footage, methods=["POST"]),
             Route("/api/projects/{project_id}/production/{run_id}/workbench", production_workbench, methods=["GET"]),
             Route("/api/projects/{project_id}/production/{run_id}/replay", production_replay, methods=["GET"]),
+            Route("/api/projects/{project_id}/production/{run_id}/film-export", film_export_status, methods=["GET"]),
             Route("/api/projects/{project_id}/production/{run_id}/live/{part}", workbench_live, methods=["GET"]),
             Route("/api/projects/{project_id}/production/{run_id}/drafting", workbench_drafting, methods=["GET"]),
             Route("/component-fonts/{name:path}", component_font, methods=["GET"]),

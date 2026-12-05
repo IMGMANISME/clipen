@@ -228,8 +228,8 @@ class SkillProductionTests(unittest.TestCase):
         frozen = self.repository.production_session(self.project.project_id, self.run.run_id)["skill"]
         with patch("clipen.skills.catalog.get_skill", side_effect=AssertionError("must use frozen package")):
             self.assertEqual(
-                self.call("read_production_skill", resource="references/graphics.md").payload["content"],
-                frozen["resources"]["references/graphics.md"],
+                self.call("read_production_skill", resource="components/design.md").payload["content"],
+                frozen["resources"]["components/design.md"],
             )
         with self.assertRaises(ProjectError):
             self.call("read_production_skill", resource="../../project.sqlite3")
@@ -1304,7 +1304,7 @@ class SkillProductionTests(unittest.TestCase):
                 "GET", f"/api/projects/{self.project.project_id}/edit-agent", headers={"cookie": cookie}
             )
             self.assertEqual(code, 200, body)
-            self.assertEqual(json.loads(body)["production"]["skill"]["skill_id"], "travel-program")
+            self.assertEqual(json.loads(body)["production"]["skill"]["skill_id"], "clipen-basic")
             self.assertEqual(json.loads(body)["production"]["skill"]["selected_visual_style_id"], "editorial")
             self.assertEqual(json.loads(body)["production"]["skill"]["selected_font_style_id"], "street")
             self.assertEqual(json.loads(body)["production"]["intent"]["aspect_ratio"], "9:16")
@@ -1541,7 +1541,9 @@ class SkillProductionTests(unittest.TestCase):
         styles = load_text_styles(self.projects, self.project.project_id)
         styles[caption.style_id] = {k: v for k, v in styles[caption.style_id].items() if k != "design"}
         atomic_json(text_style_path(self.projects, self.project.project_id), styles)
-        self.assertFalse(_captions(self.repository, self.project.project_id, revision.timeline)[caption.item_id]["live"])
+        self.assertFalse(
+            _captions(self.repository, self.project.project_id, revision.timeline)[caption.item_id]["live"]
+        )
         with self.assertRaises(ProjectError) as raised:
             caption_page(
                 self.repository, self.project.project_id, self.run.run_id, revision.revision_id, caption.item_id

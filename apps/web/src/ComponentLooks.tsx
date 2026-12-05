@@ -27,7 +27,7 @@ export function ComponentLooks({ looks, fonts, disabled, onSave }: Props) {
         {look.fonts.map((font) => {
           const family = draft.fonts[font.key] ?? font.family
           return <label key={font.key} className="rv-look-font">{font.label}
-            <select value={family} disabled={disabled} style={{ fontFamily: `"${family}", "PingFang TC", sans-serif` }}
+            <select value={family} disabled={disabled} style={{ fontFamily: `"${family}", "PingFang TC", "Microsoft JhengHei", sans-serif` }}
               onChange={(e) => {
                 const { [font.key]: _, ...rest } = draft.fonts
                 set({ ...draft, fonts: e.target.value === font.family ? rest : { ...rest, [font.key]: e.target.value } })

@@ -3,11 +3,13 @@
 from clipen.projects import ProjectError
 
 PROGRAM_DIRECTION = {
-    "format": "travel_program",
+    "format": "program",
     "title_cards": False,
     "subtitle_style": "program",
-    "direction": "以人物對話、期待、實際體驗與回應串起故事；不用獨立字卡交代行程。",
+    "direction": "依使用者需求與素材，用人物、事件與結果串起故事；資訊放進畫面設計與字幕，不用獨立字卡代替敘事。",
 }
+# Runs started before the direction stopped assuming a travel show keep the format they were made with.
+_FORMATS = ("program", "travel_program")
 
 FULL_PRODUCTION_REQUIREMENTS = {"music": True, "editing": True, "transitions": True}
 
@@ -18,7 +20,7 @@ def validate_direction(value):
     if (
         not isinstance(value, dict)
         or set(value) not in (set(PROGRAM_DIRECTION), set(PROGRAM_DIRECTION) | {"production_requirements"})
-        or value["format"] != "travel_program"
+        or value["format"] not in _FORMATS
         or value["title_cards"] is not False
         or value["subtitle_style"] != "program"
         or not isinstance(value["direction"], str)

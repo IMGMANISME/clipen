@@ -26,6 +26,7 @@ TEMPLATES = (
     "product-review",
     "event-recap",
     "shorts-highlight",
+    "travel-program",
 )
 FPS, SECONDS, PREVIEW_AT = 30, 8, 6.9
 

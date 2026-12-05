@@ -93,7 +93,20 @@ EXTRA_TOOLS = (
                 },
             },
             "uncertainties": {"type": "array", "items": TEXT, "maxItems": 30},
+            "genre": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 500,
+                "description": "What kind of video this is and how it is structured, written so another film of the same kind could follow it.",
+            },
+            "style": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 500,
+                "description": "The film's look and feel: type, colour, graphics, captions, pacing and sound, written so it can be reproduced.",
+            },
         },
+        ["intent", "sections", "uncertainties"],
     ),
     schema(
         "read_story_plan",
@@ -331,9 +344,11 @@ EXTRA_TOOLS = (
     schema(
         "set_color_grade",
         "Grade one clip: contrast, saturation, brightness and gamma; colour temperature (-1 cool to 1 warm) and tint (-1 magenta to 1 green); "
-        "shadows and highlights (-1 darker to 1 lighter); vignette and film grain (0-1). Leave out what you do not change; neutral values remove the grade.",
+        "shadows and highlights (-1 darker to 1 lighter); vignette and film grain (0-1). Leave out what you do not change; neutral values remove the grade. "
+        "Give item_id for one clip, or item_ids for every clip that gets the same grade (a section's look is one call and one revision).",
         {
             "item_id": ID,
+            "item_ids": {"type": "array", "items": ID, "minItems": 1, "maxItems": 500, "uniqueItems": True},
             "contrast": {"type": "number", "minimum": 0.5, "maximum": 2},
             "saturation": {"type": "number", "minimum": 0, "maximum": 2},
             "brightness": {"type": "number", "minimum": -0.3, "maximum": 0.3},
@@ -346,7 +361,7 @@ EXTRA_TOOLS = (
             "grain": {"type": "number", "minimum": 0, "maximum": 1},
             **SUMMARY,
         },
-        ["item_id", "summary"],
+        ["summary"],
     ),
     schema(
         "set_mosaic",

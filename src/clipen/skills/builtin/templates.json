@@ -7,7 +7,7 @@
     "visual_style_id": "tpl-travel-vlog",
     "font_style_id": "handnote-tw",
     "aspect_ratio": "16:9",
-    "editorial_direction": "跟著你的行程走，保留路上真實的對話與反應；地點、交通與花費在需要時才標出來。",
+    "editorial_direction": "大致跟著行程走，只留最值得看的事與真實的對話與反應；地點、交通與花費在需要時才標出來。",
     "design_direction": "手札體描邊標題、膠帶風格的「地點｜英文」小標，好笑或驚訝的瞬間才用黃色貼圖字。",
     "music_direction": "輕快的木吉他或 lo-fi 節拍，說話時退到背景。",
     "sample_title": "東京三天兩夜",
@@ -289,5 +289,36 @@
     ],
     "sample_duration_seconds": 8,
     "skill_resource": "template-skills/clipen-shorts-highlight/SKILL.md"
+  },
+  {
+    "template_id": "travel-program",
+    "name": "人物與體驗旅遊節目",
+    "category": "旅遊",
+    "description": "跟著人物從期待走到體驗與反應，讓觀眾看見一段旅程裡真正發生的事。",
+    "visual_style_id": "tpl-travel-program",
+    "font_style_id": "cinematic-tw",
+    "aspect_ratio": "16:9",
+    "editorial_direction": "以人物的期待或問題開場，保留體驗的過程、現場對話、反應與發現。",
+    "design_direction": "用節目片頭、章節標記、地點或人物小標、資訊卡與引言呈現故事的關鍵時刻。",
+    "music_direction": "移動與換場可用輕快配樂，體驗和反應時保留人聲與現場聲。",
+    "sample_title": "市場裡的一碗湯",
+    "sample_detail": "跟著店主看清晨的市場",
+    "preview_resource": "assets/style-tpl-travel-program.png",
+    "sample_resource": "assets/sample-travel-program.mp4",
+    "tags": [
+      "人物觀點",
+      "現場體驗",
+      "真實反應"
+    ],
+    "references": [
+      {
+        "creator": "壹加壹",
+        "title": "YouTube 頻道",
+        "url": "https://www.youtube.com/@illyandsean",
+        "takeaway": "左上角地點小標、店名與評價的小字標示、收斂的畫面質感；轉成 Clipen 原創版面。"
+      }
+    ],
+    "sample_duration_seconds": 8,
+    "skill_resource": "template-skills/clipen-travel-program/SKILL.md"
   }
 ]

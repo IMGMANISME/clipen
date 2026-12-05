@@ -46,7 +46,8 @@ from .errors import (
 _MAX_CAPTURE_BYTES = 256 * 1024 * 1024
 _PRODUCTION_PROMPT = """You are the director and editor of one Clipen production session.
 Use only the clipen MCP tools. Read get_edit_status, list_editing_tools and
-read_production_skill(resource="SKILL.md") first. That default read returns the
+read_production_skill(resource="SKILL.md") first, then references/story.md and
+references/editing.md before cutting. That default read returns the
 Clipen production core followed by every Skill selected for this session (a
 built-in genre or template Skill, or the user's custom Skill), all frozen with
 the session. The selected Skills define the subject, story, editing, captions,
@@ -66,10 +67,33 @@ user requests and references take priority. Demonstration graphics and silent sa
 clips illustrate component design/motion only, never licensed music or real events.
 Use read_production_skill with template.preview_resource for model inspection;
 the sample_resource MP4 is a user-interface preview, not an MCP image resource.
-Read references/channel-design.md for the selected visual style's composition and
-motion grammar. Its references explain inspiration, not source facts. Use the
-package's actual native components and default composition, adapting positions
-to faces and action; preserve positions when revising existing graphics.
+When a template is selected, read templates/shared.md for how to carry its
+style through. Its references explain inspiration, not source facts. A selected
+template or style Skill owns the film's genre and look: follow its structure,
+captions and graphics as the default. A style the user explicitly selected or
+described overrides it. With neither, infer the genre from the brief and footage
+and choose an original, consistent style without asking. Record both with
+record_story_plan genre and style so the film can be saved as a reusable style.
+The first delivered cut needs a finished, rich visual pass: establish identity in
+the opening and keep the film visually alive throughout with many high-quality
+motion designs tied to the footage: kinetic type on cuts and beats, punch-ins,
+speed ramps, full-frame transitions and grade shifts. Graphics first make the film
+understandable: label every new place and every person or character when they first
+appear, and show key numbers. Every graphic has a reason in its moment (a name, a number,
+a reaction, a fitting real object, an effect matching the shot), never abstract decoration,
+and is plainly visible on a phone; lines and small shapes are only
+parts of a graphic, never a graphic on their own. There is no upper limit on how many; no stretch of a short film should
+go more than 4-5 seconds without motion design. Label what viewers cannot
+know from the picture (places, names, numbers); never label actions the picture already shows, never use
+decorative English nobody would say, never repeat one card formula. Vary the
+forms (titles, chapter marks, callouts, maps, motion graphics) within a coherent
+type, color and motion system. Keep graphics clear of faces, action and captions.
+Get story, cuts and sound right, then give the graphics full effort. Read the core Skill's
+"避免 AI 感" section before planning. Honor explicit requests for a simpler look.
+A private rough cut can be rendered for inspection. Before delivering the first
+cut, verify in the exact render that the graphics are visible and work across the
+story; cuts and subtitles alone are not a finished visual pass. If blocked,
+report the missing design work as incomplete.
 If intent.latest_revision_request exists, this is an incremental revision of the
 CURRENT timeline, not a new film. Read inspect_sequence and get_edit_history;
 apply that request surgically. Preserve user edits, source spans, subtitles,
@@ -126,7 +150,9 @@ Read intent.aspect_ratio (16:9, 9:16, 1:1 or 4:5; absent means 16:9): the person
 film's shape and it never changes. Footage of another shape fills the frame and is cropped,
 so a landscape clip in a vertical film keeps only a slice. For every such shot, look at its
 sample frames and set video.reframe {x,y} so faces, hands and the action stay in frame; the
-middle is only the default. Place captions and graphics for that shape too.
+middle is only the default; set every shot's reframe in one set_clip_effect call with clips,
+and give a section's shared grade in one set_color_grade call with item_ids.
+Place captions and graphics for that shape too.
 Read intent.target_duration_seconds and list_editing_tools production limits.
 If the latest user revision request changes the desired duration, use
 set_target_duration with an exact request excerpt before editing or finishing.
@@ -136,12 +162,16 @@ Produce a completed programme near the user-selected duration, not a short proof
 Shorter drafts may be rendered to try an idea. If a timeline already exists, inspect
 and continue it; do not discard a retained draft after an interrupted attempt. Do not silently substitute a captioned raw montage for programme production.
 You choose when and how to call tools; no fixed shot/effect quota or scripted sequence.
-Before graphics, read references/graphics.md and list_program_components. Design every
-graphic yourself with add_custom_component (any HTML/CSS/SVG/JS); there are no built-in
-templates. Plan the visual hierarchy of opening, segment changes and key moments. Use any
-typeface by name: fonts installed on this Mac, the ones Clipen carries, or any open Google
-Fonts family after get_font. Looks (set_component_look) are optional, to keep one kind of
-graphic consistent. A full-picture graphic across a cut is a transition of your own design. Mark the main words and colours so people
+Before graphics, read components/design.md and list_program_components, then only the
+components/kinds/ guides for the kinds you will make. Set the film's design system first
+(type, colour, motion) as looks with set_component_look, then design every graphic
+yourself with add_custom_component (any HTML/CSS/SVG/JS); there are no built-in
+templates. Prefer the fonts Clipen carries and open Google Fonts via get_font so the film
+and its exported style reproduce on any computer. Before the first graphic, list the planned
+graphics in each record_story_plan section's treatment (moment, kind, what it adds) at the
+density components/design.md gives, then build that list, check it off and fill every empty
+stretch before rendering. Check every graphic against the design.md rubric and revise what
+fails; if two rounds don't fix one, rebuild it in another form. A full-picture graphic across a cut is a transition of your own design. Mark the main words and colours so people
 can change them themselves, look at each returned still, and protect faces and subtitles.
 Search licensed public music, arrange it, preserve natural sound and source credits.
 Metadata/measurements are not listening and stills are not continuous-motion review.
@@ -153,7 +183,13 @@ tools preserve unaffected post-production; inspect any dependencies they invalid
 Finish only when requested content and technical checks are complete and the exact
 final render has been inspected. validate_sequence reports outstanding issues and
 coverage. review_cut records model judgement, never human acceptance. Keep budget
-for rendering, inspection and finish_edit; report concrete incomplete work if blocked.
+for rendering, inspection and finish_edit. While budget remains and delivery is
+blocked, keep fixing the reported problems instead of ending your turn; unfinished
+work is the next step, not a reason to stop. Report incomplete work only when a tool
+is unsupported, the budget is nearly spent, or you need the user's material or decision.
+The budget is the budget object every tool returns: it is nearly spent only when
+remaining_tool_calls is under 15 or no preview renders remain. Your own sense of how
+long the session has run is not the budget; never cite a limit those numbers don't show.
 The person reads Traditional Chinese: write the change report and your closing message
 in Traditional Chinese, whatever language these instructions use.
 """
@@ -176,6 +212,62 @@ _ENGLISH = (
 )
 
 
+# A new film is made in two turns, each a fresh provider context: the cut, then the graphics.
+# Graphics made at the end of a long cutting context get the least attention; a turn of
+# their own starts clean and spends its whole context on design.
+_PHASES = {
+    "cut": """
+This run has two turns, each with a fresh context. This first turn makes the cut: story
+plan, footage, sequence, reframes, grade, camera sound, music and captions, checked with
+validate_sequence. Both turns share one tool budget and the design turn needs at least
+half of it: check budget in get_edit_status, sample only enough footage to choose shots
+(not every source and every moment), and wrap the cut up so it ends before tool_calls
+reaches half of max_tool_calls. Render at most one rough-cut preview: the design turn needs
+the rest. Do not make graphics, component looks
+or designed transitions and do not call finish_edit: the second turn designs every graphic
+on top of your cut. Before ending, record_story_plan with genre and style (the visual
+direction for the designer: type, colour, motion and the reference style's signature
+moves) and, in each section's treatment, where it is (place names grounded in signs,
+speech, the user's notes or media details; a broader place when unsure), who appears,
+what happens, numbers worth showing, and the moments that deserve graphics. Then end
+your turn with a short note of what is done and what the designer should know.
+""",
+    "design": """
+This run has two turns, each with a fresh context. The first turn made the cut and it is
+done: keep its clips, sound and captions, and change a cut only where a graphic needs it
+(split_clip for a beat hit, a small trim). This turn gives the film's graphics your full
+attention, then delivers. Start with get_edit_status, read_story_plan and inspect_sequence;
+read components/design.md, components/plan-example.md and the components/kinds/ guides you
+will use; look at the shots. First list what viewers must learn (every new place, every
+person or character, what they do, key numbers), then turn the user's requested style into
+its own visual language as the film's concept with a running system element, then the
+design system; write the full plan table in the story plan, every new place and person
+labelled, every graphic a real object or effect fitting its moment; try two or three versions of the opening and the
+system element and keep the best; build them; fill the
+empty stretches; render; check every graphic against the rubric and revise; then
+finish_edit with a change report covering the whole film (cut, sound and graphics). If the
+cut is unfinished, finish it first.
+""",
+}
+
+
+def _phases(session):
+    """Two turns for a new film; a revision is one turn on the existing cut."""
+    if session and "latest_revision_request" not in session.get("intent", {}):
+        return ("cut", "design")
+    return (None,)
+
+
+def _total(first, second):
+    if first is None or second is None:
+        return first or second
+    return ProviderUsage(
+        first.input_tokens + second.input_tokens,
+        first.cached_input_tokens + second.cached_input_tokens,
+        first.output_tokens + second.output_tokens,
+    )
+
+
 def _in_english(prompt):
     """The prompt for a person who reads English: only the lines about language change."""
     for chinese, english in _ENGLISH:
@@ -195,7 +287,7 @@ _MCP_TOOLS = (
 ) + AGENT_NAMES
 _PROMPT = """You are the editor and production agent for one Clipen project.
 Use only the clipen MCP tools. First read get_edit_status and list_editing_tools.
-Read creative_direction as the user's current production brief. For travel_program:
+Read creative_direction as the user's current production brief. For a programme:
 Read production_requirements too: explicit requested music, editing and transitions
 are deliverables, not optional decoration. The accepted reference may lack these;
 its omissions never override the CURRENT request. When music is required, search
@@ -207,7 +299,7 @@ Use all three as a coherent production, never blanket effects over every cut.
 Do not force a compulsory cold-open formula. search_source_dialogue can browse/search
 all inventoried transcripts with adjacent speech before selecting candidate ranges.
 Use include_drafts=true explicitly when the available ASR needs review. Query
-empty text to discover topics instead of guessing a restaurant name. Browse further
+empty text to discover topics instead of guessing a name. Browse further
 pages or narrow by version_id to follow a promising interaction in source order.
 Register ranges wide enough for complete speech and inspect their actual frames.
 The default excludes reference source files. If material is insufficient, explain
@@ -251,12 +343,12 @@ source range; use record_story_plan to persist your own treatment and unknowns.
 sample_source lets you inspect
 precise new source moments instead of trusting sparse cached images alone.
 Build scenes with setup, meaningful action and reaction/payoff. A short proof
-should demonstrate a coherent scene/treatment, not compress every travel day
+should demonstrate a coherent scene/treatment, not compress every shooting day
 into an arbitrary slideshow. Match the user's desired mood and reference notes.
 Open with a meaningful moment; avoid empty walls, ceilings and preparation-only
 shots unless they serve a specific transition. Establish places before details;
-pair B-roll with the actual event or speech it explains. Do not infer a restaurant
-name from chronology or a different storefront. Unknown facts stay unknown.
+pair B-roll with the actual event or speech it explains. Do not infer a place or
+name from chronology or from a neighbouring subject. Unknown facts stay unknown.
 Use inspect_cut to see the start/middle/end of current shots efficiently before
 styling. Inspect wider raw source ranges when the current cut misses the action.
 Use inspect_candidates to audition alternatives in batches before choosing a cut;
@@ -456,69 +548,80 @@ class BoundedEditingAgent:
         if not 30 <= timeout_seconds <= 14400:
             raise ValueError("editing timeout must be between 30 and 14400 seconds")
         run = self.repository.get(project_id, run_id)
-        self._prompt = _PRODUCTION_PROMPT if session else _PROMPT
+        prompt = _PRODUCTION_PROMPT if session else _PROMPT
         self._language = (session or {}).get("intent", {}).get("language", "zh-TW")
-        if self._language == "en":
-            self._prompt = _in_english(self._prompt)
         if run.provider != self.provider_id:
             raise ValueError("editing run belongs to another provider")
-        attempt_id = "agent-" + uuid.uuid4().hex
-        workspace = self.attempt_root / attempt_id
-        workspace.mkdir(mode=0o700, exist_ok=False)
-        events = workspace / "events.jsonl"
-        diagnostics = workspace / "diagnostics.log"
-        final_message = workspace / "final.txt"
-        command = self.command(project_id, run_id, workspace, final_message)
         started = time.monotonic()
-        returncode: int | None = None
-        self._slept = []
-        try:
+        usage = None
+        event_types: tuple[str, ...] = ()
+        for phase in _phases(session):
+            self._prompt = prompt + _PHASES.get(phase, "")
+            if self._language == "en":
+                self._prompt = _in_english(self._prompt)
+            attempt_id = "agent-" + uuid.uuid4().hex
+            workspace = self.attempt_root / attempt_id
+            workspace.mkdir(mode=0o700, exist_ok=False)
+            events = workspace / "events.jsonl"
+            diagnostics = workspace / "diagnostics.log"
+            final_message = workspace / "final.txt"
+            command = self.command(project_id, run_id, workspace, final_message)
+            # Both turns share one backstop: the design turn gets what the cut left.
+            remaining = timeout_seconds if phase != "design" else max(timeout_seconds - (time.monotonic() - started), 1)
+            self._slept = []
+            counted = False
             try:
-                liveness.watch(run_id, events)
-                drafting.watch(run_id, events, self.drafting_reader())
-                returncode = self._run(command, workspace, events, diagnostics, timeout_seconds, cancel)
-            finally:
-                liveness.forget(run_id, events)
-                drafting.forget(run_id, events)
-                record = getattr(self.repository, "record_machine_sleep", None)
-                if self._slept and record is not None:
-                    record(project_id, run_id, self._slept)
-            # Read the (possibly large) event log once for every check.
-            stdout = events.read_bytes()
-            event_types, usage = self.events_and_usage(stdout)
-            self.record_account(stdout, command)
-            self.raise_for_failure(stdout, diagnostics.read_bytes(), returncode)
-            del stdout
-            finished = self.repository.get(project_id, run_id)
-            if finished.state != "succeeded" or finished.final_revision_id is None:
-                # Tell a draft held back by Clipen's own delivery checks apart
-                # from a provider that simply stopped before finishing.
-                blockers = self.repository.delivery_blockers(project_id, run_id)
-                if blockers:
-                    raise ProviderDeliveryBlocked(
-                        f"{self.display_name} stopped with failing delivery checks: {', '.join(blockers)}"
-                    )
-                raise ProviderStoppedEarly(f"{self.display_name} exited without finishing the Clipen edit")
-            final = self.repository.record_provider_outcome(
-                project_id,
-                run_id,
-                attempt_id,
-                usage=None if usage is None else usage.to_dict(),
-                message=self._optional_message(events, final_message),
-            )
-            return EditingResult(final, time.monotonic() - started, event_types)
-        except Exception as error:
-            usage = self._optional_usage(events)
-            error_code = self._error_code(error)
-            self.repository.record_provider_outcome(
-                project_id,
-                run_id,
-                attempt_id,
-                usage=None if usage is None else usage.to_dict(),
-                error_code=error_code,
-                message=self._optional_message(events, final_message),
-            )
-            raise
+                try:
+                    liveness.watch(run_id, events)
+                    drafting.watch(run_id, events, self.drafting_reader())
+                    returncode = self._run(command, workspace, events, diagnostics, remaining, cancel)
+                finally:
+                    liveness.forget(run_id, events)
+                    drafting.forget(run_id, events)
+                    record = getattr(self.repository, "record_machine_sleep", None)
+                    if self._slept and record is not None:
+                        record(project_id, run_id, self._slept)
+                # Read the (possibly large) event log once for every check.
+                stdout = events.read_bytes()
+                types, turn = self.events_and_usage(stdout)
+                usage, event_types, counted = _total(usage, turn), event_types + types, True
+                self.record_account(stdout, command)
+                self.raise_for_failure(stdout, diagnostics.read_bytes(), returncode)
+                del stdout
+                finished = self.repository.get(project_id, run_id)
+                if phase == "cut" and finished.state == "running":
+                    continue
+                if finished.state != "succeeded" or finished.final_revision_id is None:
+                    # Tell a draft held back by Clipen's own delivery checks apart
+                    # from a provider that simply stopped before finishing.
+                    blockers = self.repository.delivery_blockers(project_id, run_id)
+                    if blockers:
+                        raise ProviderDeliveryBlocked(
+                            f"{self.display_name} stopped with failing delivery checks: {', '.join(blockers)}"
+                        )
+                    raise ProviderStoppedEarly(f"{self.display_name} exited without finishing the Clipen edit")
+                final = self.repository.record_provider_outcome(
+                    project_id,
+                    run_id,
+                    attempt_id,
+                    usage=None if usage is None else usage.to_dict(),
+                    message=self._optional_message(events, final_message),
+                )
+                return EditingResult(final, time.monotonic() - started, event_types)
+            except Exception as error:
+                if not counted:
+                    usage = _total(usage, self._optional_usage(events))
+                error_code = self._error_code(error)
+                self.repository.record_provider_outcome(
+                    project_id,
+                    run_id,
+                    attempt_id,
+                    usage=None if usage is None else usage.to_dict(),
+                    error_code=error_code,
+                    message=self._optional_message(events, final_message),
+                )
+                raise
+        raise AssertionError("an editing attempt always returns or raises")
 
     def _run(
         self,

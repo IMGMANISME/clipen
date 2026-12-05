@@ -1001,6 +1001,8 @@ export async function resumeProduction(csrf: string, projectId: string, runId: s
 
 export type MusicAsset = { asset_id: string; name: string; role: string; duration_seconds: number; duplicate_group?: string; provenance?: { source?: string } }
 export type ProductionWorkbenchState = { ai_usage?: TokenUsage | null;
+  /** The film's own editing style as a template, rewritten with each finished version. */
+  style_skill?: StyleSkill
   /** Captions drawn by the AI's design, which the review page can play live. */
   captions?: Record<string, { delivery: string; emphasis: string[]; live: boolean }>
   /** How far each shot can slip in its footage, in frames, and where its footage starts now. */
@@ -1063,6 +1065,28 @@ export type ResolveExport = { folder: string; fcpxml: string; shots: number; bur
 /** Write a DaVinci Resolve package into「Clipen 匯出」inside the footage folder. */
 export function exportToResolve(csrf: string, projectId: string, runId: string): Promise<ResolveExport> {
   return command(`/api/projects/${projectId}/production/${runId}/workbench/resolve`, csrf, {})
+}
+export type StyleSkill = { ready: boolean; name?: string; description?: string; in_library?: boolean }
+/** Add this film's editing style to「我的剪輯樣板」; adding again replaces the earlier copy. */
+export function addStyleSkill(csrf: string, projectId: string, runId: string): Promise<{ skill_id: string; name: string }> {
+  return command(`/api/projects/${projectId}/production/${runId}/workbench/style_skill_add`, csrf, {})
+}
+export type FilmExportQuality = 'standard' | 'high' | 'best'
+export type FilmExportJob = { export_id: string; revision_id: string; state: 'running' | 'succeeded' | 'failed' | 'cancelled'; progress: number; stage: string | null; short_side: number; quality: FilmExportQuality; path: string | null; style_path: string | null; error: string | null; error_code: string | null }
+export type FilmExportOptions = { resolutions: Array<{ short_side: number; label: string }>; default_resolution: number; qualities: FilmExportQuality[]; default_quality: FilmExportQuality; job: FilmExportJob | null }
+/** The sizes this film can be exported at, and the export under way or last finished. */
+export function getFilmExport(projectId: string, runId: string): Promise<FilmExportOptions> {
+  return request(`/api/projects/${projectId}/production/${runId}/film-export`)
+}
+/** Render this version again at the chosen size and quality, into「Clipen 匯出」beside the footage. */
+export function startFilmExport(csrf: string, projectId: string, runId: string, expectedRevision: string, shortSide: number, quality: FilmExportQuality): Promise<FilmExportJob> {
+  return command(`/api/projects/${projectId}/production/${runId}/workbench/film_export`, csrf, { expected_revision_id: expectedRevision, short_side: shortSide, quality })
+}
+export function cancelFilmExport(csrf: string, projectId: string, runId: string): Promise<unknown> {
+  return command(`/api/projects/${projectId}/production/${runId}/workbench/film_export_cancel`, csrf, {})
+}
+export function revealFilmExport(csrf: string, projectId: string, runId: string): Promise<unknown> {
+  return command(`/api/projects/${projectId}/production/${runId}/workbench/film_export_reveal`, csrf, {})
 }
 export async function exportProduction(csrf: string, projectId: string, runId: string): Promise<{ download_url: string }> {
   return command(`/api/projects/${projectId}/production/${runId}/workbench/export`, csrf, {})

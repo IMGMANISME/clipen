@@ -3,7 +3,7 @@ import { PowerNotice } from './PowerNotice'
 import { useEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import type { ReactNode } from 'react'
-import { exportToResolve, getProductionWorkbench, refineProduction, renderProduction, restoreProduction, editCaption, editComponent, editComponentLook, removeComponent, slipShot } from './api'
+import { addStyleSkill, exportToResolve, getProductionWorkbench, refineProduction, renderProduction, restoreProduction, editCaption, editComponent, editComponentLook, removeComponent, slipShot } from './api'
 import type { FilmPreview, FilmVersion, ProductionWorkbenchState, ResolveExport } from './api'
 import { ProductionMusicPicker } from './ProductionMusicPicker'
 import { useAiLive } from './aiLive'
@@ -12,6 +12,7 @@ import { useConsent } from './useConsent'
 import { ReviewNotes } from './ReviewNotes'
 import { ComponentLooks } from './ComponentLooks'
 import { ChangeReportView } from './ChangeReportView'
+import { FilmExport } from './FilmExport'
 import { StudioIcon } from './StudioIcon'
 import { StarCard } from './StarAsk'
 import { useStarAsk } from './star'
@@ -43,6 +44,7 @@ export function ProductionWorkbench({ visible, toolSlot, onStop, onAddFootage, p
   const [noteOpen, setNoteOpen] = useState(false)
   const [resolved, setResolved] = useState<ResolveExport | null>(null)
   const [exporting, setExporting] = useState(false)
+  const [filmExport, setFilmExport] = useState(false)
   const [compare, setCompare] = useState<FilmVersion | null>(null)
   const [returning, setReturning] = useState<FilmVersion | null>(null)
   const [reading, setReading] = useState<FilmVersion | null>(null)
@@ -192,9 +194,13 @@ export function ProductionWorkbench({ visible, toolSlot, onStop, onAddFootage, p
           </li>
         })}</ol></>}</Menu>
         <Menu label={exporting ? t('匯出中…', 'Exporting…') : t('下載影片', 'Download')} icon="download" primary disabled={!data || exporting}>{(close) => <div className="rv-menu-list">
+          <button type="button" disabled={busy || active} onClick={() => { close(); setFilmExport(true) }}><strong>{t('輸出成品…', 'Export the film…')}</strong><span>{t('選解析度和畫質，MP4', 'Choose resolution and quality; MP4')}</span></button>
+          {data?.style_skill?.ready && <button type="button" disabled={busy || active} onClick={() => { close(); void action(() => addStyleSkill(csrf, projectId, runId), t('這支片的剪輯風格已加入「我的剪輯樣板」，下一支片就能選用。', "This film's editing style is in My templates; choose it for your next film.")) }}>
+            <strong>{data.style_skill.in_library ? t('更新我的剪輯樣板', 'Update My templates') : t('把剪輯風格存成樣板', 'Save the editing style as a template')}</strong>
+            <span>{t('節奏、調色、字幕、元件和你的修改要求，跟著每一版更新', 'Pacing, colour, captions, graphics and your requests; kept up to date with each version')}</span></button>}
           {RESOLVE_EXPORT && <button type="button" disabled={busy || active} onClick={() => { close(); exportResolve() }}><strong>DaVinci Resolve</strong><span>{t('自己動手細剪，素材、元件和配樂一起帶過去', 'Fine-cut it yourself; footage, graphics and music come along')}</span></button>}
-          {video ? <a href={video.media_url} download onClick={() => { close(); askForStar() }}><strong>{t('下載這一版影片', 'Download this film')}</strong><span>MP4</span></a>
-            : <button type="button" disabled><strong>{t('下載這一版影片', 'Download this film')}</strong><span>{rendering ? t('新影片輸出好就能下載', 'Ready to download once the new film renders') : t('先按「輸出這一版」，好了就能下載', 'Press “Render this version” first, then download it')}</span></button>}
+          {video ? <a href={video.media_url} download onClick={() => { close(); askForStar() }}><strong>{t('下載預覽檔', 'Download the preview')}</strong><span>{t('審片用的小檔，馬上就能下載', 'The small review file; downloads right away')}</span></a>
+            : <button type="button" disabled><strong>{t('下載預覽檔', 'Download the preview')}</strong><span>{rendering ? t('新影片輸出好就能下載', 'Ready to download once the new film renders') : t('先按「輸出這一版」，好了就能下載', 'Press “Render this version” first, then download it')}</span></button>}
         </div>}</Menu>
       </div>
     </header>
@@ -253,6 +259,9 @@ export function ProductionWorkbench({ visible, toolSlot, onStop, onAddFootage, p
         <div className="rv-row rv-dialog-actions"><button type="button" className="button ghost" onClick={() => setReturning(null)}>{t('取消', 'Cancel')}</button>
           <button type="button" className="button primary" disabled={locked} onClick={() => returnTo(returning)}>{t('回到這裡', 'Go back to this')}</button></div>
       </>}
+    </Dialog>
+    <Dialog open={filmExport} label={t('輸出成品', 'Export the film')} onClose={() => setFilmExport(false)}>
+      {data && <FilmExport projectId={projectId} runId={runId} csrf={csrf} revisionId={data.revision.revision_id} onClose={() => setFilmExport(false)} />}
     </Dialog>
     <Dialog open={Boolean(resolved)} label={t('到 DaVinci Resolve 繼續剪', 'Continue in DaVinci Resolve')} onClose={() => setResolved(null)}>
       {resolved && <>

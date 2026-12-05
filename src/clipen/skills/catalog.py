@@ -22,8 +22,10 @@ from pathlib import Path
 from clipen.projects import ProjectError
 
 CORE_ID = "clipen-core"
-BUILTIN_SKILL = "travel-program"
-GENRE_SKILLS = ("travel-program",)
+BUILTIN_SKILL = "clipen-basic"
+GENRE_SKILLS = ("clipen-basic",)
+# Earlier versions named the no-template skill after a travel show; skills that extend it still load.
+RENAMED_SKILLS = {"travel-program": BUILTIN_SKILL}
 _CORE_PATHS = (
     "SKILL.md",
     "manifest.json",
@@ -38,9 +40,18 @@ _CORE_PATHS = (
     "references/editing.md",
     "references/captions.md",
     "references/sound.md",
-    "references/graphics.md",
-    "references/channel-design.md",
     "references/review.md",
+    "components/design.md",
+    "components/plan-example.md",
+    "components/kinds/title.md",
+    "components/kinds/kinetic-type.md",
+    "components/kinds/info-card.md",
+    "components/kinds/chart.md",
+    "components/kinds/map.md",
+    "components/kinds/transition.md",
+    "components/kinds/reaction.md",
+    "components/kinds/caption.md",
+    "templates/shared.md",
 )
 
 
@@ -211,7 +222,7 @@ def design_library(core=None):
 
 def reserved_skill_ids(skills=None):
     skills = skills if skills is not None else builtin_skills()[1]
-    return frozenset({CORE_ID, *skills})
+    return frozenset({CORE_ID, *skills, *RENAMED_SKILLS})
 
 
 _library = None
@@ -223,7 +234,9 @@ def configure_library(root):
     from .library import SkillLibrary
 
     core, skills = builtin_skills()
-    _library = SkillLibrary(Path(root), {**design_library(core), "extends": tuple(skills)}, reserved_skill_ids(skills))
+    _library = SkillLibrary(
+        Path(root), {**design_library(core), "extends": (*skills, *RENAMED_SKILLS)}, reserved_skill_ids(skills)
+    )
     return _library
 
 
@@ -251,7 +264,7 @@ def compose_custom_skill(package, core=None, skills=None):
         "content_hash": package.content_hash,
         "resources": {prefix + path: text for path, text in package.resources.items()},
     }
-    extends = package.binding.get("extends")
+    extends = RENAMED_SKILLS.get(package.binding.get("extends"), package.binding.get("extends"))
     chain = ([skills[extends]] if extends else []) + [entry]
     binding = {k: v for k, v in package.binding.items() if k != "extends"}
     skill = compose(
@@ -267,6 +280,7 @@ def compose_custom_skill(package, core=None, skills=None):
 
 def get_skill(skill_id=BUILTIN_SKILL):
     core, skills = builtin_skills()
+    skill_id = RENAMED_SKILLS.get(skill_id, skill_id)
     if skill_id in skills:
         return compose([skills[skill_id]], core=core)
     return compose_custom_skill(skill_library().load(skill_id), core, skills)

@@ -9,6 +9,7 @@ import { AspectPicker } from './AspectPicker'
 import { ProductionStatusPanel } from './ProductionStatusPanel'
 import { ProductionMusicPicker } from './ProductionMusicPicker'
 import { ProductionWorkbench } from './ProductionWorkbench'
+import { FilmExport } from './FilmExport'
 import { PromptHistory } from './PromptHistory'
 import { SkillPicker } from './SkillPicker'
 import { forgetTemplateChoice, storedTemplateChoice } from './templateChoice'
@@ -28,23 +29,25 @@ export function ProductionSection({ projectId, csrf, brief, sourceReady, viewSlo
   const [skills, setSkills] = useState<ProductionSkill[]>([])
   const [musicId, setMusicId] = useState('')
   const [homeChoice] = useState(() => storedTemplateChoice(projectId))
-  const [skillId, setSkillId] = useState(homeChoice?.skillId ?? 'travel-program')
-  const [visualStyleId, setVisualStyleId] = useState(homeChoice?.visualStyleId ?? 'tpl-travel-vlog')
-  const [templateId, setTemplateId] = useState(homeChoice?.templateId ?? 'travel-vlog')
-  const [fontStyleId, setFontStyleId] = useState(homeChoice?.fontStyleId ?? 'variety-tw')
+  const [skillId, setSkillId] = useState(homeChoice?.skillId ?? 'clipen-basic')
+  const [visualStyleId, setVisualStyleId] = useState(homeChoice?.visualStyleId ?? 'variety')
+  const [templateId, setTemplateId] = useState(homeChoice?.templateId ?? '')
+  const [fontStyleId, setFontStyleId] = useState(homeChoice?.fontStyleId ?? 'default')
   const [targetMinutes, setTargetMinutes] = useState('10')
   // The film's shape: the template suggests it, the person decides, and it stays for every revision.
   const [aspect, setAspect] = useState<AspectRatio>(homeChoice?.aspectRatio ?? '16:9')
   const targetDuration = Math.round(Number(targetMinutes) * 60)
   const durationValid = targetMinutes.trim() !== '' && Number.isFinite(targetDuration) && targetDuration >= 30 && targetDuration <= 1200
-  const [intent, setIntent] = usePromptDraft(projectId, 'production', brief || t('以人物對話與實際體驗串起一段旅遊節目，有清楚故事、節目字幕、配樂、適合的轉場、節目主標、動態大字與有設計感的畫面內動畫。保留人物與現場，不使用獨立字卡代替敘事。',
-    'A travel show carried by what people say and do, with a clear story, captions, music, fitting transitions, a show title, bold animated text and well-designed on-screen motion. Keep the people and the places; no title cards in place of the story.'))
+  const [intent, setIntent] = usePromptDraft(projectId, 'production', brief || t('用素材剪出一支有清楚故事的影片：保留最值得看的瞬間與真實的對話，加上字幕、配樂、適合的轉場、片頭與跟著畫面節奏的動態設計。',
+    'Cut the footage into a film with a clear story: keep the moments most worth watching and the real conversations, with captions, music, fitting transitions, an opening title and motion design that moves with the picture.'))
   const [status, setStatus] = useState<EditAgentStatus | null>(null)
   // Asked once per AI and remembered; the person can untick it any time.
   const [consent, setConsent] = useConsent(provider.id)
   const [briefOpen, setBriefOpen] = useState(false)
   const [view, setView] = useState<'overview' | 'edit' | 'new'>('overview')
   const [showDraft, setShowDraft] = useState(false)
+  const [exportOpen, setExportOpen] = useState(false)
+  const exportDialog = useRef<HTMLDialogElement>(null)
   const overviewPlayer = useRef<HTMLVideoElement>(null)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
@@ -145,10 +148,16 @@ export function ProductionSection({ projectId, csrf, brief, sourceReady, viewSlo
   const captions = timeline?.tracks.find((track) => track.track_id === 'agent-subtitles')?.items.length ?? 0
   const duration = timeline ? timeline.duration_frames * timeline.frame_rate.den / timeline.frame_rate.num : 0
   useEffect(() => { if (view !== 'overview') overviewPlayer.current?.pause() }, [view])
+  useEffect(() => {
+    const dialog = exportDialog.current
+    if (!dialog) return
+    if (exportOpen && !dialog.open) dialog.showModal()
+    if (!exportOpen && dialog.open) dialog.close()
+  }, [exportOpen])
 
   function reuseSettings() {
     if (!production) return
-    const style = production.skill.selected_visual_style_id ?? 'tpl-travel-vlog'
+    const style = production.skill.selected_visual_style_id ?? 'variety'
     const owner = skills.find((s) => s.skill_id === production.skill.skill_id) ?? skills.find((s) => s.visual_styles?.some((v) => v.visual_style_id === style))
     if (!owner) { setError(t('目前影片的樣板已無法用於新製作，請選擇其他樣板。', "This film's template cannot be used for a new film. Choose another.")); return }
     setSkillId(owner.skill_id); setVisualStyleId(style)
@@ -201,8 +210,10 @@ export function ProductionSection({ projectId, csrf, brief, sourceReady, viewSlo
           {/* Keeping the film and changing it are the two ways on from here, side by side above the film. */}
           <span className="film-version-actions"><span className="studio-version">{Math.floor(duration / 60)}:{String(Math.round(duration % 60)).padStart(2, '0')}</span>
             <button type="button" className="button secondary" onClick={() => setView('edit')}><StudioIcon name="edit" />{t('審片並交給 AI 修改', 'Review and have the AI change it')}</button>
-            <a className="button primary" href={preview.media_url} download><StudioIcon name="download" />{t('下載影片', 'Download the film')}</a></span>
+            <a className="button secondary" href={preview.media_url} download><StudioIcon name="download" />{t('下載預覽檔', 'Download preview')}</a>
+            <button type="button" className="button primary" disabled={!run || active || busy || preview.revision_id !== production.draft.revision_id} onClick={() => setExportOpen(true)} title={preview.revision_id !== production.draft.revision_id ? t('請先輸出目前版本的預覽，再輸出成品。', 'Render the current version preview before exporting.') : undefined}><StudioIcon name="download" />{t('輸出成品', 'Export the film')}</button></span>
         </div>
+        {preview.revision_id !== production.draft.revision_id && <p className="production-hint">{t('目前播放的是先前版本；請到「審片修改」輸出目前版本的預覽後，再輸出成品。', 'This is an earlier version. Render the current preview in Review before exporting the film.')}</p>}
         <video ref={overviewPlayer} key={preview.render_id} controls preload="metadata" src={preview.media_url} aria-label={t('影片預覽', 'Film preview')} />
       </> : <p>{preview && ['queued', 'running'].includes(preview.state) ? t('正在合成預覽…', 'Rendering a preview…') : preview?.state === 'failed' ? t('這次預覽輸出失敗，草稿仍保留。', 'This preview failed to render; the draft is kept.') : t('AI 尚未產生可觀看預覽。', 'The AI has not made a preview to watch yet.')}</p>}
       <details className="production-film-info"><summary>{t('影片資訊與配樂來源', 'Film details and music credits')}</summary>
@@ -224,6 +235,9 @@ export function ProductionSection({ projectId, csrf, brief, sourceReady, viewSlo
       {run && !run.usage && <p>{t('實際 AI 用量尚未取得，不代表零用量。', 'The actual AI usage is not known yet; that does not mean zero.')}</p>}
       </details>
     </div>}
+    <dialog ref={exportDialog} className="rv-dialog" aria-label={t('輸出成品', 'Export the film')} onClose={() => setExportOpen(false)} onClick={(event) => { if (event.target === event.currentTarget) setExportOpen(false) }}>
+      <div className="rv-dialog-body">{exportOpen && run && production && <FilmExport projectId={projectId} runId={run.run_id} csrf={csrf} revisionId={production.draft.revision_id} onClose={() => setExportOpen(false)} />}</div>
+    </dialog>
     {production && run && timeline && timeline.duration_frames > 0 && <div hidden={view !== 'edit'}><ProductionWorkbench key={run.run_id} visible={view === 'edit'} onStop={() => void cancel()} toolSlot={toolSlot} onAddFootage={onAddFootage} runProvider={run.provider} projectId={projectId} csrf={csrf} runId={run.run_id} revisionId={production.draft.revision_id} previews={[latestPreview, draft, finished, production.last_successful_preview]} aiReview={production.ai_review ?? null} active={active} onChanged={() => setRefreshKey((value) => value + 1)} musicId={musicId} onMusicChange={setMusicId} /></div>}
     {!loading && <details className="production-editor" hidden={Boolean(production) && view !== 'new'} open={!production || briefOpen}
       onToggle={(event) => setBriefOpen(event.currentTarget.open)}>

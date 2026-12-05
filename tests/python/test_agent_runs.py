@@ -131,6 +131,32 @@ class AgentRunTests(unittest.TestCase):
         self.assertEqual(
             restored_timeline.tracks[0].items[0].effects[0].parameters, {"scale_from": 1.0, "scale_to": 1.08}
         )
+        # Reframing a montage is one call and one revision; a bad clip leaves every clip as it was.
+        with self.assertRaises(ProjectError):
+            self.call(
+                tools,
+                "set_clip_effect",
+                effect_id="video.reframe",
+                clips=[
+                    {"item_id": "agent-video-0002", "parameters": {"x": 0.3, "y": 0.5}},
+                    {"item_id": "agent-video-0099", "parameters": {"x": 0.3, "y": 0.5}},
+                ],
+                summary="重新取景",
+            )
+        reframed = self.call(
+            tools,
+            "set_clip_effect",
+            effect_id="video.reframe",
+            clips=[
+                {"item_id": "agent-video-0002", "parameters": {"x": 0.3, "y": 0.5}},
+                {"item_id": "agent-video-0003", "parameters": {"x": 0.7, "y": 0.4}},
+            ],
+            summary="重新取景",
+        )
+        self.assertEqual(reframed.payload["revision"]["ordinal"], 3)
+        items = self.repository.current_revision(self.project.project_id, run.run_id).timeline.tracks[0].items
+        self.assertEqual([items[i].effects[0].parameters for i in (1, 2)], [{"x": 0.3, "y": 0.5}, {"x": 0.7, "y": 0.4}])
+        self.call(tools, "undo_revision")
 
         reviewed = {"reviewed_revision": True}
         valid = ToolResult({"issues": []})

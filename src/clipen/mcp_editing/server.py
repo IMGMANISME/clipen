@@ -107,9 +107,22 @@ _TOOLS = (
     ),
     _tool(
         "set_clip_effect",
-        "Set one semantic effect on an existing media clip; exporters map it safely.",
+        "Set one semantic effect on an existing media clip; exporters map it safely. Give item_id and parameters "
+        "for one clip, or clips for several clips that get the same effect (reframing a whole montage is one call "
+        "and one revision).",
         {
             "item_id": {"type": "string"},
+            "clips": {
+                "type": "array",
+                "items": {
+                    "type": "object",
+                    "properties": {"item_id": {"type": "string"}, "parameters": {"type": "object"}},
+                    "required": ["item_id", "parameters"],
+                    "additionalProperties": False,
+                },
+                "minItems": 1,
+                "maxItems": 200,
+            },
             "effect_id": {
                 "type": "string",
                 "enum": [
@@ -142,7 +155,7 @@ _TOOLS = (
             },
             "summary": {"type": "string", "maxLength": 500},
         },
-        ("item_id", "effect_id", "parameters", "summary"),
+        ("effect_id", "summary"),
     ),
     _tool("undo_revision", "Select the parent of the current immutable revision.", {}),
     _tool(

@@ -56,11 +56,9 @@ def render_recipe_id():
     return digest.hexdigest()
 
 
-def render_preview(tools):
-    revision = tools.repository.current_revision(tools.project_id, tools.run_id)
-    recipe_id = render_recipe_id()
-    validation = tools._production_validate_sequence({}).payload
-    issues = validation["render_issues"]
+def check_renderable(tools):
+    """Stop before rendering a version that has something to fix, in words fitting who asked."""
+    issues = tools._production_validate_sequence({}).payload["render_issues"]
     if issues:
         if not getattr(tools, "_user_edit", False):
             raise ProjectError("agent_sequence_invalid", "請先使用 validate_sequence 修正時間軸。", status_code=422)
@@ -73,6 +71,12 @@ def render_preview(tools):
         raise ProjectError(
             "sequence_invalid", "這一版有地方需要修正才能輸出，請交給 AI 修改，或回到上一個版本。", status_code=422
         )
+
+
+def render_preview(tools):
+    revision = tools.repository.current_revision(tools.project_id, tools.run_id)
+    recipe_id = render_recipe_id()
+    check_renderable(tools)
     store = PreviewRenderRepository(tools.repository.projects)
     # The exact revision is the cache key. Polling/reviewing never rerenders it.
     with tools.repository.projects.connect(tools.project_id) as db:
