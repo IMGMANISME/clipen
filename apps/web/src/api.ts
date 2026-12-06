@@ -327,7 +327,7 @@ export type ReportNote = { reference_id: string; outcome: 'done' | 'partly' | 'n
 export type ReportLeft = { what: string; reason: 'needs_you' | 'cannot' | null; reason_label: string; detail: string }
 /** What the AI said it did in one change. */
 export type ChangeReport = { summary: string; changes: Array<{ what: string; why: string }>; notes: ReportNote[]; not_done: ReportLeft[] }
-export type FilmVersion = { report?: ChangeReport; revision_id: string; number: number; kind: 'ai_complete' | 'ai_partial' | 'manual' | 'restore'; label: string; detail: string | null; created_at: string; changes?: string | null; restored_from?: string; usage?: TokenUsage | null; duration_seconds?: number; preview_url?: string | null }
+export type FilmVersion = { report?: ChangeReport; revision_id: string; number: number; kind: 'ai_complete' | 'ai_partial' | 'manual' | 'restore'; label: string; detail: string | null; created_at: string; changes?: string | null; restored_from?: string; usage?: TokenUsage | null; work_seconds?: number | null; duration_seconds?: number; preview_url?: string | null }
 export type FilmPreview = PreviewRender & { stale: boolean; revision_id: string; media_url: string; version?: FilmVersion | null
   /** The step a running render is on, such as 畫自由設計元件 33/99. */
   stage?: string | null }
@@ -1000,7 +1000,7 @@ export async function resumeProduction(csrf: string, projectId: string, runId: s
 }
 
 export type MusicAsset = { asset_id: string; name: string; role: string; duration_seconds: number; duplicate_group?: string; provenance?: { source?: string } }
-export type ProductionWorkbenchState = { ai_usage?: TokenUsage | null;
+export type ProductionWorkbenchState = { ai_usage?: TokenUsage | null; ai_seconds?: number | null;
   /** The film's own editing style as a template, rewritten with each finished version. */
   style_skill?: StyleSkill
   /** Captions drawn by the AI's design, which the review page can play live. */

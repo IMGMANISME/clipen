@@ -4,7 +4,7 @@ import { createSourceLoader } from './sourceLoader.mjs'
 
 const load = createSourceLoader()
 const { readNoteDraft, recoverUnsentDraft, overallInstruction } = load('reviewDraft')
-const { composePrompt } = load('reviewModel')
+const { composePrompt, spent } = load('reviewModel')
 const { musicChoices } = load('musicChoices')
 
 test('a submitted request never becomes a fresh draft, while unsent edits survive migration', () => {
@@ -66,4 +66,10 @@ test('a draft held back by delivery checks says which one, in plain words, only 
   assert.equal(deliveryHint({ revision_id: 'r', valid: false, issues: [{ code: 'mix_review_required' }] }, fps), null)
   assert.equal(deliveryRequest({ revision_id: 'r', valid: false, issues: [{ code: 'mix_review_required' }] }, fps), null)
   assert.equal(deliveryHint(null, fps), null)
+})
+
+test('AI time reads in the largest units that matter', () => {
+  assert.equal(spent(45), '45 秒')
+  assert.equal(spent(750), '12 分 30 秒')
+  assert.equal(spent(3900), '1 小時 5 分')
 })

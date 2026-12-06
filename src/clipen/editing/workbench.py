@@ -84,7 +84,7 @@ def tools_for(repository, project_id, run_id):
 
 def state(repository, project_id, run_id):
     revision = repository.current_revision(project_id, run_id)
-    from .versions import film_usage, versions
+    from .versions import film_seconds, film_usage, versions
 
     with repository.projects.connect(project_id) as db:
         # One entry per complete edit; the AI's per-step revisions stay internal.
@@ -98,6 +98,7 @@ def state(repository, project_id, run_id):
             revision.revision_id,
         )
         usage = film_usage(db, run_id)
+        seconds = film_seconds(db, run_id)
         for version in history:
             row = db.execute(
                 "SELECT payload_json FROM edit_agent_revisions WHERE revision_id=? AND run_id=?",
@@ -126,6 +127,7 @@ def state(repository, project_id, run_id):
         "shots": _shots(repository, project_id, run_id, revision.timeline),
         "history": history,
         "ai_usage": usage,
+        "ai_seconds": seconds,
         "references": public_state(intent, revision.timeline),
         "sent_notes": sent(intent),
         "audio_assets": AgentAudioStore(repository.projects, project_id).public_assets(),

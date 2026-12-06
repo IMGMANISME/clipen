@@ -1717,6 +1717,7 @@ video { background: #000; }
 .rv-versions .rv-row { flex: none; }
 .rv-usage-total { display: grid; gap: 2px; margin: 0 0 6px; padding: 10px 12px; border-bottom: 1px solid var(--line); font-size: 13px; }
 .rv-usage-total span { color: var(--text-3); font-size: 12px; }
+.rv-usage-total span.rv-usage-line { color: inherit; font-size: inherit; }
 .rv-versions small.rv-usage { color: var(--text-3); font-variant-numeric: tabular-nums; }
 .rv-version-same { color: var(--text-3); font-size: 12px; }
 .rv-return-what { margin: 0; padding: 10px 12px; border-radius: 8px; background: var(--surface-3); font-weight: 600; }

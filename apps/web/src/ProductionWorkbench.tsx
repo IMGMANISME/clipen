@@ -18,7 +18,7 @@ import { StarCard } from './StarAsk'
 import { useStarAsk } from './star'
 import { askToNotify, doneTitles, notifyDone } from './notice'
 import type { StudioIconName } from './StudioIcon'
-import { clock, composePrompt, usageText, versionTitle, when } from './reviewModel'
+import { clock, composePrompt, spent, usageText, versionTitle, when } from './reviewModel'
 import { providerName, useProvider } from './providerContext'
 
 type Props = { visible: boolean; toolSlot?: Element | null; onStop?: () => void; onAddFootage?: () => void; runProvider?: string; projectId: string; csrf: string; runId: string; revisionId: string; active: boolean; onChanged: () => void; musicId: string; previews: Array<FilmPreview | null | undefined>; onMusicChange: (id: string) => void
@@ -185,7 +185,9 @@ export function ProductionWorkbench({ visible, toolSlot, onStop, onAddFootage, p
         {data && !video && !rendering && <button type="button" className="button primary" disabled={locked} onClick={render}>{t('輸出這一版', 'Render this version')}</button>}
         <Menu label={t('元件外觀', 'Graphic looks')} disabled={!data}>{() => <ComponentLooks looks={data?.component_editing?.looks ?? []} fonts={data?.component_editing?.font_choices ?? []} disabled={locked}
           onSave={(lookId, change) => action(() => renderAfter(editComponentLook(csrf, projectId, runId, data!.revision.revision_id, { look_id: lookId, ...change })), t('外觀換好了，正在輸出新影片。', 'Look changed; rendering the new film.'))} />}</Menu>
-        <Menu label={t('修改紀錄', 'History')} disabled={!data}>{(close) => <>{data?.ai_usage && <p className="rv-usage-total" title={usageText(data.ai_usage).detail}>{t('這部片 AI 總用量 ', 'AI usage for this film: ')}<strong>{usageText(data.ai_usage).short}</strong><span>{usageText(data.ai_usage).detail}</span></p>}
+        <Menu label={t('修改紀錄', 'History')} disabled={!data}>{(close) => <>{(data?.ai_usage || data?.ai_seconds != null) && <p className="rv-usage-total">
+            {data.ai_seconds != null && <span className="rv-usage-line">{t('這部片 AI 總共花了 ', 'AI time on this film: ')}<strong>{spent(data.ai_seconds)}</strong></span>}
+            {data.ai_usage && <><span className="rv-usage-line" title={usageText(data.ai_usage).detail}>{t('這部片 AI 總用量 ', 'AI usage for this film: ')}<strong>{usageText(data.ai_usage).short}</strong></span><span>{usageText(data.ai_usage).detail}</span></>}</p>}
           <ol className="rv-versions" aria-label={t('修改紀錄，最新的在最上面', 'History, newest first')}>{data?.history.map((version, index) => {
           const now = index === 0 && version.revision_id === revision
           const same = !now && version.revision_id === revision
@@ -195,7 +197,8 @@ export function ProductionWorkbench({ visible, toolSlot, onStop, onAddFootage, p
               {version.kind !== 'manual' && version.kind !== 'restore' && version.changes && <small>{version.changes}</small>}
               {version.report && <button type="button" className="rv-text-button rv-report-open" onClick={() => { close(); setReading(version) }}>{t('看 AI 的修改說明', "Read the AI's report")}</button>}
               <small className="rv-usage" title={version.usage ? usageText(version.usage).detail : undefined}>{(version.kind === 'ai_complete' || version.kind === 'ai_partial')
-                ? version.usage ? t(`AI 用量：${usageText(version.usage).short}`, `AI usage: ${usageText(version.usage).short}`) : t('AI 用量沒有記錄', 'AI usage not recorded')
+                ? [version.work_seconds != null && t(`花了 ${spent(version.work_seconds)}`, `Took ${spent(version.work_seconds)}`),
+                  version.usage ? t(`AI 用量：${usageText(version.usage).short}`, `AI usage: ${usageText(version.usage).short}`) : t('AI 用量沒有記錄', 'AI usage not recorded')].filter(Boolean).join(' · ')
                 : t('手動，不用 AI 額度', 'By hand; no AI usage')}</small></div>
             {!now && <div className="rv-row">
               {same ? <span className="rv-version-same">{t('和現在一樣', 'Same as now')}</span> : <>
