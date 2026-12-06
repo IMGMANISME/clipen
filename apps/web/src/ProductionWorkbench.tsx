@@ -89,6 +89,9 @@ export function ProductionWorkbench({ visible, toolSlot, onStop, onAddFootage, p
   const prompt = data ? composePrompt(instruction, newNotes, data.revision.timeline) : ''
   const current = data?.history.find((version) => version.revision_id === revision)
   const fresh = current && current === data?.history[0] && current.kind === 'ai_complete' && current.report && read !== current.revision_id ? current : null
+  // A new report opens a folded side panel so it is seen; the folded choice is kept for later.
+  const freshId = fresh?.revision_id
+  useEffect(() => { if (freshId) setSide(true) }, [freshId])
   const seconds = data ? data.revision.timeline.duration_frames * data.revision.timeline.frame_rate.den / data.revision.timeline.frame_rate.num : 0
   // Until this version is rendered, play the last film when its length matches, so rewording a
   // graphic never leaves the page without something to watch; note times still line up.
