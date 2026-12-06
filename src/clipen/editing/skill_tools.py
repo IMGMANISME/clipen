@@ -4,7 +4,6 @@ import base64
 import hashlib
 import os
 from dataclasses import dataclass, replace
-from fractions import Fraction
 
 from clipen.domain import TextClip, Track, TrackKind
 from clipen.projects import ProjectError
@@ -685,7 +684,7 @@ class SkillTools:
 
         from .production_media import still_frame
 
-        fps = Fraction(self._timeline().frame_rate.numerator, self._timeline().frame_rate.denominator)
+        timeline = self._timeline()
         shots = {i.item_id: i for i in self._video().items}
         media = getattr(self, "media", None) or MediaPreviewRepository(self.repository.projects)
         stills = {}
@@ -699,9 +698,7 @@ class SkillTools:
                 )
             if still["key"] in stills:
                 raise ProjectError("component_still_duplicate", "每張定格畫面的 key 不能重複。", status_code=422)
-            name = still_frame(
-                media, self.project_id, shot.source.span, float(still["offset_frames"] / fps), self._cancel_event()
-            )
+            name = still_frame(media, self.project_id, shot, timeline, still["offset_frames"], self._cancel_event())
             stills[still["key"]] = {"file": name, "item_id": shot.item_id, "offset_frames": still["offset_frames"]}
         return stills
 

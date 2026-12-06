@@ -281,6 +281,20 @@ class SkillProductionTests(unittest.TestCase):
             self.assertEqual(profile["stills"]["moment"]["item_id"], "agent-video-0002")
             still = Path(custom_components.still_files(profile)["moment"])
             self.assertEqual(still.read_bytes()[:2], b"\xff\xd8")
+            # The still is the shot as the film shows it, so a graded shot gives a graded picture.
+            from PIL import Image
+
+            self.call(
+                "set_color_grade", item_id="agent-video-0002", contrast=1, saturation=1, brightness=0.3, summary="提亮"
+            )
+            self.call("update_custom_component", element_id="photo", stills=[moment], summary="重取定格")
+            profile = next(
+                p for p in load_text_styles(self.projects, self.project.project_id).values() if p.get("stills")
+            )
+            graded = Path(custom_components.still_files(profile)["moment"])
+            brightness = [Image.open(path).convert("L").resize((1, 1)).getpixel((0, 0)) for path in (still, graded)]
+            self.assertGreater(brightness[1], brightness[0] + 20)
+            still = graded
             # Chrome is given that picture and no other file.
             served = []
 

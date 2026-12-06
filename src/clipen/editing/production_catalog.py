@@ -525,7 +525,9 @@ CUSTOM_COMPONENT_FIELDS = {
         "type": "array",
         "maxItems": 6,
         "description": "Frames of the film the page uses as pictures. Each still is one frame of a shot "
-        "(item_id, offset_frames into it); the page loads it as https://clipen.local/stills/<key>.jpg in <img> or CSS url(). "
+        "(item_id, offset_frames into it) exactly as the film shows it: framing, push-ins, speed, grade and mosaic applied, "
+        "so laid full-frame over that moment it matches the picture underneath. "
+        "The page loads it as https://clipen.local/stills/<key>.jpg in <img> or CSS url(). "
         "Replaces the graphic's stills when given; [] removes them.",
         "items": {
             "type": "object",

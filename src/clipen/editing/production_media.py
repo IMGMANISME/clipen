@@ -195,17 +195,32 @@ def sample_frames(media, project_id, span, offsets, directory, cancel):
     return tuple(paths), manifest
 
 
-def still_frame(media, project_id, span, offset, cancel):
-    """One frame of the footage, sharp enough to show as a picture in a graphic; kept by its content."""
+def still_frame(media, project_id, item, timeline, offset_frames, cancel):
+    """One frame of a shot as the film shows it (framing, push-ins, speed, grade and mosaic applied), sharp
+    enough to show as a picture in a graphic; kept by its content."""
     import hashlib
     import tempfile
 
     from clipen.rendering.custom_components import still_root
+    from clipen.rendering.production_effects import grade_filters, mosaic_filters
+    from clipen.rendering.renderer import FfmpegPreviewRenderer as Renderer
 
+    span = item.source.span
     source = media.open(project_id, span.version_id)
     try:
-        seconds = int(span.start_pts) * Fraction(span.time_base.numerator, span.time_base.denominator)
-        seconds += Fraction(str(offset))
+        start = Renderer._seconds(span.start_pts, span.time_base)
+        duration = Renderer._seconds(str(span.duration_pts), span.time_base)
+        # The same chain the film's render gives this shot, so a still laid over it lines up exactly.
+        filters = [
+            f"[0:{span.stream_index}]trim=duration={duration},setpts=PTS-STARTPTS,"
+            f"{Renderer.fill_filter(item, timeline)},"
+            f"fps={timeline.frame_rate.numerator}/{timeline.frame_rate.denominator}[base]"
+        ]
+        label = Renderer._retime_video(filters, "base", item, float(duration), 0)
+        effects = Renderer._video_effect_filters(item, timeline).removeprefix(",")
+        filters.append(f"[{label}]{effects + ',' if effects else ''}null{grade_filters(item)},format=yuv420p[styled]")
+        masked = mosaic_filters(filters, "styled", item, timeline, 0)
+        filters.append(f"[{masked}]select=eq(n\\,{int(offset_frames)}),scale='min(1440,iw)':-2[still]")
         with tempfile.TemporaryDirectory() as temporary:
             path = Path(temporary) / "still.jpg"
             run_process(
@@ -217,15 +232,17 @@ def still_frame(media, project_id, span, offset, cancel):
                     "-seek_timestamp",
                     "1",
                     "-ss",
-                    f"{float(seconds):.9f}",
+                    start,
+                    "-t",
+                    duration,
                     "-i",
                     f"/dev/fd/{source.descriptor}",
+                    "-filter_complex",
+                    ";".join(filters),
                     "-map",
-                    f"0:{span.stream_index}",
+                    "[still]",
                     "-frames:v",
                     "1",
-                    "-vf",
-                    "scale='min(1440,iw)':-2",
                     "-q:v",
                     "3",
                     "-threads",
@@ -234,7 +251,7 @@ def still_frame(media, project_id, span, offset, cancel):
                 ],
                 cancel,
                 pass_fds=(source.descriptor,),
-                timeout=30,
+                timeout=60,
             )
             if not path.is_file() or not path.stat().st_size:
                 raise ProjectError("agent_sample_missing", "這個時間沒有可解碼的畫面。", status_code=409)
