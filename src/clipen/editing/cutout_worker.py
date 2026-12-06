@@ -1,0 +1,102 @@
+"""Offline subprocess for the separately installed cutout model (SAM 2.1 tiny on ONNX Runtime)."""
+
+import json
+import sys
+from collections import deque
+from pathlib import Path
+
+SIZE = 1024
+MEAN = (0.485, 0.456, 0.406)
+STD = (0.229, 0.224, 0.225)
+
+
+def kept(mask):
+    """The model's mask without stray specks: the largest piece and any piece at least a tenth of its size."""
+    import numpy as np
+
+    height, width = mask.shape
+    labels = np.zeros(mask.shape, dtype=np.int32)
+    sizes = [0]
+    for y, x in zip(*np.nonzero(mask)):
+        if labels[y, x]:
+            continue
+        label = len(sizes)
+        labels[y, x] = label
+        queue, count = deque([(y, x)]), 0
+        while queue:
+            cy, cx = queue.popleft()
+            count += 1
+            for ny, nx in ((cy - 1, cx), (cy + 1, cx), (cy, cx - 1), (cy, cx + 1)):
+                if 0 <= ny < height and 0 <= nx < width and mask[ny, nx] and not labels[ny, nx]:
+                    labels[ny, nx] = label
+                    queue.append((ny, nx))
+        sizes.append(count)
+    if len(sizes) == 1:
+        return mask, 0
+    largest = max(sizes[1:])
+    chosen = [label for label, size in enumerate(sizes) if label and size >= largest / 10]
+    return np.isin(labels, chosen), len(chosen)
+
+
+def main():
+    import numpy as np
+    import onnxruntime
+    from PIL import Image, ImageFilter
+
+    request = json.loads(Path(sys.argv[1]).read_text())
+    model = Path(request["model"])
+    picture = Image.open(request["picture"]).convert("RGB")
+    width, height = picture.size
+    pixels = np.asarray(picture.resize((SIZE, SIZE), Image.BILINEAR), dtype=np.float32) / 255
+    pixels = ((pixels - MEAN) / STD).transpose(2, 0, 1)[None].astype(np.float32)
+    options = onnxruntime.SessionOptions()
+    options.intra_op_num_threads = 2
+    encoder = onnxruntime.InferenceSession(str(model / "vision_encoder.onnx"), options)
+    decoder = onnxruntime.InferenceSession(str(model / "prompt_encoder_mask_decoder.onnx"), options)
+    embeddings = encoder.run(None, {"pixel_values": pixels})
+    x0, y0, x1, y1 = request["box"]
+    scores, masks, _ = decoder.run(
+        None,
+        {
+            "input_points": np.zeros((1, 1, 0, 2), np.float32),
+            "input_labels": np.zeros((1, 1, 0), np.int64),
+            "input_boxes": np.array([[[x0 * SIZE, y0 * SIZE, x1 * SIZE, y1 * SIZE]]], np.float32),
+            "image_embeddings.0": embeddings[0],
+            "image_embeddings.1": embeddings[1],
+            "image_embeddings.2": embeddings[2],
+        },
+    )
+    best = int(scores[0, 0].argmax())
+    logits = masks[0, 0, best]
+    piece, pieces = kept(logits > 0)
+    # Soft edges from the model's own confidence, limited to the pieces kept.
+    soft = Image.fromarray((1 / (1 + np.exp(-logits * 4)) * 255).astype(np.uint8)).resize(
+        (width, height), Image.BILINEAR
+    )
+    region = Image.fromarray(piece.astype(np.uint8) * 255).resize((width, height), Image.NEAREST)
+    alpha = Image.fromarray(np.minimum(np.asarray(soft), np.asarray(region.filter(ImageFilter.MaxFilter(5)))))
+    picture.putalpha(alpha)
+    picture.save(request["output"], optimize=True)
+    bbox = alpha.point(lambda value: 255 if value > 127 else 0).getbbox()
+    coverage = float((np.asarray(alpha) > 127).mean())
+    Path(request["report"]).write_text(
+        json.dumps(
+            {
+                "score": round(float(scores[0, 0, best]), 3),
+                "bbox": [
+                    round(bbox[0] / width, 4),
+                    round(bbox[1] / height, 4),
+                    round(bbox[2] / width, 4),
+                    round(bbox[3] / height, 4),
+                ]
+                if bbox
+                else None,
+                "coverage": round(coverage, 4),
+                "pieces": pieces,
+            }
+        )
+    )
+
+
+if __name__ == "__main__":
+    main()

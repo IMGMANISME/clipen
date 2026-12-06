@@ -319,6 +319,104 @@ class SkillProductionTests(unittest.TestCase):
             item = next(i for t in timeline.tracks for i in t.items if i.item_id == "photo")
             self.assertIn("data:image/jpeg;base64,", custom_components.live_page(timeline, item, profile))
 
+    def test_a_graphic_can_use_an_object_lifted_out_of_a_shot(self):
+        from PIL import Image
+
+        from clipen.editing.production_media import load_text_styles
+        from clipen.rendering import custom_components, custom_render
+
+        self.real_media()
+        self.cut()
+        page = "<img src='https://clipen.local/stills/tower.png' style='width:50vw'>"
+        tower = {
+            "key": "tower",
+            "item_id": "agent-video-0002",
+            "offset_frames": 15,
+            "cutout": {"box": [0.2, 0.1, 0.6, 0.9]},
+        }
+        asked = []
+
+        def lifted(data_root, picture, box, output, cancel):
+            # The model's part: keep the box's pixels, clear the rest.
+            asked.append(tuple(box))
+            with Image.open(picture) as frame:
+                cut = frame.convert("RGBA")
+            alpha = Image.new("L", cut.size, 0)
+            width, height = cut.size
+            alpha.paste(
+                255, (round(box[0] * width), round(box[1] * height), round(box[2] * width), round(box[3] * height))
+            )
+            cut.putalpha(alpha)
+            cut.save(output)
+            return {"score": 0.93, "bbox": list(box), "coverage": 0.32, "pieces": 1}
+
+        with (
+            patch.dict(os.environ, {"CLIPEN_STILL_CACHE": str(self.root / "stills")}),
+            patch("clipen.editing.cutout.run_cutout", lifted),
+        ):
+            with self.assertRaises(ProjectError) as backwards:
+                self.call(
+                    "add_custom_component",
+                    element_id="sticker",
+                    item_id="agent-video-0001",
+                    start_offset_frames=0,
+                    duration_frames=30,
+                    name="貼紙",
+                    html=page,
+                    summary="貼紙",
+                    stills=[{**tower, "cutout": {"box": [0.6, 0.1, 0.2, 0.9]}}],
+                )
+            self.assertEqual(backwards.exception.code, "component_cutout_box_invalid")
+            result = self.call(
+                "add_custom_component",
+                element_id="sticker",
+                item_id="agent-video-0001",
+                start_offset_frames=0,
+                duration_frames=30,
+                name="貼紙",
+                html=page,
+                summary="貼紙",
+                stills=[tower],
+            )
+            self.assertEqual(asked, [(0.2, 0.1, 0.6, 0.9)])
+            # The Agent hears how the cutout went and gets a picture of it to check.
+            self.assertEqual(result.payload["cutouts"]["tower"]["score"], 0.93)
+            self.assertEqual(len(result.images), 3)
+            sticker = next(i for t in self.tools._timeline().tracks for i in t.items if i.item_id == "sticker")
+            profile = load_text_styles(self.projects, self.project.project_id)[sticker.style_id]
+            path = Path(custom_components.still_files(profile)["tower"])
+            self.assertEqual(path.suffix, ".png")
+            with Image.open(path) as cut:
+                self.assertEqual(cut.mode, "RGBA")
+                self.assertEqual(cut.getpixel((0, 0))[3], 0)
+            # Served as a PNG under its own name only.
+            served = []
+
+            class Route:
+                def __init__(self, url):
+                    self.request = type("Request", (), {"url": url})()
+
+                def fulfill(self, **reply):
+                    served.append(reply["headers"]["content-type"])
+
+                def abort(self):
+                    served.append("refused")
+
+            job = {"html": page, "stills": custom_components.still_files(profile)}
+            for url in ("tower.png", "tower.jpg"):
+                custom_render._route(Route(custom_render.STILL_ORIGIN + url), job)
+            self.assertEqual(served, ["image/png", "refused"])
+            self.assertIn(
+                "data:image/png;base64,", custom_components.live_page(self.tools._timeline(), sticker, profile)
+            )
+
+    def test_cutouts_wait_for_the_local_model(self):
+        from clipen.editing.cutout import run_cutout
+
+        with self.assertRaises(ProjectError) as missing:
+            run_cutout(self.root / "no-models", self.root / "frame.jpg", (0, 0, 1, 1), self.root / "out.png", None)
+        self.assertEqual(missing.exception.code, "cutout_unavailable")
+
     def test_status_reports_bounded_real_activity_without_invented_progress(self):
         from clipen.editing import EditAgentCoordinator
 

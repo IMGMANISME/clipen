@@ -528,6 +528,9 @@ CUSTOM_COMPONENT_FIELDS = {
         "(item_id, offset_frames into it) exactly as the film shows it: framing, push-ins, speed, grade and mosaic applied, "
         "so laid full-frame over that moment it matches the picture underneath. "
         "The page loads it as https://clipen.local/stills/<key>.jpg in <img> or CSS url(). "
+        "With cutout, only the object inside box (fractions of the frame: x0, y0, x1, y1) is kept, as a transparent "
+        "frame-sized picture at https://clipen.local/stills/<key>.png; the result reports the model's score and the "
+        "object's bbox and adds an image of each cutout to check. Cutouts need the local model (prepare_local_cutout). "
         "Replaces the graphic's stills when given; [] removes them.",
         "items": {
             "type": "object",
@@ -536,6 +539,19 @@ CUSTOM_COMPONENT_FIELDS = {
                 "key": {"type": "string", "pattern": "^[a-z0-9][a-z0-9-]{0,23}$"},
                 "item_id": ID,
                 "offset_frames": FRAME,
+                "cutout": {
+                    "type": "object",
+                    "additionalProperties": False,
+                    "properties": {
+                        "box": {
+                            "type": "array",
+                            "items": {"type": "number", "minimum": 0, "maximum": 1},
+                            "minItems": 4,
+                            "maxItems": 4,
+                        }
+                    },
+                    "required": ["box"],
+                },
             },
             "required": ["key", "item_id", "offset_frames"],
         },
@@ -688,6 +704,13 @@ EXTRA_TOOLS += (
         "prepare_local_speech",
         "Prepare the fixed local transcription or word-alignment runtime when unavailable. Requires the session model-download grant. Async and cancellable; never uploads source audio.",
         {"target": {"enum": ["transcription", "alignment"]}},
+    ),
+    schema(
+        "prepare_local_cutout",
+        "Prepare the fixed local cutout model (about 340 MB, once) that lifts an object out of a still for graphics. "
+        "Requires the session model-download grant. Async and cancellable; read_evidence_job reports when it is ready. "
+        "Never uploads footage.",
+        {},
     ),
     schema(
         "retry_evidence_job",

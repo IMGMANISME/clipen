@@ -1,0 +1,51 @@
+"""Lifting one object out of a frame of the film, as a transparent picture a graphic can use."""
+
+import json
+from pathlib import Path
+
+from clipen.projects import ProjectError
+
+MODEL = "onnx-community/sam2.1-hiera-tiny-ONNX"
+REVISION = "b9034919d2d898944252ac8984061e0efa48ed21"
+FILES = {
+    "vision_encoder.onnx": 354238,
+    "vision_encoder.onnx_data": 134084864,
+    "prompt_encoder_mask_decoder.onnx": 213114,
+    "prompt_encoder_mask_decoder.onnx_data": 20958208,
+}
+
+
+def run_cutout(data_root, picture, box, output, cancel):
+    """The object inside box (fractions of the frame: x0, y0, x1, y1) as an RGBA PNG the size of the frame,
+    with how sure the model is and where the object ended up."""
+    if data_root is None:
+        raise ProjectError("cutout_unavailable", "本機去背環境尚未設定。", status_code=409)
+    from .cutout_setup import root_for, verified_runtime
+
+    binding = verified_runtime(root_for(data_root))
+    if binding is None:
+        raise ProjectError(
+            "cutout_unavailable", "還沒有本機去背模型，先用 prepare_local_cutout 準備。", status_code=409
+        )
+    python, model = binding
+    from clipen.finishing.audio import run_process
+
+    from .production_media import atomic_json
+
+    request = output.with_suffix(".request.json")
+    report = output.with_suffix(".report.json")
+    atomic_json(
+        request,
+        {"model": str(model), "picture": str(picture), "box": list(box), "output": str(output), "report": str(report)},
+    )
+    try:
+        run_process([str(python), str(Path(__file__).with_name("cutout_worker.py")), str(request)], cancel, timeout=120)
+        if report.is_symlink() or not report.is_file() or report.stat().st_size > 4096 or not output.is_file():
+            raise ProjectError("cutout_invalid", "無法讀取去背結果。", status_code=409)
+        result = json.loads(report.read_text())
+        if not result.get("bbox"):
+            raise ProjectError("cutout_empty", "框裡沒有找到可以取出的物件，請換一格或重新框選。", status_code=422)
+        return result
+    finally:
+        request.unlink(missing_ok=True)
+        report.unlink(missing_ok=True)

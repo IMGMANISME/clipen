@@ -24,6 +24,12 @@ class EvidenceTools:
             raise ProjectError("local_model_grant_required", "這次製作尚未授權準備本機模型。", status_code=409)
         return self._start_evidence("setup", {"target": args["target"], "release": "clipen-local-speech-v1"}, None)
 
+    def _production_prepare_local_cutout(self, args):
+        session = self._session_value()
+        if not session["intent"].get("allow_local_model_downloads"):
+            raise ProjectError("local_model_grant_required", "這次製作尚未授權準備本機模型。", status_code=409)
+        return self._start_evidence("setup", {"target": "cutout", "release": "clipen-local-cutout-v1"}, None)
+
     def _production_transcribe_source_range(self, args):
         candidate = self._candidate(args["candidate_id"])
         span = candidate.source
@@ -192,6 +198,10 @@ class EvidenceTools:
 
                 if job["request"]["target"] == "alignment":
                     from .alignment_setup import install_runtime
+
+                    result = install_runtime(getattr(self, "local_data_root", None), cancel, progress)
+                elif job["request"]["target"] == "cutout":
+                    from .cutout_setup import install_runtime
 
                     result = install_runtime(getattr(self, "local_data_root", None), cancel, progress)
                 else:

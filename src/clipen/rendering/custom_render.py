@@ -16,7 +16,7 @@ from importlib.resources import files
 from pathlib import Path
 
 FONT_ORIGIN = "https://clipen.local/fonts/"
-# Freeze frames of the film a page may show as pictures: https://clipen.local/stills/<key>.jpg
+# Freeze frames of the film a page may show as pictures: https://clipen.local/stills/<key>.jpg, or .png for a cutout
 STILL_ORIGIN = "https://clipen.local/stills/"
 FONTS = {
     entry["file"]
@@ -243,10 +243,12 @@ def _route(route, job):
                 headers={"content-type": "font/ttf", "access-control-allow-origin": "*"},
             )
     # Freeze frames of the film the page was given, and no other file.
-    if url.startswith(STILL_ORIGIN) and url.endswith(".jpg"):
-        path = (job.get("stills") or {}).get(url[len(STILL_ORIGIN) : -len(".jpg")])
-        if path and Path(path).is_file():
-            return route.fulfill(status=200, body=Path(path).read_bytes(), headers={"content-type": "image/jpeg"})
+    if url.startswith(STILL_ORIGIN) and url.endswith((".jpg", ".png")):
+        key, suffix = url[len(STILL_ORIGIN) : -4], url[-4:]
+        path = (job.get("stills") or {}).get(key)
+        if path and Path(path).suffix == suffix and Path(path).is_file():
+            kind = "image/png" if suffix == ".png" else "image/jpeg"
+            return route.fulfill(status=200, body=Path(path).read_bytes(), headers={"content-type": kind})
     if url.startswith(FONT_ORIGIN) and url[len(FONT_ORIGIN) :] in FONTS:
         path = Path(str(files("clipen.rendering").joinpath("fonts", url[len(FONT_ORIGIN) :])))
         return route.fulfill(

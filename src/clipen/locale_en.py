@@ -227,6 +227,16 @@ MESSAGES = {
     "模型下載未通過固定版本校驗。": "The model download failed its pinned-version check.",
     "已取消模型下載。": "The model download was cancelled.",
     "模型下載逾時。": "The model download timed out.",
+    # editing/cutout.py, editing/cutout_setup.py
+    "本機去背環境尚未設定。": "Local cutout is not set up.",
+    "還沒有本機去背模型，先用 prepare_local_cutout 準備。": "The local cutout model is not ready yet; prepare it with prepare_local_cutout.",
+    "無法讀取去背結果。": "The cutout result could not be read.",
+    "框裡沒有找到可以取出的物件，請換一格或重新框選。": "Nothing could be lifted out of that box; try another frame or box.",
+    "本機去背目前支援 Mac。": "Local cutout runs on Macs.",
+    "本機去背目錄尚未設定。": "The local cutout folder is not set up.",
+    "現有去背環境未通過驗證，請修復該本機環境。": "The existing cutout environment failed its check. Repair it.",
+    "準備去背模型需要額外約 700 MB 可用空間。": "Preparing the cutout model needs about 700 MB more free space.",
+    "去背的框要在畫面內：x0 < x1、y0 < y1，數值介於 0 到 1。": "A cutout box must lie inside the frame: x0 < x1, y0 < y1, each between 0 and 1.",
     # editing/component_looks.py
     "外觀檔案不安全。": "The look file is not safe.",
     # editing/coordinator.py

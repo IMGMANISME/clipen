@@ -32,6 +32,7 @@ _TOOL_GROUPS = (
         ),
     ),
     ("準備本機語音模型", ("prepare_local_speech",)),
+    ("準備本機去背模型", ("prepare_local_cutout",)),
     (
         "辨識與對齊來源口語",
         ("transcribe_source_range", "align_source_speech", "revise_source_speech", "list_transcripts"),

@@ -4,6 +4,7 @@ import base64
 import hashlib
 import os
 from dataclasses import dataclass, replace
+from pathlib import Path
 
 from clipen.domain import TextClip, Track, TrackKind
 from clipen.projects import ProjectError
@@ -700,7 +701,37 @@ class SkillTools:
                 raise ProjectError("component_still_duplicate", "每張定格畫面的 key 不能重複。", status_code=422)
             name = still_frame(media, self.project_id, shot, timeline, still["offset_frames"], self._cancel_event())
             stills[still["key"]] = {"file": name, "item_id": shot.item_id, "offset_frames": still["offset_frames"]}
+            if "cutout" in still:
+                stills[still["key"]] |= self._cutout(name, still["cutout"]["box"])
         return stills
+
+    def _cutout(self, name, box):
+        """The object inside box lifted out of a still, kept by its content beside the stills."""
+        import tempfile
+
+        from clipen.rendering.custom_components import still_root
+
+        from .cutout import run_cutout
+
+        x0, y0, x1, y1 = box
+        if not (0 <= x0 < x1 <= 1 and 0 <= y0 < y1 <= 1):
+            raise ProjectError(
+                "component_cutout_box_invalid",
+                "去背的框要在畫面內：x0 < x1、y0 < y1，數值介於 0 到 1。",
+                status_code=422,
+            )
+        with tempfile.TemporaryDirectory() as temporary:
+            output = Path(temporary) / "cutout.png"
+            report = run_cutout(
+                getattr(self, "local_data_root", None), still_root() / name, box, output, self._cancel_event()
+            )
+            data = output.read_bytes()
+        file = hashlib.sha256(data).hexdigest()[:24] + ".png"
+        if not (still_root() / file).is_file():
+            partial = still_root() / f".{file}.part"
+            partial.write_bytes(data)
+            os.replace(partial, still_root() / file)
+        return {"file": file, "cutout": {"box": list(box), **report}}
 
     def _write_custom_component(self, args, *, updating):
         """A graphic the Agent designs itself as a web page; only technical checks apply."""
@@ -815,6 +846,7 @@ class SkillTools:
         styles[item.style_id] = profile
         atomic_json(text_style_path(self.repository.projects, self.project_id), styles)
         editable = {kind: [f["label"] for f in profile["fields"][kind]] for kind in ("texts", "colors")}
+        cutouts = {key: still["cutout"] for key, still in (stills or {}).items() if "cutout" in still}
         result = self._save(
             replace(timeline, tracks=self._component_lanes(item)),
             args["summary"],
@@ -822,7 +854,13 @@ class SkillTools:
             anchor_item_id=shot.item_id,
             editable_by_people=editable,
             look_id=look_id,
-            inspection_required="Look at both images: the resting still for legibility, faces and subtitles; the frame sheet (entry to exit, labelled by frame) for whether the motion reads and ends cleanly.",
+            **({"cutouts": cutouts} if cutouts else {}),
+            inspection_required="Look at both images: the resting still for legibility, faces and subtitles; the frame sheet (entry to exit, labelled by frame) for whether the motion reads and ends cleanly."
+            + (
+                " The last image shows each cutout on grey: check its edges and that it reads as the object."
+                if cutouts
+                else ""
+            ),
             **(
                 {}
                 if any(editable.values())
@@ -833,7 +871,43 @@ class SkillTools:
                 }
             ),
         )
-        return ToolResult(result.payload, self._custom_still(result.payload["revision"]["revision_id"], item))
+        images = self._custom_still(result.payload["revision"]["revision_id"], item)
+        if cutouts:
+            images += (self._cutout_sheet(item, stills),)
+        return ToolResult(result.payload, images)
+
+    def _cutout_sheet(self, item, stills):
+        """Each object lifted out of its still, on grey, so the Agent can judge the edges before using it."""
+        from PIL import Image, ImageDraw, ImageFont
+
+        from clipen.rendering.custom_components import still_root
+
+        tiles = []
+        for key, still in stills.items():
+            if "cutout" not in still:
+                continue
+            with Image.open(still_root() / still["file"]) as cut:
+                tile = Image.new("RGBA", cut.size, (128, 128, 128, 255))
+                tile.alpha_composite(cut.convert("RGBA"))
+            tile = tile.convert("RGB")
+            tile.thumbnail((360, 360))
+            tiles.append((key, tile))
+        width = max(tile.width for _, tile in tiles)
+        height = max(tile.height for _, tile in tiles)
+        sheet = Image.new("RGB", (len(tiles) * width, height + 22), (16, 16, 18))
+        draw = ImageDraw.Draw(sheet)
+        label = ImageFont.load_default(size=15)
+        for index, (key, tile) in enumerate(tiles):
+            sheet.paste(tile, (index * width, 22))
+            draw.text(
+                (index * width + 6, 3),
+                f"{key}  score {stills[key]['cutout']['score']}",
+                fill=(230, 230, 230),
+                font=label,
+            )
+        path = self._workdir("custom-components") / f"{item.item_id}-cutouts.jpg"
+        sheet.save(path, "JPEG", quality=85)
+        return path
 
     def _custom_still(self, revision_id, item):
         """What the Agent looks at after saving: the graphic at rest over the actual footage, large enough
