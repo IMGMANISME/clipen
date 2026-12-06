@@ -275,9 +275,13 @@ class SkillProductionTests(unittest.TestCase):
                 summary="定格",
                 stills=[moment],
             )
-            profile = next(
-                p for p in load_text_styles(self.projects, self.project.project_id).values() if p.get("stills")
-            )
+
+            def current():
+                # The graphic's own settings: replaced settings stay on file beside them.
+                photo = next(i for t in self.tools._timeline().tracks for i in t.items if i.item_id == "photo")
+                return load_text_styles(self.projects, self.project.project_id)[photo.style_id]
+
+            profile = current()
             self.assertEqual(profile["stills"]["moment"]["item_id"], "agent-video-0002")
             still = Path(custom_components.still_files(profile)["moment"])
             self.assertEqual(still.read_bytes()[:2], b"\xff\xd8")
@@ -288,9 +292,7 @@ class SkillProductionTests(unittest.TestCase):
                 "set_color_grade", item_id="agent-video-0002", contrast=1, saturation=1, brightness=0.3, summary="提亮"
             )
             self.call("update_custom_component", element_id="photo", stills=[moment], summary="重取定格")
-            profile = next(
-                p for p in load_text_styles(self.projects, self.project.project_id).values() if p.get("stills")
-            )
+            profile = current()
             graded = Path(custom_components.still_files(profile)["moment"])
             brightness = [Image.open(path).convert("L").resize((1, 1)).getpixel((0, 0)) for path in (still, graded)]
             self.assertGreater(brightness[1], brightness[0] + 20)
