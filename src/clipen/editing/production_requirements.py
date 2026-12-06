@@ -1,10 +1,19 @@
-"""Actual production contents and explicit user requirements, not aesthetic scoring."""
+"""Actual production contents and what the selected Skills require a film to have, not aesthetic scoring."""
 
 import json
 
 from clipen.domain import EditTimeline, TrackKind
 
 from .production_media import AgentAudioStore
+
+# Sessions frozen before Skills declared what they need were held to all of it.
+LEGACY_DELIVERIES = ("captions", "editing", "graphics", "music", "transitions")
+
+
+def required_deliveries(tools):
+    """What this film must have before it is delivered: only what its Skills ask for."""
+    skill = tools._skill_value()
+    return set(skill["delivery"] if "delivery" in skill else LEGACY_DELIVERIES)
 
 
 def production_contents(projects, project_id, timeline):
@@ -57,10 +66,7 @@ def production_contents(projects, project_id, timeline):
 
 
 def requirement_issues(tools):
-    direction = tools.repository.creative_direction(tools.project_id, tools.run_id)
-    required = direction.get("production_requirements", {})
-    if not any(required.values()):
-        return []
+    required = {name: True for name in required_deliveries(tools)}
     contents = production_contents(tools.repository.projects, tools.project_id, tools._timeline())
     issues = []
     choice = tools._session_value()["intent"].get("music_choice")

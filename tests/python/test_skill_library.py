@@ -425,6 +425,24 @@ class SkillCompositionTests(CustomSkillProductionTests):
                 write_skill(self.root / "bad", clipen={"skill_id": "bad-extends", "extends": "clipen-core"})
             )
 
+    def test_a_skill_says_what_a_film_must_have_to_be_delivered(self):
+        source = write_skill(self.root / "quiet", clipen={"skill_id": "quiet-film", "delivery": ["graphics"]})
+        self.library.import_folder(source)
+        run, session = self.start("quiet", skill_id="quiet-film")
+        self.assertEqual(session["skill"]["delivery"], ["graphics"])
+        self.repository.cancel(self.project.project_id, run.run_id)
+        # Built on a template, it adds to what the default Skill already asks for.
+        source = write_skill(
+            self.root / "loud", clipen={"skill_id": "loud-film", "extends": "clipen-food-review", "delivery": []}
+        )
+        self.library.import_folder(source)
+        _, session = self.start("loud", skill_id="loud-film")
+        self.assertEqual(session["skill"]["delivery"], ["captions", "editing", "graphics", "music", "transitions"])
+        with self.assertRaises(ProjectError):
+            self.library.import_folder(
+                write_skill(self.root / "odd", clipen={"skill_id": "odd-film", "delivery": ["fireworks"]})
+            )
+
 
 class ExampleSkillTests(unittest.TestCase):
     """The repository's example skills must stay importable as documented."""

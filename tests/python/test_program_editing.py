@@ -504,6 +504,10 @@ class AutonomousProgrammeTests(unittest.TestCase):
                 summary="在時間跳接處安排短轉場",
             )
             self.assertEqual(codes(), {"production_music_required"})
+            # Only what the film's Skills ask for is required: a Skill without music needs none.
+            f.tools._skill_value()["delivery"] = ["editing", "transitions"]
+            self.assertEqual(codes(), set())
+            f.tools._skill_value()["delivery"] = ["captions", "editing", "graphics", "music", "transitions"]
             f.tools._asset_store()
             layer = {
                 "layer_id": "music",

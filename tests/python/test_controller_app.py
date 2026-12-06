@@ -114,9 +114,20 @@ class ControllerAppTests(unittest.TestCase):
 
     def test_two_clipens_open_at_once_keep_their_own_session(self) -> None:
         # Browsers share cookies across ports, so a second workspace on another port must not overwrite this one's.
-        other = create_app(ControllerConfig(self.static_root, origin="http://localhost:59641", allowed_hosts=("localhost:59641",)), self.provider, LocalSessionAuthority())
+        other = create_app(
+            ControllerConfig(self.static_root, origin="http://localhost:59641", allowed_hosts=("localhost:59641",)),
+            self.provider,
+            LocalSessionAuthority(),
+        )
         mine = self.connect().header("set-cookie")
-        theirs = asyncio.run(asgi_request(other, "POST", "/api/session/connect", {"host": "localhost:59641", "origin": "http://localhost:59641", "sec-fetch-site": "same-origin"})).header("set-cookie")
+        theirs = asyncio.run(
+            asgi_request(
+                other,
+                "POST",
+                "/api/session/connect",
+                {"host": "localhost:59641", "origin": "http://localhost:59641", "sec-fetch-site": "same-origin"},
+            )
+        ).header("set-cookie")
         assert mine is not None and theirs is not None
         self.assertNotEqual(mine.split("=", 1)[0], theirs.split("=", 1)[0])
         both = mine.split(";", 1)[0] + "; " + theirs.split(";", 1)[0]

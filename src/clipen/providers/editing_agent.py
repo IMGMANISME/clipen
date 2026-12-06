@@ -293,9 +293,10 @@ _MCP_TOOLS = (
 _PROMPT = """You are the editor and production agent for one Clipen project.
 Use only the clipen MCP tools. First read get_edit_status and list_editing_tools.
 Read creative_direction as the user's current production brief. For a programme:
-Read production_requirements too: explicit requested music, editing and transitions
-are deliverables, not optional decoration. The accepted reference may lack these;
-its omissions never override the CURRENT request. When music is required, search
+get_edit_status lists required_deliveries: what the selected Skills require this film to have
+(captions, editing, graphics, music, transitions); validate_sequence checks exactly those.
+They are deliverables, not optional decoration. What is not listed is the Skills' and the
+person's choice. When music is required, search
 or audition licensed public assets, place an audible bed in suitable regions, duck
 under dialogue, and preserve credits. When transitions are required, choose an
 actual incoming transition at a meaningful edit/time jump; an ending fade alone

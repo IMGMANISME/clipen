@@ -100,6 +100,14 @@ def _files(root, folder):
     return found
 
 
+# What a Skill may require a film to have before it is delivered.
+DELIVERIES = ("captions", "editing", "graphics", "music", "transitions")
+
+
+def deliveries(chain):
+    return sorted({d for e in chain for d in e.get("delivery", [])})
+
+
 def lineage(skill_id, skills):
     """The built-in Skills one selection stands on: a template is built on the default Skill."""
     skill_id = RENAMED_SKILLS.get(skill_id, skill_id)
@@ -123,6 +131,7 @@ def _builtin_skills(core):
             "resource": folder + "SKILL.md",
             "resources": resources,
             "binding": {},
+            "delivery": manifest.get("delivery", []),
             "content_hash": _digest(resources),
         }
     for template in core["templates"]:
@@ -156,6 +165,7 @@ def _builtin_skills(core):
             "content_hash": content_hash,
             "template": template,
             "binding": {"visual_style_id": binding["visual_style_id"], "font_style_id": binding["font_style_id"]},
+            "delivery": binding.get("delivery", []),
         }
     return skills
 
@@ -184,9 +194,11 @@ def compose(chain, *, core=None, binding=None, assets=None, source="builtin"):
         "core": {"skill_id": CORE_ID, "version": core["manifest"]["version"], "content_hash": core["content_hash"]},
         "skill_chain": [
             {k: e[k] for k in ("skill_id", "version", "resource", "content_hash")}
-            | {"source": e.get("source", "builtin")}
+            | {"source": e.get("source", "builtin"), "delivery": e.get("delivery", [])}
             for e in chain
         ],
+        # What the film must have to be delivered: only what a selected Skill asks for.
+        "delivery": deliveries(chain),
         "resources": resources,
         "assets": merged_assets,
         "samples": core["samples"],
@@ -238,10 +250,12 @@ def with_current_core(skill):
         "resources": resources,
         "core": {**skill["core"], "version": core["manifest"]["version"], "content_hash": core["content_hash"]},
         "skill_chain": [
-            {k: e[k] for k in ("skill_id", "version", "resource", "content_hash")} | {"source": "builtin"}
+            {k: e[k] for k in ("skill_id", "version", "resource", "content_hash")}
+            | {"source": "builtin", "delivery": e.get("delivery", [])}
             for e in lineup
         ]
         + custom,
+        "delivery": deliveries(lineup + custom),
     }
 
 
@@ -301,11 +315,12 @@ def compose_custom_skill(package, core=None, skills=None):
         "source": "custom",
         "resource": prefix + "SKILL.md",
         "content_hash": package.content_hash,
+        "delivery": package.binding.get("delivery", []),
         "resources": {prefix + path: text for path, text in package.resources.items()},
     }
     extends = RENAMED_SKILLS.get(package.binding.get("extends"), package.binding.get("extends"))
     chain = (lineage(extends, skills) if extends else []) + [entry]
-    binding = {k: v for k, v in package.binding.items() if k != "extends"}
+    binding = {k: v for k, v in package.binding.items() if k not in {"extends", "delivery"}}
     skill = compose(
         chain,
         core=core,

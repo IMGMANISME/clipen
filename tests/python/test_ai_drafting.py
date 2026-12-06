@@ -13,7 +13,9 @@ def piece(kind, **fields):
 
 
 def start(name, call_id="t1"):
-    return piece("content_block_start", index=1, content_block={"type": "tool_use", "id": call_id, "name": name, "input": {}})
+    return piece(
+        "content_block_start", index=1, content_block={"type": "tool_use", "id": call_id, "name": name, "input": {}}
+    )
 
 
 def delta(text):
@@ -22,10 +24,14 @@ def delta(text):
 
 class PartialArgumentsTests(unittest.TestCase):
     def test_reads_whole_values_and_the_string_being_written(self):
-        text = json.dumps({"element_id": "e1", "start_offset_frames": 12, "html": '<p class="a">晴空塔\n'}, ensure_ascii=False)
+        text = json.dumps(
+            {"element_id": "e1", "start_offset_frames": 12, "html": '<p class="a">晴空塔\n'}, ensure_ascii=False
+        )
         self.assertEqual(partial_arguments(text)["html"], '<p class="a">晴空塔\n')
         cut = text[: text.index("晴") + 2]
-        self.assertEqual(partial_arguments(cut), {"element_id": "e1", "start_offset_frames": 12, "html": '<p class="a">晴空'})
+        self.assertEqual(
+            partial_arguments(cut), {"element_id": "e1", "start_offset_frames": 12, "html": '<p class="a">晴空'}
+        )
 
     def test_never_guesses_a_value_still_being_written(self):
         self.assertEqual(partial_arguments('{"a": 12'), {})
@@ -47,8 +53,15 @@ class ClaudeReaderTests(unittest.TestCase):
         reader.feed(start("mcp__clipen__add_custom_component"))
         reader.feed(delta('{"name": "小標", '))
         reader.feed(delta('"html": "<p>hi'))
-        self.assertEqual(reader.current(), {"tool": "add_custom_component", "call_id": "t1", "done": False,
-                                            "arguments": '{"name": "小標", "html": "<p>hi'})
+        self.assertEqual(
+            reader.current(),
+            {
+                "tool": "add_custom_component",
+                "call_id": "t1",
+                "done": False,
+                "arguments": '{"name": "小標", "html": "<p>hi',
+            },
+        )
         reader.feed(delta('"}'))
         reader.feed(piece("content_block_stop", index=1))
         self.assertTrue(reader.current()["done"])
@@ -81,7 +94,9 @@ class ClaudeReaderTests(unittest.TestCase):
         self.assertFalse(drafting.streams("run"))
 
     def test_the_finished_events_skip_the_pieces(self):
-        stdout = "\n".join(json.dumps(e) for e in (start("mcp__clipen__add_custom_component"), {"type": "result"})).encode()
+        stdout = "\n".join(
+            json.dumps(e) for e in (start("mcp__clipen__add_custom_component"), {"type": "result"})
+        ).encode()
         self.assertEqual(_stream_events(stdout), [{"type": "result"}])
 
 

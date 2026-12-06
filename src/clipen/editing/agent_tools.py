@@ -140,6 +140,8 @@ class EditAgentTools(SkillTools, EvidenceTools, ProductionTools):
         return SourceContext(self._session_value()["intent"]["brief"])
 
     def _get_edit_status(self, arguments: Mapping[str, object]) -> ToolResult:
+        from .production_requirements import required_deliveries
+
         self._require_keys(arguments, set())
         session = self._session_value()
         return ToolResult(
@@ -149,6 +151,7 @@ class EditAgentTools(SkillTools, EvidenceTools, ProductionTools):
                 "intent": without_notes(session["intent"]),
                 "skill": self._skill_summary(),
                 "creative_direction": self.repository.creative_direction(self.project_id, self.run_id),
+                "required_deliveries": sorted(required_deliveries(self)),
                 "source_count": len(session["sources"]),
                 "evidence_coverage": "Unknown until inspected; no prior analysis or plan required.",
                 "next_step": "Read read_production_skill(resource='SKILL.md'), then explore sources and decide your workflow.",
