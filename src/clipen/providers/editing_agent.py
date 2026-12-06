@@ -125,6 +125,10 @@ apply each one and every instruction in the request text, everywhere it applies
 (a request about all Japanese text covers every component with Japanese, not only
 the ones a note points at). intent.latest_revision_request.left_last_time lists what
 your last change left for the person; do it when this request makes it possible.
+intent.latest_revision_request.editing_skills, when present, lists the editing Skills the person
+now wants on this film (added: newly put on with this request); the default skill read returns
+them. Apply an added one across the whole film, not only where the request text points; for each
+id in editing_skills_removed, take out what that Skill brought in. These count as the request.
 intent.latest_revision_request.hand_edits lists graphics the person changed by hand since your last
 version (changed: position, timing, lane, words, colours, look; before/after values; moved says which
 way it went on the picture). Their hand-set values are the person's choice: keep them, do not move a

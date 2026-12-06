@@ -4,7 +4,8 @@ import { useEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import type { ReactNode } from 'react'
 import { addStyleSkill, exportToResolve, getProductionWorkbench, refineProduction, renderProduction, restoreProduction, editCaption, editComponent, editComponentLook, removeComponent, slipShot } from './api'
-import type { FilmPreview, FilmVersion, ProductionWorkbenchState, ResolveExport } from './api'
+import type { FilmPreview, FilmVersion, ProductionSkill, ProductionWorkbenchState, ResolveExport } from './api'
+import { EditingSkills, isEditingSkill } from './EditingSkills'
 import { ProductionMusicPicker } from './ProductionMusicPicker'
 import { useAiLive } from './aiLive'
 import { usePromptDraft } from './usePromptDraft'
@@ -24,13 +25,15 @@ import { providerName, useProvider } from './providerContext'
 type Props = { visible: boolean; toolSlot?: Element | null; onStop?: () => void; onAddFootage?: () => void; runProvider?: string; projectId: string; csrf: string; runId: string; revisionId: string; active: boolean; onChanged: () => void; musicId: string; previews: Array<FilmPreview | null | undefined>; onMusicChange: (id: string) => void
   aiReview?: { revision_id: string; total: number; unreviewed_item_ids: string[] } | null
   /** A request to start from when the box is empty, such as what the delivery checks need. */
-  suggestion?: string | null }
+  suggestion?: string | null
+  /** The editing Skills on this film, and every Skill the person has, to add or take one off with a revision. */
+  editingSkills?: Array<{ skill_id: string; name: string }>; skills?: ProductionSkill[] }
 const MAX_INSTRUCTION = 8000
 // The DaVinci Resolve export is hidden for now; set this to true to offer it in the 匯出 menu again.
 const RESOLVE_EXPORT = false
 
 /** Review the film: watch, note, reword graphics, and hand the notes to the AI. Everything else waits in menus. */
-export function ProductionWorkbench({ visible, toolSlot, onStop, onAddFootage, projectId, csrf, runId, revisionId, active, onChanged, musicId, onMusicChange, previews, runProvider, aiReview = null, suggestion = null }: Props) {
+export function ProductionWorkbench({ visible, toolSlot, onStop, onAddFootage, projectId, csrf, runId, revisionId, active, onChanged, musicId, onMusicChange, previews, runProvider, aiReview = null, suggestion = null, editingSkills = [], skills = [] }: Props) {
   const provider = useProvider()
   // A revision may hand the draft to the AI Clipen was started with.
   const switching = Boolean(runProvider && provider.id && runProvider !== provider.id)
@@ -41,6 +44,11 @@ export function ProductionWorkbench({ visible, toolSlot, onStop, onAddFootage, p
   const [error, setError] = useState('')
   const [message, setMessage] = useState('')
   const [instruction, setInstruction] = usePromptDraft(projectId, 'refinement', '', runId)
+  // Editing Skills to put on or take off with the next revision; null keeps the film's as they are.
+  const [editing, setEditing] = useState<string[] | null>(null)
+  const onFilm = editingSkills.map((each) => each.skill_id)
+  const skillChoices = [...editingSkills.filter((each) => !skills.some((s) => s.skill_id === each.skill_id)), ...skills.filter(isEditingSkill)]
+  const skillsChanged = editing !== null && editing.join('|') !== onFilm.join('|')
   // Fill an empty box once per suggestion; a cleared box stays cleared.
   const offered = useRef<string | null>(null)
   useEffect(() => {
@@ -116,8 +124,9 @@ export function ProductionWorkbench({ visible, toolSlot, onStop, onAddFootage, p
     // The notes travel as structured data too, so a very long list can fall back to the overall request.
     const text = prompt.length <= MAX_INSTRUCTION ? prompt : t(`${instruction.trim() || '請依審片注記修改目前影片，其他部分保留。'}\n\n（共 ${newNotes.length} 筆審片注記，詳見附帶的注記資料。）`,
       `${instruction.trim() || 'Change the current film as the review notes say; keep everything else.'}\n\n(${newNotes.length} review notes; see the attached note data.)`).slice(0, MAX_INSTRUCTION)
+    const request = text || t('依選好的剪輯 Skill 修改目前影片，其他部分保留。', 'Change the film with the editing Skills chosen; keep everything else.')
     setConfirming(false)
-    void action(async () => { await refineProduction(csrf, projectId, runId, data.revision.revision_id, text, musicId || undefined, data.references?.version ?? 0); setInstruction('') }, t('AI 開始修改了。', 'The AI has started on your changes.'))
+    void action(async () => { await refineProduction(csrf, projectId, runId, data.revision.revision_id, request, musicId || undefined, data.references?.version ?? 0, skillsChanged ? editing ?? undefined : undefined); setInstruction(''); setEditing(null) }, t('AI 開始修改了。', 'The AI has started on your changes.'))
   }
   // A hand edit renders its new version right away, so the player shows the change without another click.
   async function renderAfter(edit: Promise<unknown>) {
@@ -240,8 +249,10 @@ export function ProductionWorkbench({ visible, toolSlot, onStop, onAddFootage, p
             : t('這一版還要怎麼改？例如：節奏再快一點，早餐段落縮短', 'What else should change? For example: faster pace, shorter breakfast part')} />
         <Menu label={t('配樂', 'Music')} disabled={busy} up>{() => <div className="rv-music">
           <ProductionMusicPicker projectId={projectId} csrf={csrf} value={musicId} onChange={onMusicChange} disabled={busy} defaultLabel={t('沿用目前配樂', 'Keep the current music')} /></div>}</Menu>
+        {skillChoices.length > 0 && <Menu label={(editing ?? onFilm).length ? t(`剪輯 Skill（${(editing ?? onFilm).length}）`, `Editing Skills (${(editing ?? onFilm).length})`) : t('剪輯 Skill', 'Editing Skills')} disabled={busy} up>{() => <div className="rv-editing-skills">
+          <EditingSkills skills={skillChoices} value={editing ?? onFilm} disabled={busy} onChange={setEditing} /></div>}</Menu>}
         {onAddFootage && <button type="button" className="button secondary" disabled={busy} title={t('加入新的影片或聲音，交給 AI 時它會看到', 'Add new video or sound; the AI sees it when you hand the film over')} onClick={onAddFootage}>{t('＋ 素材', '+ Footage')}</button>}
-        <button type="button" className="button primary" disabled={busy || noteOpen || !prompt} title={noteOpen ? t('先記下或取消正在寫的注記', 'Save or cancel the note you are writing first') : undefined} onClick={() => setConfirming(true)}>{t('交給 AI 修改', 'Hand to the AI')}</button>
+        <button type="button" className="button primary" disabled={busy || noteOpen || (!prompt && !skillsChanged)} title={noteOpen ? t('先記下或取消正在寫的注記', 'Save or cancel the note you are writing first') : undefined} onClick={() => setConfirming(true)}>{t('交給 AI 修改', 'Hand to the AI')}</button>
       </>}
     </footer>} unreviewed={aiReview && aiReview.revision_id === revision ? aiReview.unreviewed_item_ids : []} visible={visible} projectId={projectId} csrf={csrf} runId={runId} data={data} video={playable} disabled={busy || active} stage={comparing}
       ai={ai} onStopAi={onStop}

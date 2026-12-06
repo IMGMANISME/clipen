@@ -2036,3 +2036,8 @@ button.version-label:hover { border-color: var(--line-strong); color: var(--text
 .rv-pending { display: grid; align-content: center; gap: 10px; min-height: 260px; padding: 32px; border: 1px solid var(--line); border-radius: 12px; background: var(--surface-1); }
 .rv-pending h3 { margin: 0; font-size: 18px; font-weight: 600; }
 .rv-pending p { margin: 0; max-width: 52em; color: var(--text-2); font-size: 14px; line-height: 1.7; }
+.editing-skills { display: grid; gap: 8px; margin: 12px 0 0; padding: 0; border: 0; }
+.editing-skills legend { margin-bottom: 6px; color: var(--text-2); font-size: 13px; font-weight: 600; }
+.rv-editing-skills { width: min(380px, calc(100vw - 48px)); padding: 6px 10px 10px; }
+.rv-editing-skills .editing-skills { margin: 0; }
+.skill-kind { display: inline-block; margin-right: 8px; padding: 1px 8px; border-radius: 999px; background: var(--surface-2, rgba(127,127,127,.12)); color: var(--text-2); font-size: 12px; font-weight: 600; }

@@ -259,6 +259,69 @@ def with_current_core(skill):
     }
 
 
+MAX_EDITING_SKILLS = 5
+
+
+def with_editing_skills(skill, wanted):
+    """The film's Skills with exactly these editing Skills on top, in this order.
+
+    An editing Skill is a technique or style that stacks on any template. Ones already on the film
+    keep their frozen copy; new ones come from the person's library and are frozen now.
+    """
+    wanted = list(dict.fromkeys(wanted))
+    if len(wanted) > MAX_EDITING_SKILLS or not all(isinstance(i, str) for i in wanted):
+        raise ProjectError(
+            "editing_skills_invalid", f"一支片最多可以用 {MAX_EDITING_SKILLS} 個剪輯 Skill。", status_code=422
+        )
+    chain = skill.get("skill_chain") or []
+    kept = {e["skill_id"]: e for e in chain if e.get("kind") == "editing"}
+    dropped = tuple(f"custom/{i}/" for i in kept if i not in wanted)
+    resources = (
+        {k: v for k, v in skill["resources"].items() if not k.startswith(dropped)}
+        if dropped
+        else dict(skill["resources"])
+    )
+    assets = (
+        {k: v for k, v in skill.get("assets", {}).items() if not k.startswith(dropped)}
+        if dropped
+        else dict(skill.get("assets", {}))
+    )
+    entries = []
+    for skill_id in wanted:
+        if skill_id in kept:
+            entries.append(kept[skill_id])
+            continue
+        package = skill_library().load(skill_id)
+        if package.binding.get("kind") != "editing":
+            raise ProjectError("editing_skill_invalid", "這個 Skill 是樣板，不是剪輯 Skill。", status_code=422)
+        prefix = f"custom/{skill_id}/"
+        resources.update({prefix + path: text for path, text in package.resources.items()})
+        assets.update({prefix + path: asset for path, asset in package.assets.items()})
+        entries.append(
+            {
+                "skill_id": package.skill_id,
+                "version": package.version,
+                "resource": prefix + "SKILL.md",
+                "content_hash": package.content_hash,
+                "source": "custom",
+                "kind": "editing",
+                "name": package.name,
+                "delivery": package.binding.get("delivery", []),
+            }
+        )
+    chain = [e for e in chain if e.get("kind") != "editing"] + entries
+    return {**skill, "resources": resources, "assets": assets, "skill_chain": chain, "delivery": deliveries(chain)}
+
+
+def editing_skills(skill):
+    """The editing Skills a film uses, in the order they apply."""
+    return [
+        {"skill_id": e["skill_id"], "name": e.get("name", e["skill_id"])}
+        for e in skill.get("skill_chain") or []
+        if e.get("kind") == "editing"
+    ]
+
+
 def builtin_skills():
     core = _core()
     return core, _builtin_skills(core)
@@ -320,7 +383,7 @@ def compose_custom_skill(package, core=None, skills=None):
     }
     extends = RENAMED_SKILLS.get(package.binding.get("extends"), package.binding.get("extends"))
     chain = (lineage(extends, skills) if extends else []) + [entry]
-    binding = {k: v for k, v in package.binding.items() if k not in {"extends", "delivery"}}
+    binding = {k: v for k, v in package.binding.items() if k not in {"extends", "delivery", "kind"}}
     skill = compose(
         chain,
         core=core,
@@ -337,7 +400,12 @@ def get_skill(skill_id=BUILTIN_SKILL):
     skill_id = RENAMED_SKILLS.get(skill_id, skill_id)
     if skill_id in skills:
         return compose(lineage(skill_id, skills), core=core)
-    return compose_custom_skill(skill_library().load(skill_id), core, skills)
+    package = skill_library().load(skill_id)
+    if package.binding.get("kind") == "editing":
+        raise ProjectError(
+            "editing_skill_not_template", "剪輯 Skill 要疊在樣板上使用，請另外選一個樣板。", status_code=422
+        )
+    return compose_custom_skill(package, core, skills)
 
 
 def _public(skill):

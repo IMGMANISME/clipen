@@ -226,6 +226,8 @@ class EditAgentCoordinator:
 
                     with self.repository.projects.connect(project_id) as db:
                         ai_review = ai_review_coverage(db, latest.run_id, draft.timeline, draft.revision_id)
+                from clipen.skills.catalog import editing_skills
+
                 production = {
                     "intent": session["intent"],
                     "skill": {
@@ -240,7 +242,8 @@ class EditAgentCoordinator:
                             "selected_font_style_id",
                         )
                         if k in session["skill"]
-                    },
+                    }
+                    | {"editing_skills": editing_skills(session["skill"])},
                     "draft": draft.to_public(include_timeline=True),
                     "preview": preview,
                     "last_successful_preview": last_successful_preview,
@@ -342,6 +345,7 @@ class EditAgentCoordinator:
         consent,
         music_asset_id=None,
         expected_references_version=None,
+        editing_skill_ids=None,
     ):
         if consent is not True:
             raise ProjectError(
@@ -362,6 +366,7 @@ class EditAgentCoordinator:
                 music_asset_id,
                 expected_references_version,
                 provider=self.provider.provider_id,
+                editing_skill_ids=editing_skill_ids,
             )
             if not created:
                 return run

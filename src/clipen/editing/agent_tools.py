@@ -447,8 +447,11 @@ class EditAgentTools(SkillTools, EvidenceTools, ProductionTools):
         if unfinished(report) and not self._challenged():
             raise challenge(report)
         request = intent.get("latest_revision_request") or {}
-        asked = (request.get("instruction") or "").strip() or any(
-            note.get("outcome") != "kept" for note in report["notes"]
+        asked = (
+            (request.get("instruction") or "").strip()
+            or any(note.get("outcome") != "kept" for note in report["notes"])
+            or request.get("editing_skills_removed")
+            or any(skill.get("added") for skill in request.get("editing_skills", []))
         )
         current = self.repository.get(self.project_id, self.run_id).current_revision_id
         if asked and current == request.get("base_revision_id") and not report["not_done"]:

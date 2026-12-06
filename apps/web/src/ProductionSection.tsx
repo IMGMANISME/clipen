@@ -29,6 +29,7 @@ export function ProductionSection({ projectId, csrf, brief, sourceReady, viewSlo
   const provider = useProvider()
   const [skills, setSkills] = useState<ProductionSkill[]>([])
   const [musicId, setMusicId] = useState('')
+  const [editingIds, setEditingIds] = useState<string[]>([])
   const [homeChoice] = useState(() => storedTemplateChoice(projectId))
   const [skillId, setSkillId] = useState(homeChoice?.skillId ?? 'clipen-basic')
   const [visualStyleId, setVisualStyleId] = useState(homeChoice?.visualStyleId ?? 'variety')
@@ -104,7 +105,7 @@ export function ProductionSection({ projectId, csrf, brief, sourceReady, viewSlo
     askToNotify()
     setBusy(true); setError(null)
     try {
-      await startProduction(csrf, projectId, skillId, intent, visualStyleId, fontStyleId, targetDuration, musicId || undefined, templateId || undefined, aspect)
+      await startProduction(csrf, projectId, skillId, intent, visualStyleId, fontStyleId, targetDuration, musicId || undefined, templateId || undefined, aspect, editingIds)
       forgetTemplateChoice(projectId)
       setStatus(await getEditAgent(projectId)); setBriefOpen(false); setView('overview')
     } catch (caught) {
@@ -166,6 +167,7 @@ export function ProductionSection({ projectId, csrf, brief, sourceReady, viewSlo
     setSkillId(owner.skill_id); setVisualStyleId(style)
     setTemplateId(owner.templates?.find((t) => t.visual_style_id === style)?.template_id ?? '')
     setFontStyleId(production.skill.selected_font_style_id ?? 'default')
+    setEditingIds((production.skill.editing_skills ?? []).map((each) => each.skill_id).filter((id) => skills.some((s) => s.skill_id === id)))
     setTargetMinutes(String(Number(((production.intent.target_duration_seconds ?? 60) / 60).toFixed(3))))
     setAspect(production.intent.aspect_ratio ?? '16:9')
     setIntent(production.intent.brief); setMusicId(production.intent.music_choice?.asset_id ?? '')
@@ -249,7 +251,7 @@ export function ProductionSection({ projectId, csrf, brief, sourceReady, viewSlo
         ? t('AI 正在整理素材與編排影片。產生時間線後，這裡會自動顯示剪輯畫面。', 'The AI is organizing footage and assembling the film. The editing view will appear here once the timeline is ready.')
         : t('目前還沒有時間線。請依上方製作狀態繼續，或到「新片設定」重新製作。', 'There is no timeline yet. Follow the production status above to continue, or start again in New film.')}</p>
     </section>}
-    {production && run && timeline && timeline.duration_frames > 0 && <div hidden={view !== 'edit'}><ProductionWorkbench key={run.run_id} visible={view === 'edit'} onStop={() => void cancel()} toolSlot={toolSlot} onAddFootage={onAddFootage} runProvider={run.provider} projectId={projectId} csrf={csrf} runId={run.run_id} revisionId={production.draft.revision_id} previews={[latestPreview, draft, finished, production.last_successful_preview]} aiReview={production.ai_review ?? null} suggestion={blockedRequest} active={active} onChanged={() => setRefreshKey((value) => value + 1)} musicId={musicId} onMusicChange={setMusicId} /></div>}
+    {production && run && timeline && timeline.duration_frames > 0 && <div hidden={view !== 'edit'}><ProductionWorkbench key={run.run_id} visible={view === 'edit'} onStop={() => void cancel()} toolSlot={toolSlot} onAddFootage={onAddFootage} runProvider={run.provider} projectId={projectId} csrf={csrf} runId={run.run_id} revisionId={production.draft.revision_id} previews={[latestPreview, draft, finished, production.last_successful_preview]} editingSkills={production.skill.editing_skills ?? []} skills={skills} aiReview={production.ai_review ?? null} suggestion={blockedRequest} active={active} onChanged={() => setRefreshKey((value) => value + 1)} musicId={musicId} onMusicChange={setMusicId} /></div>}
     {!loading && <details className="production-editor" hidden={Boolean(production) && view !== 'new'} open={!production || briefOpen}
       onToggle={(event) => setBriefOpen(event.currentTarget.open)}>
       <summary>{production ? active ? t('本次製作需求', 'This production') : t('製作下一支影片', 'Make another film') : t('設定你的影片', 'Set up your film')}</summary>
@@ -261,7 +263,7 @@ export function ProductionSection({ projectId, csrf, brief, sourceReady, viewSlo
       <PromptHistory projectId={projectId} csrf={csrf} kind="production" text={intent} onUse={setIntent} disabled={active || busy} />
       <h3 className="production-step"><span>2</span>{t('選樣板', 'Template')}</h3>
       {active && production ? <p className="skill-picker-active">{t('本次使用的剪輯樣板：', 'Template for this film: ')}<strong>{production.skill.name}</strong></p>
-        : skills.length > 0 && <SkillPicker skills={skills} skillId={skillId} templateId={templateId} disabled={busy} onChoose={(choice) => {
+        : skills.length > 0 && <SkillPicker skills={skills} skillId={skillId} templateId={templateId} disabled={busy} editingIds={editingIds} onEditing={setEditingIds} onChoose={(choice) => {
           setSkillId(choice.skillId); setTemplateId(choice.templateId); setVisualStyleId(choice.visualStyleId); setFontStyleId(choice.fontStyleId); setAspect(choice.aspectRatio ?? '16:9')
           if (choice.defaultDurationSeconds && choice.defaultDurationSeconds % 60 === 0) setTargetMinutes(String(choice.defaultDurationSeconds / 60))
         }} />}

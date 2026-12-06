@@ -108,8 +108,12 @@ class SkillTools:
         )
         if resource == "SKILL.md":
             for selected in applied:
-                kind = {"custom": "custom"}.get(
-                    selected.get("source"), "template" if "skill_chain" not in skill else "built-in"
+                kind = (
+                    "editing"
+                    if selected.get("kind") == "editing"
+                    else {"custom": "custom"}.get(
+                        selected.get("source"), "template" if "skill_chain" not in skill else "built-in"
+                    )
                 )
                 content += (
                     "\n\n---\n\n"

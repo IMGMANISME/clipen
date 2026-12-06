@@ -65,6 +65,7 @@ class EditAgentRepository:
                 "music_asset_id",
                 "template_id",
                 "aspect_ratio",
+                "editing_skill_ids",
             }
         ):
             raise ProjectError("production_input_invalid", "請選擇剪輯樣板並填寫影片需求。", status_code=422)
@@ -103,6 +104,12 @@ class EditAgentRepository:
             # The template skill was chosen directly; keep its design brief in the intent.
             template = skill["template"]
             skill["selected_template_id"] = template["template_id"]
+        if production.get("editing_skill_ids"):
+            from clipen.skills.catalog import with_editing_skills
+
+            if not isinstance(production["editing_skill_ids"], list):
+                raise ProjectError("editing_skills_invalid", "剪輯 Skill 要以清單指定。", status_code=422)
+            skill = with_editing_skills(skill, production["editing_skill_ids"])
         from .aspect import DEFAULT_ASPECT, canvas, checked
 
         # The shape is chosen with the film; a template suggests one (short-form is vertical).
@@ -127,6 +134,7 @@ class EditAgentRepository:
             **({"target_duration_seconds": target} if "target_duration_seconds" in production else {}),
             **({"music_asset_id": production["music_asset_id"]} if "music_asset_id" in production else {}),
             **({"aspect_ratio": aspect} if "aspect_ratio" in production else {}),
+            **({"editing_skill_ids": production["editing_skill_ids"]} if production.get("editing_skill_ids") else {}),
         }
         creative_direction = {**PROGRAM_DIRECTION, "production_requirements": FULL_PRODUCTION_REQUIREMENTS}
         creative_direction = validate_direction(creative_direction)
@@ -362,6 +370,7 @@ class EditAgentRepository:
         music_asset_id=None,
         expected_references_version=None,
         provider=None,
+        editing_skill_ids=None,
     ):
         from .production_media import source_rows
         from .refinement_references import for_ai, hand_over, references
@@ -383,6 +392,7 @@ class EditAgentRepository:
                 "music_asset_id": music_asset_id,
                 "expected_references_version": expected_references_version,
                 **({"provider": provider} if provider is not None else {}),
+                **({"editing_skill_ids": editing_skill_ids} if editing_skill_ids is not None else {}),
             }
         )
         # Footage checked since the film began (added later, or new in the footage folder) joins it now.
@@ -470,6 +480,23 @@ class EditAgentRepository:
 
             frozen = json.loads(session["skill_json"])
             current = with_current_core(frozen)
+            if editing_skill_ids is not None:
+                # The person may add or take off editing Skills with a revision.
+                from clipen.skills.catalog import with_editing_skills
+
+                if not isinstance(editing_skill_ids, list):
+                    raise ProjectError("editing_skills_invalid", "剪輯 Skill 要以清單指定。", status_code=422)
+                current = with_editing_skills(current, editing_skill_ids)
+                from clipen.skills.catalog import editing_skills
+
+                before = {e["skill_id"] for e in editing_skills(frozen)}
+                intent["latest_revision_request"]["editing_skills"] = [
+                    {**e, "added": e["skill_id"] not in before} for e in editing_skills(current)
+                ]
+                intent["latest_revision_request"]["editing_skills_removed"] = sorted(
+                    before - {e["skill_id"] for e in editing_skills(current)}
+                )
+                db.execute("UPDATE production_sessions SET intent_json=? WHERE run_id=?", (encoded(intent), normalized))
             if current is not frozen:
                 db.execute("UPDATE production_sessions SET skill_json=? WHERE run_id=?", (encoded(current), normalized))
             self._append_event(
@@ -483,6 +510,7 @@ class EditAgentRepository:
                     "previous_budget": run.to_public()["budget"],
                     "previous_attempt_id": run.provider_attempt_id,
                     "music_choice": intent.get("music_choice"),
+                    **({"editing_skill_ids": editing_skill_ids} if editing_skill_ids is not None else {}),
                 },
                 utc_now(),
             )

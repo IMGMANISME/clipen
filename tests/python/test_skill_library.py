@@ -443,6 +443,54 @@ class SkillCompositionTests(CustomSkillProductionTests):
                 write_skill(self.root / "odd", clipen={"skill_id": "odd-film", "delivery": ["fireworks"]})
             )
 
+    def test_editing_skills_stack_on_any_template_and_change_with_a_revision(self):
+        paper = "---\nname: 剪紙拼貼\ndescription: 紙片貼在畫面上\n---\n\n可以用手撕紙邊。\n"
+        film = "---\nname: 底片質感\ndescription: 顆粒與漏光\n---\n\n可以加一點漏光。\n"
+        for folder, skill_md, skill_id in (("paper", paper, "paper-cut"), ("film", film, "film-grain")):
+            self.library.import_folder(
+                write_skill(
+                    self.root / folder,
+                    skill_md=skill_md,
+                    clipen={"skill_id": skill_id, "kind": "editing", "delivery": ["graphics"]},
+                )
+            )
+        run, session = self.start(
+            "editing", template_id="food-review", skill_id="clipen-basic", editing_skill_ids=["paper-cut"]
+        )
+        chain = session["skill"]["skill_chain"]
+        self.assertEqual([e["skill_id"] for e in chain], ["clipen-basic", "clipen-food-review", "paper-cut"])
+        self.assertEqual(chain[-1]["kind"], "editing")
+        content = self.read(run)["content"]
+        # The editing Skill comes after the template, so it reads as the more specific word.
+        self.assertLess(content.index("美食探店"), content.index("可以用手撕紙邊"))
+        self.assertIn("Selected editing Skill: paper-cut", content)
+        # A revision can put another on and take one off; the one kept stays as it was frozen.
+        revision = self.repository.current_revision(self.project.project_id, run.run_id)
+        self.repository.request_refinement(
+            self.project.project_id,
+            run.run_id,
+            "swap-skills",
+            revision.revision_id,
+            "換成底片質感",
+            editing_skill_ids=["film-grain"],
+        )
+        session = self.repository.production_session(self.project.project_id, run.run_id)
+        self.assertEqual([e["skill_id"] for e in session["skill"]["skill_chain"]][-1:], ["film-grain"])
+        self.assertFalse(any(k.startswith("custom/paper-cut/") for k in session["skill"]["resources"]))
+        request = session["intent"]["latest_revision_request"]
+        self.assertEqual(request["editing_skills"], [{"skill_id": "film-grain", "name": "底片質感", "added": True}])
+        self.assertEqual(request["editing_skills_removed"], ["paper-cut"])
+        # An editing Skill is not a template, and it cannot pretend to be one.
+        with self.assertRaises(ProjectError) as alone:
+            get_skill("paper-cut")
+        self.assertEqual(alone.exception.code, "editing_skill_not_template")
+        with self.assertRaises(ProjectError):
+            self.library.import_folder(
+                write_skill(
+                    self.root / "odd", clipen={"skill_id": "odd-editing", "kind": "editing", "extends": "clipen-basic"}
+                )
+            )
+
 
 class ExampleSkillTests(unittest.TestCase):
     """The repository's example skills must stay importable as documented."""
