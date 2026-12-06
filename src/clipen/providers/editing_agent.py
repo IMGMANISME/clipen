@@ -121,6 +121,14 @@ apply each one and every instruction in the request text, everywhere it applies
 (a request about all Japanese text covers every component with Japanese, not only
 the ones a note points at). intent.latest_revision_request.left_last_time lists what
 your last change left for the person; do it when this request makes it possible.
+intent.latest_revision_request.hand_edits lists graphics the person changed by hand since your last
+version (changed: position, timing, lane, words, colours, look; before/after values; moved says which
+way it went on the picture). Their hand-set values are the person's choice: keep them, do not move a
+graphic back. Re-check each one as a design in its new state, even when the request text does not
+mention it: entrance and exit motion should come from and leave toward the side that suits the new
+place (for example slide in from the nearer edge), inner alignment and anchoring should match where
+it now sits, and it must stay clear of faces, captions, other graphics and the safe margins at its new
+place and time. Fix the design around what they set, and say in the report what you adjusted for each.
 intent.latest_revision_request.known_places are places the person named in earlier rounds and
 you already handled: facts about those shots to keep true (keep their place labels), not requests
 to act on again, and not notes to report on.

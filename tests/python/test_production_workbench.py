@@ -404,6 +404,39 @@ class ProductionWorkbenchTests(unittest.TestCase):
         with self.assertRaises(ProjectError):
             self.repository.request_refinement(self.project, self.run, "refine-two", before.revision_id, "不同修改")
 
+    def test_the_next_ai_round_is_told_which_graphics_the_person_moved_by_hand(self):
+        place(
+            self.f.tools,
+            element_id="header",
+            item_id="agent-video-0001",
+            start_offset_frames=0,
+            duration_frames=60,
+            text="原來的標題",
+            x=0.08,
+            y=0.25,
+        )
+        self.stop()
+        current = lambda: self.repository.current_revision(self.project, self.run)
+        edit(
+            self.repository,
+            self.project,
+            self.run,
+            "edit_component",
+            {"element_id": "header", "x": 0.3, "y": -0.1},
+            current().revision_id,
+            "drag",
+        )
+        run, _ = self.repository.request_refinement(
+            self.project, self.run, "refine-hand", current().revision_id, "再精緻一點"
+        )
+        hand = self.repository.production_session(self.project, self.run)["intent"]["latest_revision_request"][
+            "hand_edits"
+        ]
+        self.assertEqual([entry["element_id"] for entry in hand], ["header"])
+        self.assertEqual(hand[0]["changed"], ["position"])
+        self.assertEqual((hand[0]["before"]["x"], hand[0]["after"]["x"], hand[0]["after"]["y"]), (0.08, 0.3, -0.1))
+        self.assertEqual(hand[0]["moved"], "right up")
+
     def test_local_music_is_frozen_as_user_choice_not_claimed_public_license(self):
         self.stop()
         from clipen.editing.production_media import AgentAudioStore

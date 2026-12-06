@@ -172,8 +172,10 @@ export function ProductionSection({ projectId, csrf, brief, sourceReady, viewSlo
   }
 
   // Every player here takes the film's own shape.
-  const shape = timeline?.canvas ? { ['--film-aspect']: `${timeline.canvas.width} / ${timeline.canvas.height}` } as CSSProperties : undefined
-  return <section className="production-workspace" style={shape} aria-labelledby="production-heading" onPlayCapture={(event) => {
+  const shape = timeline?.canvas ? { ['--film-aspect']: `${timeline.canvas.width} / ${timeline.canvas.height}`, ['--film-ratio']: timeline.canvas.width / timeline.canvas.height } as CSSProperties : undefined
+  // Upright and square films are limited by screen height, so review puts them beside the timeline, not above it.
+  const upright = timeline?.canvas ? timeline.canvas.width <= timeline.canvas.height : false
+  return <section className="production-workspace" style={shape} data-upright={upright || undefined} aria-labelledby="production-heading" onPlayCapture={(event) => {
     event.currentTarget.querySelectorAll('video').forEach((video) => { if (video !== event.target) video.pause() })
   }}>
     <h2 id="production-heading" className="sr-only">{t('AI 節目製作', 'AI production')}</h2>
@@ -189,7 +191,7 @@ export function ProductionSection({ projectId, csrf, brief, sourceReady, viewSlo
       <p>{t('以下保留上次讀取的資料；這不代表 AI 已停止。正在自動重新連線。', 'Showing what was last read; this does not mean the AI stopped. Reconnecting automatically.')}</p>
       <button type="button" className="button secondary" onClick={() => setRefreshKey((value) => value + 1)}>{t('立即重試連線', 'Reconnect now')}</button>
     </div>}
-    {status?.production && (view === 'overview' || active || ['failed', 'interrupted'].includes(run?.state ?? '')) && <ProductionStatusPanel status={status} busy={busy}
+    {status?.production && (view === 'overview' || (view === 'edit' && (!timeline || timeline.duration_frames <= 0)) || active || ['failed', 'interrupted'].includes(run?.state ?? '')) && <ProductionStatusPanel status={status} busy={busy}
       onWatch={view !== 'edit' ? () => setView('edit') : undefined} onRefine={view !== 'edit' && timeline && timeline.duration_frames > 0 ? () => setView('edit') : undefined} onResume={() => void resume()} onCancel={() => void cancel()}
       onEdit={() => {
         setBriefOpen(true); setView('new')
@@ -241,6 +243,12 @@ export function ProductionSection({ projectId, csrf, brief, sourceReady, viewSlo
     <dialog ref={exportDialog} className="rv-dialog" aria-label={t('輸出成品', 'Export the film')} onClose={() => setExportOpen(false)} onClick={(event) => { if (event.target === event.currentTarget) setExportOpen(false) }}>
       <div className="rv-dialog-body">{exportOpen && run && production && <FilmExport projectId={projectId} runId={run.run_id} csrf={csrf} revisionId={production.draft.revision_id} onClose={() => setExportOpen(false)} />}</div>
     </dialog>
+    {production && view === 'edit' && (!run || !timeline || timeline.duration_frames <= 0) && <section className="rv-pending" aria-label={t('審片修改', 'Review')}>
+      <h3>{active ? t('正在準備第一版剪輯', 'Preparing the first cut') : t('尚未產生可審閱的剪輯', 'No cut to review yet')}</h3>
+      <p>{active
+        ? t('AI 正在整理素材與編排影片。產生時間線後，這裡會自動顯示剪輯畫面。', 'The AI is organizing footage and assembling the film. The editing view will appear here once the timeline is ready.')
+        : t('目前還沒有時間線。請依上方製作狀態繼續，或到「新片設定」重新製作。', 'There is no timeline yet. Follow the production status above to continue, or start again in New film.')}</p>
+    </section>}
     {production && run && timeline && timeline.duration_frames > 0 && <div hidden={view !== 'edit'}><ProductionWorkbench key={run.run_id} visible={view === 'edit'} onStop={() => void cancel()} toolSlot={toolSlot} onAddFootage={onAddFootage} runProvider={run.provider} projectId={projectId} csrf={csrf} runId={run.run_id} revisionId={production.draft.revision_id} previews={[latestPreview, draft, finished, production.last_successful_preview]} aiReview={production.ai_review ?? null} suggestion={blockedRequest} active={active} onChanged={() => setRefreshKey((value) => value + 1)} musicId={musicId} onMusicChange={setMusicId} /></div>}
     {!loading && <details className="production-editor" hidden={Boolean(production) && view !== 'new'} open={!production || briefOpen}
       onToggle={(event) => setBriefOpen(event.currentTarget.open)}>

@@ -219,3 +219,62 @@ def summary(changes, limit=2):
     shown = tr("、", ", ").join(changes[:limit])
     more = len(changes) - limit
     return shown + (tr(f"，還有 {more} 處", f", and {more} more") if more > 0 else "")
+
+
+def by_hand(before, after, styles, touched):
+    """The graphics a person changed themselves since the AI's last version, as the AI should re-check them:
+    what they set (place, timing, lane, words, colours, look), before and after. Only graphics in both
+    versions and among touched (the ones the person edited) are listed."""
+    old, new = _components(before), _components(after)
+    old_lanes, new_lanes = _lanes(before), _lanes(after)
+
+    def state(item, lane):
+        style = styles.get(item.get("style_id"), {})
+        return {
+            "x": style.get("x", 0),
+            "y": style.get("y", 0),
+            "start_frame": item["start_frame"],
+            "duration_frames": item["duration_frames"],
+            "lane": lane,
+            "texts": (style.get("edits") or {}).get("texts") or {},
+            "colors": (style.get("edits") or {}).get("colors") or {},
+            "look_id": (style.get("look") or {}).get("look_id"),
+        }
+
+    edits = []
+    for key in sorted(touched & old.keys() & new.keys(), key=lambda k: new[k]["start_frame"]):
+        was, now = state(old[key], old_lanes[key]), state(new[key], new_lanes[key])
+        changed = [
+            name
+            for name, fields in (
+                ("position", ("x", "y")),
+                ("timing", ("start_frame", "duration_frames")),
+                ("lane", ("lane",)),
+                ("words", ("texts",)),
+                ("colours", ("colors",)),
+                ("look", ("look_id",)),
+            )
+            if any(was[f] != now[f] for f in fields)
+        ]
+        if not changed:
+            continue
+        entry = {
+            "element_id": key,
+            "element_text": (new[key].get("text") or "").split("\n", 1)[0][:60],
+            "changed": changed,
+            "before": {k: was[k] for k in was if k not in ("texts", "colors")},
+            "after": {k: now[k] for k in now if k not in ("texts", "colors")},
+        }
+        if "position" in changed:
+            dx, dy = now["x"] - was["x"], now["y"] - was["y"]
+            # Which way it went on the picture, in plain words, so motion can be checked against it.
+            entry["moved"] = (
+                " ".join(
+                    word
+                    for word, amount in ((("right" if dx > 0 else "left"), dx), (("down" if dy > 0 else "up"), dy))
+                    if abs(amount) >= 0.01
+                )
+                or "slightly"
+            )
+        edits.append(entry)
+    return edits

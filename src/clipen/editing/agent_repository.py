@@ -450,6 +450,11 @@ class EditAgentRepository:
             left = carried(json.loads(last["payload_json"]).get("report") or {}) if last else []
             if left:
                 intent["latest_revision_request"]["left_last_time"] = left
+            # Graphics the person moved, retimed or rewrote by hand since the AI's last version are named for
+            # the AI, so it keeps what they set and fixes the design around it (motion direction, layout).
+            touched = self._hand_edits(db, project_id, normalized, run.current_revision_id)
+            if touched:
+                intent["latest_revision_request"]["hand_edits"] = touched
             # The AI gets this round's notes; only lasting facts stay listed.
             hand_over(intent)
             if choice is not None:
@@ -493,6 +498,45 @@ class EditAgentRepository:
             result = self._read_run(db, normalized)
             db.commit()
             return result, True
+
+    _AI_ENDS = ("run_finished", "provider_failed", "run_cancelled", "run_interrupted", "budget_exhausted")
+
+    def _hand_edits(self, db, project_id, run_id, current_revision_id):
+        """Graphics the person edited themselves after the AI last stopped, compared with the version it left."""
+        from .history_changes import by_hand
+        from .production_media import load_text_styles
+
+        rows = db.execute(
+            "SELECT event_type, payload_json FROM edit_agent_events WHERE run_id=? ORDER BY sequence", (run_id,)
+        ).fetchall()
+        latest = left = None
+        touched = set()
+        for row in rows:
+            kind, payload = row["event_type"], json.loads(row["payload_json"])
+            if kind in ("revision_created", "revision_selected"):
+                latest = payload.get("revision_id", latest)
+            elif kind in self._AI_ENDS:
+                # The picture the AI stopped on; only the person's changes after it count.
+                left, touched = latest, set()
+            elif (
+                kind == "tool_completed"
+                and payload.get("authority") == "user"
+                and payload.get("tool") == "edit_component"
+                and isinstance((payload.get("arguments") or {}).get("element_id"), str)
+            ):
+                touched.add(payload["arguments"]["element_id"])
+        if not touched or left is None or left == current_revision_id:
+            return []
+        stored = {
+            r["revision_id"]: json.loads(r["payload_json"])
+            for r in db.execute(
+                "SELECT revision_id, payload_json FROM edit_agent_revisions WHERE run_id=? AND revision_id IN (?,?)",
+                (run_id, left, current_revision_id),
+            )
+        }
+        if len(stored) < 2:
+            return []
+        return by_hand(stored[left], stored[current_revision_id], load_text_styles(self.projects, project_id), touched)
 
     # Stops that leave a valid draft and say nothing about the draft itself: the
     # wall clock ran out, the provider account hit its usage limit, or the

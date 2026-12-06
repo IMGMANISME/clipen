@@ -1,10 +1,10 @@
 import { t } from './i18n'
 import { useEffect, useRef, useState } from 'react'
-import type { PointerEvent, ReactNode, RefObject } from 'react'
+import type { MouseEvent, PointerEvent, ReactNode, RefObject } from 'react'
 import { getProductionWorkbench, updateProductionReference } from './api'
 import type { CaptionDraft, ComponentDraft, FilmPreview, ProductionWorkbenchState, RefinementReference, ReferenceState, SlipDraft } from './api'
 import { ComponentInspector, StillFrame } from './ComponentEditor'
-import { SHIFT, componentDraft, lanes, openComponent, retime } from './componentEdit'
+import { SHIFT, clamp, componentDraft, lanes, openComponent, retime } from './componentEdit'
 import type { ComponentEdit } from './componentEdit'
 import { readNoteDraft } from './reviewDraft'
 import { ReviewTimeline } from './ReviewTimeline'
@@ -12,7 +12,7 @@ import { useAiDrafting } from './aiLive'
 import type { AiLive } from './aiLive'
 import { AiDrawing } from './AiDrawing'
 import { AiStage } from './AiStage'
-import { LiveFrame } from './LiveFrame'
+import { LiveFrame, PickLayer } from './LiveFrame'
 import { clips, clock, describeNote, kindLabel, noteKinds, parseClock, placeholders, selfExplained, targetsAt } from './reviewModel'
 import type { NoteDraft, NoteForm as Form } from './reviewDraft'
 
@@ -57,6 +57,11 @@ export function ReviewNotes({ visible, projectId, csrf, runId, data, video, disa
   const outdated = draft && !form ? draft.form : null
   const [now, setNow] = useState(form?.at ?? 0)
   const [selection, setSelection] = useState<ComponentEdit | null>(null)
+  // The review player is paused: graphics on screen can then be grabbed on the picture.
+  const [paused, setPaused] = useState(true)
+  // A double-click on the picture, waiting to learn which graphic is there; and the frame a grabbed graphic holds on.
+  const [aim, setAim] = useState<{ x: number; y: number } | null>(null)
+  const [held, setHeld] = useState<number | null>(null)
   // A caption being watched live; captions change only through notes and the AI.
   const [watching, setWatching] = useState<string | null>(null)
   // The caption being corrected: its words, delivery and emphasised words, before it is saved.
@@ -145,8 +150,34 @@ export function ReviewNotes({ visible, projectId, csrf, runId, data, video, disa
     const edit = openComponent(timeline, editing, id)
     if (!edit) { setError(t('這個元件不能直接編輯，請記一筆注記交給 AI。', 'This graphic cannot be edited directly. Leave a note for the AI instead.')); return }
     player.current?.pause()
-    setError(''); setWatching(null); setSlip(null); setSelection(edit)
+    setError(''); setWatching(null); setSlip(null); setSelection(edit); setHeld(null)
     seek((edit.at + edit.duration / 2) / fps)
+  }
+  /** A graphic grabbed on the paused picture: it opens for editing and follows the pointer until it is let go. */
+  function grab(id: string, event: PointerEvent<HTMLDivElement>, surface: DOMRect) {
+    if (form) return
+    const edit = openComponent(timeline, editing, id)
+    if (!edit) return
+    setError(''); setWatching(null); setSlip(null); setSelection(edit); setHeld(frame)
+    const from = { x: edit.x, y: edit.y, clientX: event.clientX, clientY: event.clientY }
+    const move = (next: globalThis.PointerEvent) => setSelection((last) => last?.id === id ? { ...last,
+      x: clamp(from.x + (next.clientX - from.clientX) / surface.width, SHIFT.x), y: clamp(from.y + (next.clientY - from.clientY) / surface.height, SHIFT.y) } : last)
+    const done = () => { window.removeEventListener('pointermove', move); window.removeEventListener('pointerup', done); window.removeEventListener('pointercancel', done) }
+    window.addEventListener('pointermove', move); window.addEventListener('pointerup', done); window.addEventListener('pointercancel', done)
+  }
+  /** Double-clicking the picture, playing or not, stops the film there and opens the graphic under the pointer to drag. */
+  function aimAt(event: MouseEvent<HTMLDivElement>) {
+    const element = player.current
+    if (!element || form || ai || disabled || locked) return
+    const rect = event.currentTarget.getBoundingClientRect()
+    element.pause(); setNow(element.currentTime)
+    setAim({ x: (event.clientX - rect.left) / rect.width, y: (event.clientY - rect.top) / rect.height })
+  }
+  function aimed(id: string | null) {
+    setAim(null)
+    const edit = id ? openComponent(timeline, editing, id) : null
+    if (!edit) { setError(t('雙擊的地方沒有可以直接拖曳的元件。', 'There is no graphic to drag where you double-clicked.')); return }
+    setError(''); setWatching(null); setSlip(null); setSelection(edit); setHeld(frame)
   }
   /** A graphic dragged, stretched or moved to another lane on the timeline: an unsaved change, like a drag on the picture. */
   function place(id: string, at: number, duration: number, lane: number) {
@@ -249,6 +280,12 @@ export function ReviewNotes({ visible, projectId, csrf, runId, data, video, disa
     } })
   }
   const notes = state.items.map((item) => ({ item, ...describeNote(item, timeline) })).sort((a, b) => (a.at ?? Infinity) - (b.at ?? Infinity))
+  // Graphics on screen at the paused frame that can be edited directly, as their saved settings draw them.
+  const pickable = lanes(timeline).flatMap((track) => track.items).filter((item) => item.start_frame <= frame && frame < item.start_frame + item.duration_frames)
+    .flatMap((item) => {
+      const edit = openComponent(timeline, editing, item.item_id)
+      return edit ? [{ id: edit.id, label: (item.text ?? '').replace(/\s+/g, ' ') || t('元件', 'Graphic'), draft: componentDraft(edit), at: item.start_frame, x: edit.x, y: edit.y }] : []
+    })
   // While a graphic is open, show the frame in the middle of where it would appear.
   const editFrame = selection && settings ? Math.min(timeline.duration_frames - 1, selection.at + Math.floor(selection.duration / 2)) : frame
 
@@ -342,7 +379,7 @@ export function ReviewNotes({ visible, projectId, csrf, runId, data, video, disa
       <div className="rv-note-actions"><button type="button" className="rv-text-button" disabled={disabled || busy || Boolean(draft)} onClick={() => edit(item)}>{t('修改', 'Edit')}</button>
         <button type="button" className="rv-text-button" disabled={disabled || busy} onClick={() => void mutate({ delete_id: item.reference_id })}>{t('刪除', 'Delete')}</button></div>
     </li>)}</ol>
-      : <div className="rv-empty"><p>{t('看到要改的地方，按 ', 'See something to change? Press ')}<kbd>M</kbd>{t(' 記一筆。', ' to add a note.')}</p><p>{t('想改畫面上的字，點時間線上紫色的元件；拖曳它可以改時間或換軌，拉兩端可以改長度。', 'To change on-screen text, click a purple graphic on the timeline; drag it to move it or change lanes, pull an end to change its length.')}</p></div>}
+      : <div className="rv-empty"><p>{t('看到要改的地方，按 ', 'See something to change? Press ')}<kbd>M</kbd>{t(' 記一筆。', ' to add a note.')}</p><p>{t('想移動畫面上的元件，在影片上雙擊它就會停下來讓你直接拖；在時間線上點元件可以編輯，拖曳它可以改時間或換軌，拉兩端可以改長度。下次交給 AI 修改時，AI 會依你移動後的位置重新檢查它的動畫方向與排版。', 'To move a graphic, double-click it on the film: it stops there so you can drag it. Click a graphic on the timeline to edit it; drag it to change its time or lane, pull an end to change its length. Next time you hand the film to the AI, it re-checks the motion and layout of graphics you moved.')}</p></div>}
   </>
 
   // A note being written or a graphic being edited needs the panel, even when it is folded away.
@@ -369,7 +406,8 @@ export function ReviewNotes({ visible, projectId, csrf, runId, data, video, disa
         </div>
         : selection
         ? <LiveFrame projectId={projectId} csrf={csrf} runId={runId} revisionId={data.revision.revision_id} timeline={timeline} frame={editFrame}
-          component={componentDraft(selection)} at={selection.at} duration={selection.duration} limits={SHIFT} onMove={(x, y) => setSelection({ ...selection, x, y })} />
+          component={componentDraft(selection)} at={selection.at} duration={selection.duration} limits={SHIFT} onMove={(x, y) => setSelection({ ...selection, x, y })}
+          hold={held !== null && held >= selection.at && held < selection.at + selection.duration ? held : undefined} />
         : watched && captions[watched.item_id]?.live
         ? <LiveFrame projectId={projectId} csrf={csrf} runId={runId} revisionId={data.revision.revision_id} timeline={timeline} frame={editFrame}
           caption={watched.item_id} at={watched.start_frame} duration={watched.duration_frames}
@@ -378,7 +416,15 @@ export function ReviewNotes({ visible, projectId, csrf, runId, data, video, disa
         ? <StillFrame projectId={projectId} csrf={csrf} runId={runId} revisionId={data.revision.revision_id} timeline={timeline} frame={Math.max(watched.start_frame, Math.min(watched.start_frame + watched.duration_frames - 1, frame))} />
         : !video
         ? <StillFrame projectId={projectId} csrf={csrf} runId={runId} revisionId={data.revision.revision_id} timeline={timeline} frame={editFrame} />
-        : <video ref={player} controls={!ai} preload="metadata" src={video.media_url} aria-label={t('審片用影片', 'Film under review')} onLoadedMetadata={(e) => { e.currentTarget.currentTime = now }} onTimeUpdate={(e) => setNow(e.currentTarget.currentTime)} onSeeked={(e) => setNow(e.currentTarget.currentTime)} />)}
+        : <>
+          <video ref={player} controls={!ai} preload="metadata" src={video.media_url} aria-label={t('審片用影片', 'Film under review')} onLoadedMetadata={(e) => { e.currentTarget.currentTime = now }} onTimeUpdate={(e) => setNow(e.currentTarget.currentTime)} onSeeked={(e) => setNow(e.currentTarget.currentTime)}
+            onPlay={() => setPaused(false)} onPause={() => setPaused(true)} />
+          {/* The picture itself: a click plays or pauses as the player would, a double-click grabs the graphic there
+              instead of going full screen. The player's own controls stay below it. */}
+          {!ai && <div className="rv-hit" style={{ aspectRatio: `${timeline.canvas.width}/${timeline.canvas.height}`, width: `min(100%, calc(var(--review-frame-height, max(300px, 100vh - 350px)) * ${timeline.canvas.width / timeline.canvas.height}))` }}
+            onClick={() => { const element = player.current; if (element) void (element.paused ? element.play().catch(() => undefined) : element.pause()) }} onDoubleClick={aimAt} />}
+          {(paused || aim) && !form && !ai && !disabled && !locked && pickable.length > 0 && <PickLayer projectId={projectId} runId={runId} revisionId={data.revision.revision_id} timeline={timeline} frame={frame} items={pickable} onGrab={grab} aim={aim} onAim={aimed} />}
+        </>)}
     </div>
     {panelShown && <aside className={`rv-panel${tabs ? ' has-tabs' : ''}`}>
       {tabs && <div className="rv-tabs" role="tablist">

@@ -30,6 +30,8 @@ const HEAD = 72
 const EDGE = 7  // pixels at each end of a graphic that stretch it rather than move it
 const SNAP = 8  // pixels within which an edge snaps to a cut or the playhead
 // One colour per look on the timeline; graphics without a look keep the plain component colour.
+// The component lanes shown when graphics can be moved, even before they are used.
+const LANES = 5
 const TONES = ['#8e5a9e', '#3f7fa8', '#b0683a', '#4f8a5b', '#a64d63', '#7a6f2e', '#5a62b0', '#2e8a86']
 const overlaps = (a: { start: number; end: number }, b: { start: number; end: number }) => a.start < b.end && b.start < a.end
 const STEPS = [1, 2, 5, 10, 15, 30, 60, 120, 300]
@@ -105,7 +107,10 @@ export function ReviewTimeline({ timeline, now, notes, video, onSeek, selected =
     while (graphics.length <= draft.lane) graphics.push([])
     graphics[draft.lane].push({ id: draft.id, start: draft.start, end: draft.end, label: label(item?.text), selectable: true, ...look(draft.id) })
   }
-  if (moving) graphics.push([])  // room to drop a graphic on a new lane of its own
+  // Where graphics can be moved, at least five lanes show, and always an empty one on top to drop a graphic on its own.
+  const used = lanes(timeline).length
+  while (onPlace && graphics.length < Math.max(LANES, used + 1)) graphics.push([])
+  if (moving && graphics.length <= used) graphics.push([])
   const free = (lane: number, place: Place) => !(graphics[lane] ?? []).some((span) => span.id !== place.id && overlaps(span, place))
   const music: Span[] = clips(timeline).flatMap((clip) => (clip.effects ?? []).filter((effect) => effect.effect_id === 'audio.layers')
     .flatMap((effect) => (effect.parameters.layers ?? []) as Array<Record<string, unknown>>)
@@ -184,6 +189,8 @@ export function ReviewTimeline({ timeline, now, notes, video, onSeek, selected =
       const wanted = Math.max(0, Math.min(graphics.length - 1, from.lane - Math.round(dy / held.row)))
       const place = { id: held.id, start, end, lane: wanted }
       lane = free(wanted, place) ? wanted : [...graphics.keys()].find((n) => n >= wanted && free(n, place)) ?? graphics.length
+      // Empty lanes above the used ones are all the same new lane: the graphic lands on the first of them.
+      lane = Math.min(lane, used)
     }
     onPlace(held.id, start, end - start, lane)
   }
@@ -234,7 +241,7 @@ export function ReviewTimeline({ timeline, now, notes, video, onSeek, selected =
         </div>
         {tracks.map((track) => <div className={`nle-track is-${track.kind}`} key={track.id}>
           <div className="nle-heads"><strong>{track.name}</strong><span>{track.label}</span></div>
-          <div className={`nle-lane${track.lane !== undefined && moving && !track.spans.length ? ' is-new' : ''}`} style={{ width }}>
+          <div className={`nle-lane${track.lane === used && moving && !track.spans.length ? ' is-new' : ''}`} style={{ width }}>
             {track.spans.map((span, index) => <div key={span.id} data-id={span.id} className={`nle-clip${span.selectable || span.watchable ? ' is-pickable' : ''}${span.selectable && onPlace ? ' is-movable' : ''}${span.id === selected ? ' is-selected' : ''}${span.unchecked ? ' is-unseen' : ''}${fresh.includes(span.id) ? ' is-ai-new' : ''}`} data-pick={span.selectable ? span.id : undefined} data-watch={span.watchable ? span.id : undefined} data-shot={track.kind === 'shot' && span.watchable ? '1' : undefined} style={{ left: x(span.start), width: Math.max(2, x(span.end) - x(span.start)), ...(track.kind === 'shot' && thumbs[index] ? { backgroundImage: `url(${thumbs[index]})` } : {}), ...(span.tone ? { backgroundColor: span.tone } : {}) }}
               title={`${clock(span.start / fps)}–${clock(span.end / fps)} ${span.kind ? `［${span.kind}］` : ''}${span.label}${span.unchecked ? t('（AI 沒看過）', ' (the AI did not see this)') : ''}${span.selectable ? (onPlace ? t('（點一下編輯，拖曳改時間或換軌，拉兩端改長度）', ' (click to edit, drag to move it or change lanes, pull an end to change its length)') : t('（點一下編輯）', ' (click to edit)')) : span.watchable ? (track.kind === 'shot' ? t('（點一下微調取用片段，拖曳可拉動播放位置）', ' (click to slip it in its footage; drag to scrub)') : t('（點一下即時預覽）', ' (click to watch it live)')) : ''}`}>
               {x(span.end) - x(span.start) > 44 && <span>{span.label}</span>}
