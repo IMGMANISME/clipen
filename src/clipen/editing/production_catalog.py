@@ -114,7 +114,7 @@ EXTRA_TOOLS = (
     ),
     schema(
         "plan_episode",
-        "Plan a dialogue-led programme: audience question, real experience, response/payoff and a purpose for every selected shot. Optional start_frame/duration_frames mark beats within continuous shots without artificial cuts; beats must cover the timeline once in order. Link retained cue IDs when quoting speech. This is an authored treatment, not evidence that the story is entertaining.",
+        "Record the edited film as beats: its premise, the question it opens, how it pays off, and a purpose for every selected shot. Optional start_frame/duration_frames mark beats within continuous shots without artificial cuts; beats must cover the timeline once in order. Link retained cue IDs when quoting speech. This is an authored treatment, not evidence that the story is entertaining.",
         {
             "premise": TEXT,
             "audience_question": TEXT,

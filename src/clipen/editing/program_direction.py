@@ -6,7 +6,8 @@ PROGRAM_DIRECTION = {
     "format": "program",
     "title_cards": False,
     "subtitle_style": "program",
-    "direction": "依使用者需求與素材，用人物、事件與結果串起故事；資訊放進畫面設計與字幕，不用獨立字卡代替敘事。",
+    # How the story is told comes from the selected Skills and the person's request, not from here.
+    "direction": "依使用者的需求、素材與選用的 Skill 製作。",
 }
 # Runs started before the direction stopped assuming a travel show keep the format they were made with.
 _FORMATS = ("program", "travel_program")

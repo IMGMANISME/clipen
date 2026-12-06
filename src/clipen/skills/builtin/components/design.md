@@ -19,7 +19,7 @@
 - **透出影片**：頁面透明的地方會露出正在播的影片，所以可以用遮罩、挖洞或局部覆蓋，讓影片從元件裡透出來。
 - **立體擺放**：CSS 3D（perspective 加 rotateX／rotateY）可以讓元件照畫面裡某個平面的角度擺。
 - **材質**：SVG 濾鏡（例如 feTurbulence、feDisplacementMap）與 CSS 漸層可以畫出紋理、不規則邊緣與光影。
-- **配合剪輯工具**：punch_in、speed_ramp 套用整個片段；要只在某一刻生效，先用 split_clip 切開。
+- **配合剪輯工具**：set_clip_effect 的 video.punch_in（推近）、video.speed_ramp（變速）套用整個片段；要只在某一刻生效，先用 split_clip 切開。
 
 ## 字幕的頁面
 

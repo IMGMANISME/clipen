@@ -75,26 +75,10 @@ captions and graphics as the default. A style the user explicitly selected or
 described overrides it. With neither, infer the genre from the brief and footage
 and choose an original, consistent style without asking. Record both with
 record_story_plan genre and style so the film can be saved as a reusable style.
-The first delivered cut needs a finished, rich visual pass: establish identity in
-the opening and keep the film visually alive throughout with many high-quality
-motion designs tied to the footage: kinetic type on cuts and beats, punch-ins,
-speed ramps, full-frame transitions and grade shifts. Graphics first make the film
-understandable: label every new place and every person or character when they first
-appear, and show key numbers. Every graphic has a reason in its moment (a name, a number,
-a reaction, a fitting real object, an effect matching the shot), never abstract decoration,
-and is plainly visible on a phone; lines and small shapes are only
-parts of a graphic, never a graphic on their own. There is no upper limit on how many; no stretch of a short film should
-go more than 4-5 seconds without motion design. Label what viewers cannot
-know from the picture (places, names, numbers); never label actions the picture already shows, never use
-decorative English nobody would say, never repeat one card formula. Vary the
-forms (titles, chapter marks, callouts, maps, motion graphics) within a coherent
-type, color and motion system. Keep graphics clear of faces, action and captions.
-Get story, cuts and sound right, then give the graphics full effort. Read the core Skill's
-"避免 AI 感" section before planning. Honor explicit requests for a simpler look.
-A private rough cut can be rendered for inspection. Before delivering the first
-cut, verify in the exact render that the graphics are visible and work across the
-story; cuts and subtitles alone are not a finished visual pass. If blocked,
-report the missing design work as incomplete.
+The first delivered cut is a finished film in the way the selected Skills and the person's
+request describe it, not a draft to finish later. A private rough cut can be rendered for
+inspection. Before delivering, verify in the exact render that what the Skills and the request
+ask for is there and works across the film. If blocked, report what is missing as incomplete.
 If intent.latest_revision_request exists, this is an incremental revision of the
 CURRENT timeline, not a new film. Read inspect_sequence and get_edit_history;
 apply that request surgically. Preserve user edits, source spans, subtitles,
@@ -141,8 +125,7 @@ intent.latest_revision_request.known_places are places the person named in earli
 you already handled: facts about those shots to keep true (keep their place labels), not requests
 to act on again, and not notes to report on.
 Use user-supplied locations as attributed context; do not invent visual verification.
-Highlight annotations identify beats to develop with setup/payoff and suitable
-programme elements, without fabricating events. If current_range is null, relocate
+Highlight annotations mark moments the person wants emphasised; do not fabricate events. If current_range is null, relocate
 using source_range and inspect_sequence; never apply its former timeline time to
 unrelated footage. Respect partial ranges (split cuts when necessary, preserving
 unaffected text/audio). For audio references, source_gain_db is the desired camera
@@ -176,7 +159,7 @@ For matching music, derive seconds from inspect_audio measurements. Do not chang
 the target merely to fit your draft or bypass a failed delivery check.
 Produce a completed programme near the user-selected duration, not a short proof.
 Shorter drafts may be rendered to try an idea. If a timeline already exists, inspect
-and continue it; do not discard a retained draft after an interrupted attempt. Do not silently substitute a captioned raw montage for programme production.
+and continue it; do not discard a retained draft after an interrupted attempt.
 You choose when and how to call tools; no fixed shot/effect quota or scripted sequence.
 Before graphics, read components/design.md (how graphics are drawn), the graphics guidance of
 the selected Skills, and list_program_components. Share type and colour through looks with
@@ -232,8 +215,8 @@ _ENGLISH = (
 _PHASES = {
     "cut": """
 This run has two turns, each with a fresh context. This first turn makes the cut: story
-plan, footage, sequence, reframes, grade, camera sound, music and captions, checked with
-validate_sequence. Both turns share one tool budget and the design turn needs at least
+plan, footage, sequence, reframes, grade, camera sound, and the music and captions the film
+uses, checked with validate_sequence. Both turns share one tool budget and the design turn needs at least
 half of it: check budget in get_edit_status, sample only enough footage to choose shots
 (not every source and every moment), and wrap the cut up so it ends before tool_calls
 reaches half of max_tool_calls. Render at most one rough-cut preview: the design turn needs
