@@ -105,6 +105,31 @@ class TemplateLibraryTests(unittest.TestCase):
             self.repo.production_session(self.project, run.run_id)["intent"]["template"], session["intent"]["template"]
         )
 
+    def test_a_revision_reads_the_current_core_rules_and_keeps_the_chosen_skill(self):
+        options = {"skill_id": "travel-program", "intent": "以真實素材製作旅誌", "template_id": "food-review"}
+        run, _ = self.repo.create_run(self.project, "older-rules", production=options)
+        session = self.repo.production_session(self.project, run.run_id)
+        template = session["skill"]["template"]["skill_resource"]
+        # The film was made under older rules and an older version of its template.
+        skill = session["skill"]
+        skill["resources"]["components/design.md"] = "舊規則"
+        skill["resources"][template] = "舊樣板"
+        with self.repo.projects.connect(self.project) as db:
+            db.execute(
+                "UPDATE production_sessions SET skill_json=? WHERE run_id=?",
+                (json.dumps(skill, ensure_ascii=False), run.run_id),
+            )
+            db.commit()
+        self.repo.cancel(self.project, run.run_id)
+        current = self.repo.current_revision(self.project, run.run_id)
+        self.repo.request_refinement(self.project, run.run_id, "newer-rules", current.revision_id, "元件改成剪紙風格")
+        resources = self.repo.production_session(self.project, run.run_id)["skill"]["resources"]
+        self.assertEqual(
+            resources["components/design.md"],
+            files("clipen.skills").joinpath("builtin/components/design.md").read_text(encoding="utf-8"),
+        )
+        self.assertEqual(resources[template], "舊樣板")
+
     def test_unknown_or_conflicting_templates_are_rejected(self):
         for values in ({"template_id": "unknown"}, {"template_id": "travel-vlog", "visual_style_id": "cinema"}):
             with self.assertRaises(ProjectError):

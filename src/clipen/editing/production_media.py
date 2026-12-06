@@ -195,6 +195,62 @@ def sample_frames(media, project_id, span, offsets, directory, cancel):
     return tuple(paths), manifest
 
 
+def still_frame(media, project_id, span, offset, cancel):
+    """One frame of the footage, sharp enough to show as a picture in a graphic; kept by its content."""
+    import hashlib
+    import tempfile
+
+    from clipen.rendering.custom_components import still_root
+
+    source = media.open(project_id, span.version_id)
+    try:
+        seconds = int(span.start_pts) * Fraction(span.time_base.numerator, span.time_base.denominator)
+        seconds += Fraction(str(offset))
+        with tempfile.TemporaryDirectory() as temporary:
+            path = Path(temporary) / "still.jpg"
+            run_process(
+                [
+                    "ffmpeg",
+                    "-v",
+                    "error",
+                    "-nostdin",
+                    "-seek_timestamp",
+                    "1",
+                    "-ss",
+                    f"{float(seconds):.9f}",
+                    "-i",
+                    f"/dev/fd/{source.descriptor}",
+                    "-map",
+                    f"0:{span.stream_index}",
+                    "-frames:v",
+                    "1",
+                    "-vf",
+                    "scale='min(1440,iw)':-2",
+                    "-q:v",
+                    "3",
+                    "-threads",
+                    "1",
+                    str(path),
+                ],
+                cancel,
+                pass_fds=(source.descriptor,),
+                timeout=30,
+            )
+            if not path.is_file() or not path.stat().st_size:
+                raise ProjectError("agent_sample_missing", "這個時間沒有可解碼的畫面。", status_code=409)
+            data = path.read_bytes()
+    finally:
+        source.close()
+    name = hashlib.sha256(data).hexdigest()[:24] + ".jpg"
+    folder = still_root()
+    folder.mkdir(mode=0o700, parents=True, exist_ok=True)
+    if not (folder / name).is_file():
+        partial = folder / f".{name}.part"
+        partial.write_bytes(data)
+        os.replace(partial, folder / name)
+    return name
+
+
 def transcript_cues(projects, project_id, timeline, *, include_drafts=False):
     from .speech_quality import speech_flags
 

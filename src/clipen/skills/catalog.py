@@ -206,6 +206,23 @@ def compose(chain, *, core=None, binding=None, assets=None, source="builtin"):
     return skill
 
 
+def with_current_core(skill):
+    """A frozen skill with today's core rules; the Skills chosen for it stay as they were frozen.
+
+    The core rules describe how Clipen's own tools work and what a good edit is, so a revision
+    reads the current ones instead of those from when the film was first made.
+    """
+    core = _core()
+    rules = {name: text for name, text in core["resources"].items() if name.endswith(".md")}
+    if all(skill["resources"].get(name) == text for name, text in rules.items()):
+        return skill
+    return {
+        **skill,
+        "resources": {**skill["resources"], **rules},
+        "core": {**skill["core"], "version": core["manifest"]["version"], "content_hash": core["content_hash"]},
+    }
+
+
 def builtin_skills():
     core = _core()
     return core, _builtin_skills(core)

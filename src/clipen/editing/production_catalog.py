@@ -521,6 +521,23 @@ CUSTOM_COMPONENT_FIELDS = {
         **ID,
         "description": "Optional: a shared look (typefaces and colours) from set_component_look.",
     },
+    "stills": {
+        "type": "array",
+        "maxItems": 6,
+        "description": "Frames of the film the page uses as pictures. Each still is one frame of a shot "
+        "(item_id, offset_frames into it); the page loads it as https://clipen.local/stills/<key>.jpg in <img> or CSS url(). "
+        "Replaces the graphic's stills when given; [] removes them.",
+        "items": {
+            "type": "object",
+            "additionalProperties": False,
+            "properties": {
+                "key": {"type": "string", "pattern": "^[a-z0-9][a-z0-9-]{0,23}$"},
+                "item_id": ID,
+                "offset_frames": FRAME,
+            },
+            "required": ["key", "item_id", "offset_frames"],
+        },
+    },
     "evidence": TEXT,
     **SUMMARY,
 }

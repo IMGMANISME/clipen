@@ -194,6 +194,16 @@ class AgentRunTests(unittest.TestCase):
                 ).fetchone()["intent_json"]
             )
         self.assertEqual(intent["latest_revision_request"]["left_last_time"], left)
+        # A request that changed nothing cannot be reported as done.
+        self.repository.activate(self.project.project_id, run.run_id)
+        tools._session_cache = None
+        with (
+            patch("clipen.editing.production_preview.finish_review_status", return_value=reviewed),
+            patch.object(EditAgentTools, "_production_validate_sequence", return_value=valid),
+            self.assertRaises(ProjectError) as unchanged,
+        ):
+            self.call(tools, "finish_edit", **report)
+        self.assertEqual(unchanged.exception.code, "revision_request_unchanged")
 
         recorded = self.repository.record_provider_outcome(
             self.project.project_id,

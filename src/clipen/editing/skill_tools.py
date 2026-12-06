@@ -4,6 +4,7 @@ import base64
 import hashlib
 import os
 from dataclasses import dataclass, replace
+from fractions import Fraction
 
 from clipen.domain import TextClip, Track, TrackKind
 from clipen.projects import ProjectError
@@ -666,6 +667,32 @@ class SkillTools:
     def _production_update_custom_component(self, args):
         return self._write_custom_component(args, updating=True)
 
+    def _component_stills(self, wanted):
+        """Freeze frames of the film's shots for a graphic to show, each named by the page's key."""
+        from clipen.media import MediaPreviewRepository
+
+        from .production_media import still_frame
+
+        fps = Fraction(self._timeline().frame_rate.numerator, self._timeline().frame_rate.denominator)
+        shots = {i.item_id: i for i in self._video().items}
+        media = getattr(self, "media", None) or MediaPreviewRepository(self.repository.projects)
+        stills = {}
+        for still in wanted:
+            shot = shots.get(still["item_id"])
+            if shot is None or still["offset_frames"] >= shot.duration_frames:
+                raise ProjectError(
+                    "component_still_out_of_bounds",
+                    "定格畫面要取自目前剪輯裡的鏡頭，offset_frames 要在這個鏡頭的長度內。",
+                    status_code=422,
+                )
+            if still["key"] in stills:
+                raise ProjectError("component_still_duplicate", "每張定格畫面的 key 不能重複。", status_code=422)
+            name = still_frame(
+                media, self.project_id, shot.source.span, float(still["offset_frames"] / fps), self._cancel_event()
+            )
+            stills[still["key"]] = {"file": name, "item_id": shot.item_id, "offset_frames": still["offset_frames"]}
+        return stills
+
     def _write_custom_component(self, args, *, updating):
         """A graphic the Agent designs itself as a web page; only technical checks apply."""
         from clipen.finishing.models import digest
@@ -732,6 +759,9 @@ class SkillTools:
             "x": previous.get("x", 0) if updating else 0,
             "y": previous.get("y", 0) if updating else 0,
         }
+        stills = self._component_stills(args["stills"]) if "stills" in args else previous.get("stills")
+        if stills:
+            profile["stills"] = stills
         from . import component_looks
 
         # A look is optional: graphics of one kind may share one, or a page may set its own type and colour.

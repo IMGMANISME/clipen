@@ -404,7 +404,7 @@ class EditAgentRepository:
             if run.current_revision_id != expected_revision_id:
                 raise ProjectError("revision_conflict", "影片已更新，請重新讀取後提出修改。", status_code=409)
             session = db.execute(
-                "SELECT intent_json, sources_json FROM production_sessions WHERE run_id=?", (normalized,)
+                "SELECT intent_json, sources_json, skill_json FROM production_sessions WHERE run_id=?", (normalized,)
             ).fetchone()
             if session is None:
                 raise ProjectError("production_required", "這個版本不支援持續修訂。", status_code=422)
@@ -465,6 +465,13 @@ class EditAgentRepository:
             else:
                 intent.pop("language", None)
             db.execute("UPDATE production_sessions SET intent_json=? WHERE run_id=?", (encoded(intent), normalized))
+            # Each revision follows Clipen's current rules; the Skills chosen for the film stay frozen.
+            from clipen.skills.catalog import with_current_core
+
+            frozen = json.loads(session["skill_json"])
+            current = with_current_core(frozen)
+            if current is not frozen:
+                db.execute("UPDATE production_sessions SET skill_json=? WHERE run_id=?", (encoded(current), normalized))
             self._append_event(
                 db,
                 normalized,

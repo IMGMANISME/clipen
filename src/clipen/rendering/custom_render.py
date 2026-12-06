@@ -4,7 +4,8 @@ Runs as its own process (``python -m clipen.rendering.custom_render``) so a page
 that hangs or crashes can be killed without touching Clipen. It reads one JSON
 job on stdin and writes one transparent PNG per requested frame. The page gets
 no network: every request is refused except Clipen's own bundled fonts, served
-from ``https://clipen.local/fonts/``. Time is Clipen's to set, so the same frame
+from ``https://clipen.local/fonts/``, and the film's stills it was given, from
+``https://clipen.local/stills/``. Time is Clipen's to set, so the same frame
 always draws the same picture.
 """
 
@@ -15,6 +16,8 @@ from importlib.resources import files
 from pathlib import Path
 
 FONT_ORIGIN = "https://clipen.local/fonts/"
+# Freeze frames of the film a page may show as pictures: https://clipen.local/stills/<key>.jpg
+STILL_ORIGIN = "https://clipen.local/stills/"
 FONTS = {
     entry["file"]
     for entry in json.loads(
@@ -239,6 +242,11 @@ def _route(route, job):
                 body=path.read_bytes(),
                 headers={"content-type": "font/ttf", "access-control-allow-origin": "*"},
             )
+    # Freeze frames of the film the page was given, and no other file.
+    if url.startswith(STILL_ORIGIN) and url.endswith(".jpg"):
+        path = (job.get("stills") or {}).get(url[len(STILL_ORIGIN) : -len(".jpg")])
+        if path and Path(path).is_file():
+            return route.fulfill(status=200, body=Path(path).read_bytes(), headers={"content-type": "image/jpeg"})
     if url.startswith(FONT_ORIGIN) and url[len(FONT_ORIGIN) :] in FONTS:
         path = Path(str(files("clipen.rendering").joinpath("fonts", url[len(FONT_ORIGIN) :])))
         return route.fulfill(

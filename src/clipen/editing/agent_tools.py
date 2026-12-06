@@ -439,9 +439,23 @@ class EditAgentTools(SkillTools, EvidenceTools, ProductionTools):
             )
         from .change_report import challenge, check_report, unfinished
 
-        report = check_report(arguments, self._session_value()["intent"])
+        intent = self._session_value()["intent"]
+        report = check_report(arguments, intent)
         if unfinished(report) and not self._challenged():
             raise challenge(report)
+        request = intent.get("latest_revision_request") or {}
+        asked = (request.get("instruction") or "").strip() or any(
+            note.get("outcome") != "kept" for note in report["notes"]
+        )
+        current = self.repository.get(self.project_id, self.run_id).current_revision_id
+        if asked and current == request.get("base_revision_id") and not report["not_done"]:
+            # A request that changed nothing is not finished: either change the film, or say why not.
+            raise ProjectError(
+                "revision_request_unchanged",
+                "使用者要求修改，但影片和收到要求時一模一樣。請依要求動手修改；同樣的要求又送來一次，代表使用者看過成品仍不滿意，要換一種做法，不是重新核對。"
+                "真的做不到或需要使用者決定時，才列在 not_done 並寫明原因。",
+                status_code=409,
+            )
         exported = self._production_export_edit({}).payload
         return ToolResult(
             {
