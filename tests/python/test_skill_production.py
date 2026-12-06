@@ -231,11 +231,93 @@ class SkillProductionTests(unittest.TestCase):
                 self.call("read_production_skill", resource="components/design.md").payload["content"],
                 frozen["resources"]["components/design.md"],
             )
+            # A Skill names its own files by their path inside it.
+            self.assertEqual(
+                self.call("read_production_skill", resource="references/story.md").payload["content"],
+                frozen["resources"]["skills/clipen-basic/references/story.md"],
+            )
         with self.assertRaises(ProjectError):
             self.call("read_production_skill", resource="../../project.sqlite3")
         self.assertFalse(self.call("validate_sequence").payload["valid"])
         with self.assertRaises(ProjectError):
             self.call("render_preview")
+
+    def test_a_graphic_can_show_a_freeze_frame_of_a_shot(self):
+        from clipen.editing.production_media import load_text_styles
+        from clipen.rendering import custom_components, custom_render
+
+        self.real_media()
+        self.cut()
+        page = "<img src='https://clipen.local/stills/moment.jpg' style='width:50vw'>"
+        moment = {"key": "moment", "item_id": "agent-video-0002", "offset_frames": 15}
+        with patch.dict(os.environ, {"CLIPEN_STILL_CACHE": str(self.root / "stills")}):
+            with self.assertRaises(ProjectError) as outside:
+                self.call(
+                    "add_custom_component",
+                    element_id="photo",
+                    item_id="agent-video-0001",
+                    start_offset_frames=0,
+                    duration_frames=30,
+                    name="定格照片",
+                    html=page,
+                    summary="定格",
+                    stills=[{**moment, "offset_frames": 999}],
+                )
+            self.assertEqual(outside.exception.code, "component_still_out_of_bounds")
+            self.call(
+                "add_custom_component",
+                element_id="photo",
+                item_id="agent-video-0001",
+                start_offset_frames=0,
+                duration_frames=30,
+                name="定格照片",
+                html=page,
+                summary="定格",
+                stills=[moment],
+            )
+
+            def current():
+                # The graphic's own settings: replaced settings stay on file beside them.
+                photo = next(i for t in self.tools._timeline().tracks for i in t.items if i.item_id == "photo")
+                return load_text_styles(self.projects, self.project.project_id)[photo.style_id]
+
+            profile = current()
+            self.assertEqual(profile["stills"]["moment"]["item_id"], "agent-video-0002")
+            still = Path(custom_components.still_files(profile)["moment"])
+            self.assertEqual(still.read_bytes()[:2], b"\xff\xd8")
+            # The still is the shot as the film shows it, so a graded shot gives a graded picture.
+            from PIL import Image
+
+            self.call(
+                "set_color_grade", item_id="agent-video-0002", contrast=1, saturation=1, brightness=0.3, summary="提亮"
+            )
+            self.call("update_custom_component", element_id="photo", stills=[moment], summary="重取定格")
+            profile = current()
+            graded = Path(custom_components.still_files(profile)["moment"])
+            brightness = [Image.open(path).convert("L").resize((1, 1)).getpixel((0, 0)) for path in (still, graded)]
+            self.assertGreater(brightness[1], brightness[0] + 20)
+            still = graded
+            # Chrome is given that picture and no other file.
+            served = []
+
+            class Route:
+                def __init__(self, url):
+                    self.request = type("Request", (), {"url": url})()
+
+                def fulfill(self, **reply):
+                    served.append(reply["headers"]["content-type"])
+
+                def abort(self):
+                    served.append("refused")
+
+            job = {"html": page, "stills": custom_components.still_files(profile)}
+            for url in ("moment.jpg", "other.jpg", "../moment.jpg"):
+                custom_render._route(Route(custom_render.STILL_ORIGIN + url), job)
+            self.assertEqual(served, ["image/jpeg", "refused", "refused"])
+            # The person's browser gets the picture inside the page.
+            timeline = self.tools._timeline()
+            item = next(i for t in timeline.tracks for i in t.items if i.item_id == "photo")
+            self.assertIn("data:image/jpeg;base64,", custom_components.live_page(timeline, item, profile))
 
     def test_status_reports_bounded_real_activity_without_invented_progress(self):
         from clipen.editing import EditAgentCoordinator

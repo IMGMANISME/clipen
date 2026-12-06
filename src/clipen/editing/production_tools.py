@@ -11,7 +11,7 @@ from clipen.domain import ClipSource, EffectRequest, MediaClip, SourceSpan, Text
 from clipen.projects import ProjectError
 
 from .agent_models import ToolResult
-from .production_catalog import validate_arguments
+from .production_catalog import validate_arguments, within_read_bounds
 from .refinement_references import without_notes
 
 
@@ -21,8 +21,12 @@ def problem(message):
 
 class ProductionTools:
     def production_call(self, name, arguments):
+        arguments, trimmed = within_read_bounds(name, arguments)
         validate_arguments(name, arguments)
-        return getattr(self, "_production_" + name)(arguments)
+        result = getattr(self, "_production_" + name)(arguments)
+        if not trimmed:
+            return result
+        return replace(result, payload={**result.payload, "trimmed_to_bounds": trimmed})
 
     def _timeline(self):
         return self.repository.current_revision(self.project_id, self.run_id).timeline
@@ -849,10 +853,11 @@ class ProductionTools:
         ]
         # Overlaps and echoes of a subtitle are the Agent's call: advice, never a blocker.
         advisories = [i for i in component_issues if i["code"] in content_codes]
-        from .production_requirements import requirement_issues
+        from .production_requirements import required_deliveries, requirement_issues
 
         delivery_issues += requirement_issues(self)
-        if not any(
+        required = required_deliveries(self)
+        if "graphics" in required and not any(
             t.items
             for t in self._timeline().tracks
             if (t.track_id == "program-components" or t.track_id.startswith("program-components-"))
@@ -886,14 +891,18 @@ class ProductionTools:
                     "message": "字幕時間尚未核對，或修改文字後原對齊已失效。請核對來源並修復相關字幕；可以先看草稿。",
                 }
             )
-        if not subtitle_review["count"] and self._production_list_transcripts({"include_drafts": True}).payload["cues"]:
+        if (
+            "captions" in required
+            and not subtitle_review["count"]
+            and self._production_list_transcripts({"include_drafts": True}).payload["cues"]
+        ):
             delivery_issues.append(
                 {"code": "program_subtitles_missing", "message": "目前保留口語但沒有節目字幕，請依來源建立並對齊字幕。"}
             )
         from .programme_review import caption_coverage
 
         captions = caption_coverage(self, self._production_list_transcripts({"include_drafts": True}).payload)
-        if captions["missing_cues"]:
+        if "captions" in required and captions["missing_cues"]:
             delivery_issues.append(
                 {
                     "code": "subtitle_coverage_incomplete",

@@ -4,7 +4,8 @@ import { useEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import type { ReactNode } from 'react'
 import { addStyleSkill, exportToResolve, getProductionWorkbench, refineProduction, renderProduction, restoreProduction, editCaption, editComponent, editComponentLook, removeComponent, slipShot } from './api'
-import type { FilmPreview, FilmVersion, ProductionWorkbenchState, ResolveExport } from './api'
+import type { FilmPreview, FilmVersion, ProductionSkill, ProductionWorkbenchState, ResolveExport } from './api'
+import { EditingSkills, isEditingSkill } from './EditingSkills'
 import { ProductionMusicPicker } from './ProductionMusicPicker'
 import { useAiLive } from './aiLive'
 import { usePromptDraft } from './usePromptDraft'
@@ -18,17 +19,21 @@ import { StarCard } from './StarAsk'
 import { useStarAsk } from './star'
 import { askToNotify, doneTitles, notifyDone } from './notice'
 import type { StudioIconName } from './StudioIcon'
-import { clock, composePrompt, usageText, versionTitle, when } from './reviewModel'
+import { clock, composePrompt, spent, usageText, versionTitle, when } from './reviewModel'
 import { providerName, useProvider } from './providerContext'
 
 type Props = { visible: boolean; toolSlot?: Element | null; onStop?: () => void; onAddFootage?: () => void; runProvider?: string; projectId: string; csrf: string; runId: string; revisionId: string; active: boolean; onChanged: () => void; musicId: string; previews: Array<FilmPreview | null | undefined>; onMusicChange: (id: string) => void
-  aiReview?: { revision_id: string; total: number; unreviewed_item_ids: string[] } | null }
+  aiReview?: { revision_id: string; total: number; unreviewed_item_ids: string[] } | null
+  /** A request to start from when the box is empty, such as what the delivery checks need. */
+  suggestion?: string | null
+  /** The editing Skills on this film, and every Skill the person has, to add or take one off with a revision. */
+  editingSkills?: Array<{ skill_id: string; name: string }>; skills?: ProductionSkill[] }
 const MAX_INSTRUCTION = 8000
 // The DaVinci Resolve export is hidden for now; set this to true to offer it in the 匯出 menu again.
 const RESOLVE_EXPORT = false
 
 /** Review the film: watch, note, reword graphics, and hand the notes to the AI. Everything else waits in menus. */
-export function ProductionWorkbench({ visible, toolSlot, onStop, onAddFootage, projectId, csrf, runId, revisionId, active, onChanged, musicId, onMusicChange, previews, runProvider, aiReview = null }: Props) {
+export function ProductionWorkbench({ visible, toolSlot, onStop, onAddFootage, projectId, csrf, runId, revisionId, active, onChanged, musicId, onMusicChange, previews, runProvider, aiReview = null, suggestion = null, editingSkills = [], skills = [] }: Props) {
   const provider = useProvider()
   // A revision may hand the draft to the AI Clipen was started with.
   const switching = Boolean(runProvider && provider.id && runProvider !== provider.id)
@@ -39,6 +44,17 @@ export function ProductionWorkbench({ visible, toolSlot, onStop, onAddFootage, p
   const [error, setError] = useState('')
   const [message, setMessage] = useState('')
   const [instruction, setInstruction] = usePromptDraft(projectId, 'refinement', '', runId)
+  // Editing Skills to put on or take off with the next revision; null keeps the film's as they are.
+  const [editing, setEditing] = useState<string[] | null>(null)
+  const onFilm = editingSkills.map((each) => each.skill_id)
+  const skillChoices = [...editingSkills.filter((each) => !skills.some((s) => s.skill_id === each.skill_id)), ...skills.filter(isEditingSkill)]
+  const skillsChanged = editing !== null && editing.join('|') !== onFilm.join('|')
+  // Fill an empty box once per suggestion; a cleared box stays cleared.
+  const offered = useRef<string | null>(null)
+  useEffect(() => {
+    if (suggestion && suggestion !== offered.current && !instruction.trim()) setInstruction(suggestion)
+    offered.current = suggestion
+  }, [suggestion]) // eslint-disable-line react-hooks/exhaustive-deps
   const [consent, setConsent] = useConsent(provider.id)
   const [confirming, setConfirming] = useState(false)
   const [noteOpen, setNoteOpen] = useState(false)
@@ -81,6 +97,9 @@ export function ProductionWorkbench({ visible, toolSlot, onStop, onAddFootage, p
   const prompt = data ? composePrompt(instruction, newNotes, data.revision.timeline) : ''
   const current = data?.history.find((version) => version.revision_id === revision)
   const fresh = current && current === data?.history[0] && current.kind === 'ai_complete' && current.report && read !== current.revision_id ? current : null
+  // A new report opens a folded side panel so it is seen; the folded choice is kept for later.
+  const freshId = fresh?.revision_id
+  useEffect(() => { if (freshId) setSide(true) }, [freshId])
   const seconds = data ? data.revision.timeline.duration_frames * data.revision.timeline.frame_rate.den / data.revision.timeline.frame_rate.num : 0
   // Until this version is rendered, play the last film when its length matches, so rewording a
   // graphic never leaves the page without something to watch; note times still line up.
@@ -105,8 +124,9 @@ export function ProductionWorkbench({ visible, toolSlot, onStop, onAddFootage, p
     // The notes travel as structured data too, so a very long list can fall back to the overall request.
     const text = prompt.length <= MAX_INSTRUCTION ? prompt : t(`${instruction.trim() || '請依審片注記修改目前影片，其他部分保留。'}\n\n（共 ${newNotes.length} 筆審片注記，詳見附帶的注記資料。）`,
       `${instruction.trim() || 'Change the current film as the review notes say; keep everything else.'}\n\n(${newNotes.length} review notes; see the attached note data.)`).slice(0, MAX_INSTRUCTION)
+    const request = text || t('依選好的剪輯 Skill 修改目前影片，其他部分保留。', 'Change the film with the editing Skills chosen; keep everything else.')
     setConfirming(false)
-    void action(async () => { await refineProduction(csrf, projectId, runId, data.revision.revision_id, text, musicId || undefined, data.references?.version ?? 0); setInstruction('') }, t('AI 開始修改了。', 'The AI has started on your changes.'))
+    void action(async () => { await refineProduction(csrf, projectId, runId, data.revision.revision_id, request, musicId || undefined, data.references?.version ?? 0, skillsChanged ? editing ?? undefined : undefined); setInstruction(''); setEditing(null) }, t('AI 開始修改了。', 'The AI has started on your changes.'))
   }
   // A hand edit renders its new version right away, so the player shows the change without another click.
   async function renderAfter(edit: Promise<unknown>) {
@@ -174,7 +194,9 @@ export function ProductionWorkbench({ visible, toolSlot, onStop, onAddFootage, p
         {data && !video && !rendering && <button type="button" className="button primary" disabled={locked} onClick={render}>{t('輸出這一版', 'Render this version')}</button>}
         <Menu label={t('元件外觀', 'Graphic looks')} disabled={!data}>{() => <ComponentLooks looks={data?.component_editing?.looks ?? []} fonts={data?.component_editing?.font_choices ?? []} disabled={locked}
           onSave={(lookId, change) => action(() => renderAfter(editComponentLook(csrf, projectId, runId, data!.revision.revision_id, { look_id: lookId, ...change })), t('外觀換好了，正在輸出新影片。', 'Look changed; rendering the new film.'))} />}</Menu>
-        <Menu label={t('修改紀錄', 'History')} disabled={!data}>{(close) => <>{data?.ai_usage && <p className="rv-usage-total" title={usageText(data.ai_usage).detail}>{t('這部片 AI 總用量 ', 'AI usage for this film: ')}<strong>{usageText(data.ai_usage).short}</strong><span>{usageText(data.ai_usage).detail}</span></p>}
+        <Menu label={t('修改紀錄', 'History')} disabled={!data}>{(close) => <>{(data?.ai_usage || data?.ai_seconds != null) && <p className="rv-usage-total">
+            {data.ai_seconds != null && <span className="rv-usage-line">{t('這部片 AI 總共花了 ', 'AI time on this film: ')}<strong>{spent(data.ai_seconds)}</strong></span>}
+            {data.ai_usage && <><span className="rv-usage-line" title={usageText(data.ai_usage).detail}>{t('這部片 AI 總用量 ', 'AI usage for this film: ')}<strong>{usageText(data.ai_usage).short}</strong></span><span>{usageText(data.ai_usage).detail}</span></>}</p>}
           <ol className="rv-versions" aria-label={t('修改紀錄，最新的在最上面', 'History, newest first')}>{data?.history.map((version, index) => {
           const now = index === 0 && version.revision_id === revision
           const same = !now && version.revision_id === revision
@@ -184,7 +206,8 @@ export function ProductionWorkbench({ visible, toolSlot, onStop, onAddFootage, p
               {version.kind !== 'manual' && version.kind !== 'restore' && version.changes && <small>{version.changes}</small>}
               {version.report && <button type="button" className="rv-text-button rv-report-open" onClick={() => { close(); setReading(version) }}>{t('看 AI 的修改說明', "Read the AI's report")}</button>}
               <small className="rv-usage" title={version.usage ? usageText(version.usage).detail : undefined}>{(version.kind === 'ai_complete' || version.kind === 'ai_partial')
-                ? version.usage ? t(`AI 用量：${usageText(version.usage).short}`, `AI usage: ${usageText(version.usage).short}`) : t('AI 用量沒有記錄', 'AI usage not recorded')
+                ? [version.work_seconds != null && t(`花了 ${spent(version.work_seconds)}`, `Took ${spent(version.work_seconds)}`),
+                  version.usage ? t(`AI 用量：${usageText(version.usage).short}`, `AI usage: ${usageText(version.usage).short}`) : t('AI 用量沒有記錄', 'AI usage not recorded')].filter(Boolean).join(' · ')
                 : t('手動，不用 AI 額度', 'By hand; no AI usage')}</small></div>
             {!now && <div className="rv-row">
               {same ? <span className="rv-version-same">{t('和現在一樣', 'Same as now')}</span> : <>
@@ -226,8 +249,10 @@ export function ProductionWorkbench({ visible, toolSlot, onStop, onAddFootage, p
             : t('這一版還要怎麼改？例如：節奏再快一點，早餐段落縮短', 'What else should change? For example: faster pace, shorter breakfast part')} />
         <Menu label={t('配樂', 'Music')} disabled={busy} up>{() => <div className="rv-music">
           <ProductionMusicPicker projectId={projectId} csrf={csrf} value={musicId} onChange={onMusicChange} disabled={busy} defaultLabel={t('沿用目前配樂', 'Keep the current music')} /></div>}</Menu>
+        {skillChoices.length > 0 && <Menu label={(editing ?? onFilm).length ? t(`剪輯 Skill（${(editing ?? onFilm).length}）`, `Editing Skills (${(editing ?? onFilm).length})`) : t('剪輯 Skill', 'Editing Skills')} disabled={busy} up>{() => <div className="rv-editing-skills">
+          <EditingSkills skills={skillChoices} value={editing ?? onFilm} disabled={busy} onChange={setEditing} /></div>}</Menu>}
         {onAddFootage && <button type="button" className="button secondary" disabled={busy} title={t('加入新的影片或聲音，交給 AI 時它會看到', 'Add new video or sound; the AI sees it when you hand the film over')} onClick={onAddFootage}>{t('＋ 素材', '+ Footage')}</button>}
-        <button type="button" className="button primary" disabled={busy || noteOpen || !prompt} title={noteOpen ? t('先記下或取消正在寫的注記', 'Save or cancel the note you are writing first') : undefined} onClick={() => setConfirming(true)}>{t('交給 AI 修改', 'Hand to the AI')}</button>
+        <button type="button" className="button primary" disabled={busy || noteOpen || (!prompt && !skillsChanged)} title={noteOpen ? t('先記下或取消正在寫的注記', 'Save or cancel the note you are writing first') : undefined} onClick={() => setConfirming(true)}>{t('交給 AI 修改', 'Hand to the AI')}</button>
       </>}
     </footer>} unreviewed={aiReview && aiReview.revision_id === revision ? aiReview.unreviewed_item_ids : []} visible={visible} projectId={projectId} csrf={csrf} runId={runId} data={data} video={playable} disabled={busy || active} stage={comparing}
       ai={ai} onStopAi={onStop}

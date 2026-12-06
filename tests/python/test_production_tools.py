@@ -3,6 +3,7 @@
 import asyncio
 import json
 import os
+import re
 import shutil
 import subprocess
 import threading
@@ -73,10 +74,15 @@ class ProductionToolsTests(unittest.TestCase):
         self.assertNotIn(str(self.projects.root), json.dumps(result.payload))
         paged = self.call("search_media", query="", limit=1, offset=1)
         self.assertEqual(paged.payload["returned"], 0)
+        # A page size above the bound reads the bound instead of failing the call.
+        self.assertEqual(self.call("search_media", query="", limit=500).payload["returned"], 1)
 
     def test_agent_can_revisit_the_full_source_beyond_its_registered_ranges(self):
         listed = self.call("list_source_media", limit=1).payload["sources"]
         self.assertEqual(len(listed), 1)
+        wide = self.call("list_source_media", limit=200).payload
+        self.assertEqual(wide["trimmed_to_bounds"], {"limit": {"asked": 200, "used": 50}})
+        self.assertEqual(len(wide["sources"]), wide["total"])
         self.assertNotIn(self.fixture.temporary.name, json.dumps(listed))
         candidate = self.call(
             "register_source_range",
@@ -723,6 +729,14 @@ class ProductionToolsTests(unittest.TestCase):
         self.call("set_transition", item_id=ninth, kind="dip_black", duration_frames=12, summary="跨分批邊界的轉場")
         sampled = self.call("sample_source", candidate_id=self.candidate, offsets_seconds=[0.5, 2, 5])
         self.assertEqual(len(sampled.images), 3)
+        # Each still carries measured colours and its calmest areas, for placing graphics.
+        scene = sampled.payload["samples"][0]["scene"]
+        self.assertTrue(all(re.fullmatch(r"#[0-9a-f]{6}", c) for c in scene["colors"]))
+        self.assertEqual(len(scene["calm_areas"]), 3)
+        self.assertLessEqual({k for a in scene["calm_areas"] for k in a}, {"area", "detail", "tone", "color"})
+        many = self.call("sample_source", candidate_id=self.candidate, offsets_seconds=[0.5 * n for n in range(10)])
+        self.assertEqual(len(many.images), 8)
+        self.assertEqual(many.payload["trimmed_to_bounds"]["offsets_seconds"]["not_read"], [4.0, 4.5])
         with self.assertRaises(ProjectError):
             self.call("sample_source", candidate_id=self.candidate, offsets_seconds=[11])
         prepared = self.call("extract_audio", candidate_id=self.candidate, start_offset_seconds=1, duration_seconds=2)
@@ -820,7 +834,19 @@ class ProductionToolsTests(unittest.TestCase):
             self.call("finish_edit", summary="只看幾張圖還不能完成")
         ids = [i.item_id for i in self.tools._video().items]
         for n in range(0, len(ids), 3):
-            self.call("inspect_cut", item_ids=ids[n : n + 3], render_id=started["render"]["render_id"])
+            seen = self.call("inspect_cut", item_ids=ids[n : n + 3], render_id=started["render"]["render_id"])
+            # Each shot after the first opens with one sheet of its cut, in place of the lone start still.
+            self.assertEqual(len(seen.images), sum(s["image_count"] for s in seen.payload["shots"]))
+            for shot in seen.payload["shots"]:
+                self.assertEqual("cut_in" in shot, shot["item_id"] != ids[0])
+                # Placement is read on the film's own frame, not the uncropped source.
+                self.assertTrue(all("scene" in sample for sample in shot["samples"]))
+        first, second = seen.payload["shots"][0], self.call("inspect_cut", item_ids=ids[1:2])
+        self.assertEqual(first["cut_in"]["timeline_seconds"][2], self.tools._item(first["item_id"]).start_frame / 30)
+        with Image.open(second.images[0]) as sheet, Image.open(second.images[1]) as frame:
+            self.assertEqual(sheet.size, (2 * frame.width + 4, 2 * frame.height + 12))
+        self.assertEqual(second.payload["shots"][0]["cut_in"]["from_item_id"], ids[0])
+        self.assertEqual(len(second.images), 3)
         shots = [
             {"item_id": i, "observation": "測試圖案在三個時間點皆可見，轉場前後位置正確", "decision": "keep"}
             for i in ids

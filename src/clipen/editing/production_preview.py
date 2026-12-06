@@ -2,6 +2,7 @@
 
 import hashlib
 import json
+import math
 import os
 import secrets
 import sys
@@ -300,9 +301,13 @@ def inspect_preview(tools, args):
     seconds = timeline["duration_frames"] * timeline["frame_rate"]["den"] / timeline["frame_rate"]["num"]
     if any(t >= seconds for t in args["offsets_seconds"]):
         raise ProjectError("agent_input_invalid", "檢視時間超出預覽範圍。", status_code=422)
+    fps = timeline["frame_rate"]["num"] / timeline["frame_rate"]["den"]
     images = []
     for n, offset in enumerate(args["offsets_seconds"]):
         image = tools._workdir("reviews") / (args["render_id"] + "-" + str(n) + "-" + str(time.time_ns()) + ".png")
+        # Seek to the middle of the frame on screen at offset: a shot's exact first instant
+        # rounds down in the stream's time base and would show the previous shot's last frame.
+        seek = (math.floor(offset * fps + 1e-6) + 0.5) / fps
         run_process(
             [
                 "ffmpeg",
@@ -310,7 +315,7 @@ def inspect_preview(tools, args):
                 "error",
                 "-nostdin",
                 "-ss",
-                str(offset),
+                str(seek),
                 "-i",
                 str(path),
                 "-frames:v",
@@ -338,7 +343,11 @@ def inspect_preview(tools, args):
                 "offsets_seconds": args["offsets_seconds"],
             },
         )
-    return ToolResult({**payload, "sample_offsets_seconds": args["offsets_seconds"]}, tuple(images))
+    from .production_media import optional_scene
+
+    # Read on the film's own frame: a reframed shot shows only part of its source.
+    scenes = [optional_scene(image).get("scene") for image in images]
+    return ToolResult({**payload, "sample_offsets_seconds": args["offsets_seconds"], "scenes": scenes}, tuple(images))
 
 
 def finish_review_status(tools):

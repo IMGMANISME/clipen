@@ -1,4 +1,6 @@
-import { english } from './i18n'
+import { english, t } from './i18n'
+import type { EditAgentStatus } from './api'
+import { clock } from './reviewModel'
 /** Human explanations describe only known causes. */
 type ProductionProblem = { title: string; next: string }
 const problems: Record<string, ProductionProblem> = {
@@ -50,3 +52,42 @@ export function productionProblem(code?: string | null, provider = 'Codex'): Pro
   return { title: named(problem.title), next: named(problem.next) }
 }
 
+type Validation = NonNullable<NonNullable<EditAgentStatus['production']>['validation']>
+const SPEECH_CAPTIONS = ['program_subtitles_missing', 'subtitle_coverage_incomplete', 'subtitle_alignment_required', 'subtitle_source_range_unresolved']
+// What failed, and what to ask the AI for, in both languages.
+const PLAIN: Record<string, [string, string, string, string]> = {
+  production_music_required: ['影片還沒有配樂', 'the film has no music yet', '加上配樂', 'add music'],
+  user_music_mismatch: ['配樂不是你指定的那首', 'the music is not the track you chose', '改用我指定的配樂', 'use the music I chose'],
+  production_duration_below_target: ['影片比你要的長度短', 'the film is shorter than you asked for', '把影片補到我要的長度', 'bring the film up to the length I asked for'],
+  program_graphics_missing: ['影片還沒有標題、地點這類畫面元件', 'the film has no graphics such as titles or place names yet', '加上標題、地點這類畫面元件', 'add graphics such as titles and place names'],
+}
+type Blocker = { what: string; fix: string }
+/** The one check that held a draft back, said plainly; null when no check is one a person would recognise. */
+function deliveryBlocker(validation: Validation | null | undefined, frameRate: { num: number; den: number }): Blocker | null {
+  if (!validation || validation.valid) return null
+  for (const issue of validation.issues) {
+    if (SPEECH_CAPTIONS.includes(issue.code)) {
+      // Only some caption checks say where; any of them places the line.
+      const frame = validation.issues.filter((each) => SPEECH_CAPTIONS.includes(each.code)).flatMap((each) => each.ranges ?? [])[0]?.start_frame
+      const at = frame === undefined ? '' : clock(frame * frameRate.den / frameRate.num)
+      return { what: t(`${at ? at + ' ' : ''}有說話的地方還沒有字幕`, `${at ? `at ${at} ` : ''}someone speaks without a caption`),
+        fix: t(`補上${at ? ' ' + at + ' ' : ''}說話處的字幕`, `add the caption where someone speaks${at ? ` at ${at}` : ''}`) }
+    }
+    if (PLAIN[issue.code]) {
+      const [zh, en, zhFix, enFix] = PLAIN[issue.code]
+      return { what: t(zh, en), fix: t(zhFix, enFix) }
+    }
+  }
+  return null
+}
+/** The status line under a draft the checks held back. */
+export function deliveryHint(validation: Validation | null | undefined, frameRate: { num: number; den: number }): string | null {
+  const blocker = deliveryBlocker(validation, frameRate)
+  return blocker && t(`還沒通過：${blocker.what}。草稿已保留，交給 AI 修改時，要改什麼已經幫你寫好。`,
+    `Not passed yet: ${blocker.what}. The draft is kept; when you hand it to the AI, the change is already written for you.`)
+}
+/** The revision request that clears it, ready to send. */
+export function deliveryRequest(validation: Validation | null | undefined, frameRate: { num: number; den: number }): string | null {
+  const blocker = deliveryBlocker(validation, frameRate)
+  return blocker && t(`請先處理沒通過交付檢查的地方：${blocker.fix}。其他部分保留。`, `First fix what failed the delivery checks: ${blocker.fix}. Keep everything else.`)
+}

@@ -12,6 +12,7 @@ import time
 from urllib.request import HTTPRedirectHandler, Request, build_opener
 
 from clipen import __version__
+from clipen.i18n import tr
 
 NOTES_URL = "https://clipen.app/whats-new.json"
 SITE = "https://clipen.app/"
@@ -112,6 +113,44 @@ def _check() -> dict:
         "update_available": newer,
         "notes": {v: notes[v] for v in {__version__, latest} if v in notes},
     }
+
+
+def start_update_check():
+    """Asks npm for the newest version in the background; the returned call gives it when it is newer than this one.
+
+    The call waits at most `wait` seconds and gives None when npm has not answered, so starting is never slowed down."""
+    from clipen.bootstrap import _latest_version
+
+    found: list[str] = []
+
+    def ask() -> None:
+        try:
+            found.append(_latest_version())
+        except Exception:  # Offline or npm unreachable: say nothing.
+            pass
+
+    thread = threading.Thread(target=ask, daemon=True)
+    thread.start()
+
+    def newer(wait: float = 2.0) -> str | None:
+        thread.join(wait)
+        latest = found[0] if found else None
+        return latest if latest is not None and _key(latest) > _key(__version__) else None
+
+    return newer
+
+
+def update_notice(terminal, newer=None) -> None:
+    """Tells the person in the terminal when a newer Clipen is out."""
+    latest = (newer or start_update_check())()
+    if latest is not None:
+        command = terminal.bold("clipen update")
+        terminal.info(
+            tr(
+                f"新版 {latest} 已推出，執行 {command} 更新",
+                f"Clipen {latest} is out; run {command} to update",
+            )
+        )
 
 
 def update_status() -> dict:

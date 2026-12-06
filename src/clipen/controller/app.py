@@ -1001,6 +1001,7 @@ def create_app(
                     "music_asset_id",
                     "template_id",
                     "aspect_ratio",
+                    "editing_skill_ids",
                 },
             )
             run = await run_in_threadpool(
@@ -1021,6 +1022,7 @@ def create_app(
                                 "music_asset_id",
                                 "template_id",
                                 "aspect_ratio",
+                                "editing_skill_ids",
                             )
                             if key in payload
                         }
@@ -1150,7 +1152,7 @@ def create_app(
                 require_fields(
                     payload,
                     {"request_id", "expected_revision_id", "instruction", "consent"},
-                    {"music_asset_id", "expected_references_version"},
+                    {"music_asset_id", "expected_references_version", "editing_skill_ids"},
                 )
                 result = {
                     "run": (
@@ -1164,6 +1166,7 @@ def create_app(
                             payload["consent"],
                             payload.get("music_asset_id"),
                             payload.get("expected_references_version"),
+                            payload.get("editing_skill_ids"),
                         )
                     ).to_public()
                 }

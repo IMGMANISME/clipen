@@ -1,6 +1,6 @@
 {
   "name": "@clipen/clipen-cli",
-  "version": "1.1.4",
+  "version": "1.1.5",
   "description": "Let AI edit your videos with Claude Code or Codex, then revise them with review notes on the timeline",
   "keywords": [
     "video-editing",

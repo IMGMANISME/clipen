@@ -100,6 +100,54 @@ class AgentAudioStore:
         return {"assets": [asset], "directories": {asset["role"]: reference}}
 
 
+AREAS = ("top-left", "top", "top-right", "left", "center", "right", "bottom-left", "bottom", "bottom-right")
+
+
+def scene_reading(path):
+    """What a still holds for placing graphics: its main colours, and its calmest areas of a 3x3 grid
+    with their tone and average colour. Measured, so the model need not guess from a thumbnail."""
+    from PIL import Image, ImageFilter, ImageStat
+
+    def hex_colour(rgb):
+        return "#" + "".join(f"{round(v):02x}" for v in rgb[:3])
+
+    with Image.open(path) as source:
+        small = source.convert("RGB").resize((96, max(1, round(96 * source.height / source.width))))
+    counts = small.quantize(4, method=Image.Quantize.MEDIANCUT)
+    palette = counts.getpalette()
+    colours = sorted(counts.getcolors(), reverse=True)[:3]
+    edges = small.convert("L").filter(ImageFilter.FIND_EDGES)
+    width, height = small.size
+    cells = []
+    for n, name in enumerate(AREAS):
+        row, column = divmod(n, 3)
+        box = (column * width // 3, row * height // 3, (column + 1) * width // 3, (row + 1) * height // 3)
+        detail = ImageStat.Stat(edges.crop(box)).mean[0]
+        mean = ImageStat.Stat(small.crop(box)).mean
+        luma = 0.299 * mean[0] + 0.587 * mean[1] + 0.114 * mean[2]
+        cells.append((detail, name, mean, luma))
+    return {
+        "colors": [hex_colour(palette[3 * index : 3 * index + 3]) for _, index in colours],
+        "calm_areas": [
+            {
+                "area": name,
+                # Calibrated on phone footage at this size: sky and plain walls stay under 16, crowds over 30.
+                "detail": "clear" if detail < 16 else "some texture" if detail < 30 else "busy",
+                "tone": "dark" if luma < 85 else "bright" if luma > 170 else "mid",
+                "color": hex_colour(mean),
+            }
+            for detail, name, mean, luma in sorted(cells)[:3]
+        ],
+    }
+
+
+def optional_scene(path):
+    try:
+        return {"scene": scene_reading(path)}
+    except (OSError, ValueError):
+        return {}  # The still itself is the evidence; the reading only helps place graphics.
+
+
 def sample_frames(media, project_id, span, offsets, directory, cancel):
     source = media.open(project_id, span.version_id)
     paths = []
@@ -140,10 +188,84 @@ def sample_frames(media, project_id, span, offsets, directory, cancel):
             if not path.is_file() or not path.stat().st_size:
                 raise ProjectError("agent_sample_missing", "取樣時間沒有可解碼畫面。", status_code=409)
             paths.append(path)
-            manifest.append({"offset_seconds": offset, "source_seconds": float(seconds), "version_id": span.version_id})
+            entry = {"offset_seconds": offset, "source_seconds": float(seconds), "version_id": span.version_id}
+            manifest.append(entry | optional_scene(path))
     finally:
         source.close()
     return tuple(paths), manifest
+
+
+def still_frame(media, project_id, item, timeline, offset_frames, cancel):
+    """One frame of a shot as the film shows it (framing, push-ins, speed, grade and mosaic applied), sharp
+    enough to show as a picture in a graphic; kept by its content."""
+    import hashlib
+    import tempfile
+
+    from clipen.rendering.custom_components import still_root
+    from clipen.rendering.production_effects import grade_filters, mosaic_filters
+    from clipen.rendering.renderer import FfmpegPreviewRenderer as Renderer
+
+    span = item.source.span
+    source = media.open(project_id, span.version_id)
+    try:
+        start = Renderer._seconds(span.start_pts, span.time_base)
+        duration = Renderer._seconds(str(span.duration_pts), span.time_base)
+        # The same chain the film's render gives this shot, so a still laid over it lines up exactly.
+        filters = [
+            f"[0:{span.stream_index}]trim=duration={duration},setpts=PTS-STARTPTS,"
+            f"{Renderer.fill_filter(item, timeline)},"
+            f"fps={timeline.frame_rate.numerator}/{timeline.frame_rate.denominator}[base]"
+        ]
+        label = Renderer._retime_video(filters, "base", item, float(duration), 0)
+        effects = Renderer._video_effect_filters(item, timeline).removeprefix(",")
+        filters.append(f"[{label}]{effects + ',' if effects else ''}null{grade_filters(item)},format=yuv420p[styled]")
+        masked = mosaic_filters(filters, "styled", item, timeline, 0)
+        filters.append(f"[{masked}]select=eq(n\\,{int(offset_frames)}),scale='min(1440,iw)':-2[still]")
+        with tempfile.TemporaryDirectory() as temporary:
+            path = Path(temporary) / "still.jpg"
+            run_process(
+                [
+                    "ffmpeg",
+                    "-v",
+                    "error",
+                    "-nostdin",
+                    "-seek_timestamp",
+                    "1",
+                    "-ss",
+                    start,
+                    "-t",
+                    duration,
+                    "-i",
+                    f"/dev/fd/{source.descriptor}",
+                    "-filter_complex",
+                    ";".join(filters),
+                    "-map",
+                    "[still]",
+                    "-frames:v",
+                    "1",
+                    "-q:v",
+                    "3",
+                    "-threads",
+                    "1",
+                    str(path),
+                ],
+                cancel,
+                pass_fds=(source.descriptor,),
+                timeout=60,
+            )
+            if not path.is_file() or not path.stat().st_size:
+                raise ProjectError("agent_sample_missing", "這個時間沒有可解碼的畫面。", status_code=409)
+            data = path.read_bytes()
+    finally:
+        source.close()
+    name = hashlib.sha256(data).hexdigest()[:24] + ".jpg"
+    folder = still_root()
+    folder.mkdir(mode=0o700, parents=True, exist_ok=True)
+    if not (folder / name).is_file():
+        partial = folder / f".{name}.part"
+        partial.write_bytes(data)
+        os.replace(partial, folder / name)
+    return name
 
 
 def transcript_cues(projects, project_id, timeline, *, include_drafts=False):

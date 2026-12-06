@@ -6,6 +6,7 @@ disk by content, and composited like any other programme graphic, so the
 preview, the film and the Resolve export show the same picture.
 """
 
+import base64
 import functools
 import hashlib
 import json
@@ -20,11 +21,28 @@ import time
 from contextlib import contextmanager
 from pathlib import Path
 
+from .custom_render import STILL_ORIGIN
 from .titles import TitleRenderError
 
 MAX_HTML_BYTES = 2_000_000
 FRAME_TIMEOUT_SECONDS = 10
 CUSTOM = "custom"
+
+
+def still_root():
+    """Stills are kept by their content, like fetched fonts, so every film's pages can find them."""
+    configured = os.environ.get("CLIPEN_STILL_CACHE")
+    if configured:
+        return Path(configured)
+    from clipen.bootstrap import clipen_data_root
+
+    return clipen_data_root() / "component-stills"
+
+
+def still_files(profile):
+    return {key: str(still_root() / still["file"]) for key, still in (profile.get("stills") or {}).items()}
+
+
 _locks = {}
 _guard = threading.Lock()
 _design = threading.local()
@@ -293,6 +311,7 @@ def _key(profile, timeline, duration):
             page_css(profile.get("look")),
             # Bumped when the way text picks one face changes, so old frames are drawn again.
             "one-face-2",
+            *([{key: still["file"] for key, still in profile["stills"].items()}] if profile.get("stills") else []),
         ],
         ensure_ascii=False,
         sort_keys=True,
@@ -337,6 +356,7 @@ def frames(timeline, item, profile, wanted, cancel=None):
                 "look": page_css(profile.get("look")),
                 "faces": face_plan(profile),
                 "face_rules": face_rules(profile),
+                "stills": still_files(profile),
             }
             _run(job, timeout=30 + FRAME_TIMEOUT_SECONDS + len(missing) * 1.5, cancel=cancel)
     return paths
@@ -363,6 +383,7 @@ def fields(timeline, item, profile):
                     "frame_timeout": FRAME_TIMEOUT_SECONDS,
                     "describe": True,
                     "look": page_css(profile.get("look")),
+                    "stills": still_files(profile),
                 },
                 timeout=30 + FRAME_TIMEOUT_SECONDS,
             )
@@ -554,7 +575,15 @@ def live_page(timeline, item, profile):
     html = profile["html"]
     doctype = re.match(r"\s*<!doctype[^>]*>", html, re.IGNORECASE)
     page = html[: doctype.end()] + head + html[doctype.end() :] if doctype else "<!doctype html>" + head + html
-    return page.replace("https://clipen.local/fonts/", LIVE_FONTS)
+    page = page.replace("https://clipen.local/fonts/", LIVE_FONTS)
+    for key, path in still_files(profile).items():
+        # The person's browser cannot reach Clipen's still folder, so the pictures travel inside the page.
+        try:
+            data = base64.b64encode(Path(path).read_bytes()).decode("ascii")
+        except OSError:
+            continue
+        page = page.replace(f"{STILL_ORIGIN}{key}.jpg", f"data:image/jpeg;base64,{data}")
+    return page
 
 
 # Captions: a page the AI designs, filled with each caption's words. By default it moves only while it

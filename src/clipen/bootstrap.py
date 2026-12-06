@@ -1149,6 +1149,9 @@ def _print_usage(stream: TextIO, repo_root: Path | None = None) -> None:
 
     terminal.note(tr("開始剪片", "Start editing"), rows(start), [hint])
     terminal.note(tr("其他指令", "Other commands"), rows(other))
+    from clipen.updates import update_notice
+
+    update_notice(terminal)
     terminal.outro(_star(terminal))
 
 

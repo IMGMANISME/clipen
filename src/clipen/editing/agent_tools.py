@@ -140,6 +140,8 @@ class EditAgentTools(SkillTools, EvidenceTools, ProductionTools):
         return SourceContext(self._session_value()["intent"]["brief"])
 
     def _get_edit_status(self, arguments: Mapping[str, object]) -> ToolResult:
+        from .production_requirements import required_deliveries
+
         self._require_keys(arguments, set())
         session = self._session_value()
         return ToolResult(
@@ -149,6 +151,7 @@ class EditAgentTools(SkillTools, EvidenceTools, ProductionTools):
                 "intent": without_notes(session["intent"]),
                 "skill": self._skill_summary(),
                 "creative_direction": self.repository.creative_direction(self.project_id, self.run_id),
+                "required_deliveries": sorted(required_deliveries(self)),
                 "source_count": len(session["sources"]),
                 "evidence_coverage": "Unknown until inspected; no prior analysis or plan required.",
                 "next_step": "Read read_production_skill(resource='SKILL.md'), then explore sources and decide your workflow.",
@@ -158,7 +161,10 @@ class EditAgentTools(SkillTools, EvidenceTools, ProductionTools):
     def _search_media(self, arguments: Mapping[str, object]) -> ToolResult:
         self._require_keys(arguments, set(), optional={"query", "limit", "offset"})
         query = bounded_text(arguments.get("query", ""), "搜尋文字", 200, empty=True).casefold()
+        # A page size above the bound is read as the bound; next_offset carries the rest.
         limit = arguments.get("limit", 20)
+        if isinstance(limit, int) and not isinstance(limit, bool) and limit > 50:
+            limit = 50
         if isinstance(limit, bool) or not isinstance(limit, int) or not 1 <= limit <= 50:
             raise ProjectError("agent_input_invalid", "搜尋筆數必須介於 1 到 50。", status_code=422)
         candidates = self._context_value().candidates + self._custom_candidates()
@@ -436,9 +442,26 @@ class EditAgentTools(SkillTools, EvidenceTools, ProductionTools):
             )
         from .change_report import challenge, check_report, unfinished
 
-        report = check_report(arguments, self._session_value()["intent"])
+        intent = self._session_value()["intent"]
+        report = check_report(arguments, intent)
         if unfinished(report) and not self._challenged():
             raise challenge(report)
+        request = intent.get("latest_revision_request") or {}
+        asked = (
+            (request.get("instruction") or "").strip()
+            or any(note.get("outcome") != "kept" for note in report["notes"])
+            or request.get("editing_skills_removed")
+            or any(skill.get("added") for skill in request.get("editing_skills", []))
+        )
+        current = self.repository.get(self.project_id, self.run_id).current_revision_id
+        if asked and current == request.get("base_revision_id") and not report["not_done"]:
+            # A request that changed nothing is not finished: either change the film, or say why not.
+            raise ProjectError(
+                "revision_request_unchanged",
+                "使用者要求修改，但影片和收到要求時一模一樣。請依要求動手修改；同樣的要求又送來一次，代表使用者看過成品仍不滿意，要換一種做法，不是重新核對。"
+                "真的做不到或需要使用者決定時，才列在 not_done 並寫明原因。",
+                status_code=409,
+            )
         exported = self._production_export_edit({}).payload
         return ToolResult(
             {

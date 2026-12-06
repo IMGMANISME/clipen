@@ -286,7 +286,12 @@ class RefinementReferenceTests(unittest.TestCase):
         self.assertTrue(listed["references"]["items"][0]["handed_over"])
         # A place already handled goes along as a fact, not as a note to act on again.
         self.repository.request_refinement(
-            self.project, self.run, "refine-again", self.current().revision_id, "節奏快一點", expected_references_version=4
+            self.project,
+            self.run,
+            "refine-again",
+            self.current().revision_id,
+            "節奏快一點",
+            expected_references_version=4,
         )
         again = self.repository.production_session(self.project, self.run)["intent"]["latest_revision_request"]
         self.assertEqual(again["references"]["items"], [])

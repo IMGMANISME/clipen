@@ -35,7 +35,16 @@ PNG_SIGNATURE = b"\x89PNG\r\n\x1a\n"
 # Finder and editor droppings that are neither content nor worth reporting.
 _QUIET = frozenset({".DS_Store", "Thumbs.db"})
 CLIPEN_KEYS = frozenset(
-    {"skill_id", "version", "extends", "visual_style_id", "font_style_id", "default_duration_seconds"}
+    {
+        "skill_id",
+        "version",
+        "extends",
+        "visual_style_id",
+        "font_style_id",
+        "default_duration_seconds",
+        "delivery",
+        "kind",
+    }
 )
 
 
@@ -238,6 +247,21 @@ def _binding(raw: str | None, design: dict[str, object] | None) -> dict[str, obj
     for key, catalog in (("visual_style_id", "visual_styles"), ("font_style_id", "font_styles")):
         if key in value and value[key] not in design.get(catalog, ()):
             raise invalid(f"clipen.json 的 {key}「{value[key]}」不是 Clipen 內建的選項。")
+    if value.get("kind", "template") not in ("template", "editing"):
+        raise invalid("clipen.json 的 kind 只能是 template（樣板）或 editing（剪輯 Skill）。")
+    if value.get("kind") == "editing" and set(value) & {
+        "extends",
+        "visual_style_id",
+        "font_style_id",
+        "default_duration_seconds",
+    }:
+        raise invalid("剪輯 Skill 會疊在任何樣板上，不能指定 extends、畫面樣式、字型或預設片長。")
+    if "delivery" in value:
+        from .catalog import DELIVERIES
+
+        wanted = value["delivery"]
+        if not isinstance(wanted, list) or not set(wanted) <= set(DELIVERIES) or len(set(wanted)) != len(wanted):
+            raise invalid("clipen.json 的 delivery 只能列出 " + "、".join(DELIVERIES) + "，且不重複。")
     if "default_duration_seconds" in value:
         duration = value["default_duration_seconds"]
         if isinstance(duration, bool) or not isinstance(duration, int) or not 30 <= duration <= 1200:

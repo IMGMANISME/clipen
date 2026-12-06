@@ -10,6 +10,8 @@ type Props = {
   projectId: string; csrf: string; runId: string; revisionId: string; timeline: EditAgentTimeline; frame: number
   /** Where the design starts and how long it shows, in film frames. */
   at: number; duration: number
+  /** A film frame to hold on, paused, as when the graphic was grabbed on the picture; absent, it plays around the design. */
+  hold?: number
 } & (
   /** A graphic as the person's changes leave it, which they can drag. */
   | { component: ComponentDraft; onMove: (x: number, y: number) => void; limits: { x: number[]; y: number[] }; caption?: undefined }
@@ -18,11 +20,13 @@ type Props = {
 )
 
 const PAD_SECONDS = .5
+// How long a double-click on the picture waits for the graphics on screen to say where they draw.
+const AIM_WAIT_MS = 4000
 // The page is reloaded only once typing pauses this long; a move never reloads it.
 const SETTLE_MS = 250
 
 /** The draft as the page address carries it: base64url JSON, without the place, which moves the frame instead. */
-function encode(component: ComponentDraft) {
+export function encode(component: ComponentDraft) {
   const { x: _x, y: _y, ...rest } = component
   const bytes = new TextEncoder().encode(JSON.stringify(rest))
   return btoa(String.fromCharCode(...bytes)).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '')
@@ -33,7 +37,7 @@ function encode(component: ComponentDraft) {
  * player's frame, so a move shows at once and new words or colours in a moment. Without a kept cut
  * (no render yet) it falls back to the still. */
 export function LiveFrame(props: Props) {
-  const { projectId, runId, revisionId, timeline, component, caption, at, duration, onMove, limits } = props
+  const { projectId, runId, revisionId, timeline, component, caption, at, duration, onMove, limits, hold } = props
   const fps = timeline.frame_rate.num / timeline.frame_rate.den
   const { width, height } = timeline.canvas
   const base = `/api/projects/${encodeURIComponent(projectId)}/production/${encodeURIComponent(runId)}/live`
@@ -44,7 +48,7 @@ export function LiveFrame(props: Props) {
   // Two frames: the one showing, and the next one loading behind it until it is ready.
   const [pages, setPages] = useState<{ shown: string; next: string }>({ shown: '', next: wanted })
   const [box, setBox] = useState<Box | null>(null)
-  const [playing, setPlaying] = useState(true)
+  const [playing, setPlaying] = useState(hold === undefined)
   const [scale, setScale] = useState(1)
   const cut = useRef<HTMLVideoElement>(null)
   const surface = useRef<HTMLDivElement>(null)
@@ -130,9 +134,9 @@ export function LiveFrame(props: Props) {
     onMove(clamp(x + delta[0], limits.x), clamp(y + delta[1], limits.y))
   }
   const ratio = width / height
-  return <div className="rv-live" ref={surface} style={{ aspectRatio: `${width}/${height}`, width: `min(100%, calc(max(300px, 100vh - 350px) * ${ratio}))` }}>
+  return <div className="rv-live" ref={surface} style={{ aspectRatio: `${width}/${height}`, width: `min(100%, calc(var(--review-frame-height, max(300px, 100vh - 350px)) * ${ratio}))` }}>
     <video ref={cut} src={`${base}/cut?revision=${encodeURIComponent(revisionId)}`} muted playsInline autoPlay preload="auto"
-      onLoadedMetadata={(e) => { e.currentTarget.currentTime = Math.max(0, at / fps - PAD_SECONDS) }} onError={() => setFailed(true)} aria-label={t('元件即時預覽', 'The graphic, live')} />
+      onLoadedMetadata={(e) => { e.currentTarget.currentTime = hold === undefined ? Math.max(0, at / fps - PAD_SECONDS) : hold / fps }} onError={() => setFailed(true)} aria-label={t('元件即時預覽', 'The graphic, live')} />
     <div className="rv-live-page" style={{ width, height, transform: `scale(${scale})` }}>
       {[pages.shown, pages.next].filter(Boolean).map((src) => <iframe key={src} ref={(element) => { frames.current[src] = element }} src={src} title={t('元件設計', 'Graphic design')}
         sandbox="allow-scripts" referrerPolicy="no-referrer" tabIndex={-1}
@@ -146,5 +150,85 @@ export function LiveFrame(props: Props) {
       <span>{pages.next && !pages.shown ? t('正在載入…', 'Loading…') : caption ? t('即時預覽 · 只顯示這句字幕，其他字幕與元件暫時隱藏', 'Live · this caption only; others are hidden for now') : t('即時預覽 · 只顯示這個元件，字幕與其他元件暫時隱藏', 'Live · this graphic only; captions and others are hidden for now')}</span>
       <button type="button" onClick={() => setPlaying(!playing)}>{playing ? t('暫停', 'Pause') : t('播放', 'Play')}</button>
     </div>
+  </div>
+}
+
+/** A graphic on screen at the paused frame, as its saved settings draw it. */
+export type Pickable = { id: string; label: string; draft: ComponentDraft; at: number; x: number; y: number }
+
+/** Over the paused review player: each graphic on screen measures where it draws at this frame, in its own
+ * hidden page, and gets a box the person can grab to move it on the picture. */
+export function PickLayer({ projectId, runId, revisionId, timeline, frame, items, onGrab, aim = null, onAim }: {
+  projectId: string; runId: string; revisionId: string; timeline: EditAgentTimeline; frame: number; items: Pickable[]
+  onGrab: (id: string, event: PointerEvent<HTMLDivElement>, surface: DOMRect) => void
+  /** A point on the picture (0 to 1 across and down) that was double-clicked; onAim gets the graphic drawn there, if any. */
+  aim?: { x: number; y: number } | null; onAim?: (id: string | null) => void
+}) {
+  const fps = timeline.frame_rate.num / timeline.frame_rate.den
+  const { width, height } = timeline.canvas
+  const base = `/api/projects/${encodeURIComponent(projectId)}/production/${encodeURIComponent(runId)}/live`
+  const pages = items.map((item) => ({ ...item, src: `${base}/page?revision=${encodeURIComponent(revisionId)}&draft=${encode(item.draft)}` }))
+  const [boxes, setBoxes] = useState<Record<string, Box | null>>({})
+  const [ready, setReady] = useState<string[]>([])
+  const frames = useRef<Record<string, HTMLIFrameElement | null>>({})
+  const surface = useRef<HTMLDivElement>(null)
+  const [scale, setScale] = useState(1)
+  // The pages lie over the picture at its size, unseen: Chrome stops drawing a frame it thinks is hidden.
+  useEffect(() => {
+    const element = surface.current
+    if (!element) return
+    const observer = new ResizeObserver(() => setScale(element.clientWidth / width))
+    observer.observe(element)
+    return () => observer.disconnect()
+  }, [width])
+
+  useEffect(() => {
+    function heard(event: MessageEvent) {
+      const src = Object.entries(frames.current).find(([, element]) => element?.contentWindow === event.source)?.[0]
+      const data = event.data as { clipenReady?: boolean; clipenFrame?: number; box?: Box | null } | null
+      if (!src || !data || typeof data !== 'object') return
+      if (data.clipenReady) setReady((last) => last.includes(src) ? last : [...last, src])
+      if (typeof data.clipenFrame === 'number') setBoxes((last) => ({ ...last, [src]: data.box ?? null }))
+    }
+    window.addEventListener('message', heard)
+    return () => window.removeEventListener('message', heard)
+  }, [])
+  // Each ready page is asked for the paused frame; a new frame asks again.
+  const key = pages.map((page) => page.src).join('|')
+  useEffect(() => {
+    setBoxes({})
+    pages.forEach((page) => {
+      if (ready.includes(page.src)) frames.current[page.src]?.contentWindow?.postMessage({ frame: frame - page.at, fps }, '*')
+    })
+  }, [frame, key, ready]) // eslint-disable-line react-hooks/exhaustive-deps
+
+  // A double-click is answered once every graphic on screen has said where it draws, or after a wait;
+  // where graphics overlap, the one drawn on top wins.
+  const hit = () => [...pages].reverse().find((page) => {
+    const box = boxes[page.src]
+    return box && aim && aim.x >= box.x + page.x && aim.x <= box.x + page.x + box.width && aim.y >= box.y + page.y && aim.y <= box.y + page.y + box.height
+  })?.id ?? null
+  useEffect(() => {
+    if (aim && pages.every((page) => page.src in boxes)) onAim?.(hit())
+  }, [aim, boxes]) // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => {
+    if (!aim) return
+    const timer = window.setTimeout(() => onAim?.(hit()), AIM_WAIT_MS)
+    return () => window.clearTimeout(timer)
+  }, [aim]) // eslint-disable-line react-hooks/exhaustive-deps
+
+  const ratio = width / height
+  return <div className="rv-pick" ref={surface} style={{ aspectRatio: `${width}/${height}`, width: `min(100%, calc(var(--review-frame-height, max(300px, 100vh - 350px)) * ${ratio}))` }}>
+    <div className="rv-pick-pages" aria-hidden="true" style={{ width, height, transform: `scale(${scale})` }}>
+      {pages.map((page) => <iframe key={page.src} ref={(element) => { frames.current[page.src] = element }} src={page.src} title="" sandbox="allow-scripts" referrerPolicy="no-referrer" tabIndex={-1} style={{ width, height }} />)}
+    </div>
+    {pages.map((page) => {
+      const box = boxes[page.src]
+      return box && <div key={page.id} className="rv-pick-box" role="button" tabIndex={-1} title={t(`拖曳移動「${page.label}」，點一下編輯`, `Drag to move “${page.label}”, click to edit`)}
+        style={{ left: `${(box.x + page.x) * 100}%`, top: `${(box.y + page.y) * 100}%`, width: `${box.width * 100}%`, height: `${box.height * 100}%` }}
+        onPointerDown={(event) => { if (event.button === 0 && surface.current) { event.preventDefault(); onGrab(page.id, event, surface.current.getBoundingClientRect()) } }}>
+        <span>{page.label}</span>
+      </div>
+    })}
   </div>
 }

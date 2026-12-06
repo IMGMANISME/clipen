@@ -47,6 +47,13 @@ function tokens(count: number) {
   if (count >= 1e4) return `${(count / 1e4).toFixed(count >= 1e6 ? 0 : 1)} 萬`
   return count.toLocaleString('en-US')
 }
+/** How long the AI worked: 45 秒 · 12 分 30 秒 · 1 小時 5 分. */
+export function spent(seconds: number) {
+  const s = Math.round(seconds), m = Math.floor(s / 60), h = Math.floor(m / 60)
+  if (h) return t(`${h} 小時 ${m % 60} 分`, `${h}h ${m % 60}m`)
+  if (m) return t(`${m} 分 ${s % 60} 秒`, `${m}m ${s % 60}s`)
+  return t(`${s} 秒`, `${s}s`)
+}
 /** One line on what an AI request used, and the detail behind it. */
 export function usageText(usage: { input_tokens: number; cached_input_tokens: number; output_tokens: number }) {
   return { short: t(`輸入 ${tokens(usage.input_tokens)} · 輸出 ${tokens(usage.output_tokens)} tokens`, `${tokens(usage.input_tokens)} in · ${tokens(usage.output_tokens)} out tokens`),

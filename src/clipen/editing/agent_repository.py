@@ -65,6 +65,7 @@ class EditAgentRepository:
                 "music_asset_id",
                 "template_id",
                 "aspect_ratio",
+                "editing_skill_ids",
             }
         ):
             raise ProjectError("production_input_invalid", "請選擇剪輯樣板並填寫影片需求。", status_code=422)
@@ -103,6 +104,12 @@ class EditAgentRepository:
             # The template skill was chosen directly; keep its design brief in the intent.
             template = skill["template"]
             skill["selected_template_id"] = template["template_id"]
+        if production.get("editing_skill_ids"):
+            from clipen.skills.catalog import with_editing_skills
+
+            if not isinstance(production["editing_skill_ids"], list):
+                raise ProjectError("editing_skills_invalid", "剪輯 Skill 要以清單指定。", status_code=422)
+            skill = with_editing_skills(skill, production["editing_skill_ids"])
         from .aspect import DEFAULT_ASPECT, canvas, checked
 
         # The shape is chosen with the film; a template suggests one (short-form is vertical).
@@ -127,6 +134,7 @@ class EditAgentRepository:
             **({"target_duration_seconds": target} if "target_duration_seconds" in production else {}),
             **({"music_asset_id": production["music_asset_id"]} if "music_asset_id" in production else {}),
             **({"aspect_ratio": aspect} if "aspect_ratio" in production else {}),
+            **({"editing_skill_ids": production["editing_skill_ids"]} if production.get("editing_skill_ids") else {}),
         }
         creative_direction = {**PROGRAM_DIRECTION, "production_requirements": FULL_PRODUCTION_REQUIREMENTS}
         creative_direction = validate_direction(creative_direction)
@@ -362,6 +370,7 @@ class EditAgentRepository:
         music_asset_id=None,
         expected_references_version=None,
         provider=None,
+        editing_skill_ids=None,
     ):
         from .production_media import source_rows
         from .refinement_references import for_ai, hand_over, references
@@ -383,6 +392,7 @@ class EditAgentRepository:
                 "music_asset_id": music_asset_id,
                 "expected_references_version": expected_references_version,
                 **({"provider": provider} if provider is not None else {}),
+                **({"editing_skill_ids": editing_skill_ids} if editing_skill_ids is not None else {}),
             }
         )
         # Footage checked since the film began (added later, or new in the footage folder) joins it now.
@@ -404,7 +414,7 @@ class EditAgentRepository:
             if run.current_revision_id != expected_revision_id:
                 raise ProjectError("revision_conflict", "影片已更新，請重新讀取後提出修改。", status_code=409)
             session = db.execute(
-                "SELECT intent_json, sources_json FROM production_sessions WHERE run_id=?", (normalized,)
+                "SELECT intent_json, sources_json, skill_json FROM production_sessions WHERE run_id=?", (normalized,)
             ).fetchone()
             if session is None:
                 raise ProjectError("production_required", "這個版本不支援持續修訂。", status_code=422)
@@ -450,6 +460,11 @@ class EditAgentRepository:
             left = carried(json.loads(last["payload_json"]).get("report") or {}) if last else []
             if left:
                 intent["latest_revision_request"]["left_last_time"] = left
+            # Graphics the person moved, retimed or rewrote by hand since the AI's last version are named for
+            # the AI, so it keeps what they set and fixes the design around it (motion direction, layout).
+            touched = self._hand_edits(db, project_id, normalized, run.current_revision_id)
+            if touched:
+                intent["latest_revision_request"]["hand_edits"] = touched
             # The AI gets this round's notes; only lasting facts stay listed.
             hand_over(intent)
             if choice is not None:
@@ -460,6 +475,30 @@ class EditAgentRepository:
             else:
                 intent.pop("language", None)
             db.execute("UPDATE production_sessions SET intent_json=? WHERE run_id=?", (encoded(intent), normalized))
+            # Each revision follows Clipen's current rules; the Skills chosen for the film stay frozen.
+            from clipen.skills.catalog import with_current_core
+
+            frozen = json.loads(session["skill_json"])
+            current = with_current_core(frozen)
+            if editing_skill_ids is not None:
+                # The person may add or take off editing Skills with a revision.
+                from clipen.skills.catalog import with_editing_skills
+
+                if not isinstance(editing_skill_ids, list):
+                    raise ProjectError("editing_skills_invalid", "剪輯 Skill 要以清單指定。", status_code=422)
+                current = with_editing_skills(current, editing_skill_ids)
+                from clipen.skills.catalog import editing_skills
+
+                before = {e["skill_id"] for e in editing_skills(frozen)}
+                intent["latest_revision_request"]["editing_skills"] = [
+                    {**e, "added": e["skill_id"] not in before} for e in editing_skills(current)
+                ]
+                intent["latest_revision_request"]["editing_skills_removed"] = sorted(
+                    before - {e["skill_id"] for e in editing_skills(current)}
+                )
+                db.execute("UPDATE production_sessions SET intent_json=? WHERE run_id=?", (encoded(intent), normalized))
+            if current is not frozen:
+                db.execute("UPDATE production_sessions SET skill_json=? WHERE run_id=?", (encoded(current), normalized))
             self._append_event(
                 db,
                 normalized,
@@ -471,6 +510,7 @@ class EditAgentRepository:
                     "previous_budget": run.to_public()["budget"],
                     "previous_attempt_id": run.provider_attempt_id,
                     "music_choice": intent.get("music_choice"),
+                    **({"editing_skill_ids": editing_skill_ids} if editing_skill_ids is not None else {}),
                 },
                 utc_now(),
             )
@@ -493,6 +533,45 @@ class EditAgentRepository:
             result = self._read_run(db, normalized)
             db.commit()
             return result, True
+
+    _AI_ENDS = ("run_finished", "provider_failed", "run_cancelled", "run_interrupted", "budget_exhausted")
+
+    def _hand_edits(self, db, project_id, run_id, current_revision_id):
+        """Graphics the person edited themselves after the AI last stopped, compared with the version it left."""
+        from .history_changes import by_hand
+        from .production_media import load_text_styles
+
+        rows = db.execute(
+            "SELECT event_type, payload_json FROM edit_agent_events WHERE run_id=? ORDER BY sequence", (run_id,)
+        ).fetchall()
+        latest = left = None
+        touched = set()
+        for row in rows:
+            kind, payload = row["event_type"], json.loads(row["payload_json"])
+            if kind in ("revision_created", "revision_selected"):
+                latest = payload.get("revision_id", latest)
+            elif kind in self._AI_ENDS:
+                # The picture the AI stopped on; only the person's changes after it count.
+                left, touched = latest, set()
+            elif (
+                kind == "tool_completed"
+                and payload.get("authority") == "user"
+                and payload.get("tool") == "edit_component"
+                and isinstance((payload.get("arguments") or {}).get("element_id"), str)
+            ):
+                touched.add(payload["arguments"]["element_id"])
+        if not touched or left is None or left == current_revision_id:
+            return []
+        stored = {
+            r["revision_id"]: json.loads(r["payload_json"])
+            for r in db.execute(
+                "SELECT revision_id, payload_json FROM edit_agent_revisions WHERE run_id=? AND revision_id IN (?,?)",
+                (run_id, left, current_revision_id),
+            )
+        }
+        if len(stored) < 2:
+            return []
+        return by_hand(stored[left], stored[current_revision_id], load_text_styles(self.projects, project_id), touched)
 
     # Stops that leave a valid draft and say nothing about the draft itself: the
     # wall clock ran out, the provider account hit its usage limit, or the

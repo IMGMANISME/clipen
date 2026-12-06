@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "clipen"
-version = "1.1.4"
+version = "1.1.5"
 description = "Let AI cut your video with Claude Code or Codex, and review it with notes on the timeline"
 readme = "README.md"
 requires-python = ">=3.10"
@@ -39,6 +39,6 @@ where = ["src"]
 
 [tool.setuptools.package-data]
 clipen = ["py.typed"]
-"clipen.skills" = ["builtin/*.md", "builtin/*.json", "builtin/references/*.md", "builtin/references/*.txt", "builtin/components/*.md", "builtin/components/kinds/*.md", "builtin/templates/*.md", "builtin/assets/*.png", "builtin/assets/*.mp4", "builtin/template-skills/*/*.md", "builtin/template-skills/*/*.json", "builtin/skills/*/*.md", "builtin/skills/*/*.json"]
+"clipen.skills" = ["builtin/*.md", "builtin/*.json", "builtin/references/*.md", "builtin/references/*.txt", "builtin/components/*.md", "builtin/assets/*.png", "builtin/assets/*.mp4", "builtin/template-skills/*/*.md", "builtin/template-skills/*/*.json", "builtin/skills/*/*.md", "builtin/skills/*/*.json", "builtin/skills/*/references/*.md", "builtin/skills/*/components/*.md", "builtin/skills/*/components/kinds/*.md"]
 
 "clipen.rendering" = ["fonts/*.ttf", "fonts/*.txt", "fonts/*.json"]

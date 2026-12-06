@@ -148,8 +148,14 @@ class CanvasAndPromptTests(unittest.TestCase):
         self.f.component(element_id="later-label", start_offset_frames=0, duration_frames=60, text="之後")
         self.assertNotEqual(self.repository.current_revision(self.project, self.run), earlier)
         with patch("clipen.editing.visual_preview.MediaPreviewRepository", return_value=self.f.tools.media):
-            self.assertEqual(frame(self.repository, self.project, self.run, earlier.revision_id, 30)["source_item_id"], "agent-video-0001")
-            for component, slip in (({"element_id": "later-label"}, None), (None, {"item_id": "agent-video-0001", "frames": 1})):
+            self.assertEqual(
+                frame(self.repository, self.project, self.run, earlier.revision_id, 30)["source_item_id"],
+                "agent-video-0001",
+            )
+            for component, slip in (
+                ({"element_id": "later-label"}, None),
+                (None, {"item_id": "agent-video-0001", "frames": 1}),
+            ):
                 with self.assertRaises(ProjectError) as raised:
                     frame(self.repository, self.project, self.run, earlier.revision_id, 30, component, slip)
                 self.assertEqual(raised.exception.code, "revision_conflict")

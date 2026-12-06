@@ -327,7 +327,7 @@ export type ReportNote = { reference_id: string; outcome: 'done' | 'partly' | 'n
 export type ReportLeft = { what: string; reason: 'needs_you' | 'cannot' | null; reason_label: string; detail: string }
 /** What the AI said it did in one change. */
 export type ChangeReport = { summary: string; changes: Array<{ what: string; why: string }>; notes: ReportNote[]; not_done: ReportLeft[] }
-export type FilmVersion = { report?: ChangeReport; revision_id: string; number: number; kind: 'ai_complete' | 'ai_partial' | 'manual' | 'restore'; label: string; detail: string | null; created_at: string; changes?: string | null; restored_from?: string; usage?: TokenUsage | null; duration_seconds?: number; preview_url?: string | null }
+export type FilmVersion = { report?: ChangeReport; revision_id: string; number: number; kind: 'ai_complete' | 'ai_partial' | 'manual' | 'restore'; label: string; detail: string | null; created_at: string; changes?: string | null; restored_from?: string; usage?: TokenUsage | null; work_seconds?: number | null; duration_seconds?: number; preview_url?: string | null }
 export type FilmPreview = PreviewRender & { stale: boolean; revision_id: string; media_url: string; version?: FilmVersion | null
   /** The step a running render is on, such as 畫自由設計元件 33/99. */
   stage?: string | null }
@@ -436,13 +436,13 @@ export type EditAgentStatus = {
   result: EditAgentResult | null
   production?: {
     intent: { authority: string; brief: string; target_duration_seconds?: number; aspect_ratio?: AspectRatio; music_choice?: { mode: string; asset_id: string; name: string } | null }
-    skill: ProductionSkill & { limitations: string[] }
+    skill: ProductionSkill & { limitations: string[]; editing_skills?: Array<{ skill_id: string; name: string }> }
     draft: { revision_id: string; ordinal: number; summary: string; timeline: EditAgentTimeline }
     preview: (PreviewRender & { stale: boolean; revision_id: string; media_url: string; stage?: string | null }) | null
     last_successful_preview?: (PreviewRender & { stale: boolean; revision_id: string; media_url: string }) | null
     finished_preview?: FilmPreview | null
     draft_preview?: FilmPreview | null
-    validation: { revision_id: string; valid: boolean; issues: Array<{ code: string; message?: string }> } | null
+    validation: { revision_id: string; valid: boolean; issues: Array<{ code: string; message?: string; ranges?: Array<{ start_frame: number }> }> } | null
     /** Texts and graphics of an AI's version that it never looked at in a rendered still. */
     ai_review?: { revision_id: string; total: number; unreviewed_item_ids: string[] } | null
     progress?: { updated_at: string | null; ai_output_at?: string | null; slept_seconds?: number; ai_message?: string | null; request?: string | null; started_at?: string | null; stages?: string[]; reached?: number; activity: Array<{ sequence: number; kind: string; label: string; tool: string | null; created_at: string; count?: number }> }
@@ -457,7 +457,7 @@ export type FontStyle = { font_style_id: string; name: string; description: stri
 export type VideoTemplate = { template_id: string; name: string; category: string; description: string; visual_style_id: string; font_style_id: string; editorial_direction: string; skill_resource?: string; skill?: { skill_id: string; version: string; resource: string; content_hash: string }; design_direction?: string; references?: { creator: string; title: string; url: string; takeaway: string }[]; sample_duration_seconds?: number; aspect_ratio?: AspectRatio; sample_title: string; sample_detail: string; music_direction: string; preview_resource: string; sample_resource: string; tags: string[] }
 export type ProductionSkill = { kind?: 'genre' | 'template' | 'custom'; source?: 'builtin' | 'custom'; chain?: string[]; default_duration_seconds?: number; custom?: { binding: SkillBinding; ignored: string[] }; templates?: VideoTemplate[]; skill_id: string; name: string; description?: string; version: string; content_hash: string; visual_styles?: VisualStyle[]; selected_visual_style_id?: string; font_styles?: FontStyle[]; selected_font_style_id?: string }
 
-export type SkillBinding = { extends?: string; visual_style_id?: string; font_style_id?: string; components?: string[]; default_duration_seconds?: number }
+export type SkillBinding = { kind?: 'template' | 'editing'; delivery?: string[]; extends?: string; visual_style_id?: string; font_style_id?: string; components?: string[]; default_duration_seconds?: number }
 export type LibrarySkill =
   | { state: 'ready'; skill_id: string; name: string; description: string; version: string; content_hash: string; binding: SkillBinding; resources: string[]; assets: string[]; ignored: string[] }
   | { state: 'invalid'; skill_id: string; error: string }
@@ -484,9 +484,9 @@ export async function getProductionSkills(): Promise<ProductionSkill[]> {
 /** A film's shape, chosen when it is set up; a template suggests one. */
 export type AspectRatio = '16:9' | '9:16' | '1:1' | '4:5'
 
-export async function startProduction(csrf: string, projectId: string, skillId: string, intent: string, visualStyleId?: string, fontStyleId?: string, targetDurationSeconds?: number, musicAssetId?: string, templateId?: string, aspectRatio?: AspectRatio): Promise<EditAgentRun> {
+export async function startProduction(csrf: string, projectId: string, skillId: string, intent: string, visualStyleId?: string, fontStyleId?: string, targetDurationSeconds?: number, musicAssetId?: string, templateId?: string, aspectRatio?: AspectRatio, editingSkillIds?: string[]): Promise<EditAgentRun> {
   return (await command<{ run: EditAgentRun }>(`/api/projects/${projectId}/production/commands/start`, csrf,
-    { request_id: crypto.randomUUID(), consent: true, skill_id: skillId, intent, ...(visualStyleId ? { visual_style_id: visualStyleId } : {}), ...(fontStyleId ? { font_style_id: fontStyleId } : {}), ...(targetDurationSeconds ? { target_duration_seconds: targetDurationSeconds } : {}), ...(musicAssetId ? { music_asset_id: musicAssetId } : {}), ...(templateId ? { template_id: templateId } : {}), ...(aspectRatio ? { aspect_ratio: aspectRatio } : {}) })).run
+    { request_id: crypto.randomUUID(), consent: true, skill_id: skillId, intent, ...(visualStyleId ? { visual_style_id: visualStyleId } : {}), ...(fontStyleId ? { font_style_id: fontStyleId } : {}), ...(targetDurationSeconds ? { target_duration_seconds: targetDurationSeconds } : {}), ...(musicAssetId ? { music_asset_id: musicAssetId } : {}), ...(templateId ? { template_id: templateId } : {}), ...(aspectRatio ? { aspect_ratio: aspectRatio } : {}), ...(editingSkillIds?.length ? { editing_skill_ids: editingSkillIds } : {}) })).run
 }
 
 
@@ -1000,7 +1000,7 @@ export async function resumeProduction(csrf: string, projectId: string, runId: s
 }
 
 export type MusicAsset = { asset_id: string; name: string; role: string; duration_seconds: number; duplicate_group?: string; provenance?: { source?: string } }
-export type ProductionWorkbenchState = { ai_usage?: TokenUsage | null;
+export type ProductionWorkbenchState = { ai_usage?: TokenUsage | null; ai_seconds?: number | null;
   /** The film's own editing style as a template, rewritten with each finished version. */
   style_skill?: StyleSkill
   /** Captions drawn by the AI's design, which the review page can play live. */
@@ -1058,8 +1058,8 @@ export function removeComponent(csrf: string, projectId: string, runId: string, 
 export function renderProduction(csrf: string, projectId: string, runId: string, expectedRevision: string): Promise<unknown> {
   return command(`/api/projects/${projectId}/production/${runId}/workbench/render`, csrf, { expected_revision_id: expectedRevision })
 }
-export function refineProduction(csrf: string, projectId: string, runId: string, expectedRevision: string, instruction: string, musicAssetId?: string, referencesVersion?: number): Promise<unknown> {
-  return command(`/api/projects/${projectId}/production/${runId}/workbench/refine`, csrf, { request_id: crypto.randomUUID(), expected_revision_id: expectedRevision, instruction, consent: true, ...(musicAssetId ? { music_asset_id: musicAssetId } : {}), ...(referencesVersion !== undefined ? { expected_references_version: referencesVersion } : {}) })
+export function refineProduction(csrf: string, projectId: string, runId: string, expectedRevision: string, instruction: string, musicAssetId?: string, referencesVersion?: number, editingSkillIds?: string[]): Promise<unknown> {
+  return command(`/api/projects/${projectId}/production/${runId}/workbench/refine`, csrf, { request_id: crypto.randomUUID(), expected_revision_id: expectedRevision, instruction, consent: true, ...(musicAssetId ? { music_asset_id: musicAssetId } : {}), ...(referencesVersion !== undefined ? { expected_references_version: referencesVersion } : {}), ...(editingSkillIds ? { editing_skill_ids: editingSkillIds } : {}) })
 }
 export type ResolveExport = { folder: string; fcpxml: string; shots: number; burned: number; overlays: number; captions: number; music_layers: number; notes: string[] }
 /** Write a DaVinci Resolve package into「Clipen 匯出」inside the footage folder. */

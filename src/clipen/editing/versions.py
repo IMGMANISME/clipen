@@ -8,6 +8,7 @@ Projects from before review notes may also hold manual edits, still labelled bel
 
 import json
 import sqlite3
+from datetime import datetime
 
 from clipen.i18n import english, tr
 from clipen.provider_registry import get_provider
@@ -98,7 +99,7 @@ def versions(database, run_id, provider, styles=None, current=None):
     rows = database.execute(
         "SELECT sequence,event_type,payload_json,created_at FROM edit_agent_events WHERE run_id=? AND event_type IN "
         "('run_created','refinement_requested','revision_created','revision_selected','run_finished','provider_failed','run_cancelled',"
-        "'run_interrupted','budget_exhausted','tool_completed','provider_switched','provider_finished') ORDER BY sequence",
+        "'run_interrupted','budget_exhausted','tool_completed','provider_switched','provider_finished','run_started','machine_slept') ORDER BY sequence",
         (run_id,),
     ).fetchall()
     switches = [json.loads(r["payload_json"]) for r in rows if r["event_type"] == "provider_switched"]
@@ -111,9 +112,11 @@ def versions(database, run_id, provider, styles=None, current=None):
     skipped = []
     # Tokens an AI attempt used, waiting for the version that attempt produced.
     pending, last_ai, span = None, None, 0
+    # Seconds the AI worked toward the next version, and when its current attempt began.
+    took, began, slept = None, None, 0
 
     def add(kind, label, created_at, detail=None):
-        nonlocal pending, last_ai
+        nonlocal pending, last_ai, took
         if latest is None or (result and result[-1]["revision_id"] == latest):
             if latest is not None:
                 skipped.append((kind, label, created_at))
@@ -121,6 +124,7 @@ def versions(database, run_id, provider, styles=None, current=None):
         entry = {"revision_id": latest, "kind": kind, "label": label, "detail": detail, "created_at": created_at}
         if kind.startswith("ai_"):
             entry["usage"], pending, last_ai = pending, None, (entry, span)
+            entry["work_seconds"], took = None if took is None else round(took), None
         result.append(entry)
 
     for row in rows:
@@ -134,7 +138,14 @@ def versions(database, run_id, provider, styles=None, current=None):
                 pending = add_usage(pending, usage)
         if kind in ("run_created", "refinement_requested"):
             # An attempt that changed nothing has no version to show it; it still counts in the film's total.
-            span, pending = span + 1, None
+            span, pending, took = span + 1, None, None
+        if kind == "run_started":
+            began, slept = row["created_at"], 0
+        elif kind == "machine_slept" and began is not None:
+            slept += payload.get("seconds") or 0
+        elif (kind == "run_finished" or kind in _STOPS) and began is not None:
+            took = (took or 0) + max(0, _seconds(began, row["created_at"]) - slept)
+            began = None
         if kind in ("revision_created", "revision_selected"):
             latest = payload.get("revision_id", latest)
             if start is None:
@@ -161,6 +172,9 @@ def versions(database, run_id, provider, styles=None, current=None):
                 # on the version it stopped at: that version is the finished film now, not a draft.
                 if result[-1]["kind"] == "ai_partial":
                     result[-1].update(kind="ai_complete", label=label, created_at=row["created_at"])
+                if took is not None and result[-1]["kind"].startswith("ai_"):
+                    result[-1]["work_seconds"] = (result[-1].get("work_seconds") or 0) + round(took)
+                    took = None
                 result[-1]["report"] = _report(payload, sent)
             start = latest
         elif kind in _STOPS:
@@ -242,6 +256,30 @@ def film_usage(database, run_id):
     ):
         total = add_usage(total, json.loads(row["payload_json"]).get("usage"))
     return total
+
+
+def _seconds(start, end):
+    return (datetime.fromisoformat(end) - datetime.fromisoformat(start)).total_seconds()
+
+
+def film_seconds(database, run_id):
+    """How long the AI worked on this film in all, without the time the Mac slept."""
+    total, began, slept = None, None, 0
+    for row in database.execute(
+        "SELECT event_type,payload_json,created_at FROM edit_agent_events WHERE run_id=? AND event_type IN "
+        "('run_started','machine_slept','run_finished','provider_failed','run_cancelled','run_interrupted','budget_exhausted') "
+        "ORDER BY sequence",
+        (run_id,),
+    ):
+        kind = row["event_type"]
+        if kind == "run_started":
+            began, slept = row["created_at"], 0
+        elif kind == "machine_slept":
+            slept += json.loads(row["payload_json"]).get("seconds") or 0
+        elif began is not None:
+            total = (total or 0) + max(0, _seconds(began, row["created_at"]) - slept)
+            began = None
+    return None if total is None else round(total)
 
 
 def _describe(database, run_id, result, styles):

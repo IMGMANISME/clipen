@@ -114,7 +114,7 @@ EXTRA_TOOLS = (
     ),
     schema(
         "plan_episode",
-        "Plan a dialogue-led programme: audience question, real experience, response/payoff and a purpose for every selected shot. Optional start_frame/duration_frames mark beats within continuous shots without artificial cuts; beats must cover the timeline once in order. Link retained cue IDs when quoting speech. This is an authored treatment, not evidence that the story is entertaining.",
+        "Record the edited film as beats: its premise, the question it opens, how it pays off, and a purpose for every selected shot. Optional start_frame/duration_frames mark beats within continuous shots without artificial cuts; beats must cover the timeline once in order. Link retained cue IDs when quoting speech. This is an authored treatment, not evidence that the story is entertaining.",
         {
             "premise": TEXT,
             "audience_question": TEXT,
@@ -163,7 +163,7 @@ EXTRA_TOOLS = (
     ),
     schema(
         "sample_source",
-        "Choose exact sample offsets inside a candidate. Returns actual frames with source timestamps; does not infer unseen motion.",
+        "Choose exact sample offsets inside a candidate. Returns actual frames with source timestamps and a measured scene reading (main colors, calmest areas) for placing graphics; does not infer unseen motion.",
         {
             "candidate_id": ID,
             "offsets_seconds": {
@@ -181,7 +181,7 @@ EXTRA_TOOLS = (
     ),
     schema(
         "inspect_cut",
-        "Inspect start/middle/end of up to three current shots in one call, with exact source ranges, speech repair spans and overlapping text. Omit render_id to inspect sources before decorating; provide render_id for rendered review. All shots and text must be covered before finish.",
+        "Inspect up to three current shots in one call: the cut into each (frames either side of it on one sheet), then its middle and end, with exact source ranges, speech repair spans and overlapping text. Omit render_id to inspect sources before decorating; provide render_id for rendered review. All shots and text must be covered before finish.",
         {
             "item_ids": {"type": "array", "items": ID, "minItems": 1, "maxItems": 3, "uniqueItems": True},
             "render_id": ID,
@@ -521,6 +521,25 @@ CUSTOM_COMPONENT_FIELDS = {
         **ID,
         "description": "Optional: a shared look (typefaces and colours) from set_component_look.",
     },
+    "stills": {
+        "type": "array",
+        "maxItems": 6,
+        "description": "Frames of the film the page uses as pictures. Each still is one frame of a shot "
+        "(item_id, offset_frames into it) exactly as the film shows it: framing, push-ins, speed, grade and mosaic applied, "
+        "so laid full-frame over that moment it matches the picture underneath. "
+        "The page loads it as https://clipen.local/stills/<key>.jpg in <img> or CSS url(). "
+        "Replaces the graphic's stills when given; [] removes them.",
+        "items": {
+            "type": "object",
+            "additionalProperties": False,
+            "properties": {
+                "key": {"type": "string", "pattern": "^[a-z0-9][a-z0-9-]{0,23}$"},
+                "item_id": ID,
+                "offset_frames": FRAME,
+            },
+            "required": ["key", "item_id", "offset_frames"],
+        },
+    },
     "evidence": TEXT,
     **SUMMARY,
 }
@@ -697,6 +716,29 @@ EXTRA_NAMES = tuple(t["name"] for t in EXTRA_TOOLS)
 AGENT_TOOLS = EXTRA_TOOLS
 AGENT_NAMES = EXTRA_NAMES
 BY_NAME = {t["name"]: t for t in EXTRA_TOOLS}
+
+
+# These only bound how much one call reads. Asking for more is not worth a failed round trip:
+# read up to the bound and say what was left, so the model can page or ask again.
+READ_BOUNDS = {"limit": "maximum", "offsets_seconds": "maxItems"}
+
+
+def within_read_bounds(name, arguments):
+    """The arguments with read sizes cut to the tool's bounds, and what was cut."""
+    properties = BY_NAME[name]["inputSchema"].get("properties", {})
+    trimmed = {}
+    for field, keyword in READ_BOUNDS.items():
+        bound = properties.get(field, {}).get(keyword)
+        value = arguments.get(field)
+        if bound is None:
+            continue
+        if keyword == "maximum" and isinstance(value, int) and not isinstance(value, bool) and value > bound:
+            arguments = {**arguments, field: bound}
+            trimmed[field] = {"asked": value, "used": bound}
+        elif keyword == "maxItems" and isinstance(value, list) and len(value) > bound:
+            arguments = {**arguments, field: value[:bound]}
+            trimmed[field] = {"used": value[:bound], "not_read": value[bound:]}
+    return arguments, trimmed
 
 
 def validate_arguments(name, arguments):

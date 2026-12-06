@@ -1586,6 +1586,16 @@ video { background: #000; }
 .rv-live-page { position: absolute; left: 0; top: 0; transform-origin: 0 0; pointer-events: none; overflow: hidden; }
 .rv-live-page iframe { position: absolute; border: 0; background: transparent; color-scheme: normal; }
 .rv-live .rv-grab { z-index: 2; background: transparent; box-shadow: none; }
+.rv-stage { position: relative; }
+/* Over the paused player: a box for each graphic on screen, shown on hover, that can be grabbed and dragged. */
+.rv-hit { position: absolute; left: 50%; top: 50%; max-height: 100%; transform: translate(-50%, -50%); clip-path: inset(0 0 56px 0); }
+.rv-pick { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); max-height: 100%; pointer-events: none; }
+.rv-pick-pages { position: absolute; left: 0; top: 0; overflow: hidden; transform-origin: 0 0; opacity: 0; pointer-events: none; }
+.rv-pick-pages iframe { position: absolute; left: 0; top: 0; border: 0; }
+.rv-pick-box { position: absolute; border: 1.5px dashed rgba(255, 255, 255, .45); border-radius: 6px; pointer-events: auto; cursor: grab; touch-action: none; transition: border-color .15s ease, background .15s ease; }
+.rv-pick-box:hover { border: 1.5px solid var(--accent); background: rgba(233, 180, 76, .1); }
+.rv-pick-box span { position: absolute; left: -1px; bottom: 100%; max-width: 220px; margin-bottom: 3px; padding: 2px 6px; overflow: hidden; border-radius: 4px; color: #1b1406; background: var(--accent); font-size: 11px; white-space: nowrap; text-overflow: ellipsis; opacity: 0; transition: opacity .15s ease; }
+.rv-pick-box:hover span { opacity: 1; }
 .rv-motion-badge { position: absolute; top: 10px; right: 10px; z-index: 3; display: flex; align-items: center; gap: 10px; padding: 5px 6px 5px 12px; border-radius: 999px; color: var(--text); background: rgba(10, 10, 12, .78); font-size: 12px; backdrop-filter: blur(6px); }
 .rv-motion-badge span { display: inline-flex; align-items: center; gap: 8px; }
 .rv-motion-badge span:only-child { padding-right: 6px; }
@@ -1717,6 +1727,7 @@ video { background: #000; }
 .rv-versions .rv-row { flex: none; }
 .rv-usage-total { display: grid; gap: 2px; margin: 0 0 6px; padding: 10px 12px; border-bottom: 1px solid var(--line); font-size: 13px; }
 .rv-usage-total span { color: var(--text-3); font-size: 12px; }
+.rv-usage-total span.rv-usage-line { color: inherit; font-size: inherit; }
 .rv-versions small.rv-usage { color: var(--text-3); font-variant-numeric: tabular-nums; }
 .rv-version-same { color: var(--text-3); font-size: 12px; }
 .rv-return-what { margin: 0; padding: 10px 12px; border-radius: 8px; background: var(--surface-3); font-weight: 600; }
@@ -1752,6 +1763,18 @@ video { background: #000; }
 .rv-export-progress { display: grid; gap: 8px; }
 .rv-export-progress span { color: var(--text-2); font-size: 13px; }
 .rv-steps { display: grid; gap: 6px; margin: 0; padding-left: 20px; color: var(--text-2); font-size: 13px; line-height: 1.6; }
+
+/* One layout for every film shape: preview left, review and requests right,
+   shared timeline below. Keep the existing collapsed-panel layout. */
+@media (min-width: 1001px) {
+  .rv-studio:not(.is-wide) {
+    grid-template-columns: minmax(0, 1fr) clamp(320px, 27vw, 380px);
+    grid-template-areas: 'stage panel' 'stage composer' 'timeline timeline';
+  }
+  .rv-studio:not(.is-wide) > .rv-composer { flex-wrap: wrap; align-content: start; padding: 10px; }
+  .rv-studio:not(.is-wide) > .rv-composer textarea { flex-basis: 100%; min-height: 64px; }
+  .rv-studio:not(.is-wide) > .rv-composer > .button.primary { margin-left: auto; }
+}
 
 @media (max-width: 1000px) {
   .rv-studio, .rv-studio.is-wide { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto; grid-template-areas: 'stage' 'composer' 'timeline' 'panel'; }
@@ -1948,7 +1971,7 @@ html:lang(en) .nle-lane.is-new::after { content: 'New lane'; }
 .workspace-page-tools .rv-tools .button, .workspace-page-tools .rv-menu > .button { min-height: 30px; height: 30px; padding: 0 10px; font-size: 12px; white-space: nowrap; }
 .workspace-page-tools .rv-title span { white-space: nowrap; }
 @media (max-width: 1320px) { .workspace-page-tools .rv-title { display: none; } }
-@media (min-width: 1000px) and (min-height: 640px) {
+@media (min-width: 1001px) and (min-height: 640px) {
   html.is-reviewing, html.is-reviewing body { height: 100%; overflow: hidden; }
   html.is-reviewing .app-shell { display: flex; flex-direction: column; height: 100dvh; min-height: 0; }
   html.is-reviewing .workspace-main { flex: 1; display: flex; flex-direction: column; min-height: 0; padding-bottom: 0; }
@@ -1961,10 +1984,23 @@ html:lang(en) .nle-lane.is-new::after { content: 'New lane'; }
   html.is-reviewing .rv { flex: 1; display: flex; flex-direction: column; gap: 10px; min-height: 0; padding-bottom: 0; }
   html.is-reviewing .rv-studio { flex: 1; grid-template-rows: minmax(0, 1fr) auto auto; gap: 10px 14px; min-height: 0; }
   html.is-reviewing .rv-studio.is-wide { grid-template-rows: minmax(0, 1fr) auto auto; }
-  html.is-reviewing .rv-stage { min-height: 0; }
+  html.is-reviewing .rv-stage { min-height: 0; container-type: size; --review-frame-height: 100cqh; }
   html.is-reviewing .rv-stage > video, html.is-reviewing .rv-stage > .rv-ai-stage { width: 100%; height: 100%; max-height: none; min-height: 0; aspect-ratio: auto; }
   html.is-reviewing .rv-studio > .nle .nle-toolbar { height: 34px; }
-  html.is-reviewing .rv-studio > .nle .nle-scroll { max-height: none; }
+  /* Keep every lane reachable without letting track count consume the preview. */
+  html.is-reviewing .rv-studio > .nle .nle-scroll { max-height: clamp(96px, 20dvh, 180px); overflow-y: auto; }
+  html.is-reviewing .rv-composer textarea { max-height: 80px; }
+  html.is-reviewing .rv-panel { height: auto; min-height: 0; }
+  html.is-reviewing .rv-live-fallback { height: 100%; min-height: 0; }
+  /* Upright films take the full height on the left, sized to their shape; notes, request and timeline stack beside them. */
+  html.is-reviewing .production-workspace[data-upright] .rv-studio { grid-template-columns: minmax(240px, min(calc((100dvh - 124px) * var(--film-ratio, .5625)), 50%)) minmax(0, 1fr); grid-template-rows: minmax(0, 1fr) auto auto; grid-template-areas: 'stage panel' 'stage composer' 'stage timeline'; }
+  /* With the side panel closed, the request sits on top and the timeline takes the rest, showing more lanes at once. */
+  html.is-reviewing .production-workspace[data-upright] .rv-studio.is-wide { grid-template-rows: auto minmax(0, 1fr); grid-template-areas: 'stage composer' 'stage timeline'; }
+  html.is-reviewing .production-workspace[data-upright] .rv-studio.is-wide > .nle { display: flex; flex-direction: column; min-height: 0; }
+  html.is-reviewing .production-workspace[data-upright] .rv-studio.is-wide > .nle .nle-scroll { flex: 1; max-height: none; }
+  html.is-reviewing .production-workspace[data-upright] .rv-studio.is-wide > .nle .nle-canvas { display: flex; flex-direction: column; min-height: 100%; }
+  html.is-reviewing .production-workspace[data-upright] .rv-studio.is-wide > .nle .nle-track { flex: 1 1 auto; height: auto; min-height: 26px; max-height: 64px; }
+  html.is-reviewing .production-workspace[data-upright] .rv-studio.is-wide > .nle .nle-track.is-shot { min-height: 44px; max-height: 120px; }
 }
 
 /* A newer Clipen, and what this one changed: a line under the top bar, a button in it, and the notes. */
@@ -1995,3 +2031,13 @@ button.version-label:hover { border-color: var(--line-strong); color: var(--text
 .whats-new-foot { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 12px; padding-top: 14px; border-top: 1px solid var(--line); }
 .whats-new-foot a { color: var(--text-2); font-size: 13px; }
 @media (max-width: 640px) { .whats-new-button { padding: 0 10px; font-size: 12px; } .update-banner { margin-inline: 12px; } }
+
+/* The first cut has no timeline yet; keep Review useful until it arrives. */
+.rv-pending { display: grid; align-content: center; gap: 10px; min-height: 260px; padding: 32px; border: 1px solid var(--line); border-radius: 12px; background: var(--surface-1); }
+.rv-pending h3 { margin: 0; font-size: 18px; font-weight: 600; }
+.rv-pending p { margin: 0; max-width: 52em; color: var(--text-2); font-size: 14px; line-height: 1.7; }
+.editing-skills { display: grid; gap: 8px; margin: 12px 0 0; padding: 0; border: 0; }
+.editing-skills legend { margin-bottom: 6px; color: var(--text-2); font-size: 13px; font-weight: 600; }
+.rv-editing-skills { width: min(380px, calc(100vw - 48px)); padding: 6px 10px 10px; }
+.rv-editing-skills .editing-skills { margin: 0; }
+.skill-kind { display: inline-block; margin-right: 8px; padding: 1px 8px; border-radius: 999px; background: var(--surface-2, rgba(127,127,127,.12)); color: var(--text-2); font-size: 12px; font-weight: 600; }

@@ -4,7 +4,7 @@ import { createSourceLoader } from './sourceLoader.mjs'
 
 const load = createSourceLoader()
 const { readNoteDraft, recoverUnsentDraft, overallInstruction } = load('reviewDraft')
-const { composePrompt } = load('reviewModel')
+const { composePrompt, spent } = load('reviewModel')
 const { musicChoices } = load('musicChoices')
 
 test('a submitted request never becomes a fresh draft, while unsent edits survive migration', () => {
@@ -53,4 +53,23 @@ test('same-name recordings or rights variants remain selectable with distinct la
   ], '')
   assert.equal(choices.length, 3)
   assert.equal(new Set(choices.map((c) => c.label)).size, 3)
+})
+
+test('a draft held back by delivery checks says which one, in plain words, only when it is known', () => {
+  const { deliveryHint, deliveryRequest } = load('productionMessages')
+  const fps = { num: 30, den: 1 }
+  const captions = { revision_id: 'r', valid: false, issues: [{ code: 'mix_review_required' }, { code: 'program_subtitles_missing' }, { code: 'subtitle_coverage_incomplete', ranges: [{ start_frame: 175 }] }] }
+  assert.equal(deliveryHint(captions, fps), '還沒通過：0:05 有說話的地方還沒有字幕。草稿已保留，交給 AI 修改時，要改什麼已經幫你寫好。')
+  assert.equal(deliveryRequest(captions, fps), '請先處理沒通過交付檢查的地方：補上 0:05 說話處的字幕。其他部分保留。')
+  assert.equal(deliveryRequest({ revision_id: 'r', valid: false, issues: [{ code: 'program_subtitles_missing' }] }, fps), '請先處理沒通過交付檢查的地方：補上說話處的字幕。其他部分保留。')
+  assert.match(deliveryHint({ revision_id: 'r', valid: false, issues: [{ code: 'production_music_required' }] }, fps), /影片還沒有配樂/)
+  assert.equal(deliveryHint({ revision_id: 'r', valid: false, issues: [{ code: 'mix_review_required' }] }, fps), null)
+  assert.equal(deliveryRequest({ revision_id: 'r', valid: false, issues: [{ code: 'mix_review_required' }] }, fps), null)
+  assert.equal(deliveryHint(null, fps), null)
+})
+
+test('AI time reads in the largest units that matter', () => {
+  assert.equal(spent(45), '45 秒')
+  assert.equal(spent(750), '12 分 30 秒')
+  assert.equal(spent(3900), '1 小時 5 分')
 })

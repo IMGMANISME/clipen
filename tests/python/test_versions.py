@@ -4,7 +4,7 @@ import json
 import sqlite3
 import unittest
 
-from clipen.editing.versions import film_usage, versions
+from clipen.editing.versions import film_seconds, film_usage, versions
 
 
 def database(events):
@@ -108,6 +108,35 @@ class VersionTests(unittest.TestCase):
         self.assertEqual(listed, {"r1": use(5), "r2": use(3), "r3": use(2), "r4": None})
         # The film's total also counts the attempt that changed nothing.
         self.assertEqual(film_usage(db, "run"), use(17))
+
+    def test_each_ai_version_carries_how_long_the_ai_worked(self):
+        # Events are a minute apart; a resumed attempt adds to the version it finishes.
+        db = database(
+            [
+                ("run_created", {}),
+                ("run_started", {}),
+                ("revision_created", {"revision_id": "r0"}),
+                ("provider_failed", {"error_code": "provider_usage_limit"}),
+                ("run_resumed", {}),
+                ("run_started", {}),
+                ("run_finished", {}),
+                ("refinement_requested", {"instruction": "沒改到東西", "base_revision_id": "r0"}),
+                ("run_started", {}),
+                ("provider_failed", {"error_code": "provider_timed_out"}),
+                ("refinement_requested", {"instruction": "換配樂", "base_revision_id": "r0"}),
+                ("run_started", {}),
+                ("machine_slept", {"seconds": 60}),
+                ("revision_created", {"revision_id": "r1"}),
+                ("run_finished", {}),
+                ("revision_created", {"revision_id": "r2"}),
+                ("tool_completed", {"tool": "edit_component", "authority": "user"}),
+            ]
+        )
+        listed = {v["revision_id"]: v.get("work_seconds") for v in versions(db, "run", "claude")}
+        # r0: 2 min, then 1 min after resuming; r1: 3 min less the minute asleep.
+        self.assertEqual(listed, {"r0": 180, "r1": 120, "r2": None})
+        # The film's total also counts the attempt that changed nothing.
+        self.assertEqual(film_seconds(db, "run"), 360)
 
 
 if __name__ == "__main__":

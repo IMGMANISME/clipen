@@ -36,22 +36,8 @@ _CORE_PATHS = (
     "templates.json",
     "references/font-chenyu-OFL.txt",
     "references/font-iansui-OFL.txt",
-    "references/story.md",
-    "references/editing.md",
-    "references/captions.md",
-    "references/sound.md",
-    "references/review.md",
+    "references/footage.md",
     "components/design.md",
-    "components/plan-example.md",
-    "components/kinds/title.md",
-    "components/kinds/kinetic-type.md",
-    "components/kinds/info-card.md",
-    "components/kinds/chart.md",
-    "components/kinds/map.md",
-    "components/kinds/transition.md",
-    "components/kinds/reaction.md",
-    "components/kinds/caption.md",
-    "templates/shared.md",
 )
 
 
@@ -99,6 +85,36 @@ def _core():
     }
 
 
+def _files(root, folder):
+    """Every text file a built-in Skill carries, by its path inside the Skill."""
+    found = []
+
+    def walk(node, prefix):
+        for child in sorted(node.iterdir(), key=lambda c: c.name):
+            if child.is_dir():
+                walk(child, prefix + child.name + "/")
+            elif child.name.endswith((".md", ".json")):
+                found.append(prefix + child.name)
+
+    walk(root.joinpath(folder), "")
+    return found
+
+
+# What a Skill may require a film to have before it is delivered.
+DELIVERIES = ("captions", "editing", "graphics", "music", "transitions")
+
+
+def deliveries(chain):
+    return sorted({d for e in chain for d in e.get("delivery", [])})
+
+
+def lineage(skill_id, skills):
+    """The built-in Skills one selection stands on: a template is built on the default Skill."""
+    skill_id = RENAMED_SKILLS.get(skill_id, skill_id)
+    entry = skills[skill_id]
+    return [skills[BUILTIN_SKILL], entry] if entry.get("kind") == "template" else [entry]
+
+
 def _builtin_skills(core):
     """Built-in instruction skills: genres plus one standalone skill per template."""
     root = _root()
@@ -106,8 +122,7 @@ def _builtin_skills(core):
     for skill_id in GENRE_SKILLS:
         folder = f"skills/{skill_id}/"
         resources = {
-            folder + name: root.joinpath(folder + name).read_text(encoding="utf-8")
-            for name in ("SKILL.md", "manifest.json")
+            folder + name: root.joinpath(folder + name).read_text(encoding="utf-8") for name in _files(root, folder)
         }
         manifest = json.loads(resources[folder + "manifest.json"])
         skills[skill_id] = {
@@ -116,6 +131,7 @@ def _builtin_skills(core):
             "resource": folder + "SKILL.md",
             "resources": resources,
             "binding": {},
+            "delivery": manifest.get("delivery", []),
             "content_hash": _digest(resources),
         }
     for template in core["templates"]:
@@ -149,6 +165,7 @@ def _builtin_skills(core):
             "content_hash": content_hash,
             "template": template,
             "binding": {"visual_style_id": binding["visual_style_id"], "font_style_id": binding["font_style_id"]},
+            "delivery": binding.get("delivery", []),
         }
     return skills
 
@@ -177,9 +194,11 @@ def compose(chain, *, core=None, binding=None, assets=None, source="builtin"):
         "core": {"skill_id": CORE_ID, "version": core["manifest"]["version"], "content_hash": core["content_hash"]},
         "skill_chain": [
             {k: e[k] for k in ("skill_id", "version", "resource", "content_hash")}
-            | {"source": e.get("source", "builtin")}
+            | {"source": e.get("source", "builtin"), "delivery": e.get("delivery", [])}
             for e in chain
         ],
+        # What the film must have to be delivered: only what a selected Skill asks for.
+        "delivery": deliveries(chain),
         "resources": resources,
         "assets": merged_assets,
         "samples": core["samples"],
@@ -204,6 +223,103 @@ def compose(chain, *, core=None, binding=None, assets=None, source="builtin"):
         }
     )
     return skill
+
+
+def with_current_core(skill):
+    """A frozen skill with Clipen's current built-in parts; Skills the person added stay as frozen.
+
+    The core, the default Skill and the built-in templates are Clipen's own, maintained with its
+    tools, so a revision reads today's versions of them. A custom Skill is the person's, and its
+    frozen copy is kept. Built-in files a newer Clipen moved or removed go with the old version.
+    """
+    core, skills = builtin_skills()
+    chain = skill.get("skill_chain") or []
+    builtin = [e for e in chain if e.get("source", "builtin") == "builtin" and e["skill_id"] in skills]
+    custom = [e for e in chain if e not in builtin]
+    # Sessions frozen before the chain was recorded name only the skill they were made with.
+    anchor = builtin[-1]["skill_id"] if builtin else None if custom else skill.get("skill_id", BUILTIN_SKILL)
+    lineup = lineage(anchor if anchor in skills else BUILTIN_SKILL, skills) if builtin or not custom else []
+    resources = {k: v for k, v in skill["resources"].items() if k.startswith("custom/")}
+    resources.update(core["resources"])
+    for entry in lineup:
+        resources.update(entry["resources"])
+    if resources == skill["resources"]:
+        return skill
+    return {
+        **skill,
+        "resources": resources,
+        "core": {**skill["core"], "version": core["manifest"]["version"], "content_hash": core["content_hash"]},
+        "skill_chain": [
+            {k: e[k] for k in ("skill_id", "version", "resource", "content_hash")}
+            | {"source": "builtin", "delivery": e.get("delivery", [])}
+            for e in lineup
+        ]
+        + custom,
+        "delivery": deliveries(lineup + custom),
+    }
+
+
+MAX_EDITING_SKILLS = 5
+
+
+def with_editing_skills(skill, wanted):
+    """The film's Skills with exactly these editing Skills on top, in this order.
+
+    An editing Skill is a technique or style that stacks on any template. Ones already on the film
+    keep their frozen copy; new ones come from the person's library and are frozen now.
+    """
+    wanted = list(dict.fromkeys(wanted))
+    if len(wanted) > MAX_EDITING_SKILLS or not all(isinstance(i, str) for i in wanted):
+        raise ProjectError(
+            "editing_skills_invalid", f"一支片最多可以用 {MAX_EDITING_SKILLS} 個剪輯 Skill。", status_code=422
+        )
+    chain = skill.get("skill_chain") or []
+    kept = {e["skill_id"]: e for e in chain if e.get("kind") == "editing"}
+    dropped = tuple(f"custom/{i}/" for i in kept if i not in wanted)
+    resources = (
+        {k: v for k, v in skill["resources"].items() if not k.startswith(dropped)}
+        if dropped
+        else dict(skill["resources"])
+    )
+    assets = (
+        {k: v for k, v in skill.get("assets", {}).items() if not k.startswith(dropped)}
+        if dropped
+        else dict(skill.get("assets", {}))
+    )
+    entries = []
+    for skill_id in wanted:
+        if skill_id in kept:
+            entries.append(kept[skill_id])
+            continue
+        package = skill_library().load(skill_id)
+        if package.binding.get("kind") != "editing":
+            raise ProjectError("editing_skill_invalid", "這個 Skill 是樣板，不是剪輯 Skill。", status_code=422)
+        prefix = f"custom/{skill_id}/"
+        resources.update({prefix + path: text for path, text in package.resources.items()})
+        assets.update({prefix + path: asset for path, asset in package.assets.items()})
+        entries.append(
+            {
+                "skill_id": package.skill_id,
+                "version": package.version,
+                "resource": prefix + "SKILL.md",
+                "content_hash": package.content_hash,
+                "source": "custom",
+                "kind": "editing",
+                "name": package.name,
+                "delivery": package.binding.get("delivery", []),
+            }
+        )
+    chain = [e for e in chain if e.get("kind") != "editing"] + entries
+    return {**skill, "resources": resources, "assets": assets, "skill_chain": chain, "delivery": deliveries(chain)}
+
+
+def editing_skills(skill):
+    """The editing Skills a film uses, in the order they apply."""
+    return [
+        {"skill_id": e["skill_id"], "name": e.get("name", e["skill_id"])}
+        for e in skill.get("skill_chain") or []
+        if e.get("kind") == "editing"
+    ]
 
 
 def builtin_skills():
@@ -262,11 +378,12 @@ def compose_custom_skill(package, core=None, skills=None):
         "source": "custom",
         "resource": prefix + "SKILL.md",
         "content_hash": package.content_hash,
+        "delivery": package.binding.get("delivery", []),
         "resources": {prefix + path: text for path, text in package.resources.items()},
     }
     extends = RENAMED_SKILLS.get(package.binding.get("extends"), package.binding.get("extends"))
-    chain = ([skills[extends]] if extends else []) + [entry]
-    binding = {k: v for k, v in package.binding.items() if k != "extends"}
+    chain = (lineage(extends, skills) if extends else []) + [entry]
+    binding = {k: v for k, v in package.binding.items() if k not in {"extends", "delivery", "kind"}}
     skill = compose(
         chain,
         core=core,
@@ -282,8 +399,13 @@ def get_skill(skill_id=BUILTIN_SKILL):
     core, skills = builtin_skills()
     skill_id = RENAMED_SKILLS.get(skill_id, skill_id)
     if skill_id in skills:
-        return compose([skills[skill_id]], core=core)
-    return compose_custom_skill(skill_library().load(skill_id), core, skills)
+        return compose(lineage(skill_id, skills), core=core)
+    package = skill_library().load(skill_id)
+    if package.binding.get("kind") == "editing":
+        raise ProjectError(
+            "editing_skill_not_template", "剪輯 Skill 要疊在樣板上使用，請另外選一個樣板。", status_code=422
+        )
+    return compose_custom_skill(package, core, skills)
 
 
 def _public(skill):
@@ -332,7 +454,7 @@ def list_skills():
     from clipen.i18n import english
 
     core, skills = builtin_skills()
-    listed = [_public(compose([entry], core=core)) for entry in skills.values()]
+    listed = [_public(compose(lineage(skill_id, skills), core=core)) for skill_id in skills]
     if english():
         listed = [_english(skill) if skill["source"] == "builtin" else skill for skill in listed]
     library = skill_library()

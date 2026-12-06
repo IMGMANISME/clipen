@@ -42,7 +42,7 @@ export function SkillLibrary({ csrf }: { csrf: string }) {
 
   return <section className="skill-library" aria-labelledby={`${id}-title`}>
     <div className="section-title-row">
-      <div><h2 id={`${id}-title`}>{t('我的剪輯樣板', 'My templates')}</h2><p>{t('除了內建的節目樣板，也可以加入別人分享或自己做的剪輯樣板，製作影片時就能選用。', 'Besides the built-in ones, add templates others shared or you made yourself, and choose them when you make a film.')}</p></div>
+      <div><h2 id={`${id}-title`}>{t('我的剪輯樣板', 'My templates')}</h2><p>{t('除了內建的節目樣板，也可以加入別人分享或自己做的樣板與剪輯 Skill。樣板決定一整支片的做法，一支片選一個；剪輯 Skill 是一種手法或風格，可以疊好幾個在任何樣板上。', 'Besides the built-in ones, add templates and editing Skills others shared or you made yourself. A template shapes a whole film, one per film; an editing Skill is a technique or look, and several can stack on any template.')}</p></div>
       <button type="button" className="button secondary" disabled={busy} onClick={() => void add()}>
         <StudioIcon name="plus" />{busy ? t('請選擇樣板資料夾…', 'Choose the template folder…') : t('加入樣板', 'Add template')}
       </button>
@@ -52,7 +52,7 @@ export function SkillLibrary({ csrf }: { csrf: string }) {
     {!loading && library.length > 0 && <div className="skill-grid">{library.map((template) => template.state === 'ready'
       ? <article className="skill-card" key={template.skill_id}>
         <h3>{template.name}</h3>
-        <p>{template.description}</p>
+        <p><span className="skill-kind">{template.binding.kind === 'editing' ? t('剪輯 Skill', 'Editing Skill') : t('樣板', 'Template')}</span>{template.description}</p>
         {confirming === template.skill_id
           ? <div className="skill-confirm" role="alert"><p>{t(`移除「${template.name}」？已經用它做的影片不受影響。`, `Remove “${template.name}”? Films already made with it are not affected.`)}</p>
             <button type="button" className="button secondary" disabled={busy} onClick={() => setConfirming(null)}>{t('取消', 'Cancel')}</button>
