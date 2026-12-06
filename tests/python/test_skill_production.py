@@ -231,6 +231,11 @@ class SkillProductionTests(unittest.TestCase):
                 self.call("read_production_skill", resource="components/design.md").payload["content"],
                 frozen["resources"]["components/design.md"],
             )
+            # A Skill names its own files by their path inside it.
+            self.assertEqual(
+                self.call("read_production_skill", resource="references/story.md").payload["content"],
+                frozen["resources"]["skills/clipen-basic/references/story.md"],
+            )
         with self.assertRaises(ProjectError):
             self.call("read_production_skill", resource="../../project.sqlite3")
         self.assertFalse(self.call("validate_sequence").payload["valid"])

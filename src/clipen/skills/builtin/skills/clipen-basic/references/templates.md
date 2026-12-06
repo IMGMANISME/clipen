@@ -1,7 +1,7 @@
 # 樣板共用參考：把樣板的風格做到位
 
 **本文件只在選了樣板時使用，內容全部是參考，不是剪輯規則。**
-剪輯的通則以製作核心與其他 references 為準；本文件的例子、頻道與預覽只說明樣板的風格從哪裡來、要做到什麼程度，
+剪輯的通則以「不使用樣板」這份 Skill 的其他文件為準；本文件的例子、頻道與預覽只說明樣板的風格從哪裡來、要做到什麼程度，
 不代表任何類型的影片都該這樣做，也不能覆蓋使用者的需求。
 
 先讀 intent.template 的 design_direction、editorial_direction、music_direction、references，再讀該樣板的 preview_resource。

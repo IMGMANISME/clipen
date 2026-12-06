@@ -90,6 +90,14 @@ class SkillTools:
                 (path,),
             )
         if resource not in skill["resources"]:
+            # A Skill names its own files by their path inside it (references/story.md); the newest Skill first.
+            folders = [
+                e["resource"].rsplit("/", 1)[0] + "/"
+                for e in reversed(skill.get("skill_chain") or [])
+                if "/" in e["resource"]
+            ]
+            resource = next((f + resource for f in folders if f + resource in skill["resources"]), resource)
+        if resource not in skill["resources"]:
             raise ProjectError("skill_resource_not_found", "Skill 沒有這份資源。", status_code=404)
         content = skill["resources"][resource]
         # The default read must actually deliver the selected instructions,

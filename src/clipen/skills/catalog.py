@@ -36,22 +36,8 @@ _CORE_PATHS = (
     "templates.json",
     "references/font-chenyu-OFL.txt",
     "references/font-iansui-OFL.txt",
-    "references/story.md",
-    "references/editing.md",
-    "references/captions.md",
-    "references/sound.md",
-    "references/review.md",
+    "references/footage.md",
     "components/design.md",
-    "components/plan-example.md",
-    "components/kinds/title.md",
-    "components/kinds/kinetic-type.md",
-    "components/kinds/info-card.md",
-    "components/kinds/chart.md",
-    "components/kinds/map.md",
-    "components/kinds/transition.md",
-    "components/kinds/reaction.md",
-    "components/kinds/caption.md",
-    "templates/shared.md",
 )
 
 
@@ -99,6 +85,28 @@ def _core():
     }
 
 
+def _files(root, folder):
+    """Every text file a built-in Skill carries, by its path inside the Skill."""
+    found = []
+
+    def walk(node, prefix):
+        for child in sorted(node.iterdir(), key=lambda c: c.name):
+            if child.is_dir():
+                walk(child, prefix + child.name + "/")
+            elif child.name.endswith((".md", ".json")):
+                found.append(prefix + child.name)
+
+    walk(root.joinpath(folder), "")
+    return found
+
+
+def lineage(skill_id, skills):
+    """The built-in Skills one selection stands on: a template is built on the default Skill."""
+    skill_id = RENAMED_SKILLS.get(skill_id, skill_id)
+    entry = skills[skill_id]
+    return [skills[BUILTIN_SKILL], entry] if entry.get("kind") == "template" else [entry]
+
+
 def _builtin_skills(core):
     """Built-in instruction skills: genres plus one standalone skill per template."""
     root = _root()
@@ -106,8 +114,7 @@ def _builtin_skills(core):
     for skill_id in GENRE_SKILLS:
         folder = f"skills/{skill_id}/"
         resources = {
-            folder + name: root.joinpath(folder + name).read_text(encoding="utf-8")
-            for name in ("SKILL.md", "manifest.json")
+            folder + name: root.joinpath(folder + name).read_text(encoding="utf-8") for name in _files(root, folder)
         }
         manifest = json.loads(resources[folder + "manifest.json"])
         skills[skill_id] = {
@@ -207,19 +214,34 @@ def compose(chain, *, core=None, binding=None, assets=None, source="builtin"):
 
 
 def with_current_core(skill):
-    """A frozen skill with today's core rules; the Skills chosen for it stay as they were frozen.
+    """A frozen skill with Clipen's current built-in parts; Skills the person added stay as frozen.
 
-    The core rules describe how Clipen's own tools work and what a good edit is, so a revision
-    reads the current ones instead of those from when the film was first made.
+    The core, the default Skill and the built-in templates are Clipen's own, maintained with its
+    tools, so a revision reads today's versions of them. A custom Skill is the person's, and its
+    frozen copy is kept. Built-in files a newer Clipen moved or removed go with the old version.
     """
-    core = _core()
-    rules = {name: text for name, text in core["resources"].items() if name.endswith(".md")}
-    if all(skill["resources"].get(name) == text for name, text in rules.items()):
+    core, skills = builtin_skills()
+    chain = skill.get("skill_chain") or []
+    builtin = [e for e in chain if e.get("source", "builtin") == "builtin" and e["skill_id"] in skills]
+    custom = [e for e in chain if e not in builtin]
+    # Sessions frozen before the chain was recorded name only the skill they were made with.
+    anchor = builtin[-1]["skill_id"] if builtin else None if custom else skill.get("skill_id", BUILTIN_SKILL)
+    lineup = lineage(anchor if anchor in skills else BUILTIN_SKILL, skills) if builtin or not custom else []
+    resources = {k: v for k, v in skill["resources"].items() if k.startswith("custom/")}
+    resources.update(core["resources"])
+    for entry in lineup:
+        resources.update(entry["resources"])
+    if resources == skill["resources"]:
         return skill
     return {
         **skill,
-        "resources": {**skill["resources"], **rules},
+        "resources": resources,
         "core": {**skill["core"], "version": core["manifest"]["version"], "content_hash": core["content_hash"]},
+        "skill_chain": [
+            {k: e[k] for k in ("skill_id", "version", "resource", "content_hash")} | {"source": "builtin"}
+            for e in lineup
+        ]
+        + custom,
     }
 
 
@@ -282,7 +304,7 @@ def compose_custom_skill(package, core=None, skills=None):
         "resources": {prefix + path: text for path, text in package.resources.items()},
     }
     extends = RENAMED_SKILLS.get(package.binding.get("extends"), package.binding.get("extends"))
-    chain = ([skills[extends]] if extends else []) + [entry]
+    chain = (lineage(extends, skills) if extends else []) + [entry]
     binding = {k: v for k, v in package.binding.items() if k != "extends"}
     skill = compose(
         chain,
@@ -299,7 +321,7 @@ def get_skill(skill_id=BUILTIN_SKILL):
     core, skills = builtin_skills()
     skill_id = RENAMED_SKILLS.get(skill_id, skill_id)
     if skill_id in skills:
-        return compose([skills[skill_id]], core=core)
+        return compose(lineage(skill_id, skills), core=core)
     return compose_custom_skill(skill_library().load(skill_id), core, skills)
 
 
@@ -349,7 +371,7 @@ def list_skills():
     from clipen.i18n import english
 
     core, skills = builtin_skills()
-    listed = [_public(compose([entry], core=core)) for entry in skills.values()]
+    listed = [_public(compose(lineage(skill_id, skills), core=core)) for skill_id in skills]
     if english():
         listed = [_english(skill) if skill["source"] == "builtin" else skill for skill in listed]
     library = skill_library()

@@ -105,15 +105,16 @@ class TemplateLibraryTests(unittest.TestCase):
             self.repo.production_session(self.project, run.run_id)["intent"]["template"], session["intent"]["template"]
         )
 
-    def test_a_revision_reads_the_current_core_rules_and_keeps_the_chosen_skill(self):
+    def test_a_revision_reads_clipens_current_built_in_skills(self):
         options = {"skill_id": "travel-program", "intent": "以真實素材製作旅誌", "template_id": "food-review"}
         run, _ = self.repo.create_run(self.project, "older-rules", production=options)
         session = self.repo.production_session(self.project, run.run_id)
         template = session["skill"]["template"]["skill_resource"]
-        # The film was made under older rules and an older version of its template.
+        # The film was made under older rules, an older version of its template and a file since moved.
         skill = session["skill"]
         skill["resources"]["components/design.md"] = "舊規則"
         skill["resources"][template] = "舊樣板"
+        skill["resources"]["references/story.md"] = "搬走的舊檔"
         with self.repo.projects.connect(self.project) as db:
             db.execute(
                 "UPDATE production_sessions SET skill_json=? WHERE run_id=?",
@@ -128,7 +129,11 @@ class TemplateLibraryTests(unittest.TestCase):
             resources["components/design.md"],
             files("clipen.skills").joinpath("builtin/components/design.md").read_text(encoding="utf-8"),
         )
-        self.assertEqual(resources[template], "舊樣板")
+        self.assertEqual(
+            resources[template], files("clipen.skills").joinpath("builtin/" + template).read_text(encoding="utf-8")
+        )
+        self.assertNotIn("references/story.md", resources)
+        self.assertIn("skills/clipen-basic/references/story.md", resources)
 
     def test_unknown_or_conflicting_templates_are_rejected(self):
         for values in ({"template_id": "unknown"}, {"template_id": "travel-vlog", "visual_style_id": "cinema"}):
@@ -163,7 +168,9 @@ class TemplateLibraryTests(unittest.TestCase):
         session = self.repo.production_session(self.project, run.run_id)
         self.assertEqual(session["skill"]["selected_template_id"], "daily-vlog")
         self.assertEqual(session["skill"]["skill_id"], "clipen-daily-vlog")
-        self.assertEqual([e["skill_id"] for e in session["skill"]["skill_chain"]], ["clipen-daily-vlog"])
+        self.assertEqual(
+            [e["skill_id"] for e in session["skill"]["skill_chain"]], ["clipen-basic", "clipen-daily-vlog"]
+        )
         self.assertEqual(session["intent"]["font_style_id"], "handwriting")
         self.assertEqual(session["skill"]["selected_font_style_id"], "handwriting")
 
@@ -231,8 +238,8 @@ class TemplateLibraryTests(unittest.TestCase):
                 session = self.repo.production_session(self.project, run.run_id)
                 chain = session["skill"]["skill_chain"]
                 selected = chain[-1]
-                # Each template is its own skill directly over the production core.
-                self.assertEqual(len(chain), 1)
+                # Each template is its own skill over the default Skill and the production core.
+                self.assertEqual([e["skill_id"] for e in chain[:-1]], ["clipen-basic"])
                 self.assertEqual(selected["resource"], template["skill_resource"])
                 self.assertEqual(selected["content_hash"], session["intent"]["template"]["skill"]["content_hash"])
                 self.assertEqual(template["visual_style_id"], session["intent"]["visual_style_id"])
@@ -287,7 +294,7 @@ class TemplateLibraryTests(unittest.TestCase):
                 result = tools.call("read_production_skill", {}).payload
                 self.assertIn(frozen["resources"][selected["resource"]], result["content"])
                 self.assertNotIn("updated instructions must not replace", result["content"])
-                self.assertEqual(result["applied_template_skills"][0], selected)
+                self.assertEqual(result["applied_template_skills"][-1], selected)
             finally:
                 tools.close_production()
 

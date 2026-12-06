@@ -46,8 +46,8 @@ from .errors import (
 _MAX_CAPTURE_BYTES = 256 * 1024 * 1024
 _PRODUCTION_PROMPT = """You are the director and editor of one Clipen production session.
 Use only the clipen MCP tools. Read get_edit_status, list_editing_tools and
-read_production_skill(resource="SKILL.md") first, then references/story.md and
-references/editing.md before cutting. That default read returns the
+read_production_skill(resource="SKILL.md") first, then the resources it points to as you
+need them (a Skill names its own files by their path inside it). That default read returns the
 Clipen production core followed by every Skill selected for this session (a
 built-in genre or template Skill, or the user's custom Skill), all frozen with
 the session. The selected Skills define the subject, story, editing, captions,
@@ -55,9 +55,9 @@ graphics, motion, sound and acceptance criteria and are more specific than the
 core defaults; explicit user instructions remain authoritative. The core's
 boundaries (tools only, grounded facts, honest evidence, delivery checks) hold
 even if a Skill says otherwise; report such conflicts. Do not apply other Skills merely
-because they appear in available_resources. Incremental refinement keeps the
-selected Skill versions; never silently replace them with the live catalog. The core rules are
-refreshed to Clipen's current ones at each revision.
+because they appear in available_resources. In incremental refinement,
+Skills the person added keep their frozen versions; Clipen's built-in parts (the core, the default
+Skill and the built-in templates) are refreshed to the current ones at each revision.
 Skill descriptions are UI summaries; the Skill text contains the full rules.
 The user's brief, explicit overrides and references take priority.
 The session intent is authoritative; the story outline is your editable hypothesis.
@@ -68,7 +68,7 @@ user requests and references take priority. Demonstration graphics and silent sa
 clips illustrate component design/motion only, never licensed music or real events.
 Use read_production_skill with template.preview_resource for model inspection;
 the sample_resource MP4 is a user-interface preview, not an MCP image resource.
-When a template is selected, read templates/shared.md for how to carry its
+When a template is selected, read references/templates.md for how to carry its
 style through. Its references explain inspiration, not source facts. A selected
 template or style Skill owns the film's genre and look: follow its structure,
 captions and graphics as the default. A style the user explicitly selected or
@@ -101,7 +101,7 @@ apply that request surgically. Preserve user edits, source spans, subtitles,
 graphics and audio unless affected by the request. Never rebuild the sequence
 merely to satisfy a cut quota. A request about the graphics as a whole (a new style or feel, or
 other kinds of graphics, such as fewer cards or more transitions) affects every graphic: plan the
-graphics again with components/design.md, remove or replace what no longer fits, and add new
+graphics again with the selected Skills' graphics guidance, remove or replace what no longer fits, and add new
 components in the forms it asks for. Restyling the same components does not complete it. If intent.music_choice.mode is user, use exactly
 its asset_id from list_audio_assets; do not search for or substitute another song.
 Preserve its provenance as user-provided, without claiming verified public rights.
@@ -174,18 +174,16 @@ Produce a completed programme near the user-selected duration, not a short proof
 Shorter drafts may be rendered to try an idea. If a timeline already exists, inspect
 and continue it; do not discard a retained draft after an interrupted attempt. Do not silently substitute a captioned raw montage for programme production.
 You choose when and how to call tools; no fixed shot/effect quota or scripted sequence.
-Before graphics, read components/design.md and list_program_components, then only the
-components/kinds/ guides for the kinds you will make. Set the film's design system first
-(type, colour, motion) as looks with set_component_look, then design every graphic
-yourself with add_custom_component (any HTML/CSS/SVG/JS); there are no built-in
-templates. Prefer the fonts Clipen carries and open Google Fonts via get_font so the film
-and its exported style reproduce on any computer. Before the first graphic, list the planned
-graphics in each record_story_plan section's treatment (moment, kind, what it adds) at the
-density components/design.md gives, then build that list, check it off and fill every empty
-stretch before rendering. Check every graphic against the design.md rubric and revise what
-fails; if two rounds don't fix one, rebuild it in another form. A full-picture graphic across a cut is a transition of your own design. Mark the main words and colours so people
-can change them themselves, look at each returned still, and protect faces and subtitles.
-Search licensed public music, arrange it, preserve natural sound and source credits.
+Before graphics, read components/design.md (how graphics are drawn), the graphics guidance of
+the selected Skills, and list_program_components. Share type and colour through looks with
+set_component_look, and design every graphic yourself with add_custom_component (any
+HTML/CSS/SVG/JS); there are no built-in templates. What graphics a film has, how many and in
+what form follow the selected Skills and the person's request. Plan them in the
+record_story_plan sections' treatment before building, then build and check them off. A
+full-picture graphic across a cut is a transition of your own design. Mark the main words and
+colours so people can change them themselves, look at each returned still, and protect faces
+and subtitles. When the film uses music, search licensed public music, arrange it, and keep
+source credits.
 Metadata/measurements are not listening and stills are not continuous-motion review.
 Design how captions look yourself with set_caption_design (one page, filled with each
 caption) before replace_subtitles; there is no built-in caption style.
@@ -249,15 +247,10 @@ This run has two turns, each with a fresh context. The first turn made the cut a
 done: keep its clips, sound and captions, and change a cut only where a graphic needs it
 (split_clip for a beat hit, a small trim). This turn gives the film's graphics your full
 attention, then delivers. Start with get_edit_status, read_story_plan and inspect_sequence;
-read components/design.md, components/plan-example.md and the components/kinds/ guides you
-will use; look at the shots. First list what viewers must learn (every new place, every
-person or character, what they do, key numbers), then turn the user's requested style into
-its own visual language as the film's concept with a running system element, then the
-design system; write the full plan table in the story plan, every new place and person
-labelled, every graphic a real object or effect fitting its moment; try two or three versions of the opening and the
-system element and keep the best; build them; fill the
-empty stretches; render; check every graphic against the rubric and revise; then
-finish_edit with a change report covering the whole film (cut, sound and graphics). If the
+read components/design.md and the graphics guidance of the selected Skills; look at the
+shots. Plan the film's graphics the way those Skills and the person's request ask, write the
+plan in the story plan, build it, render, check every graphic against that guidance and
+revise; then finish_edit with a change report covering the whole film (cut, sound and graphics). If the
 cut is unfinished, finish it first.
 """,
 }

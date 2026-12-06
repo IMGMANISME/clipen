@@ -398,7 +398,9 @@ class SkillCompositionTests(CustomSkillProductionTests):
             (session["skill"]["selected_visual_style_id"], session["skill"]["selected_font_style_id"]),
             ("tpl-food-review", "rounded-tw"),
         )
-        self.assertEqual([e["skill_id"] for e in session["skill"]["skill_chain"]], ["clipen-food-review"])
+        self.assertEqual(
+            [e["skill_id"] for e in session["skill"]["skill_chain"]], ["clipen-basic", "clipen-food-review"]
+        )
         self.assertIn("美食探店", self.read(run)["content"])
 
     def test_a_skill_extending_the_old_no_template_name_still_loads(self):
@@ -411,7 +413,10 @@ class SkillCompositionTests(CustomSkillProductionTests):
         source = write_skill(self.root / "food-vlog", clipen={"skill_id": "food-vlog", "extends": "clipen-food-review"})
         self.library.import_folder(source)
         run, session = self.start("extends", skill_id="food-vlog")
-        self.assertEqual([e["skill_id"] for e in session["skill"]["skill_chain"]], ["clipen-food-review", "food-vlog"])
+        self.assertEqual(
+            [e["skill_id"] for e in session["skill"]["skill_chain"]],
+            ["clipen-basic", "clipen-food-review", "food-vlog"],
+        )
         self.assertEqual(session["skill"]["selected_visual_style_id"], "tpl-food-review")
         content = self.read(run)["content"]
         self.assertLess(content.index("美食探店"), content.index("用跳剪去掉停頓"))
@@ -443,5 +448,7 @@ class ExampleSkillTests(unittest.TestCase):
         talking = compose_custom_skill(packages["talking-head"], core, builtin)
         self.assertEqual(talking["default_duration_seconds"], 90)
         food = compose_custom_skill(packages["food-vlog"], core, builtin)
-        self.assertEqual([e["skill_id"] for e in food["skill_chain"]], ["clipen-food-review", "food-vlog"])
+        self.assertEqual(
+            [e["skill_id"] for e in food["skill_chain"]], ["clipen-basic", "clipen-food-review", "food-vlog"]
+        )
         self.assertEqual(food["selected_visual_style_id"], "tpl-food-review")
