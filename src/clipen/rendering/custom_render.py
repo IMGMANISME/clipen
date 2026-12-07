@@ -281,12 +281,14 @@ def _route(route, job):
                 body=path.read_bytes(),
                 headers={"content-type": "font/ttf", "access-control-allow-origin": "*"},
             )
-    # Freeze frames of the film the page was given, and no other file.
+    # Freeze frames of the film the page was given, and no other file. A cutout is asked for as .png and
+    # may be kept as WebP.
     if url.startswith(STILL_ORIGIN) and url.endswith((".jpg", ".png")):
         key, suffix = url[len(STILL_ORIGIN) : -4], url[-4:]
         path = (job.get("stills") or {}).get(key)
-        if path and Path(path).suffix == suffix and Path(path).is_file():
-            kind = "image/png" if suffix == ".png" else "image/jpeg"
+        kept = Path(path).suffix if path else None
+        if kept in ({".png", ".webp"} if suffix == ".png" else {suffix}) and Path(path).is_file():
+            kind = {".png": "image/png", ".webp": "image/webp"}.get(kept, "image/jpeg")
             return route.fulfill(status=200, body=Path(path).read_bytes(), headers={"content-type": kind})
     if url.startswith(FONT_ORIGIN) and url[len(FONT_ORIGIN) :] in FONTS:
         path = Path(str(files("clipen.rendering").joinpath("fonts", url[len(FONT_ORIGIN) :])))

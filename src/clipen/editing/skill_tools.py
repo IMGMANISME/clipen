@@ -759,7 +759,8 @@ class SkillTools:
 
         self._check_box(box)
         with tempfile.TemporaryDirectory() as temporary:
-            outputs = [Path(temporary) / f"follow-{n:04d}.png" for n in range(len(names))]
+            # WebP: a frame of a followed cutout is about a ninth of the same frame as PNG.
+            outputs = [Path(temporary) / f"follow-{n:04d}.webp" for n in range(len(names))]
             reports = run_follow(
                 getattr(self, "local_data_root", None),
                 [still_root() / name for name in names],
@@ -767,7 +768,7 @@ class SkillTools:
                 outputs,
                 self._cancel_event(),
             )
-            files = [self._keep_still(output.read_bytes()) for output in outputs]
+            files = [self._keep_still(output.read_bytes(), ".webp") for output in outputs]
         scores = [r["score"] for r in reports]
         lost = [n for n, r in enumerate(reports) if not r["bbox"]]
         cutout = {**reports[0], "lowest_score": min(scores), "lost_frames": lost[:20]}
@@ -789,10 +790,10 @@ class SkillTools:
             )
 
     @staticmethod
-    def _keep_still(data):
+    def _keep_still(data, suffix=".png"):
         from clipen.rendering.custom_components import still_root
 
-        file = hashlib.sha256(data).hexdigest()[:24] + ".png"
+        file = hashlib.sha256(data).hexdigest()[:24] + suffix
         if not (still_root() / file).is_file():
             partial = still_root() / f".{file}.part"
             partial.write_bytes(data)

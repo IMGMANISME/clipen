@@ -1,0 +1,6 @@
+{
+  "skill_id": "out-of-frame",
+  "version": "1.0.0",
+  "name": "出框",
+  "description": "影片縮在一個框裡，畫面裡的人或物越過框線走出來，像從照片或螢幕裡跑出來。"
+}

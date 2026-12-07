@@ -496,7 +496,15 @@ class SkillProductionTests(unittest.TestCase):
                 with Image.open(path) as frame:
                     reds[n] = frame.convert("RGBA").getpixel((5, 5))
             self.assertEqual(reds[1][3], 0)
-            self.assertEqual([reds[n][0] for n in (2, 7, 11)], [0, 100, 180])
+            # Kept as WebP, so within a step of the colour drawn.
+            for n, red in zip((2, 7, 11), (0, 100, 180)):
+                self.assertAlmostEqual(reds[n][0], red, delta=3)
+            self.assertTrue(
+                all(path.endswith(".webp") for k, path in custom_components.still_files(profile).items() if "/" in k)
+            )
+            # The live page leaves the frames out; the still is enough to design with.
+            live = custom_components.live_page(self.tools._timeline(), item, profile)
+            self.assertLess(live.count("data:image/"), 2)
             self.assertEqual(reds[12][3], 0)
             # Frame 7 shows the object's frame 5; the mark sits on its corner, averaged over frames 3 to 7.
             with Image.open(drawn[7]) as frame:
@@ -516,6 +524,28 @@ class SkillProductionTests(unittest.TestCase):
         self.assertIn("第 7 格之後就跟丟了（共 90 格）", warnings[-1])
         # Losing it near the end of a long run is reported in lost_frames, not warned about.
         self.assertEqual(_cutout_warnings((0.25, 0.25, 0.65, 0.95), {**good, "lost_frames": [80]}, 90), {})
+
+    def test_cutouts_fill_small_holes_and_stay_solid_inside(self):
+        """Run with the cutout runtime's numpy: the worker's mask clean-up, apart from the model."""
+        try:
+            import numpy as np
+        except ImportError:
+            self.skipTest("numpy lives in the separately installed cutout runtime")
+        from PIL import Image
+
+        from clipen.editing.cutout_worker import filled, refined
+
+        person = np.zeros((40, 40), dtype=bool)
+        person[5:35, 10:30] = True
+        person[10:13, 14:20] = False  # sunglasses: a small hole
+        person[18:30, 13:27] = False  # between the arms and the body: a large one
+        fixed = filled(person)
+        self.assertTrue(fixed[11, 16])
+        self.assertFalse(fixed[24, 20])
+        picture = Image.new("RGB", (80, 80), (90, 120, 160))
+        alpha = np.asarray(refined(np.where(fixed, 0.7, 0.0), picture, fixed))
+        self.assertEqual(alpha[16, 40], 255)
+        self.assertEqual(alpha[2, 2], 0)
 
     def test_following_stops_when_the_object_jumps_or_changes_size(self):
         from clipen.editing.cutout_worker import same_object

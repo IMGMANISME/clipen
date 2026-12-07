@@ -450,11 +450,17 @@ class SkillCompositionTests(CustomSkillProductionTests):
         behind = core["resources"]["editing-skills/behind-the-subject/SKILL.md"]
         # A template that cites an editing Skill delivers it in full, after its own instructions.
         run, session = self.start("cited", template_id="travel-vlog", skill_id="clipen-basic")
-        self.assertEqual(session["skill"]["skill_chain"][-1]["editing_skills"], ["behind-the-subject"])
+        self.assertEqual(
+            session["skill"]["skill_chain"][-1]["editing_skills"], ["behind-the-subject", "subject-across-cut"]
+        )
         content = self.read(run)["content"]
         self.assertIn("Editing Skill cited by clipen-travel-vlog: behind-the-subject v1.1.0", content)
         self.assertLess(content.index("# 旅遊 vlog"), content.index(behind))
-        self.assertNotIn("Other editing Skills in the arsenal", content)
+        # The ones it does not cite are listed by name only.
+        listed = content[content.index("Other editing Skills in the arsenal") :]
+        self.assertIn("freeze-pop（定格彈出）", listed)
+        self.assertNotIn("behind-the-subject（", listed)
+        self.assertNotIn(core["resources"]["editing-skills/freeze-pop/SKILL.md"], content)
         # Without a template nothing is cited; the arsenal is listed, and each Skill can be read whole.
         run, session = self.start("open", skill_id="clipen-basic")
         content = self.read(run)["content"]

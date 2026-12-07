@@ -608,6 +608,10 @@ def live_page(timeline, item, profile):
     page = html[: doctype.end()] + head + html[doctype.end() :] if doctype else "<!doctype html>" + head + html
     page = page.replace("https://clipen.local/fonts/", LIVE_FONTS)
     for key, path in still_files(profile).items():
+        if "/" in key:
+            # A followed cutout's frames stay out: dozens of them would make the page huge, and the live page
+            # shows the design, not the footage.
+            continue
         # The person's browser cannot reach Clipen's still folder, so the pictures travel inside the page.
         try:
             data = base64.b64encode(Path(path).read_bytes()).decode("ascii")

@@ -87,10 +87,88 @@ def follow_box(bbox, size):
     )
 
 
+def filled(mask):
+    """The mask with every hole it encloses filled: sunglasses, a dark bag strap or a shadow inside a person
+    are part of them, and text showing through them reads as a flicker."""
+    import numpy as np
+
+    height, width = mask.shape
+    outside = np.zeros(mask.shape, dtype=bool)
+    queue = deque((y, x) for y in range(height) for x in (0, width - 1) if not mask[y, x])
+    queue.extend((y, x) for x in range(width) for y in (0, height - 1) if not mask[y, x])
+    for y, x in queue:
+        outside[y, x] = True
+    while queue:
+        cy, cx = queue.popleft()
+        for ny, nx in ((cy - 1, cx), (cy + 1, cx), (cy, cx - 1), (cy, cx + 1)):
+            if 0 <= ny < height and 0 <= nx < width and not mask[ny, nx] and not outside[ny, nx]:
+                outside[ny, nx] = True
+                queue.append((ny, nx))
+    # Only small holes: a large one is real background seen through, such as between an arm and the body.
+    holes, result = ~mask & ~outside, mask.copy()
+    seen = np.zeros(mask.shape, dtype=bool)
+    for y, x in zip(*np.nonzero(holes)):
+        if seen[y, x]:
+            continue
+        seen[y, x] = True
+        queue, hole = deque([(y, x)]), [(y, x)]
+        while queue:
+            cy, cx = queue.popleft()
+            for ny, nx in ((cy - 1, cx), (cy + 1, cx), (cy, cx - 1), (cy, cx + 1)):
+                if 0 <= ny < height and 0 <= nx < width and holes[ny, nx] and not seen[ny, nx]:
+                    seen[ny, nx] = True
+                    queue.append((ny, nx))
+                    hole.append((ny, nx))
+        if len(hole) <= mask.sum() * 0.08:
+            for hy, hx in hole:
+                result[hy, hx] = True
+    return result
+
+
+def box_mean(x, r):
+    """Mean over a (2r+1)² window at every pixel, edges repeated."""
+    import numpy as np
+
+    size = 2 * r + 1
+    c = np.cumsum(np.pad(x, ((r + 1, r), (r + 1, r)), mode="edge"), 0)
+    c = c[size:] - c[:-size]
+    c = np.cumsum(c, 1)
+    return (c[:, size:] - c[:, :-size]) / (size * size)
+
+
+def refined(probability, picture, kept_region):
+    """A full-size alpha whose edge follows the picture's own edges (a guided filter), so hair, hands and
+    bags keep their outline instead of the model's coarse 256-pixel blur; inside the outline it is solid."""
+    import numpy as np
+    from PIL import Image, ImageFilter
+
+    width, height = picture.size
+    guide = np.asarray(picture.convert("L"), np.float32) / 255
+    rough = np.asarray(Image.fromarray((probability * 255).astype(np.uint8)).resize((width, height), Image.BILINEAR))
+    rough = rough.astype(np.float32) / 255
+    r, eps = max(4, width // 160), 1e-3
+    mean_i, mean_p = box_mean(guide, r), box_mean(rough, r)
+    a = (box_mean(guide * rough, r) - mean_i * mean_p) / (box_mean(guide * guide, r) - mean_i * mean_i + eps)
+    b = mean_p - a * mean_i
+    alpha = box_mean(a, r) * guide + box_mean(b, r)
+    alpha = np.clip((alpha - 0.5) * 3 + 0.5, 0, 1)
+    region = Image.fromarray(kept_region.astype(np.uint8) * 255).resize((width, height), Image.NEAREST)
+    inside = np.asarray(region.filter(ImageFilter.MinFilter(9))) > 0
+    region = np.asarray(region.filter(ImageFilter.MaxFilter(9))) > 0
+    return Image.fromarray((np.maximum(alpha, inside) * region * 255).astype(np.uint8))
+
+
+def save(picture, output, single):
+    if str(output).endswith(".webp"):
+        picture.save(output, "WEBP", quality=90, method=4)
+    else:
+        picture.save(output, optimize=single)
+
+
 def main():
     import numpy as np
     import onnxruntime
-    from PIL import Image, ImageFilter
+    from PIL import Image
 
     request = json.loads(Path(sys.argv[1]).read_text())
     model = Path(request["model"])
@@ -102,14 +180,17 @@ def main():
     # was in the frame before, so the cutout follows it as it moves.
     pictures = request.get("pictures") or [request["picture"]]
     outputs = request.get("outputs") or [request["output"]]
-    box, reports, last, previous, points = request["box"], [], None, None, []
-    for source, output in zip(pictures, outputs):
+    follow = "pictures" in request
+    box, last, previous, points = request["box"], None, None, []
+    # First every frame is found; the edges are drawn once all are known, so each can be steadied by
+    # the frames around it.
+    found = []
+    for source in pictures:
         picture = Image.open(source).convert("RGB")
         width, height = picture.size
         if box is None:
             # Lost earlier: the rest of the frames show nothing rather than something else.
-            Image.new("RGBA", (width, height)).save(output)
-            reports.append({"score": 0.0, "bbox": None, "coverage": 0.0, "pieces": 0})
+            found.append(None)
             continue
         pixels = np.asarray(picture.resize((SIZE, SIZE), Image.BILINEAR), dtype=np.float32) / 255
         pixels = ((pixels - MEAN) / STD).transpose(2, 0, 1)[None].astype(np.float32)
@@ -144,27 +225,56 @@ def main():
             best = int(np.argmax(overlaps))
         logits = masks[0, 0, best]
         piece, pieces = kept(logits > 0)
-        # Soft edges from the model's own confidence, limited to the pieces kept.
-        soft = Image.fromarray((1 / (1 + np.exp(-logits * 4)) * 255).astype(np.uint8)).resize(
-            (width, height), Image.BILINEAR
+        score = round(float(scores[0, 0, best]), 3)
+        rows, columns = np.nonzero(piece)
+        bbox = (
+            (
+                columns.min() * width // piece.shape[1],
+                rows.min() * height // piece.shape[0],
+                (columns.max() + 1) * width // piece.shape[1],
+                (rows.max() + 1) * height // piece.shape[0],
+            )
+            if len(rows)
+            else None
         )
-        region = Image.fromarray(piece.astype(np.uint8) * 255).resize((width, height), Image.NEAREST)
-        alpha = Image.fromarray(np.minimum(np.asarray(soft), np.asarray(region.filter(ImageFilter.MaxFilter(5)))))
-        bbox = alpha.point(lambda value: 255 if value > 127 else 0).getbbox()
-        coverage = float((np.asarray(alpha) > 127).mean())
+        coverage = float(piece.mean())
         if last is not None and not (bbox and same_object(last, (bbox, coverage))):
             box = None
-            Image.new("RGBA", (width, height)).save(output)
-            reports.append({"score": round(float(scores[0, 0, best]), 3), "bbox": None, "coverage": 0.0, "pieces": 0})
+            found.append({"score": score})
             continue
-        picture.putalpha(alpha)
-        picture.save(output, optimize=len(pictures) == 1)
-        if bbox and "pictures" in request:
+        piece = filled(piece)
+        probability = np.where(piece, np.maximum(1 / (1 + np.exp(-logits)), 0.9), 1 / (1 + np.exp(-logits)))
+        found.append({"probability": probability, "piece": piece, "score": score, "pieces": pieces})
+        if bbox and follow:
             box, last, previous = follow_box(bbox, (width, height)), (bbox, coverage), piece
             points = inside_points(piece)
+    reports = []
+    for n, (source, output) in enumerate(zip(pictures, outputs)):
+        picture = Image.open(source).convert("RGB")
+        width, height = picture.size
+        frame = found[n]
+        if not frame or "probability" not in frame:
+            Image.new("RGBA", (width, height)).save(output)
+            reports.append({"score": (frame or {}).get("score", 0.0), "bbox": None, "coverage": 0.0, "pieces": 0})
+            continue
+        # A pixel the model flips on for one frame and off the next is what flickers; the middle value
+        # of this frame and its neighbours keeps what holds and drops what does not.
+        near = [
+            found[k]["probability"]
+            for k in (n - 1, n, n + 1)
+            if 0 <= k < len(found) and found[k] and "probability" in found[k]
+        ]
+        steady = np.median(np.stack(near), 0) if len(near) == 3 else frame["probability"]
+        region = np.logical_or.reduce(
+            [found[k]["piece"] for k in (n - 1, n, n + 1) if 0 <= k < len(found) and found[k] and "piece" in found[k]]
+        )
+        alpha = refined(steady, picture, region & (steady > 0.3) | frame["piece"])
+        bbox = alpha.point(lambda value: 255 if value > 127 else 0).getbbox()
+        picture.putalpha(alpha)
+        save(picture, output, not follow)
         reports.append(
             {
-                "score": round(float(scores[0, 0, best]), 3),
+                "score": frame["score"],
                 "bbox": [
                     round(bbox[0] / width, 4),
                     round(bbox[1] / height, 4),
@@ -173,11 +283,11 @@ def main():
                 ]
                 if bbox
                 else None,
-                "coverage": round(coverage, 4),
-                "pieces": pieces,
+                "coverage": round(float((np.asarray(alpha) > 127).mean()), 4),
+                "pieces": frame["pieces"],
             }
         )
-    Path(request["report"]).write_text(json.dumps(reports if "pictures" in request else reports[0]))
+    Path(request["report"]).write_text(json.dumps(reports if follow else reports[0]))
 
 
 if __name__ == "__main__":
