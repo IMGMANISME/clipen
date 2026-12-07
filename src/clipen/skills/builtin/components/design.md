@@ -21,7 +21,10 @@
 - **材料**：元件的材料可以是畫面本身。add_custom_component 的 stills 取片中某個鏡頭的一格（item_id、offset_frames），頁面用 `https://clipen.local/stills/<key>.jpg` 讀取，放在 `<img>` 或 CSS 的 `url()`。這一格就是片中看到的樣子（已套用裁切、推近、變速、調色與馬賽克），滿版放在同一刻時跟底下的影片重合；之後讓它移動、翻轉、縮放、裁切或破開，看起來就是畫面本身在動。畫面裡的形狀與顏色也可以借來用（圓形的物件變成圓形遮幅、場景的主色變成元件的顏色）。
 - **取出物件**：stills 加上 cutout 的 box（畫面比例的 x0, y0, x1, y1），Clipen 會把框裡的物件去背，成為跟畫面一樣大的透明圖 `https://clipen.local/stills/<key>.png`，物件留在原本的位置。它可以帶到別的鏡頭、別的時間，放大、旋轉、加邊框或陰影，或放在其他元件的前後。第一次用前要先用 prepare_local_cutout 準備本機模型。
   - 取出的物件跟其他圖層一樣可以安排，例如：在原位放大或彈出、在剪接點把前一鏡的物件留到下一鏡、放進另一個畫面裡、讓文字或圖形從它後面經過（物件疊在最上層）、讓字一直待在走路的人後面。
-  - 只取一格時，之後的影片會繼續動，物件不會跟著。主體或鏡頭在動時，cutout 加上 follow_frames，Clipen 會從那一格起逐格跟著物件取出（每格約一秒），頁面在 window.clipenFrame 裡把 `<img>` 換成第 `frame - window.clipen.follow[key].first` 格（`https://clipen.local/stills/<key>/<n>.png`，換完 await img.decode()）；window.clipen.follow[key].bboxes 是物件每一格的位置，可以讓文字或圖形一直貼著它。物件離開畫面或被擋住時，之後的格會是空的，工具回報 lost_frames。
+  - 只取一格時，之後的影片會繼續動，物件不會跟著。主體或鏡頭在動時，cutout 加上 follow_frames，Clipen 會從那一格起逐格跟著物件取出（每格約一秒），不用自己寫逐格程式：
+    - `<img data-clipen-follow="key">`：每一格顯示物件在那一格的樣子。滿版放在文字後面（頁面裡較後面的元素），文字就在物件後面。
+    - `data-clipen-pin="key"`：任何元素每一格移到物件上，位置由 `data-clipen-anchor`（center、top、bottom、left、right，或 top-left 這類組合）決定，已平滑不抖；元素的左上角對到那一點，要置中用 transform。同時提供 `--follow-x/y/w/h`（像素），可以讓大小跟著物件。
+    - 物件不在的格兩者都會隱藏。其他用法可以讀 window.clipen.follow[key]（first、count、bboxes）。物件離開畫面或被擋住時，工具回報 lost_frames。
   - 物件在哪一格最完整、最清楚，就取那一格；只拍到一部分的物件，取出來常看不出是什麼。
   - 框住整個物件、少帶旁邊的東西。工具回報模型的分數、物件實際的範圍（bbox）與分成幾塊，並附上每個去背結果的圖：邊緣缺了、多帶了背景，或分成好幾塊時，換一格或調整框再取一次。
 - **位置與角度**：元件可以放在畫面裡的某個平面上（牆、招牌、路面、窗、桌面），用 CSS 3D（perspective 加 rotateX／rotateY）照那個平面的透視擺；平面的位置與傾斜可以從 inspect_cut 或 sample_source 的畫面量。

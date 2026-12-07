@@ -91,6 +91,44 @@ _PRELUDE = """
       els.forEach((el) => el.style.setProperty('font-family', value, 'important'));
     });
   };
+  // Followed objects without frame-by-frame code: an <img data-clipen-follow="key"> shows the object as
+  // it is in this frame (laid over the page's text, the text is behind it), and an element with
+  // data-clipen-pin="key" is placed on it each frame at data-clipen-anchor (center, top, bottom, left,
+  // right or a pair such as top-left), its position smoothed over neighbouring frames so it does not
+  // shake. A pinned element also gets --follow-x/y/w/h in pixels. Both hide while the object is not there.
+  const box = (f, n) => {
+    const near = [];
+    for (let k = n - 2; k <= n + 2; k++) if (k >= 0 && k < f.count && f.bboxes[k]) near.push(f.bboxes[k]);
+    if (!f.bboxes[n] || !near.length) return null;
+    return [0, 1, 2, 3].map((i) => near.reduce((sum, b) => sum + b[i], 0) / near.length);
+  };
+  window.__clipenFollow = async (frame) => {
+    const follow = (window.clipen && window.clipen.follow) || {};
+    const loading = [];
+    document.querySelectorAll('img[data-clipen-follow]').forEach((img) => {
+      const key = img.getAttribute('data-clipen-follow'), f = follow[key], n = f ? frame - f.first : -1;
+      // The person's browser editing the page live has no stills to show.
+      const origin = window.clipen.stillOrigin;
+      if (!origin || !f || n < 0 || n >= f.count || !f.bboxes[n]) { img.style.visibility = 'hidden'; return; }
+      const url = origin + key + '/' + n + '.png';
+      img.style.visibility = 'visible';
+      if (img.getAttribute('src') !== url) { img.src = url; loading.push(img.decode().catch(() => {})); }
+    });
+    document.querySelectorAll('[data-clipen-pin]').forEach((el) => {
+      const f = follow[el.getAttribute('data-clipen-pin')], n = f ? frame - f.first : -1;
+      const b = f && n >= 0 && n < f.count ? box(f, n) : null;
+      if (!b) { el.style.visibility = 'hidden'; return; }
+      const w = innerWidth, h = innerHeight, anchor = el.getAttribute('data-clipen-anchor') || 'center';
+      const x = anchor.includes('left') ? b[0] * w : anchor.includes('right') ? b[2] * w : (b[0] + b[2]) / 2 * w;
+      const y = anchor.includes('top') ? b[1] * h : anchor.includes('bottom') ? b[3] * h : (b[1] + b[3]) / 2 * h;
+      el.style.visibility = 'visible';
+      if (getComputedStyle(el).position === 'static') el.style.position = 'absolute';
+      el.style.left = x + 'px';
+      el.style.top = y + 'px';
+      [['x', x], ['y', y], ['w', (b[2] - b[0]) * w], ['h', (b[3] - b[1]) * h]].forEach(([k, v]) => el.style.setProperty('--follow-' + k, v + 'px'));
+    });
+    await Promise.all(loading);
+  };
   const paint = () => document.documentElement && Object.entries(colors).forEach(([key, value]) => document.documentElement.style.setProperty('--clipen-' + key, value));
   // The page is the picture: no default margins, though the page may set its own. The look it uses
   // (shared fonts and colours as --look-* variables) comes first, so the page's own rules build on it.
@@ -200,6 +238,7 @@ async ([frame, fps]) => {
   window.__clipenTime(ms);
   const hold = () => document.getAnimations().forEach((a) => { a.pause(); a.currentTime = ms; });
   hold();
+  if (window.__clipenFollow) await window.__clipenFollow(frame);
   if (typeof window.clipenFrame === 'function') await window.clipenFrame(frame, ms / 1000);
   hold();
   if (window.__clipenOneFace) window.__clipenOneFace();
@@ -292,6 +331,7 @@ def _draw_page(context, job, one):
         "fps": fps,
         "durationFrames": int(one["duration"]),
         "follow": job.get("follow") or {},
+        "stillOrigin": STILL_ORIGIN,
     }
     page = context.new_page()
     page.set_default_timeout(float(job.get("frame_timeout", 10)) * 1000)

@@ -421,17 +421,10 @@ class SkillProductionTests(unittest.TestCase):
         self.chrome = True
         self.real_media()
         self.cut()
-        # Shows the followed object's frame that matches the graphic's frame, and nothing outside the run.
-        page = """<img id=o style='position:fixed;inset:0;width:100vw;height:100vh'>
-<script>
-window.clipenFrame = async (frame) => {
-  const f = window.clipen.follow.walker, n = frame - f.first, o = document.getElementById('o');
-  if (n < 0 || n >= f.count) { o.style.visibility = 'hidden'; return; }
-  o.style.visibility = 'visible';
-  o.src = 'https://clipen.local/stills/walker/' + n + '.png';
-  await o.decode();
-};
-</script>"""
+        # No frame-by-frame code: Clipen shows the object's frame for each of the graphic's frames, and keeps
+        # a mark on the object's top-left corner.
+        page = """<img data-clipen-follow=walker style='position:fixed;inset:0;width:100vw;height:100vh'>
+<div data-clipen-pin=walker data-clipen-anchor=top-left style='width:6px;height:6px;background:#00ff00'></div>"""
         asked = []
 
         def followed(data_root, pictures, box, outputs, cancel):
@@ -505,6 +498,11 @@ window.clipenFrame = async (frame) => {
             self.assertEqual(reds[1][3], 0)
             self.assertEqual([reds[n][0] for n in (2, 7, 11)], [0, 100, 180])
             self.assertEqual(reds[12][3], 0)
+            # Frame 7 shows the object's frame 5; the mark sits on its corner, averaged over frames 3 to 7.
+            with Image.open(drawn[7]) as frame:
+                frame = frame.convert("RGBA")
+                self.assertEqual(frame.getpixel((round(0.15 * 640) + 2, round(0.2 * 360) + 2))[:3], (0, 255, 0))
+                self.assertNotEqual(frame.getpixel((round(0.15 * 640) - 3, round(0.2 * 360) + 2))[:3], (0, 255, 0))
 
     def test_following_stops_when_the_object_jumps_or_changes_size(self):
         from clipen.editing.cutout_worker import same_object
