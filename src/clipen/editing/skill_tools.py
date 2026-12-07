@@ -770,9 +770,10 @@ class SkillTools:
             files = [self._keep_still(output.read_bytes()) for output in outputs]
         scores = [r["score"] for r in reports]
         lost = [n for n, r in enumerate(reports) if not r["bbox"]]
+        cutout = {**reports[0], "lowest_score": min(scores), "lost_frames": lost[:20]}
         return {
             "file": files[0],
-            "cutout": {"box": list(box), **reports[0], "lowest_score": min(scores), "lost_frames": lost[:20]},
+            "cutout": {"box": list(box), **cutout, **_cutout_warnings(box, cutout, len(names))},
             # Where the object is in each frame, so a graphic can stay with it.
             "follow": {"files": files, "bboxes": [r["bbox"] for r in reports]},
         }
@@ -812,7 +813,10 @@ class SkillTools:
             report = run_cutout(
                 getattr(self, "local_data_root", None), still_root() / name, box, output, self._cancel_event()
             )
-            return {"file": self._keep_still(output.read_bytes()), "cutout": {"box": list(box), **report}}
+            return {
+                "file": self._keep_still(output.read_bytes()),
+                "cutout": {"box": list(box), **report, **_cutout_warnings(box, report, 1)},
+            }
 
     def _write_custom_component(self, args, *, updating):
         """A graphic the Agent designs itself as a web page; only technical checks apply."""
@@ -1101,3 +1105,22 @@ def load_style(tools, style_id):
     from .production_media import load_text_styles
 
     return load_text_styles(tools.repository.projects, tools.project_id)[style_id]
+
+
+def _cutout_warnings(box, report, frames):
+    """What in a cutout's result usually means the wrong thing was lifted, said so the Agent fixes it first."""
+    warnings = []
+    x0, y0, x1, y1 = box
+    if (x1 - x0) * (y1 - y0) > 0.5:
+        warnings.append("框住了大半個畫面，模型容易選到背景或好幾樣東西；只框住要取出的那一個物件再取一次。")
+    if report.get("coverage", 0) > 0.4:
+        warnings.append("取出的範圍佔畫面四成以上，可能多帶了背景；看去背檢查圖，必要時縮小框。")
+    if report.get("pieces", 1) > 1:
+        warnings.append("取出的物件分成好幾塊，可能混進了旁邊的東西；確認每一塊都屬於這個物件。")
+    lost = report.get("lost_frames") or []
+    if lost and lost[0] < frames * 2 / 3:
+        warnings.append(
+            f"第 {lost[0]} 格之後就跟丟了（共 {frames} 格）：換一段物件比較完整、沒被擋住的時間，"
+            "或把框縮小到只有物件，或縮短 follow_frames。"
+        )
+    return {"warnings": warnings} if warnings else {}

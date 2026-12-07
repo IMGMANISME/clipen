@@ -504,6 +504,19 @@ class SkillProductionTests(unittest.TestCase):
                 self.assertEqual(frame.getpixel((round(0.15 * 640) + 2, round(0.2 * 360) + 2))[:3], (0, 255, 0))
                 self.assertNotEqual(frame.getpixel((round(0.15 * 640) - 3, round(0.2 * 360) + 2))[:3], (0, 255, 0))
 
+    def test_a_cutout_that_probably_lifted_the_wrong_thing_comes_back_with_warnings(self):
+        from clipen.editing.skill_tools import _cutout_warnings
+
+        good = {"score": 0.93, "bbox": [0.3, 0.3, 0.6, 0.9], "coverage": 0.2, "pieces": 1}
+        self.assertEqual(_cutout_warnings((0.25, 0.25, 0.65, 0.95), good, 1), {})
+        # Most of the frame boxed, most of it kept, and lost a few frames in.
+        wide = {**good, "coverage": 0.59, "pieces": 2, "lost_frames": [7, 8, 9]}
+        warnings = _cutout_warnings((0, 0.25, 1, 1), wide, 90)["warnings"]
+        self.assertEqual(len(warnings), 4)
+        self.assertIn("第 7 格之後就跟丟了（共 90 格）", warnings[-1])
+        # Losing it near the end of a long run is reported in lost_frames, not warned about.
+        self.assertEqual(_cutout_warnings((0.25, 0.25, 0.65, 0.95), {**good, "lost_frames": [80]}, 90), {})
+
     def test_following_stops_when_the_object_jumps_or_changes_size(self):
         from clipen.editing.cutout_worker import same_object
 

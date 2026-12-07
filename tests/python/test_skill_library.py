@@ -452,7 +452,7 @@ class SkillCompositionTests(CustomSkillProductionTests):
         run, session = self.start("cited", template_id="travel-vlog", skill_id="clipen-basic")
         self.assertEqual(session["skill"]["skill_chain"][-1]["editing_skills"], ["behind-the-subject"])
         content = self.read(run)["content"]
-        self.assertIn("Editing Skill cited by clipen-travel-vlog: behind-the-subject v1.0.0", content)
+        self.assertIn("Editing Skill cited by clipen-travel-vlog: behind-the-subject v1.1.0", content)
         self.assertLess(content.index("# 旅遊 vlog"), content.index(behind))
         self.assertNotIn("Other editing Skills in the arsenal", content)
         # Without a template nothing is cited; the arsenal is listed, and each Skill can be read whole.
