@@ -171,6 +171,9 @@ MESSAGES = {
     "這次 AI 剪輯工作已經結束。": "This AI edit has already ended.",
     # editing/agent_tools.py
     "剪輯 Skill 要以清單指定。": "Editing Skills must be given as a list.",
+    "剪輯 Skill 要用它的 id 指定。": "Name each editing Skill by its id.",
+    "內建剪輯 Skill 的資料夾與 manifest 不一致。": "A built-in editing Skill's folder does not match its manifest.",
+    "風格 Skill 引用了不存在的剪輯 Skill。": "A template cites an editing Skill that does not exist.",
     "剪輯 Skill 要疊在樣板上使用，請另外選一個樣板。": "An editing Skill stacks on a template; choose a template as well.",
     "這個 Skill 是樣板，不是剪輯 Skill。": "This Skill is a template, not an editing Skill.",
     "使用者要求修改，但影片和收到要求時一模一樣。請依要求動手修改；同樣的要求又送來一次，代表使用者看過成品仍不滿意，要換一種做法，不是重新核對。真的做不到或需要使用者決定時，才列在 not_done 並寫明原因。": "The person asked for a change, but the film is exactly as it was when the request arrived. Make the change; the same request sent again means they watched the result and are still not satisfied, so try another approach rather than checking again. Only list something in not_done, with the reason, when it truly cannot be done or needs their decision.",
@@ -597,5 +600,4 @@ PATTERNS = (
         "This shot can move at most {0} s earlier and {1} s later; past that there is no footage.",
     ),
     (re.compile(r"這支影片是 (\S+)，畫布只能是 (\S+)。"), "This film is {0}; its canvas can only be {1}."),
-    (re.compile(r"一支片最多可以用 (\d+) 個剪輯 Skill。"), "A film can use at most {0} editing Skills."),
 )

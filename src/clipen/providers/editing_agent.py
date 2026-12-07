@@ -50,7 +50,11 @@ read_production_skill(resource="SKILL.md") first, then the resources it points t
 need them (a Skill names its own files by their path inside it). That default read returns the
 Clipen production core followed by every Skill selected for this session (a
 built-in genre or template Skill, or the user's custom Skill), all frozen with
-the session. The selected Skills define the subject, story, editing, captions,
+the session, then the editing Skills the template cites and a list of the rest of the
+built-in editing Skill arsenal. Use editing Skills exactly as the core's Skill layers section
+says: apply cited ones where the footage fits, read any other one in full before using it,
+and follow an editing Skill's shot choice, method and checks whenever you use its technique.
+The selected Skills define the subject, story, editing, captions,
 graphics, motion, sound and acceptance criteria and are more specific than the
 core defaults; explicit user instructions remain authoritative. The core's
 boundaries (tools only, grounded facts, honest evidence, delivery checks) hold

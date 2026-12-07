@@ -567,9 +567,9 @@ CUSTOM_COMPONENT_FIELDS = {
         "object's bbox and adds an image of each cutout to check. Cutouts need the local model (prepare_local_cutout). "
         "With follow_frames, Clipen also follows the object through that many frames of the shot from offset_frames "
         "(each frame cut out with the box the object had in the frame before, about a second per frame), so a graphic can "
-        "stay with it while it moves, with no frame-by-frame code: <img data-clipen-follow=\"<key>\"> shows the object as it "
+        'stay with it while it moves, with no frame-by-frame code: <img data-clipen-follow="<key>"> shows the object as it '
         "is in each frame (put it after the text in the page, full-frame, and the text is behind the object); any element "
-        "with data-clipen-pin=\"<key>\" is moved onto the object each frame at data-clipen-anchor (center, top, bottom, "
+        'with data-clipen-pin="<key>" is moved onto the object each frame at data-clipen-anchor (center, top, bottom, '
         "left, right or e.g. top-left; its own top-left corner goes there, so centre it with a transform), smoothed, with "
         "--follow-x/y/w/h set in pixels. Both hide while the object is not there. For anything else, "
         "window.clipen.follow[<key>] gives first (the graphic's frame showing frame 0), count and bboxes. "

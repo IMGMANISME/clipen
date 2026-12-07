@@ -443,6 +443,35 @@ class SkillCompositionTests(CustomSkillProductionTests):
                 write_skill(self.root / "odd", clipen={"skill_id": "odd-film", "delivery": ["fireworks"]})
             )
 
+    def test_templates_hand_the_ai_the_editing_skills_they_cite_and_list_the_rest(self):
+        from clipen.skills.catalog import builtin_skills
+
+        core, _ = builtin_skills()
+        behind = core["resources"]["editing-skills/behind-the-subject/SKILL.md"]
+        # A template that cites an editing Skill delivers it in full, after its own instructions.
+        run, session = self.start("cited", template_id="travel-vlog", skill_id="clipen-basic")
+        self.assertEqual(session["skill"]["skill_chain"][-1]["editing_skills"], ["behind-the-subject"])
+        content = self.read(run)["content"]
+        self.assertIn("Editing Skill cited by clipen-travel-vlog: behind-the-subject v1.0.0", content)
+        self.assertLess(content.index("# 旅遊 vlog"), content.index(behind))
+        self.assertNotIn("Other editing Skills in the arsenal", content)
+        # Without a template nothing is cited; the arsenal is listed, and each Skill can be read whole.
+        run, session = self.start("open", skill_id="clipen-basic")
+        content = self.read(run)["content"]
+        self.assertNotIn(behind, content)
+        self.assertIn("behind-the-subject（字在人後面）", content)
+        self.assertIn("editing-skills/behind-the-subject/SKILL.md", session["skill"]["resources"])
+
+    def test_a_template_cannot_cite_an_editing_skill_that_does_not_exist(self):
+        from clipen.skills.catalog import _cited
+
+        arsenal = [{"skill_id": "behind-the-subject"}]
+        self.assertEqual(_cited({"editing_skills": ["behind-the-subject"]}, arsenal), ["behind-the-subject"])
+        self.assertEqual(_cited({}, arsenal), [])
+        for wrong in (["fireworks"], ["behind-the-subject", "behind-the-subject"], "behind-the-subject"):
+            with self.assertRaises(ProjectError):
+                _cited({"editing_skills": wrong}, arsenal)
+
     def test_editing_skills_stack_on_any_template_and_change_with_a_revision(self):
         paper = "---\nname: 剪紙拼貼\ndescription: 紙片貼在畫面上\n---\n\n可以用手撕紙邊。\n"
         film = "---\nname: 底片質感\ndescription: 顆粒與漏光\n---\n\n可以加一點漏光。\n"

@@ -2,19 +2,17 @@ import { t } from './i18n'
 import { useId, useState } from 'react'
 import type { AspectRatio, ProductionSkill, VideoTemplate } from './api'
 import { TemplateLibrary } from './TemplateLibrary'
-import { EditingSkills, isEditingSkill } from './EditingSkills'
+import { isEditingSkill } from './EditingSkills'
 
 type SkillChoice = { skillId: string; templateId: string; visualStyleId: string; fontStyleId: string; defaultDurationSeconds?: number; aspectRatio?: AspectRatio }
-type Props = { skills: ProductionSkill[]; skillId: string; templateId: string; disabled: boolean; onChoose: (choice: SkillChoice) => void
-  editingIds: string[]; onEditing: (ids: string[]) => void }
+type Props = { skills: ProductionSkill[]; skillId: string; templateId: string; disabled: boolean; onChoose: (choice: SkillChoice) => void }
 
 /** Choose an editing template: the user's own first, then the built-in gallery. */
-export function SkillPicker({ skills, skillId, templateId, disabled, onChoose, editingIds, onEditing }: Props) {
+export function SkillPicker({ skills, skillId, templateId, disabled, onChoose }: Props) {
   const id = useId()
   const gallery = skills.find((skill) => skill.templates?.length)
   const basic = skills.find((skill) => skill.kind === 'genre')
   const mine = skills.filter((skill) => skill.source === 'custom' && !isEditingSkill(skill))
-  const editing = skills.filter(isEditingSkill)
   const template = templateId ? gallery?.templates?.find((item) => item.template_id === templateId) : undefined
   const chosen = template ?? skills.find((skill) => skill.skill_id === skillId)
   const selected = chosen?.name
@@ -52,6 +50,5 @@ export function SkillPicker({ skills, skillId, templateId, disabled, onChoose, e
       ? t('目前不使用樣板，由 AI 依你的需求決定影片類型與風格。', 'No template: the AI decides the kind of video and its style from your request.')
       : <button type="button" className="link-button" disabled={disabled} onClick={() => chooseSkill(basic)}>{t('不使用樣板，由 AI 決定類型與風格', 'Use no template; let the AI decide')}</button>}</p>}
     </>}
-    {editing.length > 0 && <EditingSkills skills={editing} value={editingIds} disabled={disabled} onChange={onEditing} />}
   </section>
 }

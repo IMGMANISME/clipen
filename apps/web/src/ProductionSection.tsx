@@ -29,7 +29,6 @@ export function ProductionSection({ projectId, csrf, brief, sourceReady, viewSlo
   const provider = useProvider()
   const [skills, setSkills] = useState<ProductionSkill[]>([])
   const [musicId, setMusicId] = useState('')
-  const [editingIds, setEditingIds] = useState<string[]>([])
   const [homeChoice] = useState(() => storedTemplateChoice(projectId))
   const [skillId, setSkillId] = useState(homeChoice?.skillId ?? 'clipen-basic')
   const [visualStyleId, setVisualStyleId] = useState(homeChoice?.visualStyleId ?? 'variety')
@@ -105,7 +104,7 @@ export function ProductionSection({ projectId, csrf, brief, sourceReady, viewSlo
     askToNotify()
     setBusy(true); setError(null)
     try {
-      await startProduction(csrf, projectId, skillId, intent, visualStyleId, fontStyleId, targetDuration, musicId || undefined, templateId || undefined, aspect, editingIds)
+      await startProduction(csrf, projectId, skillId, intent, visualStyleId, fontStyleId, targetDuration, musicId || undefined, templateId || undefined, aspect)
       forgetTemplateChoice(projectId)
       setStatus(await getEditAgent(projectId)); setBriefOpen(false); setView('overview')
     } catch (caught) {
@@ -167,7 +166,6 @@ export function ProductionSection({ projectId, csrf, brief, sourceReady, viewSlo
     setSkillId(owner.skill_id); setVisualStyleId(style)
     setTemplateId(owner.templates?.find((t) => t.visual_style_id === style)?.template_id ?? '')
     setFontStyleId(production.skill.selected_font_style_id ?? 'default')
-    setEditingIds((production.skill.editing_skills ?? []).map((each) => each.skill_id).filter((id) => skills.some((s) => s.skill_id === id)))
     setTargetMinutes(String(Number(((production.intent.target_duration_seconds ?? 60) / 60).toFixed(3))))
     setAspect(production.intent.aspect_ratio ?? '16:9')
     setIntent(production.intent.brief); setMusicId(production.intent.music_choice?.asset_id ?? '')
@@ -263,7 +261,7 @@ export function ProductionSection({ projectId, csrf, brief, sourceReady, viewSlo
       <PromptHistory projectId={projectId} csrf={csrf} kind="production" text={intent} onUse={setIntent} disabled={active || busy} />
       <h3 className="production-step"><span>2</span>{t('選樣板', 'Template')}</h3>
       {active && production ? <p className="skill-picker-active">{t('本次使用的剪輯樣板：', 'Template for this film: ')}<strong>{production.skill.name}</strong></p>
-        : skills.length > 0 && <SkillPicker skills={skills} skillId={skillId} templateId={templateId} disabled={busy} editingIds={editingIds} onEditing={setEditingIds} onChoose={(choice) => {
+        : skills.length > 0 && <SkillPicker skills={skills} skillId={skillId} templateId={templateId} disabled={busy} onChoose={(choice) => {
           setSkillId(choice.skillId); setTemplateId(choice.templateId); setVisualStyleId(choice.visualStyleId); setFontStyleId(choice.fontStyleId); setAspect(choice.aspectRatio ?? '16:9')
           if (choice.defaultDurationSeconds && choice.defaultDurationSeconds % 60 === 0) setTargetMinutes(String(choice.defaultDurationSeconds / 60))
         }} />}

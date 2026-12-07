@@ -7,7 +7,9 @@ A production skill is composed from three layers and frozen per session:
 - the built-in design library (components, visual styles, fonts, previews)
   that the renderer can actually draw;
 - a chain of instruction skills: a built-in genre or template skill, or a
-  user's custom skill optionally extending one of them.
+  user's custom skill optionally extending one of them;
+- the arsenal of built-in editing Skills (``builtin/editing-skills``): one
+  technique each, cited by the style Skills that use it and open to the AI.
 
 Every provider reads the same composition through the Clipen MCP tools.
 """
@@ -49,10 +51,41 @@ def _root():
     return files("clipen.skills").joinpath("builtin")
 
 
+EDITING_FOLDER = "editing-skills/"
+
+
+def _arsenal(root):
+    """The built-in editing Skills: their files by path and a summary of each."""
+    resources, summaries = {}, []
+    folder = root.joinpath(EDITING_FOLDER)
+    for skill_id in sorted(child.name for child in folder.iterdir() if child.is_dir()):
+        base = f"{EDITING_FOLDER}{skill_id}/"
+        files = {base + name: root.joinpath(base + name).read_text(encoding="utf-8") for name in _files(root, base)}
+        manifest = json.loads(files[base + "manifest.json"])
+        if manifest["skill_id"] != skill_id or base + "SKILL.md" not in files:
+            raise ProjectError("editing_skill_invalid", "內建剪輯 Skill 的資料夾與 manifest 不一致。", status_code=409)
+        resources.update(files)
+        summaries.append(
+            {k: manifest[k] for k in ("skill_id", "version", "name", "description")} | {"resource": base + "SKILL.md"}
+        )
+    return resources, summaries
+
+
+def _cited(manifest, arsenal):
+    """The editing Skills a style Skill cites, each one that exists in the arsenal."""
+    cited = manifest.get("editing_skills", [])
+    known = {e["skill_id"] for e in arsenal}
+    if not isinstance(cited, list) or not set(cited) <= known or len(set(cited)) != len(cited):
+        raise ProjectError("editing_skill_invalid", "風格 Skill 引用了不存在的剪輯 Skill。", status_code=409)
+    return cited
+
+
 def _core():
     """The production core and the design library every skill shares."""
     root = _root()
     resources = {name: root.joinpath(name).read_text(encoding="utf-8") for name in _CORE_PATHS}
+    arsenal_resources, arsenal = _arsenal(root)
+    resources.update(arsenal_resources)
     styles = json.loads(resources["visual_styles.json"])
     fonts = json.loads(resources["font_styles.json"])
     templates = json.loads(resources["templates.json"])
@@ -81,6 +114,7 @@ def _core():
         "font_styles": fonts,
         "presets": json.loads(resources["presets.json"]),
         "templates": templates,
+        "editing_skills": arsenal,
         "content_hash": _digest({"resources": resources, "assets": assets, "samples": samples}),
     }
 
@@ -132,6 +166,7 @@ def _builtin_skills(core):
             "resources": resources,
             "binding": {},
             "delivery": manifest.get("delivery", []),
+            "editing_skills": _cited(manifest, core["editing_skills"]),
             "content_hash": _digest(resources),
         }
     for template in core["templates"]:
@@ -166,8 +201,17 @@ def _builtin_skills(core):
             "template": template,
             "binding": {"visual_style_id": binding["visual_style_id"], "font_style_id": binding["font_style_id"]},
             "delivery": binding.get("delivery", []),
+            "editing_skills": _cited(binding, core["editing_skills"]),
         }
     return skills
+
+
+def _chain_entry(entry, source):
+    return (
+        {k: entry[k] for k in ("skill_id", "version", "resource", "content_hash")}
+        | {"source": source, "delivery": entry.get("delivery", [])}
+        | ({"editing_skills": entry["editing_skills"]} if entry.get("editing_skills") else {})
+    )
 
 
 def compose(chain, *, core=None, binding=None, assets=None, source="builtin"):
@@ -192,11 +236,9 @@ def compose(chain, *, core=None, binding=None, assets=None, source="builtin"):
         "source": source,
         "kind": selected.get("kind", "custom"),
         "core": {"skill_id": CORE_ID, "version": core["manifest"]["version"], "content_hash": core["content_hash"]},
-        "skill_chain": [
-            {k: e[k] for k in ("skill_id", "version", "resource", "content_hash")}
-            | {"source": e.get("source", "builtin"), "delivery": e.get("delivery", [])}
-            for e in chain
-        ],
+        "skill_chain": [_chain_entry(e, e.get("source", "builtin")) for e in chain],
+        # Every built-in editing Skill, for the AI to read when one fits.
+        "editing_arsenal": core["editing_skills"],
         # What the film must have to be delivered: only what a selected Skill asks for.
         "delivery": deliveries(chain),
         "resources": resources,
@@ -243,23 +285,16 @@ def with_current_core(skill):
     resources.update(core["resources"])
     for entry in lineup:
         resources.update(entry["resources"])
-    if resources == skill["resources"]:
+    if resources == skill["resources"] and skill.get("editing_arsenal") == core["editing_skills"]:
         return skill
     return {
         **skill,
         "resources": resources,
         "core": {**skill["core"], "version": core["manifest"]["version"], "content_hash": core["content_hash"]},
-        "skill_chain": [
-            {k: e[k] for k in ("skill_id", "version", "resource", "content_hash")}
-            | {"source": "builtin", "delivery": e.get("delivery", [])}
-            for e in lineup
-        ]
-        + custom,
+        "skill_chain": [_chain_entry(e, "builtin") for e in lineup] + custom,
+        "editing_arsenal": core["editing_skills"],
         "delivery": deliveries(lineup + custom),
     }
-
-
-MAX_EDITING_SKILLS = 5
 
 
 def with_editing_skills(skill, wanted):
@@ -269,10 +304,8 @@ def with_editing_skills(skill, wanted):
     keep their frozen copy; new ones come from the person's library and are frozen now.
     """
     wanted = list(dict.fromkeys(wanted))
-    if len(wanted) > MAX_EDITING_SKILLS or not all(isinstance(i, str) for i in wanted):
-        raise ProjectError(
-            "editing_skills_invalid", f"一支片最多可以用 {MAX_EDITING_SKILLS} 個剪輯 Skill。", status_code=422
-        )
+    if not all(isinstance(i, str) for i in wanted):
+        raise ProjectError("editing_skills_invalid", "剪輯 Skill 要用它的 id 指定。", status_code=422)
     chain = skill.get("skill_chain") or []
     kept = {e["skill_id"]: e for e in chain if e.get("kind") == "editing"}
     dropped = tuple(f"custom/{i}/" for i in kept if i not in wanted)

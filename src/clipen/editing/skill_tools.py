@@ -120,6 +120,9 @@ class SkillTools:
                     + f"Selected {kind} Skill: {selected['skill_id']} v{selected['version']}\nResource: {selected['resource']}\n\n"
                     + skill["resources"][selected["resource"]]
                 )
+            # Sessions frozen before Skills were chained read exactly what they were made with.
+            if skill.get("skill_chain"):
+                content += self._editing_skills_text(skill, applied)
         else:
             applied = []
         return ToolResult(
@@ -131,6 +134,29 @@ class SkillTools:
                 "available_resources": list(skill["resources"]) + list(skill.get("assets", {})),
             }
         )
+
+    @staticmethod
+    def _editing_skills_text(skill, applied):
+        """The editing Skills the selected style Skills cite, in full, then the rest of the arsenal by name."""
+        arsenal = {e["skill_id"]: e for e in skill.get("editing_arsenal") or []}
+        cited = {}
+        for selected in applied:
+            for skill_id in selected.get("editing_skills", ()):
+                if skill_id in arsenal and skill["resources"].get(arsenal[skill_id]["resource"]):
+                    cited.setdefault(skill_id, selected["skill_id"])
+        text = "".join(
+            "\n\n---\n\n"
+            + f"Editing Skill cited by {by}: {skill_id} v{arsenal[skill_id]['version']}\n"
+            + f"Resource: {arsenal[skill_id]['resource']}\n\n"
+            + skill["resources"][arsenal[skill_id]["resource"]]
+            for skill_id, by in cited.items()
+        )
+        others = [e for e in arsenal.values() if e["skill_id"] not in cited]
+        if others:
+            text += "\n\n---\n\nOther editing Skills in the arsenal (read one in full before using it):\n" + "".join(
+                f"\n- {e['skill_id']}（{e['name']}）: {e['description']} Resource: {e['resource']}" for e in others
+            )
+        return text
 
     def _production_list_program_components(self, args):
         """How graphics are made now, the looks they share, and the ones already in the film."""
