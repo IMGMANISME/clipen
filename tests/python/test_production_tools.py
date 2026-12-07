@@ -593,6 +593,57 @@ class ProductionToolsTests(unittest.TestCase):
 
         verify_output(output, timeline, threading.Event())
 
+    @unittest.skipUnless(shutil.which("ffmpeg"), "FFmpeg needed")
+    def test_preview_frame_seek_lands_on_the_requested_frame_through_the_last(self):
+        from PIL import Image, ImageStat
+
+        from clipen.editing.production_preview import frame_seek_seconds
+
+        root = Path(self.fixture.temporary.name)
+        source = root / "numbered.mp4"
+        # Frame n is a flat grey 20n steps above video black, so each decoded frame names itself.
+        subprocess.run(
+            [
+                "ffmpeg",
+                "-v",
+                "error",
+                "-y",
+                "-f",
+                "lavfi",
+                "-i",
+                "color=black:size=64x64:rate=30:duration=0.4,format=yuv444p,geq=lum='16+20*N':cb=128:cr=128",
+                "-c:v",
+                "libx264",
+                "-qp",
+                "0",
+                str(source),
+            ],
+            check=True,
+        )
+        for frame in range(12):
+            image = root / f"frame-{frame}.png"
+            for offset in (frame / 30, (frame + 0.99) / 30):
+                image.unlink(missing_ok=True)
+                subprocess.run(
+                    [
+                        "ffmpeg",
+                        "-v",
+                        "error",
+                        "-nostdin",
+                        "-ss",
+                        str(frame_seek_seconds(offset, 30)),
+                        "-i",
+                        str(source),
+                        "-frames:v",
+                        "1",
+                        str(image),
+                    ],
+                    check=True,
+                )
+                self.assertTrue(image.is_file(), (frame, offset))
+                brightness = ImageStat.Stat(Image.open(image).convert("L")).mean[0]
+                self.assertAlmostEqual(brightness, 20 * frame * 255 / 219, delta=4, msg=(frame, offset))
+
     @unittest.skipUnless(shutil.which("ffmpeg") and shutil.which("ffprobe"), "FFmpeg needed")
     def test_fractional_cuts_show_next_shot_on_its_first_frame(self):
         root = Path(self.fixture.temporary.name)
@@ -803,7 +854,7 @@ class ProductionToolsTests(unittest.TestCase):
             result = self.call(
                 "inspect_preview",
                 render_id=started["render"]["render_id"],
-                offsets_seconds=[1, 4.1, 31.95, 32.05],
+                offsets_seconds=[1, 4.1, 31.98, 32.02],
                 wait_seconds=5,
             )
             if result.payload["render"]["state"] not in {"running", "queued"}:

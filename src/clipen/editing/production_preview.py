@@ -260,6 +260,15 @@ def render_preview(tools):
     )
 
 
+def frame_seek_seconds(offset, fps):
+    """Seek time that makes FFmpeg decode the frame on screen at offset, the last frame included.
+
+    FFmpeg starts at the first frame whose timestamp is not before the seek time, so seeking half a
+    frame early lands on that frame even when its exact timestamp rounds either way.
+    """
+    return max(0.0, (math.floor(offset * fps + 1e-6) - 0.5) / fps)
+
+
 def inspect_preview(tools, args):
     store = PreviewRenderRepository(tools.repository.projects)
     with tools.repository.projects.connect(tools.project_id) as db:
@@ -305,9 +314,7 @@ def inspect_preview(tools, args):
     images = []
     for n, offset in enumerate(args["offsets_seconds"]):
         image = tools._workdir("reviews") / (args["render_id"] + "-" + str(n) + "-" + str(time.time_ns()) + ".png")
-        # Seek to the middle of the frame on screen at offset: a shot's exact first instant
-        # rounds down in the stream's time base and would show the previous shot's last frame.
-        seek = (math.floor(offset * fps + 1e-6) + 0.5) / fps
+        seek = frame_seek_seconds(offset, fps)
         run_process(
             [
                 "ffmpeg",
