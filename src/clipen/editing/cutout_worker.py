@@ -51,11 +51,34 @@ def same_object(before, after):
     return union > 0 and overlap / union >= 0.4 and 0.5 <= area_b / max(area_a, 1e-9) <= 2
 
 
+def inside_points(mask):
+    """Points spread over the object, as fractions of the mask: in each of a 3×3 grid over it that the
+    object fills a fair part of, the object's pixel closest to the middle of what it covers there. One
+    point alone tells the model the person but not the bags they carry."""
+    import numpy as np
+
+    ys, xs = np.nonzero(mask)
+    top, left, bottom, right = ys.min(), xs.min(), ys.max() + 1, xs.max() + 1
+    points = []
+    for row in range(3):
+        for column in range(3):
+            y0, y1 = top + (bottom - top) * row // 3, top + (bottom - top) * (row + 1) // 3
+            x0, x1 = left + (right - left) * column // 3, left + (right - left) * (column + 1) // 3
+            cell = mask[y0:y1, x0:x1]
+            if cell.size == 0 or cell.mean() < 0.15:
+                continue
+            cy, cx = np.nonzero(cell)
+            nearest = int(((cy - cy.mean()) ** 2 + (cx - cx.mean()) ** 2).argmin())
+            points.append(((x0 + cx[nearest] + 0.5) / mask.shape[1], (y0 + cy[nearest] + 0.5) / mask.shape[0]))
+    return points
+
+
 def follow_box(bbox, size):
-    """The next frame's prompt: where the object was, widened by a quarter of its size so it can move."""
+    """The next frame's prompt: where the object was, widened a little so it can move. A wide box takes in
+    the background and the model picks that instead."""
     x0, y0, x1, y1 = bbox
     width, height = size
-    grow_x, grow_y = (x1 - x0) * 0.25, (y1 - y0) * 0.25
+    grow_x, grow_y = (x1 - x0) * 0.08, (y1 - y0) * 0.08
     return (
         max(0.0, (x0 - grow_x) / width),
         max(0.0, (y0 - grow_y) / height),
@@ -79,7 +102,7 @@ def main():
     # was in the frame before, so the cutout follows it as it moves.
     pictures = request.get("pictures") or [request["picture"]]
     outputs = request.get("outputs") or [request["output"]]
-    box, reports, last = request["box"], [], None
+    box, reports, last, previous, points = request["box"], [], None, None, []
     for source, output in zip(pictures, outputs):
         picture = Image.open(source).convert("RGB")
         width, height = picture.size
@@ -92,18 +115,33 @@ def main():
         pixels = ((pixels - MEAN) / STD).transpose(2, 0, 1)[None].astype(np.float32)
         embeddings = encoder.run(None, {"pixel_values": pixels})
         x0, y0, x1, y1 = box
+        # After the first frame, points on the object where it just was tell the model which thing in
+        # the box is meant.
         scores, masks, _ = decoder.run(
             None,
             {
-                "input_points": np.zeros((1, 1, 0, 2), np.float32),
-                "input_labels": np.zeros((1, 1, 0), np.int64),
+                "input_points": np.array([[[[x * SIZE, y * SIZE] for x, y in points]]], np.float32).reshape(
+                    1, 1, len(points), 2
+                ),
+                "input_labels": np.ones((1, 1, len(points)), np.int64),
                 "input_boxes": np.array([[[x0 * SIZE, y0 * SIZE, x1 * SIZE, y1 * SIZE]]], np.float32),
                 "image_embeddings.0": embeddings[0],
                 "image_embeddings.1": embeddings[1],
                 "image_embeddings.2": embeddings[2],
             },
         )
-        best = int(scores[0, 0].argmax())
+        if previous is None:
+            best = int(scores[0, 0].argmax())
+        else:
+            # Of the model's candidates, the one most like the object a frame ago.
+            overlaps = [
+                (
+                    np.logical_and(masks[0, 0, k] > 0, previous).sum()
+                    / max(1, np.logical_or(masks[0, 0, k] > 0, previous).sum())
+                )
+                for k in range(masks.shape[2])
+            ]
+            best = int(np.argmax(overlaps))
         logits = masks[0, 0, best]
         piece, pieces = kept(logits > 0)
         # Soft edges from the model's own confidence, limited to the pieces kept.
@@ -122,7 +160,8 @@ def main():
         picture.putalpha(alpha)
         picture.save(output, optimize=len(pictures) == 1)
         if bbox and "pictures" in request:
-            box, last = follow_box(bbox, (width, height)), (bbox, coverage)
+            box, last, previous = follow_box(bbox, (width, height)), (bbox, coverage), piece
+            points = inside_points(piece)
         reports.append(
             {
                 "score": round(float(scores[0, 0, best]), 3),
