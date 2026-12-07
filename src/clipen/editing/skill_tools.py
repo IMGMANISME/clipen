@@ -680,10 +680,11 @@ class SkillTools:
         return self._write_custom_component(args, updating=True)
 
     def _component_stills(self, wanted):
-        """Freeze frames of the film's shots for a graphic to show, each named by the page's key."""
+        """Freeze frames of the film's shots for a graphic to show, each named by the page's key; a followed
+        cutout also keeps the object in each of the frames after it."""
         from clipen.media import MediaPreviewRepository
 
-        from .production_media import still_frame
+        from .production_media import still_frame, still_frames
 
         timeline = self._timeline()
         shots = {i.item_id: i for i in self._video().items}
@@ -699,11 +700,77 @@ class SkillTools:
                 )
             if still["key"] in stills:
                 raise ProjectError("component_still_duplicate", "每張定格畫面的 key 不能重複。", status_code=422)
+            follow = (still.get("cutout") or {}).get("follow_frames", 1)
+            if still["offset_frames"] + follow > shot.duration_frames:
+                raise ProjectError(
+                    "component_still_out_of_bounds",
+                    f"跟著物件去背的格數要留在這個鏡頭裡（這個鏡頭長 {shot.duration_frames} 格）。",
+                    status_code=422,
+                )
+            if follow > 1:
+                names = still_frames(
+                    media, self.project_id, shot, timeline, still["offset_frames"], follow, self._cancel_event()
+                )
+                stills[still["key"]] = {
+                    "item_id": shot.item_id,
+                    "offset_frames": still["offset_frames"],
+                    **self._follow(names, still["cutout"]["box"]),
+                }
+                continue
             name = still_frame(media, self.project_id, shot, timeline, still["offset_frames"], self._cancel_event())
             stills[still["key"]] = {"file": name, "item_id": shot.item_id, "offset_frames": still["offset_frames"]}
             if "cutout" in still:
                 stills[still["key"]] |= self._cutout(name, still["cutout"]["box"])
         return stills
+
+    def _follow(self, names, box):
+        """The object inside box followed through consecutive stills, each frame kept by its content."""
+        import tempfile
+
+        from clipen.rendering.custom_components import still_root
+
+        from .cutout import run_follow
+
+        self._check_box(box)
+        with tempfile.TemporaryDirectory() as temporary:
+            outputs = [Path(temporary) / f"follow-{n:04d}.png" for n in range(len(names))]
+            reports = run_follow(
+                getattr(self, "local_data_root", None),
+                [still_root() / name for name in names],
+                box,
+                outputs,
+                self._cancel_event(),
+            )
+            files = [self._keep_still(output.read_bytes()) for output in outputs]
+        scores = [r["score"] for r in reports]
+        lost = [n for n, r in enumerate(reports) if not r["bbox"]]
+        return {
+            "file": files[0],
+            "cutout": {"box": list(box), **reports[0], "lowest_score": min(scores), "lost_frames": lost[:20]},
+            # Where the object is in each frame, so a graphic can stay with it.
+            "follow": {"files": files, "bboxes": [r["bbox"] for r in reports]},
+        }
+
+    @staticmethod
+    def _check_box(box):
+        x0, y0, x1, y1 = box
+        if not (0 <= x0 < x1 <= 1 and 0 <= y0 < y1 <= 1):
+            raise ProjectError(
+                "component_cutout_box_invalid",
+                "去背的框要在畫面內：x0 < x1、y0 < y1，數值介於 0 到 1。",
+                status_code=422,
+            )
+
+    @staticmethod
+    def _keep_still(data):
+        from clipen.rendering.custom_components import still_root
+
+        file = hashlib.sha256(data).hexdigest()[:24] + ".png"
+        if not (still_root() / file).is_file():
+            partial = still_root() / f".{file}.part"
+            partial.write_bytes(data)
+            os.replace(partial, still_root() / file)
+        return file
 
     def _cutout(self, name, box):
         """The object inside box lifted out of a still, kept by its content beside the stills."""
@@ -713,25 +780,13 @@ class SkillTools:
 
         from .cutout import run_cutout
 
-        x0, y0, x1, y1 = box
-        if not (0 <= x0 < x1 <= 1 and 0 <= y0 < y1 <= 1):
-            raise ProjectError(
-                "component_cutout_box_invalid",
-                "去背的框要在畫面內：x0 < x1、y0 < y1，數值介於 0 到 1。",
-                status_code=422,
-            )
+        self._check_box(box)
         with tempfile.TemporaryDirectory() as temporary:
             output = Path(temporary) / "cutout.png"
             report = run_cutout(
                 getattr(self, "local_data_root", None), still_root() / name, box, output, self._cancel_event()
             )
-            data = output.read_bytes()
-        file = hashlib.sha256(data).hexdigest()[:24] + ".png"
-        if not (still_root() / file).is_file():
-            partial = still_root() / f".{file}.part"
-            partial.write_bytes(data)
-            os.replace(partial, still_root() / file)
-        return {"file": file, "cutout": {"box": list(box), **report}}
+            return {"file": self._keep_still(output.read_bytes()), "cutout": {"box": list(box), **report}}
 
     def _write_custom_component(self, args, *, updating):
         """A graphic the Agent designs itself as a web page; only technical checks apply."""
@@ -886,22 +941,25 @@ class SkillTools:
         for key, still in stills.items():
             if "cutout" not in still:
                 continue
-            with Image.open(still_root() / still["file"]) as cut:
-                tile = Image.new("RGBA", cut.size, (128, 128, 128, 255))
-                tile.alpha_composite(cut.convert("RGBA"))
-            tile = tile.convert("RGB")
-            tile.thumbnail((360, 360))
-            tiles.append((key, tile))
-        width = max(tile.width for _, tile in tiles)
-        height = max(tile.height for _, tile in tiles)
+            # A followed cutout shows its first, middle and last frame, to judge whether it stayed on the object.
+            files = (still.get("follow") or {}).get("files") or [still["file"]]
+            for n in sorted({0, len(files) // 2, len(files) - 1}):
+                with Image.open(still_root() / files[n]) as cut:
+                    tile = Image.new("RGBA", cut.size, (128, 128, 128, 255))
+                    tile.alpha_composite(cut.convert("RGBA"))
+                tile = tile.convert("RGB")
+                tile.thumbnail((360, 360))
+                tiles.append((key if len(files) == 1 else f"{key}/{n}", key, tile))
+        width = max(tile.width for *_, tile in tiles)
+        height = max(tile.height for *_, tile in tiles)
         sheet = Image.new("RGB", (len(tiles) * width, height + 22), (16, 16, 18))
         draw = ImageDraw.Draw(sheet)
         label = ImageFont.load_default(size=15)
-        for index, (key, tile) in enumerate(tiles):
+        for index, (name, key, tile) in enumerate(tiles):
             sheet.paste(tile, (index * width, 22))
             draw.text(
                 (index * width + 6, 3),
-                f"{key}  score {stills[key]['cutout']['score']}",
+                f"{name}  score {stills[key]['cutout']['score']}",
                 fill=(230, 230, 230),
                 font=label,
             )

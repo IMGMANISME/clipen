@@ -38,6 +38,32 @@ def kept(mask):
     return np.isin(labels, chosen), len(chosen)
 
 
+def same_object(before, after):
+    """Whether a frame's mask is still the object followed: it overlaps where the object just was and
+    kept roughly its size. A sudden jump means it left the frame, was hidden or the model latched on to
+    something else."""
+    (box_a, area_a), (box_b, area_b) = before, after
+    x0, y0 = max(box_a[0], box_b[0]), max(box_a[1], box_b[1])
+    x1, y1 = min(box_a[2], box_b[2]), min(box_a[3], box_b[3])
+    overlap = max(0, x1 - x0) * max(0, y1 - y0)
+    size = lambda b: (b[2] - b[0]) * (b[3] - b[1])  # noqa: E731
+    union = size(box_a) + size(box_b) - overlap
+    return union > 0 and overlap / union >= 0.4 and 0.5 <= area_b / max(area_a, 1e-9) <= 2
+
+
+def follow_box(bbox, size):
+    """The next frame's prompt: where the object was, widened by a quarter of its size so it can move."""
+    x0, y0, x1, y1 = bbox
+    width, height = size
+    grow_x, grow_y = (x1 - x0) * 0.25, (y1 - y0) * 0.25
+    return (
+        max(0.0, (x0 - grow_x) / width),
+        max(0.0, (y0 - grow_y) / height),
+        min(1.0, (x1 + grow_x) / width),
+        min(1.0, (y1 + grow_y) / height),
+    )
+
+
 def main():
     import numpy as np
     import onnxruntime
@@ -45,42 +71,59 @@ def main():
 
     request = json.loads(Path(sys.argv[1]).read_text())
     model = Path(request["model"])
-    picture = Image.open(request["picture"]).convert("RGB")
-    width, height = picture.size
-    pixels = np.asarray(picture.resize((SIZE, SIZE), Image.BILINEAR), dtype=np.float32) / 255
-    pixels = ((pixels - MEAN) / STD).transpose(2, 0, 1)[None].astype(np.float32)
     options = onnxruntime.SessionOptions()
-    options.intra_op_num_threads = 2
+    options.intra_op_num_threads = int(request.get("threads", 2))
     encoder = onnxruntime.InferenceSession(str(model / "vision_encoder.onnx"), options)
     decoder = onnxruntime.InferenceSession(str(model / "prompt_encoder_mask_decoder.onnx"), options)
-    embeddings = encoder.run(None, {"pixel_values": pixels})
-    x0, y0, x1, y1 = request["box"]
-    scores, masks, _ = decoder.run(
-        None,
-        {
-            "input_points": np.zeros((1, 1, 0, 2), np.float32),
-            "input_labels": np.zeros((1, 1, 0), np.int64),
-            "input_boxes": np.array([[[x0 * SIZE, y0 * SIZE, x1 * SIZE, y1 * SIZE]]], np.float32),
-            "image_embeddings.0": embeddings[0],
-            "image_embeddings.1": embeddings[1],
-            "image_embeddings.2": embeddings[2],
-        },
-    )
-    best = int(scores[0, 0].argmax())
-    logits = masks[0, 0, best]
-    piece, pieces = kept(logits > 0)
-    # Soft edges from the model's own confidence, limited to the pieces kept.
-    soft = Image.fromarray((1 / (1 + np.exp(-logits * 4)) * 255).astype(np.uint8)).resize(
-        (width, height), Image.BILINEAR
-    )
-    region = Image.fromarray(piece.astype(np.uint8) * 255).resize((width, height), Image.NEAREST)
-    alpha = Image.fromarray(np.minimum(np.asarray(soft), np.asarray(region.filter(ImageFilter.MaxFilter(5)))))
-    picture.putalpha(alpha)
-    picture.save(request["output"], optimize=True)
-    bbox = alpha.point(lambda value: 255 if value > 127 else 0).getbbox()
-    coverage = float((np.asarray(alpha) > 127).mean())
-    Path(request["report"]).write_text(
-        json.dumps(
+    # One picture, or a run of consecutive frames where each frame is prompted with where the object
+    # was in the frame before, so the cutout follows it as it moves.
+    pictures = request.get("pictures") or [request["picture"]]
+    outputs = request.get("outputs") or [request["output"]]
+    box, reports, last = request["box"], [], None
+    for source, output in zip(pictures, outputs):
+        picture = Image.open(source).convert("RGB")
+        width, height = picture.size
+        if box is None:
+            # Lost earlier: the rest of the frames show nothing rather than something else.
+            Image.new("RGBA", (width, height)).save(output)
+            reports.append({"score": 0.0, "bbox": None, "coverage": 0.0, "pieces": 0})
+            continue
+        pixels = np.asarray(picture.resize((SIZE, SIZE), Image.BILINEAR), dtype=np.float32) / 255
+        pixels = ((pixels - MEAN) / STD).transpose(2, 0, 1)[None].astype(np.float32)
+        embeddings = encoder.run(None, {"pixel_values": pixels})
+        x0, y0, x1, y1 = box
+        scores, masks, _ = decoder.run(
+            None,
+            {
+                "input_points": np.zeros((1, 1, 0, 2), np.float32),
+                "input_labels": np.zeros((1, 1, 0), np.int64),
+                "input_boxes": np.array([[[x0 * SIZE, y0 * SIZE, x1 * SIZE, y1 * SIZE]]], np.float32),
+                "image_embeddings.0": embeddings[0],
+                "image_embeddings.1": embeddings[1],
+                "image_embeddings.2": embeddings[2],
+            },
+        )
+        best = int(scores[0, 0].argmax())
+        logits = masks[0, 0, best]
+        piece, pieces = kept(logits > 0)
+        # Soft edges from the model's own confidence, limited to the pieces kept.
+        soft = Image.fromarray((1 / (1 + np.exp(-logits * 4)) * 255).astype(np.uint8)).resize(
+            (width, height), Image.BILINEAR
+        )
+        region = Image.fromarray(piece.astype(np.uint8) * 255).resize((width, height), Image.NEAREST)
+        alpha = Image.fromarray(np.minimum(np.asarray(soft), np.asarray(region.filter(ImageFilter.MaxFilter(5)))))
+        bbox = alpha.point(lambda value: 255 if value > 127 else 0).getbbox()
+        coverage = float((np.asarray(alpha) > 127).mean())
+        if last is not None and not (bbox and same_object(last, (bbox, coverage))):
+            box = None
+            Image.new("RGBA", (width, height)).save(output)
+            reports.append({"score": round(float(scores[0, 0, best]), 3), "bbox": None, "coverage": 0.0, "pieces": 0})
+            continue
+        picture.putalpha(alpha)
+        picture.save(output, optimize=len(pictures) == 1)
+        if bbox and "pictures" in request:
+            box, last = follow_box(bbox, (width, height)), (bbox, coverage)
+        reports.append(
             {
                 "score": round(float(scores[0, 0, best]), 3),
                 "bbox": [
@@ -95,7 +138,7 @@ def main():
                 "pieces": pieces,
             }
         )
-    )
+    Path(request["report"]).write_text(json.dumps(reports if "pictures" in request else reports[0]))
 
 
 if __name__ == "__main__":

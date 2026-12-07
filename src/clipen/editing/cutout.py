@@ -18,6 +18,33 @@ FILES = {
 def run_cutout(data_root, picture, box, output, cancel):
     """The object inside box (fractions of the frame: x0, y0, x1, y1) as an RGBA PNG the size of the frame,
     with how sure the model is and where the object ended up."""
+    result = _run(data_root, {"picture": str(picture), "output": str(output)}, box, output, cancel, timeout=120)
+    if not output.is_file():
+        raise ProjectError("cutout_invalid", "無法讀取去背結果。", status_code=409)
+    if not result.get("bbox"):
+        raise ProjectError("cutout_empty", "框裡沒有找到可以取出的物件，請換一格或重新框選。", status_code=422)
+    return result
+
+
+def run_follow(data_root, pictures, box, outputs, cancel):
+    """The object inside box in the first of consecutive frames, followed through the rest: one RGBA PNG and
+    one report per frame (a frame where it was lost has bbox None)."""
+    result = _run(
+        data_root,
+        {"pictures": [str(p) for p in pictures], "outputs": [str(o) for o in outputs], "threads": 4},
+        box,
+        outputs[0],
+        cancel,
+        timeout=60 + 4 * len(pictures),
+    )
+    if not isinstance(result, list) or len(result) != len(outputs) or not all(o.is_file() for o in outputs):
+        raise ProjectError("cutout_invalid", "無法讀取去背結果。", status_code=409)
+    if not result[0].get("bbox"):
+        raise ProjectError("cutout_empty", "框裡沒有找到可以取出的物件，請換一格或重新框選。", status_code=422)
+    return result
+
+
+def _run(data_root, files, box, output, cancel, timeout):
     if data_root is None:
         raise ProjectError("cutout_unavailable", "本機去背環境尚未設定。", status_code=409)
     from .cutout_setup import root_for, verified_runtime
@@ -34,18 +61,14 @@ def run_cutout(data_root, picture, box, output, cancel):
 
     request = output.with_suffix(".request.json")
     report = output.with_suffix(".report.json")
-    atomic_json(
-        request,
-        {"model": str(model), "picture": str(picture), "box": list(box), "output": str(output), "report": str(report)},
-    )
+    atomic_json(request, {"model": str(model), **files, "box": list(box), "report": str(report)})
     try:
-        run_process([str(python), str(Path(__file__).with_name("cutout_worker.py")), str(request)], cancel, timeout=120)
-        if report.is_symlink() or not report.is_file() or report.stat().st_size > 4096 or not output.is_file():
+        run_process(
+            [str(python), str(Path(__file__).with_name("cutout_worker.py")), str(request)], cancel, timeout=timeout
+        )
+        if report.is_symlink() or not report.is_file() or report.stat().st_size > 1024 * 1024:
             raise ProjectError("cutout_invalid", "無法讀取去背結果。", status_code=409)
-        result = json.loads(report.read_text())
-        if not result.get("bbox"):
-            raise ProjectError("cutout_empty", "框裡沒有找到可以取出的物件，請換一格或重新框選。", status_code=422)
-        return result
+        return json.loads(report.read_text())
     finally:
         request.unlink(missing_ok=True)
         report.unlink(missing_ok=True)

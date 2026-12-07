@@ -565,6 +565,11 @@ CUSTOM_COMPONENT_FIELDS = {
         "With cutout, only the object inside box (fractions of the frame: x0, y0, x1, y1) is kept, as a transparent "
         "frame-sized picture at https://clipen.local/stills/<key>.png; the result reports the model's score and the "
         "object's bbox and adds an image of each cutout to check. Cutouts need the local model (prepare_local_cutout). "
+        "With follow_frames, Clipen also follows the object through that many frames of the shot from offset_frames "
+        "(each frame cut out with the box the object had in the frame before, about a second per frame), so a graphic can "
+        "stay with it while it moves: frame n is https://clipen.local/stills/<key>/<n>.png, and "
+        "window.clipen.follow[<key>] gives first (the graphic's frame showing frame 0), count and bboxes (where the object is "
+        "in each frame). In window.clipenFrame set an <img> to frame (frame - first) and await img.decode(). "
         "Replaces the graphic's stills when given; [] removes them.",
         "items": {
             "type": "object",
@@ -582,7 +587,8 @@ CUSTOM_COMPONENT_FIELDS = {
                             "items": {"type": "number", "minimum": 0, "maximum": 1},
                             "minItems": 4,
                             "maxItems": 4,
-                        }
+                        },
+                        "follow_frames": {"type": "integer", "minimum": 2, "maximum": 150},
                     },
                     "required": ["box"],
                 },

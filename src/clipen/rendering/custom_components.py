@@ -40,7 +40,32 @@ def still_root():
 
 
 def still_files(profile):
-    return {key: str(still_root() / still["file"]) for key, still in (profile.get("stills") or {}).items()}
+    """Every picture a page may load, by the path after https://clipen.local/stills/ without its suffix:
+    the still itself, and <key>/<n> for each frame of a followed cutout."""
+    files = {}
+    for key, still in (profile.get("stills") or {}).items():
+        files[key] = str(still_root() / still["file"])
+        for n, file in enumerate((still.get("follow") or {}).get("files", ())):
+            files[f"{key}/{n}"] = str(still_root() / file)
+    return files
+
+
+def follow_info(timeline, item, profile):
+    """For each followed cutout, the graphic's frame that shows its frame 0, how many frames it has and
+    where the object is in each (fractions of the frame), as the page reads it from window.clipen.follow."""
+    followed = {key: still for key, still in (profile.get("stills") or {}).items() if still.get("follow")}
+    shots = {i.item_id: i for t in timeline.tracks for i in t.items} if followed else {}
+    info = {}
+    for key, still in followed.items():
+        follow = still["follow"]
+        shot = shots.get(still.get("item_id"))
+        if shot is not None:
+            info[key] = {
+                "first": shot.start_frame + still["offset_frames"] - item.start_frame,
+                "count": len(follow["files"]),
+                "bboxes": follow["bboxes"],
+            }
+    return info
 
 
 _locks = {}
@@ -295,7 +320,7 @@ def page_css(look):
     return carried + faces_css() + look_css(look)
 
 
-def _key(profile, timeline, duration):
+def _key(profile, timeline, duration, follow=None):
     width, height, scale = _page(timeline)
     material = json.dumps(
         [
@@ -312,6 +337,7 @@ def _key(profile, timeline, duration):
             # Bumped when the way text picks one face changes, so old frames are drawn again.
             "one-face-2",
             *([{key: still["file"] for key, still in profile["stills"].items()}] if profile.get("stills") else []),
+            *([still_files(profile), follow] if follow else []),
         ],
         ensure_ascii=False,
         sort_keys=True,
@@ -334,7 +360,8 @@ def frames(timeline, item, profile, wanted, cancel=None):
     """Paths of the requested relative frames, drawing the missing ones in one Chrome run."""
     duration = item.duration_frames
     wanted = sorted({min(max(0, int(n)), duration - 1) for n in wanted})
-    key = _key(profile, timeline, duration)
+    follow = follow_info(timeline, item, profile)
+    key = _key(profile, timeline, duration, follow)
     folder = cache_root() / key
     paths = {n: folder / f"f{n:05d}.png" for n in wanted}
     with _lock(key):
@@ -357,6 +384,7 @@ def frames(timeline, item, profile, wanted, cancel=None):
                 "faces": face_plan(profile),
                 "face_rules": face_rules(profile),
                 "stills": still_files(profile),
+                "follow": follow,
             }
             _run(job, timeout=30 + FRAME_TIMEOUT_SECONDS + len(missing) * 1.5, cancel=cancel)
     return paths
@@ -365,7 +393,8 @@ def frames(timeline, item, profile, wanted, cancel=None):
 def fields(timeline, item, profile):
     """The words and colours the page marked as editable, with the values the design gives them."""
     plain = {key: value for key, value in profile.items() if key != "edits"}
-    key = _key(plain, timeline, item.duration_frames)
+    follow = follow_info(timeline, item, profile)
+    key = _key(plain, timeline, item.duration_frames, follow)
     folder = cache_root() / key
     path = folder / "fields.json"
     with _lock(key):
@@ -384,6 +413,7 @@ def fields(timeline, item, profile):
                     "describe": True,
                     "look": page_css(profile.get("look")),
                     "stills": still_files(profile),
+                    "follow": follow,
                 },
                 timeout=30 + FRAME_TIMEOUT_SECONDS,
             )
@@ -564,6 +594,7 @@ def live_page(timeline, item, profile):
         "height": timeline.height,
         "fps": _fps(timeline),
         "durationFrames": item.duration_frames,
+        "follow": follow_info(timeline, item, profile),
     }
     prelude = (
         _PRELUDE.replace("__INFO__", safe(info))

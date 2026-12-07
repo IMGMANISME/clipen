@@ -291,6 +291,7 @@ def _draw_page(context, job, one):
         "height": int(job["height"]),
         "fps": fps,
         "durationFrames": int(one["duration"]),
+        "follow": job.get("follow") or {},
     }
     page = context.new_page()
     page.set_default_timeout(float(job.get("frame_timeout", 10)) * 1000)

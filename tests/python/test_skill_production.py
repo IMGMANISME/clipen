@@ -410,6 +410,110 @@ class SkillProductionTests(unittest.TestCase):
                 "data:image/png;base64,", custom_components.live_page(self.tools._timeline(), sticker, profile)
             )
 
+    def test_a_graphic_can_stay_with_an_object_through_the_frames_it_was_followed(self):
+        from PIL import Image
+
+        from clipen.editing.production_media import load_text_styles
+        from clipen.rendering import custom_components
+
+        # Drawn in real Chrome: the page loads a different picture on each frame.
+        self._drawing.__exit__(None, None, None)
+        self.chrome = True
+        self.real_media()
+        self.cut()
+        # Shows the followed object's frame that matches the graphic's frame, and nothing outside the run.
+        page = """<img id=o style='position:fixed;inset:0;width:100vw;height:100vh'>
+<script>
+window.clipenFrame = async (frame) => {
+  const f = window.clipen.follow.walker, n = frame - f.first, o = document.getElementById('o');
+  if (n < 0 || n >= f.count) { o.style.visibility = 'hidden'; return; }
+  o.style.visibility = 'visible';
+  o.src = 'https://clipen.local/stills/walker/' + n + '.png';
+  await o.decode();
+};
+</script>"""
+        asked = []
+
+        def followed(data_root, pictures, box, outputs, cancel):
+            # The model's part: each frame of the run comes back as its own colour.
+            asked.append((len(pictures), tuple(box)))
+            reports = []
+            for n, (picture, output) in enumerate(zip(pictures, outputs)):
+                with Image.open(picture) as frame:
+                    Image.new("RGBA", frame.size, (n * 20, 0, 0, 255)).save(output)
+                reports.append(
+                    {"score": 0.9 - n / 100, "bbox": [0.1 + n / 100, 0.2, 0.5, 0.9], "coverage": 0.3, "pieces": 1}
+                )
+            return reports
+
+        with (
+            patch.dict(
+                os.environ,
+                {
+                    "CLIPEN_STILL_CACHE": str(self.root / "stills"),
+                    "CLIPEN_CUSTOM_COMPONENT_CACHE": str(self.root / "drawn"),
+                },
+            ),
+            patch("clipen.editing.cutout.run_follow", followed),
+        ):
+            walker = {
+                "key": "walker",
+                "item_id": "agent-video-0002",
+                "offset_frames": 2,
+                "cutout": {"box": [0.1, 0.2, 0.5, 0.9], "follow_frames": 10},
+            }
+            shot = self.tools._item("agent-video-0002")
+            with self.assertRaises(ProjectError) as beyond:
+                self.call(
+                    "add_custom_component",
+                    element_id="walk",
+                    item_id="agent-video-0002",
+                    start_offset_frames=0,
+                    duration_frames=30,
+                    name="跟著走",
+                    html=page,
+                    summary="跟著走",
+                    stills=[{**walker, "offset_frames": shot.duration_frames - 5}],
+                )
+            self.assertEqual(beyond.exception.code, "component_still_out_of_bounds")
+            result = self.call(
+                "add_custom_component",
+                element_id="walk",
+                item_id="agent-video-0002",
+                start_offset_frames=0,
+                duration_frames=14,
+                name="跟著走",
+                html=page,
+                summary="跟著走",
+                stills=[walker],
+            )
+            self.assertEqual(asked, [(10, (0.1, 0.2, 0.5, 0.9))])
+            self.assertEqual(result.payload["cutouts"]["walker"]["lowest_score"], 0.81)
+            # The check image shows the first, middle and last frame of the run.
+            with Image.open(result.images[-1]) as sheet:
+                self.assertGreater(sheet.width, 2 * sheet.height)
+            item = next(i for t in self.tools._timeline().tracks for i in t.items if i.item_id == "walk")
+            profile = load_text_styles(self.projects, self.project.project_id)[item.style_id]
+            follow = custom_components.follow_info(self.tools._timeline(), item, profile)["walker"]
+            self.assertEqual((follow["first"], follow["count"]), (2, 10))
+            self.assertEqual(follow["bboxes"][3], [0.13, 0.2, 0.5, 0.9])
+            drawn = custom_components.frames(self.tools._timeline(), item, profile, [1, 2, 7, 11, 12])
+            reds = {}
+            for n, path in drawn.items():
+                with Image.open(path) as frame:
+                    reds[n] = frame.convert("RGBA").getpixel((5, 5))
+            self.assertEqual(reds[1][3], 0)
+            self.assertEqual([reds[n][0] for n in (2, 7, 11)], [0, 100, 180])
+            self.assertEqual(reds[12][3], 0)
+
+    def test_following_stops_when_the_object_jumps_or_changes_size(self):
+        from clipen.editing.cutout_worker import same_object
+
+        walking = ((100, 100, 200, 300), 0.10)
+        self.assertTrue(same_object(walking, ((110, 100, 210, 300), 0.11)))
+        self.assertFalse(same_object(walking, ((400, 100, 500, 300), 0.10)))
+        self.assertFalse(same_object(walking, ((100, 100, 200, 300), 0.30)))
+
     def test_cutouts_wait_for_the_local_model(self):
         from clipen.editing.cutout import run_cutout
 

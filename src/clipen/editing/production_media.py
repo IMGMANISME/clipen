@@ -198,6 +198,11 @@ def sample_frames(media, project_id, span, offsets, directory, cancel):
 def still_frame(media, project_id, item, timeline, offset_frames, cancel):
     """One frame of a shot as the film shows it (framing, push-ins, speed, grade and mosaic applied), sharp
     enough to show as a picture in a graphic; kept by its content."""
+    return still_frames(media, project_id, item, timeline, offset_frames, 1, cancel)[0]
+
+
+def still_frames(media, project_id, item, timeline, offset_frames, count, cancel):
+    """Consecutive frames of a shot from offset_frames, each made as still_frame makes one."""
     import hashlib
     import tempfile
 
@@ -220,9 +225,10 @@ def still_frame(media, project_id, item, timeline, offset_frames, cancel):
         effects = Renderer._video_effect_filters(item, timeline).removeprefix(",")
         filters.append(f"[{label}]{effects + ',' if effects else ''}null{grade_filters(item)},format=yuv420p[styled]")
         masked = mosaic_filters(filters, "styled", item, timeline, 0)
-        filters.append(f"[{masked}]select=eq(n\\,{int(offset_frames)}),scale='min(1440,iw)':-2[still]")
+        first, last = int(offset_frames), int(offset_frames) + int(count) - 1
+        filters.append(f"[{masked}]select=between(n\\,{first}\\,{last}),scale='min(1440,iw)':-2[still]")
         with tempfile.TemporaryDirectory() as temporary:
-            path = Path(temporary) / "still.jpg"
+            pattern = Path(temporary) / "still-%04d.jpg"
             run_process(
                 [
                     "ffmpeg",
@@ -242,30 +248,36 @@ def still_frame(media, project_id, item, timeline, offset_frames, cancel):
                     "-map",
                     "[still]",
                     "-frames:v",
-                    "1",
+                    str(int(count)),
+                    "-fps_mode",
+                    "passthrough",
                     "-q:v",
                     "3",
                     "-threads",
                     "1",
-                    str(path),
+                    str(pattern),
                 ],
                 cancel,
                 pass_fds=(source.descriptor,),
-                timeout=60,
+                timeout=60 + int(count),
             )
-            if not path.is_file() or not path.stat().st_size:
+            paths = [Path(temporary) / f"still-{n:04d}.jpg" for n in range(1, int(count) + 1)]
+            if not all(path.is_file() and path.stat().st_size for path in paths):
                 raise ProjectError("agent_sample_missing", "這個時間沒有可解碼的畫面。", status_code=409)
-            data = path.read_bytes()
+            pictures = [path.read_bytes() for path in paths]
     finally:
         source.close()
-    name = hashlib.sha256(data).hexdigest()[:24] + ".jpg"
     folder = still_root()
     folder.mkdir(mode=0o700, parents=True, exist_ok=True)
-    if not (folder / name).is_file():
-        partial = folder / f".{name}.part"
-        partial.write_bytes(data)
-        os.replace(partial, folder / name)
-    return name
+    names = []
+    for data in pictures:
+        name = hashlib.sha256(data).hexdigest()[:24] + ".jpg"
+        if not (folder / name).is_file():
+            partial = folder / f".{name}.part"
+            partial.write_bytes(data)
+            os.replace(partial, folder / name)
+        names.append(name)
+    return names
 
 
 def transcript_cues(projects, project_id, timeline, *, include_drafts=False):
