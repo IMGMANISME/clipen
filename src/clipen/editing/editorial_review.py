@@ -353,6 +353,14 @@ def review_cut(tools, args):
             "審片紀錄必須逐一列出所有改過的鏡頭與文字，不可重複或遺漏；沒改過且已通過的可以省略。",
             status_code=422,
         )
+    path = tools._workdir("analysis") / "story-plan.json"
+    planned = json.loads(path.read_text()).get("moments", []) if path.is_file() and not path.is_symlink() else []
+    if [m["plan_index"] for m in args["moments"]] != list(range(len(planned))):
+        raise ProjectError(
+            "agent_review_incomplete",
+            f"故事規劃裡有 {len(planned)} 個要做的時刻；moments 要依序逐一回報（plan_index 0 到 {len(planned) - 1}）。",
+            status_code=422,
+        )
     if status["unresolved"]:
         still_unresolved = {s["item_id"] for s in shots if s["decision"] == "revise"} | {
             c["item_id"] for c in checks if not c["matches"]
@@ -381,6 +389,11 @@ def review_cut(tools, args):
             "assessment": report,
             "unresolved": [s["item_id"] for s in shots if s["decision"] == "revise"]
             + [c["item_id"] for c in checks if not c["matches"]],
+            "moments_not_delivered": [
+                {**planned[m["plan_index"]], "observation": m["observation"]}
+                for m in args["moments"]
+                if not m["delivered"]
+            ],
             "human_review": "pending",
             "quality_claim": "This records model findings, not independent approval.",
         }

@@ -93,6 +93,21 @@ EXTRA_TOOLS = (
                 },
             },
             "uncertainties": {"type": "array", "items": TEXT, "maxItems": 30},
+            "moments": {
+                "type": "array",
+                "maxItems": 12,
+                "description": "The few moments worth real design effort (a change of place, an emotional turn, a music hit, a reaction, a funny or surprising beat), each with an idea found in the footage around it and the reason it exists. Leave empty only when the user asked for no graphic design.",
+                "items": {
+                    "type": "object",
+                    "properties": {
+                        "moment": {**TEXT, "description": "When it happens and what is on screen before and after."},
+                        "idea": {**TEXT, "description": "What the viewer sees, in any technique."},
+                        "reason": {**TEXT, "description": "What the viewer should understand or feel because of it."},
+                    },
+                    "required": ["moment", "idea", "reason"],
+                    "additionalProperties": False,
+                },
+            },
             "genre": {
                 "type": "string",
                 "minLength": 1,
@@ -106,7 +121,7 @@ EXTRA_TOOLS = (
                 "description": "The film's look and feel: type, colour, graphics, captions, pacing and sound, written so it can be reproduced.",
             },
         },
-        ["intent", "sections", "uncertainties"],
+        ["intent", "sections", "uncertainties", "moments"],
     ),
     schema(
         "read_story_plan",
@@ -218,6 +233,25 @@ EXTRA_TOOLS = (
             },
             "story_assessment": TEXT,
             "audio_limitations": TEXT,
+            "moments": {
+                "type": "array",
+                "maxItems": 12,
+                "description": "One entry per moment in the story plan, in its order: whether the rendered film delivers the idea and its reason.",
+                "items": {
+                    "type": "object",
+                    "properties": {
+                        "plan_index": {"type": "integer", "minimum": 0, "maximum": 11},
+                        "delivered": {"type": "boolean"},
+                        "observation": TEXT,
+                    },
+                    "required": ["plan_index", "delivered", "observation"],
+                    "additionalProperties": False,
+                },
+            },
+            "memorable": {
+                **TEXT,
+                "description": "Which images a viewer will remember after one watch, judged from the rendered stills.",
+            },
         },
     ),
     schema(

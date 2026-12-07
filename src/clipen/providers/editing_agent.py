@@ -166,7 +166,9 @@ the selected Skills, and list_program_components. Share type and colour through 
 set_component_look, and design every graphic yourself with add_custom_component (any
 HTML/CSS/SVG/JS); there are no built-in templates. What graphics a film has, how many and in
 what form follow the selected Skills and the person's request. Plan them in the
-record_story_plan sections' treatment before building, then build and check them off. A
+record_story_plan sections' treatment, and name the few moments worth real design effort
+in its moments (an idea found in the footage around each, and why it exists), before
+building; then build and check them off. A
 full-picture graphic across a cut is a transition of your own design. Mark the main words and
 colours so people can change them themselves, look at each returned still, and protect faces
 and subtitles. When the film uses music, search licensed public music, arrange it, and keep
@@ -378,7 +380,7 @@ validate_sequence reports missing review timestamps; shots and texts accepted in
 an earlier review of this run and unchanged since are listed as carried and need
 no new stills. Then review_cut records a specific observation and keep/revise
 decision for EVERY changed shot and evidence/match for EVERY changed text item;
-carried ones may be left out. Each still stays in your context for the rest of
+carried ones may be left out; it also answers each planned moment. Each still stays in your context for the rest of
 the run, so do not re-inspect carried or already reviewed shots.
 Report problems as unresolved; recut or remove unsupported labels, then render
 and inspect the changed version. Never mark a wrong label acceptable merely to

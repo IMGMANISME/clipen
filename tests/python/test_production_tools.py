@@ -109,6 +109,7 @@ class ProductionToolsTests(unittest.TestCase):
             intent="讓事件順序更清楚",
             sections=[{"purpose": "從抵達到探索", "candidate_ids": [identifier], "treatment": "使用原音帶出現場感"}],
             uncertainties=["尚未檢視完整動作"],
+            moments=[{"moment": "抵達時推門進場", "idea": "門框變成轉場", "reason": "讓觀眾感覺跟著走進去"}],
         )
         self.assertEqual(self.call("read_story_plan").payload["story_plan"]["authority"], "model_authored")
         self.call(
@@ -257,8 +258,55 @@ class ProductionToolsTests(unittest.TestCase):
                     text_checks=[],
                     story_assessment="只是改評語沒有改影片",
                     audio_limitations="未聆聽",
+                    moments=[],
+                    memorable="沒有特別的畫面",
                 )
         self.assertEqual(error.exception.code, "agent_revision_required")
+
+    def test_review_answers_every_planned_moment_in_order(self):
+        identifier = self.candidate
+        self.call(
+            "record_story_plan",
+            intent="讓幾個時刻被記得",
+            sections=[{"purpose": "抵達", "candidate_ids": [identifier], "treatment": "原音"}],
+            uncertainties=[],
+            moments=[
+                {"moment": "塔外接塔內", "idea": "外景的塔縮小飛進窗外", "reason": "從外面走進了塔裡"},
+                {"moment": "她轉頭的那一拍", "idea": "吐槽字打在轉頭那格", "reason": "讓反應更好笑"},
+            ],
+        )
+        shots = [{"item_id": i.item_id, "observation": "看過", "decision": "keep"} for i in self.tools._video().items]
+        review = {"shots": shots, "text_checks": [], "story_assessment": "測試", "audio_limitations": "未聆聽"}
+        status = {"render_coverage_complete": True, "unresolved": []}
+        with patch("clipen.editing.production_preview.finish_review_status", return_value=status):
+            with self.assertRaises(ProjectError) as error:
+                self.call(
+                    "review_cut",
+                    **review,
+                    moments=[{"plan_index": 0, "delivered": True, "observation": "塔飛進窗外"}],
+                    memorable="塔飛進窗外",
+                )
+            self.assertEqual(error.exception.code, "agent_review_incomplete")
+            result = self.call(
+                "review_cut",
+                **review,
+                moments=[
+                    {"plan_index": 0, "delivered": True, "observation": "塔飛進窗外"},
+                    {"plan_index": 1, "delivered": False, "observation": "字比轉頭晚了半秒"},
+                ],
+                memorable="塔飛進窗外",
+            )
+        self.assertEqual(
+            result.payload["moments_not_delivered"],
+            [
+                {
+                    "moment": "她轉頭的那一拍",
+                    "idea": "吐槽字打在轉頭那格",
+                    "reason": "讓反應更好笑",
+                    "observation": "字比轉頭晚了半秒",
+                }
+            ],
+        )
 
     def test_only_changed_shots_need_new_stills_after_an_accepted_review(self):
         from clipen.editing.editorial_review import carried_reviews, coverage_targets
@@ -908,6 +956,8 @@ class ProductionToolsTests(unittest.TestCase):
             text_checks=[],
             story_assessment="技術測試素材連續排列，沒有敘事品質判定",
             audio_limitations="沒有聽音訊，只驗證本機混音",
+            moments=[],
+            memorable="測試圖案，沒有要記得的畫面",
         )
         with self.without_delivery_issues():
             finished = self.call(
