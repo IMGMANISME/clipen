@@ -1589,13 +1589,10 @@ video { background: #000; }
 .rv-stage { position: relative; }
 /* Over the paused player: a box for each graphic on screen, shown on hover, that can be grabbed and dragged. */
 .rv-hit { position: absolute; left: 50%; top: 50%; max-height: 100%; transform: translate(-50%, -50%); clip-path: inset(0 0 56px 0); }
-.rv-pick { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); max-height: 100%; pointer-events: none; }
+.rv-pick { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); max-height: 100%; pointer-events: none; clip-path: inset(0 0 56px 0); }
 .rv-pick-pages { position: absolute; left: 0; top: 0; overflow: hidden; transform-origin: 0 0; opacity: 0; pointer-events: none; }
 .rv-pick-pages iframe { position: absolute; left: 0; top: 0; border: 0; }
-.rv-pick-box { position: absolute; border: 1.5px dashed rgba(255, 255, 255, .45); border-radius: 6px; pointer-events: auto; cursor: grab; touch-action: none; transition: border-color .15s ease, background .15s ease; }
-.rv-pick-box:hover { border: 1.5px solid var(--accent); background: rgba(233, 180, 76, .1); }
-.rv-pick-box span { position: absolute; left: -1px; bottom: 100%; max-width: 220px; margin-bottom: 3px; padding: 2px 6px; overflow: hidden; border-radius: 4px; color: #1b1406; background: var(--accent); font-size: 11px; white-space: nowrap; text-overflow: ellipsis; opacity: 0; transition: opacity .15s ease; }
-.rv-pick-box:hover span { opacity: 1; }
+.rv-pick-box { position: absolute; border: 1.5px dashed rgba(255, 255, 255, .45); border-radius: 6px; pointer-events: none; }
 .rv-motion-badge { position: absolute; top: 10px; right: 10px; z-index: 3; display: flex; align-items: center; gap: 10px; padding: 5px 6px 5px 12px; border-radius: 999px; color: var(--text); background: rgba(10, 10, 12, .78); font-size: 12px; backdrop-filter: blur(6px); }
 .rv-motion-badge span { display: inline-flex; align-items: center; gap: 8px; }
 .rv-motion-badge span:only-child { padding-right: 6px; }

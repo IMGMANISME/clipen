@@ -156,11 +156,10 @@ export function LiveFrame(props: Props) {
 /** A graphic on screen at the paused frame, as its saved settings draw it. */
 export type Pickable = { id: string; label: string; draft: ComponentDraft; at: number; x: number; y: number }
 
-/** Over the paused review player: each graphic on screen measures where it draws at this frame, in its own
- * hidden page, and gets a box the person can grab to move it on the picture. */
-export function PickLayer({ projectId, runId, revisionId, timeline, frame, items, onGrab, aim = null, onAim }: {
+/** Over the review player: each graphic on screen measures where it draws at this frame, in its own
+ * hidden page, so double-clicking the picture opens the graphic drawn there without blocking single clicks or player controls. */
+export function PickLayer({ projectId, runId, revisionId, timeline, frame, items, aim = null, onAim }: {
   projectId: string; runId: string; revisionId: string; timeline: EditAgentTimeline; frame: number; items: Pickable[]
-  onGrab: (id: string, event: PointerEvent<HTMLDivElement>, surface: DOMRect) => void
   /** A point on the picture (0 to 1 across and down) that was double-clicked; onAim gets the graphic drawn there, if any. */
   aim?: { x: number; y: number } | null; onAim?: (id: string | null) => void
 }) {
@@ -224,11 +223,8 @@ export function PickLayer({ projectId, runId, revisionId, timeline, frame, items
     </div>
     {pages.map((page) => {
       const box = boxes[page.src]
-      return box && <div key={page.id} className="rv-pick-box" role="button" tabIndex={-1} title={t(`拖曳移動「${page.label}」，點一下編輯`, `Drag to move “${page.label}”, click to edit`)}
-        style={{ left: `${(box.x + page.x) * 100}%`, top: `${(box.y + page.y) * 100}%`, width: `${box.width * 100}%`, height: `${box.height * 100}%` }}
-        onPointerDown={(event) => { if (event.button === 0 && surface.current) { event.preventDefault(); onGrab(page.id, event, surface.current.getBoundingClientRect()) } }}>
-        <span>{page.label}</span>
-      </div>
+      return box && <div key={page.id} className="rv-pick-box" aria-hidden="true"
+        style={{ left: `${(box.x + page.x) * 100}%`, top: `${(box.y + page.y) * 100}%`, width: `${box.width * 100}%`, height: `${box.height * 100}%` }} />
     })}
   </div>
 }

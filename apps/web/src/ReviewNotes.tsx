@@ -4,7 +4,7 @@ import type { MouseEvent, PointerEvent, ReactNode, RefObject } from 'react'
 import { getProductionWorkbench, updateProductionReference } from './api'
 import type { CaptionDraft, ComponentDraft, FilmPreview, ProductionWorkbenchState, RefinementReference, ReferenceState, SlipDraft } from './api'
 import { ComponentInspector, StillFrame } from './ComponentEditor'
-import { SHIFT, clamp, componentDraft, lanes, openComponent, retime } from './componentEdit'
+import { SHIFT, componentDraft, lanes, openComponent, retime } from './componentEdit'
 import type { ComponentEdit } from './componentEdit'
 import { readNoteDraft } from './reviewDraft'
 import { ReviewTimeline } from './ReviewTimeline'
@@ -152,18 +152,6 @@ export function ReviewNotes({ visible, projectId, csrf, runId, data, video, disa
     player.current?.pause()
     setError(''); setWatching(null); setSlip(null); setSelection(edit); setHeld(null)
     seek((edit.at + edit.duration / 2) / fps)
-  }
-  /** A graphic grabbed on the paused picture: it opens for editing and follows the pointer until it is let go. */
-  function grab(id: string, event: PointerEvent<HTMLDivElement>, surface: DOMRect) {
-    if (form) return
-    const edit = openComponent(timeline, editing, id)
-    if (!edit) return
-    setError(''); setWatching(null); setSlip(null); setSelection(edit); setHeld(frame)
-    const from = { x: edit.x, y: edit.y, clientX: event.clientX, clientY: event.clientY }
-    const move = (next: globalThis.PointerEvent) => setSelection((last) => last?.id === id ? { ...last,
-      x: clamp(from.x + (next.clientX - from.clientX) / surface.width, SHIFT.x), y: clamp(from.y + (next.clientY - from.clientY) / surface.height, SHIFT.y) } : last)
-    const done = () => { window.removeEventListener('pointermove', move); window.removeEventListener('pointerup', done); window.removeEventListener('pointercancel', done) }
-    window.addEventListener('pointermove', move); window.addEventListener('pointerup', done); window.addEventListener('pointercancel', done)
   }
   /** Double-clicking the picture, playing or not, stops the film there and opens the graphic under the pointer to drag. */
   function aimAt(event: MouseEvent<HTMLDivElement>) {
@@ -423,7 +411,7 @@ export function ReviewNotes({ visible, projectId, csrf, runId, data, video, disa
               instead of going full screen. The player's own controls stay below it. */}
           {!ai && <div className="rv-hit" style={{ aspectRatio: `${timeline.canvas.width}/${timeline.canvas.height}`, width: `min(100%, calc(var(--review-frame-height, max(300px, 100vh - 350px)) * ${timeline.canvas.width / timeline.canvas.height}))` }}
             onClick={() => { const element = player.current; if (element) void (element.paused ? element.play().catch(() => undefined) : element.pause()) }} onDoubleClick={aimAt} />}
-          {(paused || aim) && !form && !ai && !disabled && !locked && pickable.length > 0 && <PickLayer projectId={projectId} runId={runId} revisionId={data.revision.revision_id} timeline={timeline} frame={frame} items={pickable} onGrab={grab} aim={aim} onAim={aimed} />}
+          {(paused || aim) && !form && !ai && !disabled && !locked && pickable.length > 0 && <PickLayer projectId={projectId} runId={runId} revisionId={data.revision.revision_id} timeline={timeline} frame={frame} items={pickable} aim={aim} onAim={aimed} />}
         </>)}
     </div>
     {panelShown && <aside className={`rv-panel${tabs ? ' has-tabs' : ''}`}>
