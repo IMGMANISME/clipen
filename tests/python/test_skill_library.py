@@ -450,14 +450,20 @@ class SkillCompositionTests(CustomSkillProductionTests):
         self.assertEqual(
             {item["skill_id"] for item in core["editing_skills"]},
             {
+                "beat-punch-ramp",
                 "behind-the-subject",
+                "counter-verdict-card",
+                "film-reel-cut",
                 "freeze-pop",
                 "kinetic-type-card",
                 "out-of-frame",
+                "paper-tear-wipe",
                 "photo-shutter",
                 "pin-callout",
+                "route-map-trace",
                 "shape-wipe",
                 "split-collage",
+                "spotlight-magnifier",
                 "subject-across-cut",
                 "surface-track-text",
             },
@@ -467,7 +473,7 @@ class SkillCompositionTests(CustomSkillProductionTests):
         run, session = self.start("cited", template_id="travel-vlog", skill_id="clipen-basic")
         self.assertEqual(
             session["skill"]["skill_chain"][-1]["editing_skills"],
-            ["behind-the-subject", "subject-across-cut", "photo-shutter"],
+            ["behind-the-subject", "subject-across-cut", "photo-shutter", "paper-tear-wipe", "route-map-trace"],
         )
         content = self.read(run)["content"]
         self.assertIn("Editing Skill cited by clipen-travel-vlog: behind-the-subject v1.1.0", content)

@@ -1,6 +1,6 @@
 {
   "skill_id": "clipen-shorts-highlight",
-  "version": "1.3.0",
+  "version": "1.4.0",
   "name": "短影音精華",
   "template_id": "shorts-highlight",
   "visual_style_id": "tpl-shorts-highlight",
@@ -9,6 +9,7 @@
     "freeze-pop",
     "out-of-frame",
     "kinetic-type-card",
-    "shape-wipe"
+    "shape-wipe",
+    "beat-punch-ramp"
   ]
 }
