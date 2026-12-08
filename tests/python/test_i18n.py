@@ -94,6 +94,12 @@ class LanguageTest(unittest.TestCase):
         self.assertEqual(arguments[-2:], ["--language", "en"])
         self.assertNotIn("--language", editing_agent.mcp_server_arguments(Path("/projects"), "project", "run", None))
 
+    def test_chinese_brief_stays_traditional_chinese_even_under_english_ui(self):
+        from clipen.editing.agent_repository import _has_cjk
+
+        self.assertTrue(_has_cjk("剪一支東京旅遊 vlog"))
+        self.assertFalse(_has_cjk("Edit a Tokyo travel vlog"))
+
     def test_clipen_language_saves_the_choice_and_auto_forgets_it(self):
         from clipen import bootstrap
 

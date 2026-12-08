@@ -35,6 +35,7 @@ const COMMANDS = [
   ['update', ['更新到最新版', 'Update to the latest version']],
   ['codex', ['在目前目錄用 Codex 開啟 Clipen', 'Open Clipen here with Codex']],
   ['claude', ['在目前目錄用 Claude Code 開啟 Clipen', 'Open Clipen here with Claude Code']],
+  ['antigravity', ['在目前目錄用 Antigravity 開啟 Clipen', 'Open Clipen here with Antigravity']],
   ['uninstall', ['移除 Clipen 程式與執行環境（作品資料保留）', 'Remove the Clipen program and runtime (projects are kept)']],
 ]
 const brand = chalk.hex('#e9b44c')

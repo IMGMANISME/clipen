@@ -584,7 +584,7 @@ export type ProviderAccount = {
   provider: { id: string; name: string }
   models?: { id: string; name: string }[]
   selected_model?: string | null
-  model: { id: string; name: string; effort: string | null; source?: 'clipen' | 'last_run' | 'codex_config' | 'claude_config' | 'default'; unavailable?: string | null } | null
+  model: { id: string; name: string; effort: string | null; source?: 'clipen' | 'last_run' | 'codex_config' | 'claude_config' | 'antigravity_config' | 'default'; unavailable?: string | null } | null
   quota: { source: 'live' | 'last_run'; plan: string | null; windows: QuotaWindow[]; limited: boolean; warning?: boolean;
     resets_at?: number | null; kind?: string | null; observed_at?: number | null } | null
 }

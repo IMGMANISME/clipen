@@ -41,6 +41,12 @@ PROVIDERS: dict[str, ProviderDescriptor] = {
         "clipen.providers.claude_editing:ClaudeEditingAgent",
         "clipen.providers.claude:ClaudeExecAdapter",
     ),
+    "antigravity": ProviderDescriptor(
+        "antigravity",
+        "Antigravity",
+        "clipen.providers.antigravity_editing:AntigravityEditingAgent",
+        "clipen.providers.antigravity:AntigravityExecAdapter",
+    ),
 }
 
 
