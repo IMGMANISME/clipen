@@ -24,6 +24,10 @@ from .agent_models import (
 )
 
 
+def _has_cjk(text: object) -> bool:
+    return isinstance(text, str) and any("\u4e00" <= ch <= "\u9fff" for ch in text)
+
+
 def _closing_message(value: str | None) -> str | None:
     """Keep the provider's last words to the user short enough to show on the status panel."""
     if not isinstance(value, str) or not value.strip():
@@ -246,8 +250,9 @@ class EditAgentRepository:
                                 "target_duration_seconds": target,
                                 "aspect_ratio": aspect,
                                 "music_choice": selected_music,
-                                # The AI writes in the language of the person who asked.
-                                **({"language": "en"} if english() else {}),
+                                # The AI writes in the language of the person who asked; a Chinese brief stays
+                                # Traditional Chinese even when the Mac UI is set to English (e.g. en-TW).
+                                **({"language": "en"} if english() and not _has_cjk(production["intent"]) else {}),
                             }
                         ),
                         encoded(skill),
@@ -469,8 +474,15 @@ class EditAgentRepository:
             hand_over(intent)
             if choice is not None:
                 intent["music_choice"] = choice
-            # A revision is written in the language of whoever asked for it.
-            if english():
+            # A revision is written in the language of whoever asked for it; Chinese instructions or notes stay zh-TW.
+            note_texts = [
+                item.get("note", "")
+                for item in (reference_snapshot.get("items") or ())
+                if isinstance(item, dict)
+            ]
+            asked = " ".join(part for part in (instruction, *note_texts) if isinstance(part, str)).strip()
+            chinese_request = _has_cjk(asked) if asked else _has_cjk(intent.get("brief"))
+            if english() and not chinese_request:
                 intent["language"] = "en"
             else:
                 intent.pop("language", None)
