@@ -1,6 +1,6 @@
 {
   "skill_id": "clipen-travel-vlog",
-  "version": "1.5.0",
+  "version": "1.7.0",
   "name": "旅遊 vlog",
   "template_id": "travel-vlog",
   "visual_style_id": "tpl-travel-vlog",
@@ -10,6 +10,11 @@
     "subject-across-cut",
     "photo-shutter",
     "paper-tear-wipe",
-    "route-map-trace"
+    "route-map-trace",
+    "magazine-page-flip",
+    "handwritten-scribble",
+    "wipe-behind-passer",
+    "portal-zoom-through",
+    "sky-backdrop-replace"
   ]
 }

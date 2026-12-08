@@ -1,6 +1,6 @@
 {
   "skill_id": "clipen-event-recap",
-  "version": "1.4.0",
+  "version": "1.5.0",
   "name": "活動紀錄",
   "template_id": "event-recap",
   "visual_style_id": "tpl-event-recap",
@@ -9,6 +9,8 @@
     "freeze-pop",
     "out-of-frame",
     "photo-shutter",
-    "film-reel-cut"
+    "film-reel-cut",
+    "letterbox-cinema",
+    "whip-pan-blur"
   ]
 }

@@ -452,20 +452,38 @@ class SkillCompositionTests(CustomSkillProductionTests):
             {
                 "beat-punch-ramp",
                 "behind-the-subject",
+                "chapter-timeline-bar",
+                "chat-bubble-pop",
+                "clone-multiply-entry",
+                "color-splash-focus",
                 "counter-verdict-card",
+                "echo-trail-clone",
                 "film-reel-cut",
                 "freeze-pop",
+                "glitch-rgb-cut",
+                "handwritten-scribble",
                 "kinetic-type-card",
+                "letterbox-cinema",
+                "magazine-page-flip",
+                "marquee-ribbon-tape",
+                "mirror-kaleidoscope",
                 "out-of-frame",
                 "paper-tear-wipe",
+                "peel-subject-sticker",
                 "photo-shutter",
                 "pin-callout",
+                "portal-zoom-through",
+                "price-receipt-list",
                 "route-map-trace",
                 "shape-wipe",
+                "sky-backdrop-replace",
                 "split-collage",
                 "spotlight-magnifier",
+                "sticker-bounce-burst",
                 "subject-across-cut",
                 "surface-track-text",
+                "whip-pan-blur",
+                "wipe-behind-passer",
             },
         )
         behind = core["resources"]["editing-skills/behind-the-subject/SKILL.md"]
@@ -473,7 +491,18 @@ class SkillCompositionTests(CustomSkillProductionTests):
         run, session = self.start("cited", template_id="travel-vlog", skill_id="clipen-basic")
         self.assertEqual(
             session["skill"]["skill_chain"][-1]["editing_skills"],
-            ["behind-the-subject", "subject-across-cut", "photo-shutter", "paper-tear-wipe", "route-map-trace"],
+            [
+                "behind-the-subject",
+                "subject-across-cut",
+                "photo-shutter",
+                "paper-tear-wipe",
+                "route-map-trace",
+                "magazine-page-flip",
+                "handwritten-scribble",
+                "wipe-behind-passer",
+                "portal-zoom-through",
+                "sky-backdrop-replace",
+            ],
         )
         content = self.read(run)["content"]
         self.assertIn("Editing Skill cited by clipen-travel-vlog: behind-the-subject v1.1.0", content)

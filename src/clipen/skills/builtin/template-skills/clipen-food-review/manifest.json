@@ -1,6 +1,6 @@
 {
   "skill_id": "clipen-food-review",
-  "version": "1.4.0",
+  "version": "1.6.0",
   "name": "美食探店",
   "template_id": "food-review",
   "visual_style_id": "tpl-food-review",
@@ -10,6 +10,10 @@
     "pin-callout",
     "split-collage",
     "spotlight-magnifier",
-    "counter-verdict-card"
+    "counter-verdict-card",
+    "color-splash-focus",
+    "price-receipt-list",
+    "sticker-bounce-burst",
+    "peel-subject-sticker"
   ]
 }

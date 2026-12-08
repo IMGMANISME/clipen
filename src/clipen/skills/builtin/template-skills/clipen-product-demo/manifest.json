@@ -1,6 +1,6 @@
 {
   "skill_id": "clipen-product-demo",
-  "version": "1.3.0",
+  "version": "1.4.0",
   "name": "產品 demo",
   "template_id": "product-demo",
   "visual_style_id": "tpl-product-demo",
@@ -8,6 +8,8 @@
   "editing_skills": [
     "pin-callout",
     "surface-track-text",
-    "spotlight-magnifier"
+    "spotlight-magnifier",
+    "chapter-timeline-bar",
+    "handwritten-scribble"
   ]
 }

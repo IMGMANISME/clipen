@@ -1,6 +1,6 @@
 {
   "skill_id": "clipen-daily-vlog",
-  "version": "1.5.0",
+  "version": "1.7.0",
   "name": "日常 vlog",
   "template_id": "daily-vlog",
   "visual_style_id": "tpl-daily-vlog",
@@ -9,6 +9,11 @@
     "behind-the-subject",
     "freeze-pop",
     "photo-shutter",
-    "paper-tear-wipe"
+    "paper-tear-wipe",
+    "chat-bubble-pop",
+    "handwritten-scribble",
+    "sticker-bounce-burst",
+    "clone-multiply-entry",
+    "peel-subject-sticker"
   ]
 }

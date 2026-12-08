@@ -1,0 +1,6 @@
+{
+  "skill_id": "chapter-timeline-bar",
+  "version": "1.0.0",
+  "name": "章節進度導覽條",
+  "description": "在段落切換時於畫面頂部展開極簡章節進度條（如 DAY 1 — DAY 2 — DAY 3 或 STEP 1 — 2 — 3），點亮當前章節讓觀眾掌握結構。"
+}
