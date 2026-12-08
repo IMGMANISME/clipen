@@ -4,7 +4,7 @@ import { useEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import type { ReactNode } from 'react'
 import { addStyleSkill, exportToResolve, getProductionWorkbench, refineProduction, renderProduction, restoreProduction, editCaption, editComponent, editComponentLook, removeComponent, slipShot } from './api'
-import type { FilmPreview, FilmVersion, ProductionSkill, ProductionWorkbenchState, ResolveExport } from './api'
+import type { EditAgentRun, FilmPreview, FilmVersion, ProductionSkill, ProductionWorkbenchState, ResolveExport } from './api'
 import { EditingSkills, isEditingSkill } from './EditingSkills'
 import { ProductionMusicPicker } from './ProductionMusicPicker'
 import { useAiLive } from './aiLive'
@@ -22,7 +22,7 @@ import type { StudioIconName } from './StudioIcon'
 import { clock, composePrompt, spent, usageText, versionTitle, when } from './reviewModel'
 import { providerName, useProvider } from './providerContext'
 
-type Props = { visible: boolean; toolSlot?: Element | null; onStop?: () => void; onAddFootage?: () => void; runProvider?: string; projectId: string; csrf: string; runId: string; revisionId: string; active: boolean; onChanged: () => void; musicId: string; previews: Array<FilmPreview | null | undefined>; onMusicChange: (id: string) => void
+type Props = { visible: boolean; toolSlot?: Element | null; onStop?: () => void; onAddFootage?: () => void; runProvider?: string; runState?: EditAgentRun['state']; runCompletedAt?: string | null; providerAttemptId?: string | null; projectId: string; csrf: string; runId: string; revisionId: string; active: boolean; onChanged: () => void; musicId: string; previews: Array<FilmPreview | null | undefined>; onMusicChange: (id: string) => void
   aiReview?: { revision_id: string; total: number; unreviewed_item_ids: string[] } | null
   /** A request to start from when the box is empty, such as what the delivery checks need. */
   suggestion?: string | null
@@ -33,7 +33,7 @@ const MAX_INSTRUCTION = 8000
 const RESOLVE_EXPORT = false
 
 /** Review the film: watch, note, reword graphics, and hand the notes to the AI. Everything else waits in menus. */
-export function ProductionWorkbench({ visible, toolSlot, onStop, onAddFootage, projectId, csrf, runId, revisionId, active, onChanged, musicId, onMusicChange, previews, runProvider, aiReview = null, suggestion = null, editingSkills = [], skills = [] }: Props) {
+export function ProductionWorkbench({ visible, toolSlot, onStop, onAddFootage, projectId, csrf, runId, revisionId, active, onChanged, musicId, onMusicChange, previews, runProvider, runState, runCompletedAt = null, providerAttemptId = null, aiReview = null, suggestion = null, editingSkills = [], skills = [] }: Props) {
   const provider = useProvider()
   // A revision may hand the draft to the AI Clipen was started with.
   const switching = Boolean(runProvider && provider.id && runProvider !== provider.id)
@@ -72,11 +72,17 @@ export function ProductionWorkbench({ visible, toolSlot, onStop, onAddFootage, p
   const readKey = `clipen:report-read:${projectId}:${runId}`
   const [read, setRead] = useState<string | null>(() => { try { return localStorage.getItem(readKey) } catch { return null } })
   function markRead(id: string) { setRead(id); try { localStorage.setItem(readKey, id) } catch { /* Shown again next time; harmless. */ } }
+  const latestRenderedId = previews.find((preview) => preview?.state === 'succeeded')?.render_id ?? null
+  useEffect(() => {
+    setResolved(null); setCompare(null)
+  }, [projectId, runId, revisionId])
+  // Reload workbench data when the run finishes, records usage, or finishes rendering — not only when revisionId changes,
+  // because the AI saves its last revision before finishing and writing its change report and history entry.
   useEffect(() => {
     let disposed = false
-    void getProductionWorkbench(projectId, runId).then((next) => { if (!disposed) { setData(next); setResolved(null); setCompare(null) } }).catch((e) => { if (!disposed) setError(String(e)) })
+    void getProductionWorkbench(projectId, runId).then((next) => { if (!disposed) setData(next) }).catch((e) => { if (!disposed) setError(String(e)) })
     return () => { disposed = true }
-  }, [projectId, runId, revisionId])
+  }, [projectId, runId, revisionId, active, runState, runCompletedAt, providerAttemptId, latestRenderedId])
   useEffect(() => { if (!message) return; const timer = window.setTimeout(() => setMessage(''), 4000); return () => window.clearTimeout(timer) }, [message])
   // Note times are positions in the current version, so review only a film rendered from it.
   const revision = data?.revision.revision_id

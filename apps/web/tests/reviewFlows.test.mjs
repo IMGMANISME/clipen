@@ -28,7 +28,15 @@ function harness(t, { values = new Map(), api = {} } = {}) {
       return [slots[index].value, (value) => { slots[index].value = typeof value === 'function' ? value(slots[index].value) : value }]
     },
     useRef(initial) { const index = cursor++; return slots[index] ??= { current: initial } },
-    useEffect(effect) { cursor++; effects.push(effect) },
+    useEffect(effect, deps) {
+      const index = cursor++
+      const prev = slots[index]
+      const changed = !prev || !deps || !prev.deps || deps.length !== prev.deps.length || deps.some((value, i) => !Object.is(value, prev.deps[i]))
+      if (changed) {
+        slots[index] = { deps }
+        effects.push(effect)
+      }
+    },
     useId() { cursor++; return 'review' },
   }
   const load = createSourceLoader({ react, './api': api, './providerContext': {
@@ -175,4 +183,80 @@ test('looking at an older version never restores it; going back asks first', asy
   find(studio().props.stage, (node) => node.type === 'button' && node.props.children === '回到現在').props.onClick()
   assert.equal(studio().props.stage, undefined)
   assert.deepEqual(restored, [])
+})
+
+test('finishing an AI run refreshes the report and history even when revisionId is unchanged', async (t) => {
+  const previousWindow = Object.getOwnPropertyDescriptor(globalThis, 'window')
+  const previousNavigator = Object.getOwnPropertyDescriptor(globalThis, 'navigator')
+  Object.defineProperty(globalThis, 'window', { configurable: true, value: {
+    location: { search: '' }, setTimeout: () => 0, clearTimeout() {}, addEventListener() {}, removeEventListener() {},
+  } })
+  Object.defineProperty(globalThis, 'navigator', { configurable: true, value: { language: 'zh-TW', languages: ['zh-TW'] } })
+  t.after(() => {
+    if (previousWindow) Object.defineProperty(globalThis, 'window', previousWindow); else delete globalThis.window
+    if (previousNavigator) Object.defineProperty(globalThis, 'navigator', previousNavigator); else delete globalThis.navigator
+  })
+  let stage = 'running'
+  let fetches = 0
+  const runningData = {
+    revision: { revision_id: 'rev-2', timeline },
+    audio_assets: [],
+    references: { version: 1, items: [] },
+    history: [{ revision_id: 'rev-1', kind: 'ai_complete', label: 'Codex 製作完成', number: 1, created_at: '2026-10-29T00:00:00Z' }],
+  }
+  const finishedData = {
+    ...runningData,
+    history: [
+      {
+        revision_id: 'rev-2',
+        kind: 'ai_complete',
+        label: 'Codex 打磨完成',
+        number: 2,
+        created_at: '2026-10-29T00:05:00Z',
+        report: { summary: '已加快節奏並換上新標題', notes: [], left: [] },
+      },
+      ...runningData.history,
+    ],
+  }
+  const usageData = {
+    ...finishedData,
+    ai_usage: { input_tokens: 1000, cached_input_tokens: 200, output_tokens: 300, total_tokens: 1300 },
+    history: [{ ...finishedData.history[0], usage: { input_tokens: 1000, cached_input_tokens: 200, output_tokens: 300, total_tokens: 1300 } }, ...runningData.history],
+  }
+  const h = harness(t, {
+    api: {
+      async getAiLive() { return { steps: [] } },
+      async getProductionWorkbench() {
+        fetches++
+        return stage === 'running' ? runningData : stage === 'finished' ? finishedData : usageData
+      },
+    },
+  })
+  const base = { visible: true, projectId: 'project', runId: 'run', revisionId: 'rev-2', csrf: 'token', musicId: '', previews: [], onChanged() {}, onMusicChange() {} }
+  const render = (extra) => h.render(() => h.load('ProductionWorkbench').ProductionWorkbench({ ...base, ...extra }))
+
+  // While running, rev-2 is already the draft revision but the change report and history entry do not exist yet.
+  render({ active: true, runState: 'running', runCompletedAt: null, providerAttemptId: null })
+  await h.flushEffects()
+  assert.equal(fetches, 1)
+  const studioWhileRunning = find(render({ active: true, runState: 'running', runCompletedAt: null, providerAttemptId: null }), (node) => typeof node.props?.onSaveComponent === 'function')
+  assert.equal(studioWhileRunning.props.report, undefined)
+
+  // When the run finishes on the same revisionId, workbench reloads and shows the report and new history entry.
+  stage = 'finished'
+  render({ active: false, runState: 'succeeded', runCompletedAt: '2026-10-29T00:05:00Z', providerAttemptId: null })
+  await h.flushEffects()
+  assert.equal(fetches, 2)
+  const finishedTree = render({ active: false, runState: 'succeeded', runCompletedAt: '2026-10-29T00:05:00Z', providerAttemptId: null })
+  const studioAfterFinish = find(finishedTree, (node) => typeof node.props?.onSaveComponent === 'function')
+  assert.ok(studioAfterFinish.props.report)
+  const menu = find(finishedTree, (node) => node.props?.label === '修改紀錄')
+  const versionsList = find(menu.props.children(() => {}), (node) => node.type === 'ol')
+  assert.equal(versionsList.props.children.length, 2)
+
+  // When provider usage arrives moments later, workbench refreshes once more without needing a page reload.
+  stage = 'usage'
+  render({ active: false, runState: 'succeeded', runCompletedAt: '2026-10-29T00:05:00Z', providerAttemptId: 'att-1' })
+  await h.flushEffects()
+  assert.equal(fetches, 3)
 })
