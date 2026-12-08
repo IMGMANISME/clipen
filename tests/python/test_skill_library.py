@@ -465,7 +465,7 @@ class SkillCompositionTests(CustomSkillProductionTests):
         run, session = self.start("open", skill_id="clipen-basic")
         content = self.read(run)["content"]
         self.assertNotIn(behind, content)
-        self.assertIn("behind-the-subject（字在人後面）", content)
+        self.assertIn("behind-the-subject（字在主體後面）", content)
         self.assertIn("editing-skills/behind-the-subject/SKILL.md", session["skill"]["resources"])
 
     def test_a_template_cannot_cite_an_editing_skill_that_does_not_exist(self):
