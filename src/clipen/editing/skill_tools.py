@@ -708,6 +708,8 @@ class SkillTools:
     def _component_stills(self, wanted):
         """Freeze frames of the film's shots for a graphic to show, each named by the page's key; a followed
         cutout also keeps the object in each of the frames after it."""
+        import tempfile
+
         from clipen.media import MediaPreviewRepository
 
         from .production_media import still_frame, still_frames
@@ -734,39 +736,78 @@ class SkillTools:
                     status_code=422,
                 )
             if follow > 1:
-                names = still_frames(
-                    media, self.project_id, shot, timeline, still["offset_frames"], follow, self._cancel_event()
-                )
-                stills[still["key"]] = {
-                    "item_id": shot.item_id,
-                    "offset_frames": still["offset_frames"],
-                    **self._follow(names, still["cutout"]["box"]),
-                }
+                with tempfile.TemporaryDirectory() as temporary:
+                    source_dir = Path(temporary)
+                    names = still_frames(
+                        media,
+                        self.project_id,
+                        shot,
+                        timeline,
+                        still["offset_frames"],
+                        follow,
+                        self._cancel_event(),
+                        folder=source_dir,
+                    )
+                    cut = still["cutout"]
+                    stills[still["key"]] = {
+                        "item_id": shot.item_id,
+                        "offset_frames": still["offset_frames"],
+                        **self._follow(
+                            [source_dir / name for name in names],
+                            cut["box"],
+                            cut.get("include") or (),
+                            cut.get("exclude") or (),
+                        ),
+                    }
+                continue
+            if "cutout" in still:
+                with tempfile.TemporaryDirectory() as temporary:
+                    source_dir = Path(temporary)
+                    name = still_frame(
+                        media,
+                        self.project_id,
+                        shot,
+                        timeline,
+                        still["offset_frames"],
+                        self._cancel_event(),
+                        folder=source_dir,
+                    )
+                    cut = still["cutout"]
+                    stills[still["key"]] = {
+                        "item_id": shot.item_id,
+                        "offset_frames": still["offset_frames"],
+                        **self._cutout(
+                            source_dir / name,
+                            cut["box"],
+                            cut.get("include") or (),
+                            cut.get("exclude") or (),
+                        ),
+                    }
                 continue
             name = still_frame(media, self.project_id, shot, timeline, still["offset_frames"], self._cancel_event())
             stills[still["key"]] = {"file": name, "item_id": shot.item_id, "offset_frames": still["offset_frames"]}
-            if "cutout" in still:
-                stills[still["key"]] |= self._cutout(name, still["cutout"]["box"])
         return stills
 
-    def _follow(self, names, box):
+    def _follow(self, sources, box, include=(), exclude=()):
         """The object inside box followed through consecutive stills, each frame kept by its content."""
         import tempfile
-
-        from clipen.rendering.custom_components import still_root
 
         from .cutout import run_follow
 
         self._check_box(box)
+        self._check_points(include)
+        self._check_points(exclude)
+        points = {**({"include": [list(p) for p in include]} if include else {}), **({"exclude": [list(p) for p in exclude]} if exclude else {})}
         with tempfile.TemporaryDirectory() as temporary:
             # WebP: a frame of a followed cutout is about a ninth of the same frame as PNG.
-            outputs = [Path(temporary) / f"follow-{n:04d}.webp" for n in range(len(names))]
+            outputs = [Path(temporary) / f"follow-{n:04d}.webp" for n in range(len(sources))]
             reports = run_follow(
                 getattr(self, "local_data_root", None),
-                [still_root() / name for name in names],
+                sources,
                 box,
                 outputs,
                 self._cancel_event(),
+                **points,
             )
             files = [self._keep_still(output.read_bytes(), ".webp") for output in outputs]
         scores = [r["score"] for r in reports]
@@ -774,7 +815,7 @@ class SkillTools:
         cutout = {**reports[0], "lowest_score": min(scores), "lost_frames": lost[:20]}
         return {
             "file": files[0],
-            "cutout": {"box": list(box), **cutout, **_cutout_warnings(box, cutout, len(names))},
+            "cutout": {"box": list(box), **points, **cutout, **_cutout_warnings(box, cutout, len(sources))},
             # Where the object is in each frame, so a graphic can stay with it.
             "follow": {"files": files, "bboxes": [r["bbox"] for r in reports]},
         }
@@ -790,33 +831,46 @@ class SkillTools:
             )
 
     @staticmethod
+    def _check_points(points):
+        for point in points:
+            if len(point) != 2 or not (0 <= point[0] <= 1 and 0 <= point[1] <= 1):
+                raise ProjectError(
+                    "component_cutout_points_invalid",
+                    "去背的指定點要在畫面內：[x, y] 數值介於 0 到 1。",
+                    status_code=422,
+                )
+
+    @staticmethod
     def _keep_still(data, suffix=".png"):
         from clipen.rendering.custom_components import still_root
 
+        folder = still_root()
+        folder.mkdir(mode=0o700, parents=True, exist_ok=True)
         file = hashlib.sha256(data).hexdigest()[:24] + suffix
-        if not (still_root() / file).is_file():
-            partial = still_root() / f".{file}.part"
+        if not (folder / file).is_file():
+            partial = folder / f".{file}.part"
             partial.write_bytes(data)
-            os.replace(partial, still_root() / file)
+            os.replace(partial, folder / file)
         return file
 
-    def _cutout(self, name, box):
+    def _cutout(self, source, box, include=(), exclude=()):
         """The object inside box lifted out of a still, kept by its content beside the stills."""
         import tempfile
-
-        from clipen.rendering.custom_components import still_root
 
         from .cutout import run_cutout
 
         self._check_box(box)
+        self._check_points(include)
+        self._check_points(exclude)
+        points = {**({"include": [list(p) for p in include]} if include else {}), **({"exclude": [list(p) for p in exclude]} if exclude else {})}
         with tempfile.TemporaryDirectory() as temporary:
             output = Path(temporary) / "cutout.png"
             report = run_cutout(
-                getattr(self, "local_data_root", None), still_root() / name, box, output, self._cancel_event()
+                getattr(self, "local_data_root", None), source, box, output, self._cancel_event(), **points
             )
             return {
                 "file": self._keep_still(output.read_bytes()),
-                "cutout": {"box": list(box), **report, **_cutout_warnings(box, report, 1)},
+                "cutout": {"box": list(box), **points, **report, **_cutout_warnings(box, report, 1)},
             }
 
     def _write_custom_component(self, args, *, updating):
@@ -943,7 +997,7 @@ class SkillTools:
             **({"cutouts": cutouts} if cutouts else {}),
             inspection_required="Look at both images: the resting still for legibility, faces and subtitles; the frame sheet (entry to exit, labelled by frame) for whether the motion reads and ends cleanly."
             + (
-                " The last image shows each cutout on grey: check its edges and that it reads as the object."
+                " The last image shows each cutout on grey with a 0.2-step coordinate grid: check for missing limbs or clinging background blobs, and use cutout.include / cutout.exclude coordinates to fix them instead of shrinking the box through the subject."
                 if cutouts
                 else ""
             ),
@@ -963,12 +1017,14 @@ class SkillTools:
         return ToolResult(result.payload, images)
 
     def _cutout_sheet(self, item, stills):
-        """Each object lifted out of its still, on grey, so the Agent can judge the edges before using it."""
+        """Each object lifted out of its still, on grey with a subtle 0.2-step coordinate grid so the Agent can
+        judge the edges and read off include/exclude coordinates directly."""
         from PIL import Image, ImageDraw, ImageFont
 
         from clipen.rendering.custom_components import still_root
 
         tiles = []
+        tick_font = ImageFont.load_default(size=10)
         for key, still in stills.items():
             if "cutout" not in still:
                 continue
@@ -980,6 +1036,17 @@ class SkillTools:
                     tile.alpha_composite(cut.convert("RGBA"))
                 tile = tile.convert("RGB")
                 tile.thumbnail((360, 360))
+                # Faint 0.2-step grid so the Agent can pick exact include/exclude points without guessing.
+                overlay = Image.new("RGBA", tile.size, (0, 0, 0, 0))
+                od = ImageDraw.Draw(overlay)
+                tw, th = tile.size
+                for step in (0.2, 0.4, 0.6, 0.8):
+                    gx, gy = round(step * tw), round(step * th)
+                    od.line([(gx, 0), (gx, th)], fill=(255, 255, 255, 55), width=1)
+                    od.line([(0, gy), (tw, gy)], fill=(255, 255, 255, 55), width=1)
+                    od.text((gx + 2, 2), f"{step:.1f}", fill=(255, 255, 255, 170), font=tick_font)
+                    od.text((2, gy + 2), f"{step:.1f}", fill=(255, 255, 255, 170), font=tick_font)
+                tile = Image.alpha_composite(tile.convert("RGBA"), overlay).convert("RGB")
                 tiles.append((key if len(files) == 1 else f"{key}/{n}", key, tile))
         width = max(tile.width for *_, tile in tiles)
         height = max(tile.height for *_, tile in tiles)
@@ -1115,9 +1182,9 @@ def _cutout_warnings(box, report, frames):
     if (x1 - x0) * (y1 - y0) > 0.5:
         warnings.append("框住了大半個畫面，模型容易選到背景或好幾樣東西；只框住要取出的那一個物件再取一次。")
     if report.get("coverage", 0) > 0.4:
-        warnings.append("取出的範圍佔畫面四成以上，可能多帶了背景；看去背檢查圖，必要時縮小框。")
+        warnings.append("取出的範圍佔畫面四成以上，可能多帶了背景；看去背檢查圖的座標網格，用 exclude 點掉背景雜塊，不要為了避開雜塊把手臂或身體切掉。")
     if report.get("pieces", 1) > 1:
-        warnings.append("取出的物件分成好幾塊，可能混進了旁邊的東西；確認每一塊都屬於這個物件。")
+        warnings.append("取出的物件分成好幾塊，可能混進了旁邊的背景；從去背檢查圖讀出雜塊座標加到 exclude，或確認每一塊都屬於這個物件。")
     lost = report.get("lost_frames") or []
     if lost and lost[0] < frames * 2 / 3:
         warnings.append(

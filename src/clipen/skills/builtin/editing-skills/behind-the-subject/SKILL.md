@@ -31,7 +31,7 @@
 
 工具的用法在核心的 components/design.md「取出物件」：
 1. 第一次用前呼叫 prepare_local_cutout。
-2. 在人或物最完整的那一格，用 cutout 的 box 只框住它一個（不要框大半個畫面），加上 follow_frames，涵蓋它經過字的那段時間。工具回報的 warnings 要先處理。
+2. 在人或物最完整的那一格，用 cutout 的 box 框住整個物件（包含伸出的手和背包，不要框大半個畫面），加上 follow_frames 涵蓋它經過字的那段時間。多帶背景雜塊時用 `exclude` 點掉、缺少肢體時用 `include` 補上，不要把框縮窄切掉手臂；工具回報的 warnings 要先處理。
 3. 頁面裡先放字，後放 `<img data-clipen-follow="key">`（滿版），物件就疊在字上面。
 4. 想讓名字或吐槽跟著人走時，用 `data-clipen-pin` 釘在頭頂或身側。
 5. 看工具回傳的去背檢查圖：第一、中間、最後一格都要是同一個人、邊緣完整（袋子、背包、手都在）。lost_frames 不是空的，代表中途跟丟，換一段或縮短 follow_frames。

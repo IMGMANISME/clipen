@@ -617,10 +617,9 @@ def live_page(timeline, item, profile):
             data = base64.b64encode(Path(path).read_bytes()).decode("ascii")
         except OSError:
             continue
-        kind = "png" if path.endswith(".png") else "jpeg"
-        page = page.replace(
-            f"{STILL_ORIGIN}{key}.{'png' if kind == 'png' else 'jpg'}", f"data:image/{kind};base64,{data}"
-        )
+        kind = "webp" if path.endswith(".webp") else "png" if path.endswith(".png") else "jpeg"
+        suffix = "png" if kind in ("png", "webp") else "jpg"
+        page = page.replace(f"{STILL_ORIGIN}{key}.{suffix}", f"data:image/{kind};base64,{data}")
     return page
 
 

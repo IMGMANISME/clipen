@@ -532,6 +532,12 @@ class EditAgentCoordinator:
                     except ProjectError:
                         pass
                     self._end_attempt_renders(key)
+                    try:
+                        from .production_media import prune_unused_stills
+
+                        prune_unused_stills(self.repository.projects, key[0])
+                    except Exception:
+                        pass
                     with self._lock:
                         self._cancel.pop(key, None)
                 self._queue.task_done()

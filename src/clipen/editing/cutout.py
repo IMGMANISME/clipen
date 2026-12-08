@@ -15,10 +15,20 @@ FILES = {
 }
 
 
-def run_cutout(data_root, picture, box, output, cancel):
+def run_cutout(data_root, picture, box, output, cancel, *, include=(), exclude=()):
     """The object inside box (fractions of the frame: x0, y0, x1, y1) as an RGBA PNG the size of the frame,
-    with how sure the model is and where the object ended up."""
-    result = _run(data_root, {"picture": str(picture), "output": str(output)}, box, output, cancel, timeout=120)
+    with how sure the model is and where the object ended up. Optional include/exclude points ([x, y]
+    fractions) keep missed parts (e.g. an outstretched arm) or drop background blobs inside the box."""
+    result = _run(
+        data_root,
+        {"picture": str(picture), "output": str(output)},
+        box,
+        output,
+        cancel,
+        timeout=120,
+        include=include,
+        exclude=exclude,
+    )
     if not output.is_file():
         raise ProjectError("cutout_invalid", "無法讀取去背結果。", status_code=409)
     if not result.get("bbox"):
@@ -26,8 +36,8 @@ def run_cutout(data_root, picture, box, output, cancel):
     return result
 
 
-def run_follow(data_root, pictures, box, outputs, cancel):
-    """The object inside box in the first of consecutive frames, followed through the rest: one RGBA PNG and
+def run_follow(data_root, pictures, box, outputs, cancel, *, include=(), exclude=()):
+    """The object inside box in the first of consecutive frames, followed through the rest: one RGBA image and
     one report per frame (a frame where it was lost has bbox None)."""
     result = _run(
         data_root,
@@ -36,6 +46,8 @@ def run_follow(data_root, pictures, box, outputs, cancel):
         outputs[0],
         cancel,
         timeout=60 + 4 * len(pictures),
+        include=include,
+        exclude=exclude,
     )
     if not isinstance(result, list) or len(result) != len(outputs) or not all(o.is_file() for o in outputs):
         raise ProjectError("cutout_invalid", "無法讀取去背結果。", status_code=409)
@@ -44,7 +56,7 @@ def run_follow(data_root, pictures, box, outputs, cancel):
     return result
 
 
-def _run(data_root, files, box, output, cancel, timeout):
+def _run(data_root, files, box, output, cancel, timeout, *, include=(), exclude=()):
     if data_root is None:
         raise ProjectError("cutout_unavailable", "本機去背環境尚未設定。", status_code=409)
     from .cutout_setup import root_for, verified_runtime
@@ -61,7 +73,12 @@ def _run(data_root, files, box, output, cancel, timeout):
 
     request = output.with_suffix(".request.json")
     report = output.with_suffix(".report.json")
-    atomic_json(request, {"model": str(model), **files, "box": list(box), "report": str(report)})
+    payload = {"model": str(model), **files, "box": list(box), "report": str(report)}
+    if include:
+        payload["include"] = [list(point) for point in include]
+    if exclude:
+        payload["exclude"] = [list(point) for point in exclude]
+    atomic_json(request, payload)
     try:
         run_process(
             [str(python), str(Path(__file__).with_name("cutout_worker.py")), str(request)], cancel, timeout=timeout

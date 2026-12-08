@@ -10,8 +10,9 @@ MEAN = (0.485, 0.456, 0.406)
 STD = (0.229, 0.224, 0.225)
 
 
-def kept(mask):
-    """The model's mask without stray specks: the largest piece and any piece at least a tenth of its size."""
+def kept(mask, exclude=()):
+    """The model's mask without stray specks or excluded pieces: the largest remaining piece and any piece
+    at least a tenth of its size."""
     import numpy as np
 
     height, width = mask.shape
@@ -33,8 +34,16 @@ def kept(mask):
         sizes.append(count)
     if len(sizes) == 1:
         return mask, 0
-    largest = max(sizes[1:])
-    chosen = [label for label, size in enumerate(sizes) if label and size >= largest / 10]
+    # Any disconnected piece that contains an explicit exclude point is dropped before picking the subject.
+    dropped = {
+        int(labels[min(height - 1, max(0, int(y * height))), min(width - 1, max(0, int(x * width)))])
+        for x, y in exclude
+    }
+    remaining = [(label, size) for label, size in enumerate(sizes) if label and label not in dropped]
+    if not remaining:
+        return np.zeros_like(mask), 0
+    largest = max(size for _, size in remaining)
+    chosen = [label for label, size in remaining if size >= largest / 10]
     return np.isin(labels, chosen), len(chosen)
 
 
@@ -71,6 +80,57 @@ def inside_points(mask):
             nearest = int(((cy - cy.mean()) ** 2 + (cx - cx.mean()) ** 2).argmin())
             points.append(((x0 + cx[nearest] + 0.5) / mask.shape[1], (y0 + cy[nearest] + 0.5) / mask.shape[0]))
     return points
+
+
+def outside_points(mask, box):
+    """Background points inside the next frame's box, buffered well away from the object's edge, so
+    dark doors or shadows inside the box do not creep onto the subject as it moves."""
+    import numpy as np
+    from PIL import Image, ImageFilter
+
+    height, width = mask.shape
+    x0 = max(0, int(box[0] * width))
+    y0 = max(0, int(box[1] * height))
+    x1 = min(width, max(x0 + 1, int(box[2] * width)))
+    y1 = min(height, max(y0 + 1, int(box[3] * height)))
+    dilated = np.asarray(Image.fromarray(mask.astype(np.uint8) * 255).filter(ImageFilter.MaxFilter(19))) > 0
+    background = ~dilated
+    points = []
+    for row in range(3):
+        for column in range(3):
+            cy0, cy1 = y0 + (y1 - y0) * row // 3, y0 + (y1 - y0) * (row + 1) // 3
+            cx0, cx1 = x0 + (x1 - x0) * column // 3, x0 + (x1 - x0) * (column + 1) // 3
+            cell = background[cy0:cy1, cx0:cx1]
+            if cell.size == 0 or cell.mean() < 0.55:
+                continue
+            ys, xs = np.nonzero(cell)
+            nearest = int(((ys - ys.mean()) ** 2 + (xs - xs.mean()) ** 2).argmin())
+            points.append(((cx0 + xs[nearest] + 0.5) / width, (cy0 + ys[nearest] + 0.5) / height))
+    return points[:4]
+
+
+def choose_first(scores, masks, include=(), exclude=()):
+    """Of the model's candidate masks on the first frame, the one that best respects any include/exclude
+    points (covering include points and avoiding exclude points), breaking ties by model confidence."""
+    if not include and not exclude:
+        return int(scores[0, 0].argmax())
+    height, width = masks.shape[3], masks.shape[4]
+
+    def rank(candidate):
+        mask = masks[0, 0, candidate] > 0
+        hits = sum(
+            1
+            for x, y in include
+            if mask[min(height - 1, max(0, int(y * height))), min(width - 1, max(0, int(x * width)))]
+        )
+        avoids = sum(
+            1
+            for x, y in exclude
+            if not mask[min(height - 1, max(0, int(y * height))), min(width - 1, max(0, int(x * width)))]
+        )
+        return (hits + avoids, float(scores[0, 0, candidate]))
+
+    return max(range(masks.shape[2]), key=rank)
 
 
 def follow_box(bbox, size):
@@ -181,7 +241,9 @@ def main():
     pictures = request.get("pictures") or [request["picture"]]
     outputs = request.get("outputs") or [request["output"]]
     follow = "pictures" in request
-    box, last, previous, points = request["box"], None, None, []
+    box, last, previous = request["box"], None, None
+    pos_points = [tuple(point) for point in (request.get("include") or ())]
+    neg_points = [tuple(point) for point in (request.get("exclude") or ())]
     # First every frame is found; the edges are drawn once all are known, so each can be steadied by
     # the frames around it.
     found = []
@@ -196,15 +258,17 @@ def main():
         pixels = ((pixels - MEAN) / STD).transpose(2, 0, 1)[None].astype(np.float32)
         embeddings = encoder.run(None, {"pixel_values": pixels})
         x0, y0, x1, y1 = box
-        # After the first frame, points on the object where it just was tell the model which thing in
-        # the box is meant.
+        # Frame 0 uses any caller-supplied include/exclude points; later frames use points on the object
+        # and safely buffered background points inside the box.
+        all_points = pos_points + neg_points
+        labels = [1] * len(pos_points) + [0] * len(neg_points)
         scores, masks, _ = decoder.run(
             None,
             {
-                "input_points": np.array([[[[x * SIZE, y * SIZE] for x, y in points]]], np.float32).reshape(
-                    1, 1, len(points), 2
+                "input_points": np.array([[[[x * SIZE, y * SIZE] for x, y in all_points]]], np.float32).reshape(
+                    1, 1, len(all_points), 2
                 ),
-                "input_labels": np.ones((1, 1, len(points)), np.int64),
+                "input_labels": np.array([[labels]], np.int64).reshape(1, 1, len(all_points)),
                 "input_boxes": np.array([[[x0 * SIZE, y0 * SIZE, x1 * SIZE, y1 * SIZE]]], np.float32),
                 "image_embeddings.0": embeddings[0],
                 "image_embeddings.1": embeddings[1],
@@ -212,7 +276,7 @@ def main():
             },
         )
         if previous is None:
-            best = int(scores[0, 0].argmax())
+            best = choose_first(scores, masks, pos_points, neg_points)
         else:
             # Of the model's candidates, the one most like the object a frame ago.
             overlaps = [
@@ -224,7 +288,7 @@ def main():
             ]
             best = int(np.argmax(overlaps))
         logits = masks[0, 0, best]
-        piece, pieces = kept(logits > 0)
+        piece, pieces = kept(logits > 0, exclude=neg_points if previous is None else ())
         score = round(float(scores[0, 0, best]), 3)
         rows, columns = np.nonzero(piece)
         bbox = (
@@ -247,7 +311,8 @@ def main():
         found.append({"probability": probability, "piece": piece, "score": score, "pieces": pieces})
         if bbox and follow:
             box, last, previous = follow_box(bbox, (width, height)), (bbox, coverage), piece
-            points = inside_points(piece)
+            pos_points = inside_points(piece)
+            neg_points = outside_points(piece, box)
     reports = []
     for n, (source, output) in enumerate(zip(pictures, outputs)):
         picture = Image.open(source).convert("RGB")

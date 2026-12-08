@@ -564,7 +564,10 @@ CUSTOM_COMPONENT_FIELDS = {
         "The page loads it as https://clipen.local/stills/<key>.jpg in <img> or CSS url(). "
         "With cutout, only the object inside box (fractions of the frame: x0, y0, x1, y1) is kept, as a transparent "
         "frame-sized picture at https://clipen.local/stills/<key>.png; the result reports the model's score and the "
-        "object's bbox and adds an image of each cutout to check. Cutouts need the local model (prepare_local_cutout). "
+        "object's bbox and adds a grey check image with a 0.2-step coordinate grid. Always frame the whole object "
+        "(including outstretched arms and bags) in box: if background blobs cling inside the box, read their [x, y] "
+        "from the grid and pass them in cutout.exclude rather than shrinking box through a limb; if a part is missing, "
+        "pass a point on it in cutout.include. Cutouts need the local model (prepare_local_cutout). "
         "With follow_frames, Clipen also follows the object through that many frames of the shot from offset_frames "
         "(each frame cut out with the box the object had in the frame before, about a second per frame), so a graphic can "
         'stay with it while it moves, with no frame-by-frame code: <img data-clipen-follow="<key>"> shows the object as it '
@@ -590,6 +593,26 @@ CUSTOM_COMPONENT_FIELDS = {
                             "items": {"type": "number", "minimum": 0, "maximum": 1},
                             "minItems": 4,
                             "maxItems": 4,
+                        },
+                        "include": {
+                            "type": "array",
+                            "maxItems": 8,
+                            "items": {
+                                "type": "array",
+                                "items": {"type": "number", "minimum": 0, "maximum": 1},
+                                "minItems": 2,
+                                "maxItems": 2,
+                            },
+                        },
+                        "exclude": {
+                            "type": "array",
+                            "maxItems": 8,
+                            "items": {
+                                "type": "array",
+                                "items": {"type": "number", "minimum": 0, "maximum": 1},
+                                "minItems": 2,
+                                "maxItems": 2,
+                            },
                         },
                         "follow_frames": {"type": "integer", "minimum": 2, "maximum": 150},
                     },

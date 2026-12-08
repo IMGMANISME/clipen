@@ -195,13 +195,13 @@ def sample_frames(media, project_id, span, offsets, directory, cancel):
     return tuple(paths), manifest
 
 
-def still_frame(media, project_id, item, timeline, offset_frames, cancel):
+def still_frame(media, project_id, item, timeline, offset_frames, cancel, *, folder=None):
     """One frame of a shot as the film shows it (framing, push-ins, speed, grade and mosaic applied), sharp
     enough to show as a picture in a graphic; kept by its content."""
-    return still_frames(media, project_id, item, timeline, offset_frames, 1, cancel)[0]
+    return still_frames(media, project_id, item, timeline, offset_frames, 1, cancel, folder=folder)[0]
 
 
-def still_frames(media, project_id, item, timeline, offset_frames, count, cancel):
+def still_frames(media, project_id, item, timeline, offset_frames, count, cancel, *, folder=None):
     """Consecutive frames of a shot from offset_frames, each made as still_frame makes one."""
     import hashlib
     import tempfile
@@ -267,7 +267,7 @@ def still_frames(media, project_id, item, timeline, offset_frames, count, cancel
             pictures = [path.read_bytes() for path in paths]
     finally:
         source.close()
-    folder = still_root()
+    folder = still_root() if folder is None else Path(folder)
     folder.mkdir(mode=0o700, parents=True, exist_ok=True)
     names = []
     for data in pictures:
@@ -557,6 +557,121 @@ def load_text_styles(projects, project_id):
     if path.stat().st_size > 16 * 1024 * 1024:
         raise ProjectError("storage_corrupt", "文字樣式超出上限。", status_code=409)
     return json.loads(path.read_text())
+
+
+def _style_still_files(profile):
+    """Every still or followed-cutout filename referenced by one style profile."""
+    files = set()
+    for still in (profile.get("stills") or {}).values():
+        if not isinstance(still, dict):
+            continue
+        if isinstance(still.get("file"), str):
+            files.add(still["file"])
+        for file in (still.get("follow") or {}).get("files", ()):
+            if isinstance(file, str):
+                files.add(file)
+    return files
+
+
+def _timeline_style_ids(payload_json):
+    try:
+        payload = json.loads(payload_json)
+    except (TypeError, ValueError):
+        return set()
+    return {
+        item["style_id"]
+        for track in payload.get("tracks", ())
+        for item in track.get("items", ())
+        if isinstance(item, dict) and isinstance(item.get("style_id"), str)
+    }
+
+
+def prune_unused_stills(projects, project_id):
+    """Remove discarded component styles of this project and delete cutout/still files no live version uses.
+
+    Only files registered in this project's own style table are candidates for deletion, so stills owned by
+    projects in other workspaces (including an unplugged external drive) are never touched."""
+    from clipen.bootstrap import clipen_data_root
+    from clipen.rendering.custom_components import still_root
+
+    from .versions import versions
+
+    if projects is None:
+        return 0
+    styles = load_text_styles(projects, project_id)
+    if not any(isinstance(profile, dict) and profile.get("stills") for profile in styles.values()):
+        return 0
+    live_ids = set()
+    with projects.connect(project_id) as db:
+        if db.execute("SELECT 1 FROM edit_agent_runs WHERE state IN ('queued','running') LIMIT 1").fetchone():
+            return 0
+        for row in db.execute("SELECT payload_json FROM edit_timelines"):
+            live_ids |= _timeline_style_ids(row["payload_json"])
+        revision_ids = set()
+        for row in db.execute(
+            "SELECT run_id,provider,current_revision_id,final_revision_id FROM edit_agent_runs"
+        ).fetchall():
+            for revision_id in (row["current_revision_id"], row["final_revision_id"]):
+                if revision_id:
+                    revision_ids.add(revision_id)
+            for entry in versions(db, row["run_id"], row["provider"], current=row["current_revision_id"]):
+                if entry.get("revision_id"):
+                    revision_ids.add(entry["revision_id"])
+        ordered = sorted(revision_ids)
+        for start in range(0, len(ordered), 400):
+            chunk = ordered[start : start + 400]
+            for row in db.execute(
+                f"SELECT payload_json FROM edit_agent_revisions WHERE revision_id IN ({','.join('?' * len(chunk))})",
+                chunk,
+            ):
+                live_ids |= _timeline_style_ids(row["payload_json"])
+    dead_styles = [
+        sid
+        for sid, profile in styles.items()
+        if sid not in live_ids and isinstance(profile, dict) and profile.get("stills")
+    ]
+    if not dead_styles:
+        return 0
+    kept_files = set()
+    for sid, profile in styles.items():
+        if sid in live_ids and isinstance(profile, dict):
+            kept_files |= _style_still_files(profile)
+    # Also keep any file still referenced by sibling projects in this workspace or the default workspace.
+    roots = {projects.root}
+    default_projects = clipen_data_root() / "projects"
+    if default_projects.is_dir():
+        roots.add(default_projects.resolve())
+    for root in roots:
+        if not root.is_dir():
+            continue
+        for entry in root.iterdir():
+            if not entry.is_dir() or (root == projects.root and entry.name == project_id):
+                continue
+            other = entry / "agent-text-styles.json"
+            if other.is_symlink() or not other.is_file():
+                continue
+            try:
+                for profile in json.loads(other.read_text()).values():
+                    if isinstance(profile, dict):
+                        kept_files |= _style_still_files(profile)
+            except (OSError, ValueError):
+                continue
+    candidates = set()
+    for sid in dead_styles:
+        candidates |= _style_still_files(styles.pop(sid))
+    atomic_json(text_style_path(projects, project_id), styles)
+    folder = still_root()
+    removed = 0
+    for name in candidates - kept_files:
+        path = folder / name
+        if path.parent != folder or path.is_symlink():
+            continue
+        try:
+            path.unlink()
+            removed += 1
+        except OSError:
+            pass
+    return removed
 
 
 def source_rows(projects, project_id):

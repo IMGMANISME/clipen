@@ -562,6 +562,136 @@ class SkillProductionTests(unittest.TestCase):
             run_cutout(self.root / "no-models", self.root / "frame.jpg", (0, 0, 1, 1), self.root / "out.png", None)
         self.assertEqual(missing.exception.code, "cutout_unavailable")
 
+    def test_cutout_include_exclude_points_and_no_orphaned_source_jpgs(self):
+        from PIL import Image
+
+        from clipen.editing.production_media import load_text_styles, prune_unused_stills
+
+        self.real_media()
+        self.cut()
+        page = "<img src='https://clipen.local/stills/hero.png' style='position:fixed;inset:0'>"
+        seen = []
+
+        def lifted(data_root, picture, box, output, cancel, *, include=(), exclude=()):
+            seen.append((tuple(box), tuple(tuple(p) for p in include), tuple(tuple(p) for p in exclude)))
+            with Image.open(picture) as frame:
+                # Each call gets a distinct pixel so content hashes differ between versions.
+                cut = Image.new("RGBA", frame.size, (len(seen) * 40, 80, 120, 255))
+            cut.save(output)
+            return {"score": 0.95, "bbox": list(box), "coverage": 0.28, "pieces": 1}
+
+        still_dir = self.root / "stills"
+        with (
+            patch.dict(os.environ, {"CLIPEN_STILL_CACHE": str(still_dir)}),
+            patch("clipen.editing.cutout.run_cutout", lifted),
+        ):
+            result = self.call(
+                "add_custom_component",
+                element_id="hero",
+                item_id="agent-video-0001",
+                start_offset_frames=0,
+                duration_frames=30,
+                name="主角",
+                html=page,
+                summary="主角初版",
+                stills=[
+                    {
+                        "key": "hero",
+                        "item_id": "agent-video-0001",
+                        "offset_frames": 0,
+                        "cutout": {
+                            "box": [0.1, 0.0, 0.95, 0.98],
+                            "include": [[0.82, 0.55]],
+                            "exclude": [[0.85, 0.25]],
+                        },
+                    }
+                ],
+            )
+            self.assertEqual(seen, [((0.1, 0.0, 0.95, 0.98), ((0.82, 0.55),), ((0.85, 0.25),))])
+            self.assertEqual(result.payload["cutouts"]["hero"]["exclude"], [[0.85, 0.25]])
+            self.assertEqual(result.payload["cutouts"]["hero"]["include"], [[0.82, 0.55]])
+            # Cutout source frames live in a temp dir, so no orphaned .jpg is written to still_root.
+            self.assertEqual(list(still_dir.glob("*.jpg")), [])
+            self.assertEqual(len(list(still_dir.glob("*.png"))), 1)
+            first_file = next(still_dir.glob("*.png")).name
+
+            # Updating the cutout replaces the component with a new cutout; the first becomes unused once the run finishes.
+            self.call(
+                "update_custom_component",
+                element_id="hero",
+                summary="主角重取",
+                stills=[
+                    {
+                        "key": "hero",
+                        "item_id": "agent-video-0001",
+                        "offset_frames": 0,
+                        "cutout": {"box": [0.1, 0.0, 0.95, 0.98], "exclude": [[0.85, 0.25], [0.85, 0.45]]},
+                    }
+                ],
+            )
+            self.assertEqual(len(list(still_dir.glob("*.png"))), 2)
+            # Mark run finished and plant an unrelated file belonging to another workspace.
+            foreign = still_dir / "ffffffffffffffffffffffff.png"
+            foreign.write_bytes(b"other-workspace")
+            self.repository.finish(self.project.project_id, self.run.run_id, "完成")
+            removed = prune_unused_stills(self.projects, self.project.project_id)
+            self.assertEqual(removed, 1)
+            self.assertFalse((still_dir / first_file).exists())
+            self.assertTrue(foreign.is_file())
+            self.assertEqual(len(list(still_dir.glob("*.png"))), 2)  # kept final cutout + foreign file
+            styles = load_text_styles(self.projects, self.project.project_id)
+            self.assertEqual(sum(1 for p in styles.values() if isinstance(p, dict) and p.get("stills")), 1)
+
+    def test_cutout_worker_exclude_points_and_outside_points(self):
+        """Run with the cutout runtime's numpy: exclude drops background blobs and guides mask selection."""
+        try:
+            import numpy as np
+        except ImportError:
+            self.skipTest("numpy lives in the separately installed cutout runtime")
+        from clipen.editing.cutout_worker import choose_first, kept, outside_points
+
+        # Two disconnected pieces: main subject on left, background door blob on right.
+        mask = np.zeros((40, 40), dtype=bool)
+        mask[5:35, 5:20] = True
+        mask[5:25, 28:38] = True
+        cleaned, pieces = kept(mask, exclude=[(0.85, 0.35)])
+        self.assertEqual(pieces, 1)
+        self.assertTrue(cleaned[20, 10])
+        self.assertFalse(cleaned[15, 33])
+
+        # Candidate 0 has higher score but hits the excluded door; candidate 1 avoids it and wins.
+        cand0 = mask.astype(np.float32) * 2 - 1
+        cand1 = np.zeros((40, 40), dtype=np.float32) - 1
+        cand1[5:35, 5:20] = 2.0
+        masks = np.stack([cand0, cand1])[None, None]
+        scores = np.array([[[0.92, 0.88]]], dtype=np.float32)
+        self.assertEqual(choose_first(scores, masks, include=[(0.3, 0.5)], exclude=[(0.85, 0.35)]), 1)
+
+        # Auto-negative points stay in background cells safely away from the dilated object.
+        neg = outside_points(cleaned, (0.0, 0.0, 1.0, 1.0))
+        self.assertTrue(neg)
+        for x, y in neg:
+            self.assertFalse(cleaned[int(y * 40), int(x * 40)])
+
+    def test_live_page_embeds_webp_cutout_for_png_url(self):
+        from clipen.rendering import custom_components
+
+        self.real_media()
+        self.cut()
+        still_dir = self.root / "stills"
+        still_dir.mkdir(parents=True, exist_ok=True)
+        (still_dir / "abc.webp").write_bytes(b"RIFFwebp")
+        item = next(i for t in self.tools._timeline().tracks for i in t.items)
+        profile = {
+            "component_id": "custom",
+            "html": "<img src='https://clipen.local/stills/hero.png'>",
+            "stills": {"hero": {"file": "abc.webp"}},
+        }
+        with patch.dict(os.environ, {"CLIPEN_STILL_CACHE": str(still_dir)}):
+            live = custom_components.live_page(self.tools._timeline(), item, profile)
+        self.assertIn("data:image/webp;base64,", live)
+        self.assertNotIn("https://clipen.local/stills/hero.png", live)
+
     def test_status_reports_bounded_real_activity_without_invented_progress(self):
         from clipen.editing import EditAgentCoordinator
 
