@@ -447,11 +447,27 @@ class SkillCompositionTests(CustomSkillProductionTests):
         from clipen.skills.catalog import builtin_skills
 
         core, _ = builtin_skills()
+        self.assertEqual(
+            {item["skill_id"] for item in core["editing_skills"]},
+            {
+                "behind-the-subject",
+                "freeze-pop",
+                "kinetic-type-card",
+                "out-of-frame",
+                "photo-shutter",
+                "pin-callout",
+                "shape-wipe",
+                "split-collage",
+                "subject-across-cut",
+                "surface-track-text",
+            },
+        )
         behind = core["resources"]["editing-skills/behind-the-subject/SKILL.md"]
         # A template that cites an editing Skill delivers it in full, after its own instructions.
         run, session = self.start("cited", template_id="travel-vlog", skill_id="clipen-basic")
         self.assertEqual(
-            session["skill"]["skill_chain"][-1]["editing_skills"], ["behind-the-subject", "subject-across-cut"]
+            session["skill"]["skill_chain"][-1]["editing_skills"],
+            ["behind-the-subject", "subject-across-cut", "photo-shutter"],
         )
         content = self.read(run)["content"]
         self.assertIn("Editing Skill cited by clipen-travel-vlog: behind-the-subject v1.1.0", content)

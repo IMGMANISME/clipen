@@ -1,8 +1,12 @@
 {
   "skill_id": "clipen-product-review",
-  "version": "1.1.0",
+  "version": "1.2.0",
   "name": "產品評測",
   "template_id": "product-review",
   "visual_style_id": "tpl-product-review",
-  "font_style_id": "verdict-tw"
+  "font_style_id": "verdict-tw",
+  "editing_skills": [
+    "split-collage",
+    "pin-callout"
+  ]
 }

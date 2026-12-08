@@ -1,11 +1,13 @@
 {
   "skill_id": "clipen-food-review",
-  "version": "1.2.0",
+  "version": "1.3.0",
   "name": "美食探店",
   "template_id": "food-review",
   "visual_style_id": "tpl-food-review",
   "font_style_id": "rounded-tw",
   "editing_skills": [
-    "freeze-pop"
+    "freeze-pop",
+    "pin-callout",
+    "split-collage"
   ]
 }

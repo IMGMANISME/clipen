@@ -1,12 +1,13 @@
 {
   "skill_id": "clipen-daily-vlog",
-  "version": "1.3.0",
+  "version": "1.4.0",
   "name": "日常 vlog",
   "template_id": "daily-vlog",
   "visual_style_id": "tpl-daily-vlog",
   "font_style_id": "pen-tw",
   "editing_skills": [
     "behind-the-subject",
-    "freeze-pop"
+    "freeze-pop",
+    "photo-shutter"
   ]
 }

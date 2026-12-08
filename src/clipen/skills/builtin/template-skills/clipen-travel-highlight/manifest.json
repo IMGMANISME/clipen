@@ -1,12 +1,13 @@
 {
   "skill_id": "clipen-travel-highlight",
-  "version": "1.3.0",
+  "version": "1.4.0",
   "name": "旅遊精華",
   "template_id": "travel-highlight",
   "visual_style_id": "tpl-travel-highlight",
   "font_style_id": "cinematic-tw",
   "editing_skills": [
     "behind-the-subject",
-    "subject-across-cut"
+    "subject-across-cut",
+    "shape-wipe"
   ]
 }

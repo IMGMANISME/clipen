@@ -1,11 +1,13 @@
 {
   "skill_id": "clipen-product-unboxing",
-  "version": "1.2.0",
+  "version": "1.3.0",
   "name": "產品開箱",
   "template_id": "product-unboxing",
   "visual_style_id": "tpl-product-unboxing",
   "font_style_id": "variety-tw",
   "editing_skills": [
-    "freeze-pop"
+    "freeze-pop",
+    "pin-callout",
+    "split-collage"
   ]
 }
