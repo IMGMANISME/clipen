@@ -6,12 +6,12 @@
 
 **讓 AI 幫你剪，讓你決定怎麼剪。**
 
-選一個剪輯樣板、交出自己的素材，Clipen 用你已經在用的 Claude Code 或 Codex 剪出影片；<br />
-看片時在時間線上留下注記，AI 就照著改。語音辨識與影片處理在 Mac 上執行；AI 剪輯使用你選擇的 Claude Code 或 Codex 服務。
+選一個剪輯樣板、交出自己的素材，Clipen 用你已經在用的 Claude Code、Codex 或 Antigravity 剪出影片；<br />
+看片時在時間線上留下注記，AI 就照著改。語音辨識與影片處理在 Mac 上執行；AI 剪輯使用你選擇的 Claude Code、Codex 或 Antigravity 服務。
 
 [English](README.md) · **繁體中文**
 
-[![npm](https://img.shields.io/npm/v/@clipen/clipen-cli?color=e9b44c&label=npm)](https://www.npmjs.com/package/@clipen/clipen-cli) [![License: MIT](https://img.shields.io/badge/license-MIT-e9b44c)](LICENSE) ![macOS Apple silicon](https://img.shields.io/badge/macOS-Apple%20silicon-1f2026) ![Claude Code or Codex](https://img.shields.io/badge/AI-Claude%20Code%20%7C%20Codex-1f2026)
+[![npm](https://img.shields.io/npm/v/@clipen/clipen-cli?color=e9b44c&label=npm)](https://www.npmjs.com/package/@clipen/clipen-cli) [![License: MIT](https://img.shields.io/badge/license-MIT-e9b44c)](LICENSE) ![macOS Apple silicon](https://img.shields.io/badge/macOS-Apple%20silicon-1f2026) ![Claude Code, Codex or Antigravity](https://img.shields.io/badge/AI-Claude%20Code%20%7C%20Codex%20%7C%20Antigravity-1f2026)
 
 <br />
 
@@ -25,7 +25,7 @@
 npx @clipen/clipen-cli          # 安裝
 # 安裝完成後重新開啟 Terminal
 cd 要存放作品的資料夾
-clipen claude                   # 或 clipen codex
+clipen claude                   # 或 clipen codex / clipen antigravity
 ```
 
 安裝完成後先重新開啟 Terminal，再啟動工作台，並保持 Terminal 執行。瀏覽器開啟後確認 AI 已連接，再建立作品、指定毛片資料夾、選一個樣板，按「開始製作」。
@@ -57,7 +57,7 @@ clipen claude                   # 或 clipen codex
 ### 🔒 本機處理與 AI 服務
 
 - 語音辨識與影片處理在本機執行。AI 剪輯可能將需求、審片注記、素材相關文字（包含逐字稿片段）與畫面快照交給所選 AI 工具；這些內容可能傳送至該服務，適用其資料政策
-- 只有你在畫面上確認後才呼叫 AI，用的是 Claude Code 或 Codex 自己的登入與額度
+- 只有你在畫面上確認後才呼叫 AI，用的是 Claude Code、Codex 或 Antigravity 自己的登入與額度
 - 為了提醒新版本，Clipen 會讀取 npm 上的最新版本號，以及 clipen.app 公開的版本說明；不會送出你的作品、素材或帳號資料
 - Clipen 記錄所選配樂的來源與授權資訊；發佈前仍應確認該曲目的條款適用於你的用途
 - 匯出 MP4，檢查成果，並確認有權發佈所使用的素材與音樂
@@ -66,7 +66,7 @@ clipen claude                   # 或 clipen codex
 
 - Apple 晶片（M 系列）的 Mac
 - [Node.js](https://nodejs.org) 20.12 以上，以原生 `arm64` 執行
-- 已登入的 [Claude Code](https://claude.com/claude-code) 或 [Codex CLI](https://github.com/openai/codex)
+- 已登入的 [Claude Code](https://claude.com/claude-code)、[Codex CLI](https://github.com/openai/codex) 或 [Antigravity CLI (`agy`)](https://antigravity.google)
 
 備妥上述必要環境後，在互動式 Terminal 執行下列指令，並依提示確認安裝：
 
@@ -82,7 +82,7 @@ npx @clipen/clipen-cli
 | 指令 | 做什麼 |
 | --- | --- |
 | `clipen` | 列出所有指令 |
-| `clipen claude`／`clipen codex` | 在目前資料夾啟動工作台 |
+| `clipen claude`／`clipen codex`／`clipen antigravity` | 在目前資料夾啟動工作台 |
 | `clipen update` | 更新到最新版，作品資料保留 |
 | `clipen uninstall` | 移除 Clipen 的程式、模型與指令，保留作品、毛片與匯出檔 |
 | `clipen language en`／`zh-TW`／`auto` | 指定 Clipen 的語言（Terminal、網頁與 AI 寫的字），`auto` 跟著系統；網頁右上角也能切換 |

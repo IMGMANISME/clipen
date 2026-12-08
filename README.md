@@ -6,12 +6,12 @@
 
 **Let AI do the cutting. You decide how it's cut.**
 
-Pick an editing template, hand over your footage, and Clipen edits the film with the Claude Code or Codex you already use.<br />
-Leave notes on the timeline as you watch, and the AI follows them. Speech recognition and video processing run on your Mac; AI editing uses your selected Claude Code or Codex service.
+Pick an editing template, hand over your footage, and Clipen edits the film with the Claude Code, Codex or Antigravity you already use.<br />
+Leave notes on the timeline as you watch, and the AI follows them. Speech recognition and video processing run on your Mac; AI editing uses your selected Claude Code, Codex or Antigravity service.
 
 **English** · [繁體中文](README.zh-TW.md)
 
-[![npm](https://img.shields.io/npm/v/@clipen/clipen-cli?color=e9b44c&label=npm)](https://www.npmjs.com/package/@clipen/clipen-cli) [![License: MIT](https://img.shields.io/badge/license-MIT-e9b44c)](LICENSE) ![macOS Apple silicon](https://img.shields.io/badge/macOS-Apple%20silicon-1f2026) ![Claude Code or Codex](https://img.shields.io/badge/AI-Claude%20Code%20%7C%20Codex-1f2026)
+[![npm](https://img.shields.io/npm/v/@clipen/clipen-cli?color=e9b44c&label=npm)](https://www.npmjs.com/package/@clipen/clipen-cli) [![License: MIT](https://img.shields.io/badge/license-MIT-e9b44c)](LICENSE) ![macOS Apple silicon](https://img.shields.io/badge/macOS-Apple%20silicon-1f2026) ![Claude Code, Codex or Antigravity](https://img.shields.io/badge/AI-Claude%20Code%20%7C%20Codex%20%7C%20Antigravity-1f2026)
 
 <br />
 
@@ -25,7 +25,7 @@ Leave notes on the timeline as you watch, and the AI follows them. Speech recogn
 npx @clipen/clipen-cli          # install
 # Open a new Terminal after installation
 cd the-folder-for-your-projects
-clipen claude                   # or clipen codex
+clipen claude                   # or clipen codex / clipen antigravity
 ```
 
 After installation, open a new Terminal before running `clipen`. Keep the workbench’s Terminal running. In the browser, confirm your AI provider is connected, then create a project, point it at your footage folder, pick a template and press Start.
@@ -57,7 +57,7 @@ Thirteen Chinese and Japanese typefaces are included, and every graphic the AI m
 ### 🔒 Local processing and AI services
 
 - Speech recognition and video processing run locally. AI editing can provide your brief, review notes, footage-related text (including transcript excerpts), and image snapshots to the selected AI tool. This content may be sent to its service under that provider’s data policies
-- The AI is called only after you confirm on screen, using Claude Code's or Codex's own sign-in and plan
+- The AI is called only after you confirm on screen, using Claude Code's, Codex's or Antigravity's own sign-in and plan
 - To tell you about new versions, Clipen reads the latest version number on npm and the public release notes on clipen.app. Nothing about your projects, footage or account is sent
 - Clipen records source and license information for selected music. Check the track’s terms for your intended use before publishing
 - Export an MP4, review the result, and confirm you have permission to publish the footage and music
@@ -66,7 +66,7 @@ Thirteen Chinese and Japanese typefaces are included, and every graphic the AI m
 
 - A Mac with Apple silicon (M series)
 - [Node.js](https://nodejs.org) 20.12 or later, running natively as `arm64`
-- [Claude Code](https://claude.com/claude-code) or the [Codex CLI](https://github.com/openai/codex), signed in
+- [Claude Code](https://claude.com/claude-code), the [Codex CLI](https://github.com/openai/codex) or the [Antigravity CLI (`agy`)](https://antigravity.google), signed in
 
 Once the prerequisites above are ready, run this in an interactive Terminal and follow the confirmation prompts:
 
@@ -82,7 +82,7 @@ npx @clipen/clipen-cli
 | Command | What it does |
 | --- | --- |
 | `clipen` | Lists every command |
-| `clipen claude` / `clipen codex` | Opens the workbench for the current folder |
+| `clipen claude` / `clipen codex` / `clipen antigravity` | Opens the workbench for the current folder |
 | `clipen update` | Updates to the latest version; your projects are kept |
 | `clipen uninstall` | Removes Clipen's program, models and command; keeps projects, footage and exports |
 | `clipen language en` / `zh-TW` / `auto` | Sets Clipen's language (Terminal, web and what the AI writes); `auto` follows the system. The web page can switch it too, top right |
