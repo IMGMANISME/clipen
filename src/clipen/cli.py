@@ -9,7 +9,7 @@ from typing import Sequence
 
 from clipen import __version__
 from clipen.controller import LocalSessionAuthority
-from clipen.controller.server import ServerPaths, probe_claude, probe_codex, run_server
+from clipen.controller.server import ServerPaths, probe_antigravity, probe_claude, probe_codex, run_server
 from clipen.i18n import speaking, system_language, tr
 from clipen.provider_registry import PROVIDERS
 from clipen.terminal import Terminal
@@ -56,7 +56,7 @@ def _main(arguments: Sequence[str] | None) -> int:
         return 2
     descriptor = PROVIDERS[selected[0]]
     # Resolved at call time so each probe stays a module attribute.
-    probe = {"codex": probe_codex, "claude": probe_claude}[descriptor.provider_id]
+    probe = {"codex": probe_codex, "claude": probe_claude, "antigravity": probe_antigravity}[descriptor.provider_id]
     terminal = Terminal()
     try:
         repo_root = _repo_root()

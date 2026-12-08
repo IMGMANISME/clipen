@@ -47,7 +47,7 @@ SUCCESS = {
 
 class ProviderRegistryTests(unittest.TestCase):
     def test_codex_and_claude_are_the_providers(self):
-        self.assertEqual(tuple(PROVIDERS), ("codex", "claude"))
+        self.assertEqual(tuple(PROVIDERS), ("codex", "claude", "antigravity"))
         self.assertIs(editing_agent_factory("codex"), CodexEditingAgent)
         self.assertIs(editing_agent_factory("claude"), ClaudeEditingAgent)
         with self.assertRaises(ValueError):

@@ -10,7 +10,7 @@ const runIn = (language, ...args) => spawnSync(process.execPath, ['bin/clipen.js
 test('the launcher describes its commands without preparing anything', () => {
   const help = run('--help')
   assert.equal(help.status, 0, help.stderr)
-  for (const command of ['install', 'codex', 'claude', 'uninstall']) assert.match(help.stdout, new RegExp(`^  ${command} `, 'm'))
+  for (const command of ['install', 'codex', 'claude', 'antigravity', 'uninstall']) assert.match(help.stdout, new RegExp(`^  ${command} `, 'm'))
   const version = run('--version')
   assert.equal(version.stdout.trim(), JSON.parse(readFileSync('package.json', 'utf8')).version)
 })

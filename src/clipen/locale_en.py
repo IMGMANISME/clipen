@@ -566,6 +566,10 @@ MESSAGES = {
     "Claude Code 檢查無法完成": "The Claude Code check could not finish",
     "需要先完成 Claude Code 登入": "Sign in to Claude Code first",
     "Claude Code 版本需要更新": "Claude Code needs updating",
+    "找不到可用的 Antigravity CLI（agy）": "No usable Antigravity CLI (`agy`) was found",
+    "Antigravity 檢查無法完成": "The Antigravity check could not finish",
+    "需要先完成 Antigravity 登入": "Sign in to Antigravity first",
+    "Antigravity CLI 版本需要更新": "Antigravity CLI needs updating",
     "選擇毛片資料夾": "Choose the footage folder",
     "選擇參考作品資料夾": "Choose the reference folder",
 }

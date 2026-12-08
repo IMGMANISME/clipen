@@ -141,7 +141,7 @@ export function ProviderBadge({ label, ready, providerReady, providerName, csrf 
       {model?.source === 'clipen' && model.unavailable && <p>{t('此模型已不在帳號清單中，請選擇其他模型。', 'This model is no longer listed for your account. Select another model.')}</p>}
       {model?.source !== 'clipen' && model?.unavailable && <p>{t(`你在 ${app} 設定的模型 ${model.unavailable} 目前不能用在這個帳號，改用預設模型${model.source === 'codex_config' ? '；推理強度沿用你的設定' : ''}。`,
         `The model you set in ${app}, ${model.unavailable}, is not available on this account, so the default model is used${model.source === 'codex_config' ? ' with your reasoning setting' : ''}.`)}</p>}
-      {model && !model.unavailable && (model.source === 'codex_config' || model.source === 'claude_config') && <p>{t(`沿用你在 ${app} 設定的模型與推理強度。`, `Uses the model and reasoning you set in ${app}.`)}</p>}
+      {model && !model.unavailable && (model.source === 'codex_config' || model.source === 'claude_config' || model.source === 'antigravity_config') && <p>{t(`沿用你在 ${app} 設定的模型與推理強度。`, `Uses the model and reasoning you set in ${app}.`)}</p>}
       {model && model.source === 'default' && !model.unavailable && <p>{t(`你沒有在 ${app} 設定模型，使用帳號的預設模型。`, `No model is set in ${app}, so your account's default is used.`)}</p>}
       {!model && providerName === 'Claude' && <p>{t('你沒有在 Claude Code 設定模型；第一次製作後會顯示實際使用的模型。', 'No model is set in Claude Code; the model actually used shows after the first film.')}</p>}
     </div>

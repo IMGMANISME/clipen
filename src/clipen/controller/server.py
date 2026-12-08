@@ -41,6 +41,7 @@ from clipen.media import InventoryCoordinator, InventoryRepository, MediaPreview
 from clipen.projects import ProjectWorkspace
 from clipen.provider_registry import exec_adapter_factory
 from clipen.providers import CodexExecAdapter, ProviderUnavailable
+from clipen.providers.antigravity import AntigravityCliAdapter
 from clipen.providers.claude import ClaudeCliAdapter
 from clipen.rendering import PreviewRenderRepository
 from clipen.terminal import Terminal, display_width
@@ -165,7 +166,7 @@ class ServerPaths:
 
 def provider_account(provider_id: str, attempt_root: Path, ttl: float = 60.0) -> Callable[[], dict]:
     """A cached, read-only lookup of the running model and remaining quota."""
-    from clipen.providers.account import claude_account, codex_account
+    from clipen.providers.account import antigravity_account, claude_account, codex_account
     from clipen.providers.model_selection import CLAUDE_MODELS, selected_model
 
     lock, cache = threading.Lock(), {}
@@ -178,6 +179,12 @@ def provider_account(provider_id: str, attempt_root: Path, ttl: float = 60.0) ->
                 **claude_account(attempt_root, claude_environment(), model_override=selection),
                 "models": [{"id": model, "name": name} for model, name in CLAUDE_MODELS.items()],
             }
+        if provider_id == "antigravity":
+            try:
+                cli = AntigravityCliAdapter()
+            except ProviderUnavailable:
+                return {"model": None, "quota": None}
+            return antigravity_account(cli.binary, cli.environment, model_override=selection, include_models=True)
         if provider_id != "codex":
             return {"model": None, "quota": None}
         try:
@@ -231,6 +238,21 @@ def probe_claude(attempt_root: Path) -> ProviderStatus:
     if not result.supports_bounded_attempts:
         return ProviderStatus("Claude", ProviderState.UNSUPPORTED, "Claude Code 版本需要更新", "claude")
     return ProviderStatus("Claude", ProviderState.READY, "AI 已連接，可以開始使用", "claude")
+
+
+def probe_antigravity(attempt_root: Path) -> ProviderStatus:
+    del attempt_root  # Antigravity attempts are confined by per-session permission deny rules.
+    try:
+        result = AntigravityCliAdapter().probe()
+    except ProviderUnavailable:
+        return ProviderStatus("Antigravity", ProviderState.UNAVAILABLE, "找不到可用的 Antigravity CLI（agy）", "antigravity")
+    except Exception:
+        return ProviderStatus("Antigravity", ProviderState.UNAVAILABLE, "Antigravity 檢查無法完成", "antigravity")
+    if not result.authenticated:
+        return ProviderStatus("Antigravity", ProviderState.LOGIN_REQUIRED, "需要先完成 Antigravity 登入", "antigravity")
+    if not result.supports_bounded_attempts:
+        return ProviderStatus("Antigravity", ProviderState.UNSUPPORTED, "Antigravity CLI 版本需要更新", "antigravity")
+    return ProviderStatus("Antigravity", ProviderState.READY, "AI 已連接，可以開始使用", "antigravity")
 
 
 def _bind_socket(

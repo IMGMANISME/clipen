@@ -1127,6 +1127,7 @@ def _print_usage(stream: TextIO, repo_root: Path | None = None) -> None:
     start = [
         ("clipen claude", tr("用 Claude Code 開啟", "Open with Claude Code")),
         ("clipen codex", tr("用 Codex 開啟", "Open with Codex")),
+        ("clipen antigravity", tr("用 Antigravity 開啟", "Open with Antigravity")),
     ]
     other = [
         *([] if npm else [("clipen install", tr("安裝", "Install"))]),
@@ -1334,8 +1335,8 @@ def _main(repo_root: Path, arguments: Sequence[str]) -> int:
                             f"{terminal.brand('2')}  cd to the folder for your projects",
                         ),
                         tr(
-                            f"{terminal.brand('3')}  輸入 {terminal.bold('clipen claude')} 或 {terminal.bold('clipen codex')}",
-                            f"{terminal.brand('3')}  Type {terminal.bold('clipen claude')} or {terminal.bold('clipen codex')}",
+                            f"{terminal.brand('3')}  輸入 {terminal.bold('clipen claude')}、{terminal.bold('clipen codex')} 或 {terminal.bold('clipen antigravity')}",
+                            f"{terminal.brand('3')}  Type {terminal.bold('clipen claude')}, {terminal.bold('clipen codex')}, or {terminal.bold('clipen antigravity')}",
                         ),
                     ],
                 )

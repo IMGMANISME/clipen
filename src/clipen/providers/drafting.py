@@ -136,6 +136,44 @@ class ClaudeReader:
         return {**self.call, "arguments": self.pieces[0] if self.pieces else ""}
 
 
+class AntigravityReader:
+    """Antigravity CLI (`agy --output-format stream-json`): design tool calls arrive as step_update
+    tool events targeting `call_mcp_tool` on the Clipen MCP server."""
+
+    def __init__(self, server: str) -> None:
+        self.server = server
+        self.call: dict | None = None
+        self.arguments = ""
+
+    def feed(self, event: dict) -> None:
+        if event.get("event") != "step_update" or not isinstance(event.get("step_update"), dict):
+            return
+        step = event["step_update"]
+        if step.get("step_type") != "tool" or step.get("tool_name") != "call_mcp_tool":
+            return
+        info = step.get("tool_info")
+        params = info.get("parameters") if isinstance(info, dict) else None
+        if not isinstance(params, dict) or params.get("ServerName") != self.server:
+            return
+        tool_name = params.get("ToolName")
+        if not isinstance(tool_name, str) or tool_name not in DESIGN_TOOLS:
+            return
+        encoded = json.dumps(params.get("Arguments") or {}, ensure_ascii=False)
+        if len(encoded) > _MAX_ARGUMENTS:
+            return
+        self.call = {
+            "tool": tool_name,
+            "call_id": str(step.get("step_index", "")),
+            "done": step.get("state") == "DONE",
+        }
+        self.arguments = encoded
+
+    def current(self) -> dict | None:
+        if self.call is None:
+            return None
+        return {**self.call, "arguments": self.arguments}
+
+
 def partial_arguments(text: str) -> dict:
     """The top-level fields of a JSON object cut off part way: every complete value, and the string
     being written when it stopped (as far as it got)."""

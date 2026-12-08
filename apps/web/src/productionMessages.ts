@@ -47,7 +47,7 @@ export function productionProblem(code?: string | null, provider = 'Codex'): Pro
   const problem = (english ? problemsEn : problems)[code ?? ''] ?? (english
     ? { title: 'This production is not finished', next: 'Look at the result that was kept, or make it again later.' }
     : { title: '這次製作尚未完成', next: '可以先查看保留的結果，或稍後重新製作。' })
-  const login = provider === 'Claude' ? 'claude auth login' : 'codex login'
+  const login = provider === 'Claude' ? 'claude auth login' : provider === 'Antigravity' ? 'agy' : 'codex login'
   const named = (text: string) => text.replaceAll('{provider}', provider).replaceAll('{login}', login)
   return { title: named(problem.title), next: named(problem.next) }
 }

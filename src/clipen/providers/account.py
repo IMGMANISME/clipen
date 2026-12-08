@@ -281,3 +281,42 @@ def claude_account(
         else {"id": model, "name": _claude_name(model), "effort": effort, "source": source, "unavailable": None},
         "quota": quota,
     }
+
+
+def antigravity_account(
+    binary: str | Path,
+    environment: Mapping[str, str],
+    timeout: float = 15.0,
+    *,
+    model_override: str | None = None,
+    include_models: bool = False,
+) -> dict:
+    """The Antigravity model Clipen will run and live account quota from `agy usage --json`."""
+    from .antigravity import AntigravityCliAdapter, antigravity_preferences, quota_for_model
+
+    cli = AntigravityCliAdapter(binary, environment)
+    models = cli.models(timeout=timeout)
+    usage = cli.usage_data(timeout=timeout)
+    configured, effort = antigravity_preferences(environment)
+    by_id = {entry["id"]: entry["name"] for entry in models}
+    wanted = model_override or configured
+    if wanted:
+        source = "clipen" if model_override else "antigravity_config"
+        unavailable = wanted if models and wanted not in by_id else None
+        model = {
+            "id": wanted,
+            "name": by_id.get(wanted, wanted),
+            "effort": effort,
+            "source": source,
+            "unavailable": unavailable,
+        }
+    elif models:
+        first = models[0]
+        model = {"id": first["id"], "name": first["name"], "effort": effort, "source": "default", "unavailable": None}
+    else:
+        model = None
+    active_id = model["id"] if model else None
+    result: dict = {"model": model, "quota": quota_for_model(usage, active_id)}
+    if include_models:
+        result["models"] = models
+    return result
