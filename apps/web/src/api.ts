@@ -445,7 +445,7 @@ export type EditAgentStatus = {
     validation: { revision_id: string; valid: boolean; issues: Array<{ code: string; message?: string; ranges?: Array<{ start_frame: number }> }> } | null
     /** Texts and graphics of an AI's version that it never looked at in a rendered still. */
     ai_review?: { revision_id: string; total: number; unreviewed_item_ids: string[] } | null
-    progress?: { updated_at: string | null; ai_output_at?: string | null; slept_seconds?: number; ai_message?: string | null; request?: string | null; started_at?: string | null; stages?: string[]; reached?: number; activity: Array<{ sequence: number; kind: string; label: string; tool: string | null; created_at: string; count?: number }> }
+    progress?: { updated_at: string | null; ai_output_at?: string | null; slept_seconds?: number; ai_message?: string | null; error_reason?: string | null; request?: string | null; started_at?: string | null; stages?: string[]; reached?: number; activity: Array<{ sequence: number; kind: string; label: string; tool: string | null; created_at: string; count?: number }> }
     local_jobs: Array<{ job_id: string; kind: string; state: string; error_code: string | null; phase?: string; completed_bytes?: number; total_bytes?: number }>
     production_contents: EditAgentResult['production_contents']
     export_url: string | null
@@ -1009,7 +1009,7 @@ export type ProductionWorkbenchState = { ai_usage?: TokenUsage | null; ai_second
   shots?: Record<string, { earlier: number; later: number; source_start_seconds: number }>
   revision: { revision_id: string; ordinal: number; summary: string; timeline: EditAgentTimeline }
   references?: ReferenceState
-  sent_notes?: { instruction: string | null; created_at: string | null; items: RefinementReference[] } | null
+  sent_notes?: { instruction: string | null; base_revision_id?: string | null; created_at: string | null; items: RefinementReference[] } | null
   history: FilmVersion[]
   audio_assets: MusicAsset[]
   component_editing?: ComponentEditing

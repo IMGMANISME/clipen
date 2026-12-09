@@ -61,7 +61,7 @@ export function ProductionStatusPanel({ status, busy, onResume, onCancel, onEdit
   const problem = mismatch ? { title: t(`這支片是用 ${providerName(run.provider)} 做的`, `This film was made with ${providerName(run.provider)}`),
     next: t(`到「審片修改」送出修改，就會改由 ${provider.name} 接手；想讓 ${providerName(run.provider)} 繼續，請用 clipen ${run.provider} 重新啟動 Clipen。`,
       `Send a revision from “Review” and ${provider.name} takes over; to let ${providerName(run.provider)} carry on, restart Clipen with clipen ${run.provider}.`) }
-    : productionProblem(run.error_code, provider.name)
+    : productionProblem(run.error_code, provider.name, production.progress?.error_reason)
   const progress = production.progress
   const job = production.local_jobs.find((entry) => entry.state === 'running')
   const previewRunning = production.preview && ['queued', 'running'].includes(production.preview.state)

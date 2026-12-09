@@ -143,6 +143,9 @@ def raise_for_claude_failure(returncode: int, diagnostic: str, status: object = 
         raise ProviderNetworkError("Claude could not reach its service")
     if "permission denied" in text or "operation not permitted" in text:
         raise ProviderPermissionError("Claude permission confinement failed")
+    detail = next(( " ".join(line.split())[:200] for line in diagnostic.splitlines() if line.strip() ), "")
+    if detail:
+        raise ProviderProtocolError(detail)
     raise ProviderProtocolError(f"Claude attempt exited with code {returncode}")
 
 

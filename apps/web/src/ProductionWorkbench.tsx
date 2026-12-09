@@ -20,6 +20,7 @@ import { useStarAsk } from './star'
 import { askToNotify, doneTitles, notifyDone } from './notice'
 import type { StudioIconName } from './StudioIcon'
 import { clock, composePrompt, spent, usageText, versionTitle, when } from './reviewModel'
+import { overallInstruction } from './reviewDraft'
 import { providerName, useProvider } from './providerContext'
 
 type Props = { visible: boolean; toolSlot?: Element | null; onStop?: () => void; onAddFootage?: () => void; runProvider?: string; runState?: EditAgentRun['state']; runCompletedAt?: string | null; providerAttemptId?: string | null; projectId: string; csrf: string; runId: string; revisionId: string; active: boolean; onChanged: () => void; musicId: string; previews: Array<FilmPreview | null | undefined>; onMusicChange: (id: string) => void
@@ -55,6 +56,27 @@ export function ProductionWorkbench({ visible, toolSlot, onStop, onAddFootage, p
     if (suggestion && suggestion !== offered.current && !instruction.trim()) setInstruction(suggestion)
     offered.current = suggestion
   }, [suggestion]) // eslint-disable-line react-hooks/exhaustive-deps
+  // When a revision round fails before changing the draft, put the person's own prompt back once so it is not lost.
+  const restoredRound = useRef<string | null>(null)
+  useEffect(() => {
+    const failed = runState === 'failed' || runState === 'interrupted'
+    const sent = data?.sent_notes
+    if (!failed || !data || !sent?.instruction || !sent.created_at) return
+    if (sent.base_revision_id && sent.base_revision_id !== data.revision.revision_id) return
+    if (restoredRound.current === sent.created_at) return
+    restoredRound.current = sent.created_at
+    if (instruction.trim()) return
+    const own = overallInstruction(sent.instruction)
+    const autoDefaults = new Set([
+      '請依下面的審片注記修改目前影片，其他部分保留。',
+      '請依審片注記修改目前影片，其他部分保留。',
+      'Change the current film as the review notes below say; keep everything else.',
+      'Change the current film as the review notes say; keep everything else.',
+      '依選好的剪輯 Skill 修改目前影片，其他部分保留。',
+      'Change the film with the editing Skills chosen; keep everything else.',
+    ])
+    if (own && !autoDefaults.has(own)) setInstruction(own)
+  }, [runState, data?.revision.revision_id, data?.sent_notes?.created_at, data?.sent_notes?.base_revision_id, data?.sent_notes?.instruction]) // eslint-disable-line react-hooks/exhaustive-deps
   const [consent, setConsent] = useConsent(provider.id)
   const [confirming, setConfirming] = useState(false)
   const [noteOpen, setNoteOpen] = useState(false)

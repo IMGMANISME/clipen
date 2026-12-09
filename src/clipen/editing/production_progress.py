@@ -220,7 +220,7 @@ def production_activity(database, run_id):
         f"WHERE run_id=? AND sequence>=? AND event_type IN ({placeholders}) ORDER BY sequence",
         (run_id, request_boundary, *kinds),
     ).fetchall()
-    activity, message, request, labels, finished, slept = [], None, None, [], False, 0
+    activity, message, error_reason, request, labels, finished, slept = [], None, None, None, [], False, 0
     started_at = next((row["created_at"] for row in rows if row["sequence"] >= boundary), None)
     for row in rows:
         payload = json.loads(row["payload_json"])
@@ -228,6 +228,8 @@ def production_activity(database, run_id):
         finished = finished or kind == "run_finished"
         if kind in {"provider_finished", "provider_failed"} and row["sequence"] >= boundary:
             message = payload.get("message") or message
+        if kind == "provider_failed" and row["sequence"] >= boundary:
+            error_reason = payload.get("error_reason") or error_reason
         if kind == "provider_finished":
             continue
         if kind == "refinement_requested":
@@ -275,6 +277,7 @@ def production_activity(database, run_id):
         "activity": activity,
         "updated_at": activity[-1]["created_at"] if activity else None,
         "ai_message": message,
+        "error_reason": error_reason,
         "request": request,
         "started_at": started_at,
         "slept_seconds": slept,

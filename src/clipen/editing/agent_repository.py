@@ -470,8 +470,8 @@ class EditAgentRepository:
             touched = self._hand_edits(db, project_id, normalized, run.current_revision_id)
             if touched:
                 intent["latest_revision_request"]["hand_edits"] = touched
-            # The AI gets this round's notes; only lasting facts stay listed.
-            hand_over(intent)
+            # The AI gets this round's notes; keep a retry copy in case this round fails before changing the draft.
+            hand_over(intent, preserve_for_retry=True)
             if choice is not None:
                 intent["music_choice"] = choice
             # A revision is written in the language of whoever asked for it; Chinese instructions or notes stay zh-TW.
@@ -888,6 +888,7 @@ class EditAgentRepository:
         *,
         usage: Mapping[str, int] | None,
         error_code: str | None = None,
+        error_reason: str | None = None,
         message: str | None = None,
     ) -> AgentRun:
         normalized = self._validate_run_id(run_id)
@@ -927,10 +928,29 @@ class EditAgentRepository:
                     "attempt_id": attempt_id,
                     "usage": usage,
                     "error_code": error_code,
+                    **({"error_reason": " ".join(error_reason.split())[:300]} if error_reason and error_reason.strip() else {}),
                     "message": _closing_message(message),
                 },
                 now,
             )
+            session = database.execute(
+                "SELECT intent_json FROM production_sessions WHERE run_id=?", (normalized,)
+            ).fetchone()
+            if session is not None:
+                from .refinement_references import clear_pending_round, restore_round
+
+                intent = json.loads(session["intent_json"])
+                request = intent.get("latest_revision_request") or {}
+                changed = False
+                if error_code is None:
+                    changed = clear_pending_round(intent)
+                elif request.get("base_revision_id") == run.current_revision_id:
+                    changed = restore_round(intent)
+                if changed:
+                    database.execute(
+                        "UPDATE production_sessions SET intent_json=? WHERE run_id=?",
+                        (encoded(intent), normalized),
+                    )
             result = self._read_run(database, normalized)
             database.commit()
             return result

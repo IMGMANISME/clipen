@@ -615,12 +615,14 @@ class BoundedEditingAgent:
                 if not counted:
                     usage = _total(usage, self._optional_usage(events))
                 error_code = self._error_code(error)
+                error_reason = " ".join(str(error).split())[:300] or None
                 self.repository.record_provider_outcome(
                     project_id,
                     run_id,
                     attempt_id,
                     usage=None if usage is None else usage.to_dict(),
                     error_code=error_code,
+                    error_reason=error_reason,
                     message=self._optional_message(events, final_message),
                 )
                 raise

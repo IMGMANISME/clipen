@@ -233,6 +233,35 @@ def quota_for_model(usage_data: dict | None, model_id: str | None) -> dict | Non
     return {"source": "live", "plan": None, "windows": windows, "limited": limited}
 
 
+def _short_diagnostic(diagnostic: str) -> str | None:
+    """Extract a concise, human-readable failure reason from Antigravity diagnostics."""
+    for line in diagnostic.splitlines():
+        stripped = line.strip()
+        if not stripped:
+            continue
+        marker = "AGY_ERROR:"
+        if marker in stripped:
+            raw_json = stripped.split(marker, 1)[1].strip()
+            try:
+                payload = json.loads(raw_json)
+            except json.JSONDecodeError:
+                payload = None
+            if isinstance(payload, dict):
+                for key in ("short_error", "error", "message"):
+                    value = payload.get(key)
+                    if isinstance(value, str) and value.strip():
+                        return " ".join(value.split())[:200]
+    for line in diagnostic.splitlines():
+        stripped = line.strip()
+        if not stripped:
+            continue
+        if stripped.lower().startswith("error:"):
+            stripped = stripped[6:].strip()
+        if stripped:
+            return " ".join(stripped.split())[:200]
+    return None
+
+
 def raise_for_antigravity_failure(returncode: int, diagnostic: str) -> None:
     text = diagnostic.lower()
     if any(
@@ -276,6 +305,9 @@ def raise_for_antigravity_failure(returncode: int, diagnostic: str) -> None:
         raise ProviderNetworkError("Antigravity could not reach its service")
     if "permission denied" in text or "operation not permitted" in text:
         raise ProviderPermissionError("Antigravity permission confinement failed")
+    detail = _short_diagnostic(diagnostic)
+    if detail:
+        raise ProviderProtocolError(detail)
     raise ProviderProtocolError(f"Antigravity attempt exited with code {returncode}")
 
 
@@ -437,7 +469,7 @@ def raise_for_failed_result(events: list[dict], diagnostic: str = "") -> None:
     result = _result_payload(events)
     if result is None or result.get("status") == "SUCCESS":
         return
-    message = " ".join(str(part) for part in (result.get("error"), result.get("response"), diagnostic) if part)
+    message = "\n".join(str(part) for part in (result.get("error"), result.get("response"), diagnostic) if part)
     raise_for_antigravity_failure(1, message)
 
 

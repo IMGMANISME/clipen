@@ -104,17 +104,51 @@ def sent(intent):
         return None
     return {
         "instruction": request.get("instruction"),
+        "base_revision_id": request.get("base_revision_id"),
         "created_at": request.get("created_at"),
         "items": request.get("references", {}).get("items", []),
     }
 
 
-def hand_over(intent):
+def hand_over(intent, *, preserve_for_retry=False):
     """Close the round: only lasting facts stay for the next one, marked as already handled."""
     state = references(intent)
+    if preserve_for_retry:
+        pending = [dict(item) for item in state["items"] if not item.get("handed_over")]
+        if pending:
+            intent["pending_round_references"] = pending
+        else:
+            intent.pop("pending_round_references", None)
     kept = [{**item, "handed_over": True} for item in state["items"] if item["kind"] in LASTING]
     if kept != state["items"]:
         intent["user_references"] = {"version": state["version"] + 1, "items": kept}
+
+
+def restore_round(intent):
+    """Put a failed round's review notes back so the person does not lose them."""
+    pending = intent.pop("pending_round_references", None)
+    if not isinstance(pending, list) or not pending:
+        return False
+    state = references(intent)
+    by_id = {item["reference_id"]: dict(item) for item in state["items"] if isinstance(item, dict) and "reference_id" in item}
+    restored = []
+    seen = set()
+    for item in pending:
+        if not isinstance(item, dict) or "reference_id" not in item:
+            continue
+        rid = item["reference_id"]
+        seen.add(rid)
+        restored.append({k: v for k, v in item.items() if k != "handed_over"})
+    for rid, item in by_id.items():
+        if rid not in seen:
+            restored.append(item)
+    intent["user_references"] = {"version": state["version"] + 1, "items": restored}
+    return True
+
+
+def clear_pending_round(intent):
+    """Drop the retry backup once the AI finishes the round."""
+    return intent.pop("pending_round_references", None) is not None
 
 
 def for_ai(intent, timeline):
@@ -135,7 +169,7 @@ def for_ai(intent, timeline):
 
 def without_notes(intent):
     """The intent as the AI reads it: the notes it acts on come in the revision request."""
-    return {k: v for k, v in intent.items() if k != "user_references"}
+    return {k: v for k, v in intent.items() if k not in {"user_references", "pending_round_references"}}
 
 
 def public_state(intent, timeline):

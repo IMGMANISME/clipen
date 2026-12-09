@@ -43,13 +43,18 @@ const problemsEn: Record<string, ProductionProblem> = {
   root_changed: { title: 'The footage folder changed', next: 'Choose the folder again on the Footage page and check it.' },
   ffmpeg_unavailable: { title: 'The video tools are missing', next: 'Make sure FFmpeg is installed and works, then make it again.' },
 }
-export function productionProblem(code?: string | null, provider = 'Codex'): ProductionProblem {
+export function productionProblem(code?: string | null, provider = 'Codex', reason?: string | null): ProductionProblem {
   const problem = (english ? problemsEn : problems)[code ?? ''] ?? (english
     ? { title: 'This production is not finished', next: 'Look at the result that was kept, or make it again later.' }
     : { title: '這次製作尚未完成', next: '可以先查看保留的結果，或稍後重新製作。' })
   const login = provider === 'Claude' ? 'claude auth login' : provider === 'Antigravity' ? 'agy' : 'codex login'
   const named = (text: string) => text.replaceAll('{provider}', provider).replaceAll('{login}', login)
-  return { title: named(problem.title), next: named(problem.next) }
+  const cleanReason = reason?.trim()
+  const baseTitle = named(problem.title)
+  const title = code === 'provider_protocol_error' && cleanReason
+    ? (english ? `${baseTitle}, ${cleanReason}` : `${baseTitle}，${cleanReason}`)
+    : baseTitle
+  return { title, next: named(problem.next) }
 }
 
 type Validation = NonNullable<NonNullable<EditAgentStatus['production']>['validation']>
