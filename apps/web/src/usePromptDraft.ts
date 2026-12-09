@@ -7,7 +7,16 @@ export function usePromptDraft(projectId: string, kind: Kind, fallback = '', run
   const legacyKey = `clipen:prompt-draft:${projectId}:${kind}`
   const key = `clipen:prompt-draft:v2:${projectId}:${kind}:${runId}`
   const version = useRef(0)
+  const prevKey = useRef(key)
   const [text, setText] = useState(() => { try { return localStorage.getItem(key) ?? fallback } catch { return fallback } })
+  useEffect(() => {
+    if (prevKey.current === key) return
+    prevKey.current = key
+    version.current += 1
+    let next = fallback
+    try { next = localStorage.getItem(key) ?? fallback } catch { /* Keep fallback when storage is unavailable. */ }
+    setText(next)
+  }, [key, fallback])
   function update(value: string) {
     version.current += 1
     setText(value)

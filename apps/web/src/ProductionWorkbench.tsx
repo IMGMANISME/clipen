@@ -44,7 +44,7 @@ export function ProductionWorkbench({ visible, toolSlot, onStop, onAddFootage, p
   const ai = useAiLive(projectId, runId, active && visible)
   const [error, setError] = useState('')
   const [message, setMessage] = useState('')
-  const [instruction, setInstruction] = usePromptDraft(projectId, 'refinement', '', runId)
+  const [instruction, setInstruction] = usePromptDraft(projectId, 'refinement', '', `${runId}:${revisionId}`)
   // Editing Skills to put on or take off with the next revision; null keeps the film's as they are.
   const [editing, setEditing] = useState<string[] | null>(null)
   const onFilm = editingSkills.map((each) => each.skill_id)
@@ -154,7 +154,7 @@ export function ProductionWorkbench({ visible, toolSlot, onStop, onAddFootage, p
       `${instruction.trim() || 'Change the current film as the review notes say; keep everything else.'}\n\n(${newNotes.length} review notes; see the attached note data.)`).slice(0, MAX_INSTRUCTION)
     const request = text || t('依選好的剪輯 Skill 修改目前影片，其他部分保留。', 'Change the film with the editing Skills chosen; keep everything else.')
     setConfirming(false)
-    void action(async () => { await refineProduction(csrf, projectId, runId, data.revision.revision_id, request, musicId || undefined, data.references?.version ?? 0, skillsChanged ? editing ?? undefined : undefined); setInstruction(''); setEditing(null) }, t('AI 開始修改了。', 'The AI has started on your changes.'))
+    void action(async () => { await refineProduction(csrf, projectId, runId, data.revision.revision_id, request, musicId || undefined, data.references?.version ?? 0, skillsChanged ? editing ?? undefined : undefined); setEditing(null) }, t('AI 開始修改了。', 'The AI has started on your changes.'))
   }
   // A hand edit renders its new version right away, so the player shows the change without another click.
   async function renderAfter(edit: Promise<unknown>) {
