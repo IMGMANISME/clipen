@@ -34,9 +34,9 @@ After installation, open a new Terminal before running `clipen`. Keep the workbe
 
 ### 🎬 Editing templates
 
-A template sets how the story is told, the pace, and the look of captions and graphics; what you write always comes first. Nine are built in: travel vlog, food review, daily vlog, product review, event recap, short-form highlights, unboxing, travel highlights and product demo.
+A template sets how the story is told, the pace, and the look of captions and graphics; what you write always comes first. Ten are built in: travel vlog, food review, daily vlog, product review, event recap, short-form highlights, unboxing, travel highlights, product demo and people-led travel program.
 
-<img src=".github/assets/templates.jpg" alt="The nine editing templates built into Clipen" />
+<img src=".github/assets/templates.jpg" alt="Editing templates built into Clipen" />
 
 ### 📝 Review notes
 
@@ -74,7 +74,8 @@ Once the prerequisites above are ready, run this in an interactive Terminal and 
 npx @clipen/clipen-cli
 ```
 
-- **Everything in one folder**: `~/Library/Application Support/Clipen` holds the runtime, the speech model (about 3 GB), the browser that draws the graphics, and ffmpeg, downloaded only when your Mac has none
+- **Everything in one folder**: `~/Library/Application Support/Clipen` holds the runtime, the speech model, the browser that draws the graphics, and ffmpeg, downloaded only when your Mac has none
+- **First download**: about 2.85 GB (speech recognition about 2.77 GB, runtime about 80 MB), plus about 150 MB for Chromium when Chrome isn't installed and about 57 MB for ffmpeg when it's missing, so about 3.1 GB at most. Keep at least 4 GB free. The installer shows its estimate before downloading; it usually takes 5–15 minutes, depending on your connection
 - **Leaves your other software alone**: it installs, upgrades or changes none of the tools you already have, and never needs sudo
 - **Shell command setup**: it adds a managed PATH block to `~/.zshrc` (or `~/.bash_profile` for bash on macOS) so you can type `clipen`
 - **One line to remove**: `clipen uninstall` deletes all of the above, the managed PATH block included; your projects, footage and exports are kept
@@ -88,6 +89,19 @@ npx @clipen/clipen-cli
 | `clipen language en` / `zh-TW` / `auto` | Sets Clipen's language (Terminal, web and what the AI writes); `auto` follows the system. The web page can switch it too, top right |
 
 Projects live in a `.clipen` folder inside the folder you open; your footage stays where it is.
+
+## Before your first cut
+
+- **Footage**: video in MP4, MOV, M4V, MKV, WebM, AVI, MTS/M2TS, MXF, BRAW or R3D; audio and still images in the same folder can be used too
+- **AI usage**: every production run and revision uses your Claude Code, Codex or Antigravity plan. How much depends on the length of your footage and how many revisions you ask for; Clipen itself charges nothing
+- **Keep the Terminal open**: closing the workbench's Terminal stops the workbench and any AI run in progress. Saved versions stay in the project
+
+## Troubleshooting
+
+- **AI not connected**: sign in with the AI tool itself in Terminal first, then run `clipen claude` / `clipen codex` / `clipen antigravity` again
+- **Port 4200 is in use**: Clipen picks a free port by itself; open the address printed in Terminal
+- **The command `clipen` isn't found**: open a new Terminal after installation so the PATH change takes effect
+- **Running from source**: building the web interface needs Node.js 20.19+ or 22.12+
 
 ## Feedback
 
