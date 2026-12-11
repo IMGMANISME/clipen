@@ -326,8 +326,8 @@ def ensure_web_build(repo_root: Path, stream: TextIO = sys.stdout) -> None:
     if npm is None:
         raise BootstrapError(
             tr(
-                "從原始碼執行 Clipen 需要 Node.js 18 以上來建立操作介面：https://nodejs.org",
-                "Running Clipen from source needs Node.js 18 or later to build the interface: https://nodejs.org",
+                "從原始碼執行 Clipen 需要 Node.js 20.19 或 22.12 以上來建立操作介面：https://nodejs.org",
+                "Running Clipen from source needs Node.js 20.19 or 22.12 or later to build the interface: https://nodejs.org",
             )
         )
     quiet = {"cwd": web, "check": True, "stdout": subprocess.DEVNULL}
