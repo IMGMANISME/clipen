@@ -15,18 +15,40 @@ from clipen.projects import ProjectError
 
 from .cutout import FILES, MODEL, REVISION
 
-HASHES = {
-    "vision_encoder.onnx": "4f30aacd3aaefbca81a0b7fe4c1fc96345570ea0a6f80ced599493d1b3be2e8c",
-    "vision_encoder.onnx_data": "e83df9866a5afe68ea7f0f721f18f65137fc3acbf0da1c74e946d363e09c69cc",
-    "prompt_encoder_mask_decoder.onnx": "874414704c5d686db7d206a35f6e15d26563d50c8c4468fccc6739bd7e491dcf",
-    "prompt_encoder_mask_decoder.onnx_data": "e9874d900dd4134ed60eab1e97910327c2419e0b2954485d8fd6e7f1a1470f47",
+_PACKAGE = "SAM2_1Tiny{}FLOAT16.mlpackage/"
+_DIGESTS = {
+    "ImageEncoder": (
+        "dd72aa75e3f2f92d0653696bf4d8350d87690d92b116b34912fe640f2b116e08",
+        "6cbc50301ee3ff4a9366083f9647e1f06762759542d8dd0fac394ebc3682cce7",
+        "eab96eb8ff35720c79eedc0cac2a4ef32d685f9c994c39736027078528c48a97",
+    ),
+    "PromptEncoder": (
+        "0c0f9b80f0445017dac52f81e93aeb50b9c2c9918708c882df4a65671fda2bd4",
+        "3a83c167d8bd63e80f86349a78c2ab0527ce97eca1f848a4ce57fe5351241fa3",
+        "af466cf28ef8838f409c2bfd8cc0049b9efbf9db335d60a57dbfc5160af883f2",
+    ),
+    "MaskDecoder": (
+        "dc6121b61ac560498080d55f9d5fb293cdb305f942a85adb5b71dc8e9d14a8aa",
+        "4601f302d4c6936e15de3a22089c2afe1fa009ef703f82147ff829b4be677577",
+        "f5a8635981199fa1199007ed6798c61a326288548b74553b3c2ddb932fcdc8de",
+    ),
 }
-PACKAGES = ("onnxruntime==1.23.2", "numpy==2.2.6", "pillow==12.3.0")
+HASHES = {
+    _PACKAGE.format(part) + name: digest
+    for part, digests in _DIGESTS.items()
+    for name, digest in zip(
+        ("Manifest.json", "Data/com.apple.CoreML/model.mlmodel", "Data/com.apple.CoreML/weights/weight.bin"),
+        digests,
+    )
+}
+PACKAGES = ("coremltools==9.0", "numpy==2.2.6", "pillow==12.3.0")
 RECEIPT = {"model": MODEL, "revision": REVISION, "runtime": list(PACKAGES)}
+# Where the earlier ONNX model lived; it is removed once the Core ML one is ready.
+_RETIRED = "sam2.1-hiera-tiny-v1"
 
 
 def root_for(data_root):
-    return Path(data_root) / "cutout" / "sam2.1-hiera-tiny-v1"
+    return Path(data_root) / "cutout" / "sam2.1-tiny-coreml-v1"
 
 
 def verified_runtime(root):
@@ -73,7 +95,9 @@ def _verified(root):
             return None
         for name, size in FILES.items():
             path = model / name
-            if path.is_symlink() or not path.is_file() or path.stat().st_size != size:
+            # A package is a folder tree: no part of the way to a file may be a link.
+            parts = [model.joinpath(*Path(name).parts[:n]) for n in range(1, len(Path(name).parts) + 1)]
+            if any(p.is_symlink() for p in parts) or not path.is_file() or path.stat().st_size != size:
                 return None
             value = hashlib.sha256()
             with path.open("rb") as source:
@@ -131,7 +155,7 @@ def install_runtime(data_root, cancel, progress=lambda _: None):
             # An invalid prior environment is preserved for diagnosis, never silently deleted on a retry.
             raise ProjectError("cutout_install_invalid", "現有去背環境未通過驗證，請修復該本機環境。", status_code=409)
         if shutil.disk_usage(root.parent).free < sum(FILES.values()) + 512 * 1024**2:
-            raise ProjectError("cutout_disk_space", "準備去背模型需要額外約 700 MB 可用空間。", status_code=409)
+            raise ProjectError("cutout_disk_space", "準備去背模型需要額外約 600 MB 可用空間。", status_code=409)
         staging = root.parent / (".setup-" + uuid.uuid4().hex)
         staging.mkdir(mode=0o700)
         (staging / "model").mkdir(mode=0o700)
@@ -141,8 +165,9 @@ def install_runtime(data_root, cancel, progress=lambda _: None):
         completed = 0
         for name, size in FILES.items():
             path = staging / "model" / name
+            path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
             request = urllib.request.Request(
-                f"https://huggingface.co/{MODEL}/resolve/{REVISION}/onnx/{name}",
+                f"https://huggingface.co/{MODEL}/resolve/{REVISION}/{name}",
                 headers={"User-Agent": "Clipen-local-cutout/1"},
             )
             value = hashlib.sha256()
@@ -165,6 +190,9 @@ def install_runtime(data_root, cancel, progress=lambda _: None):
         atomic_json(staging / "ready.json", RECEIPT)
         os.rename(staging, root)
         staging = None
+        retired = root.parent / _RETIRED
+        if retired.is_dir() and not retired.is_symlink():
+            shutil.rmtree(retired, ignore_errors=True)
         return {"ready": True, "model": MODEL, "revision": REVISION, "reused": False}
     finally:
         if staging is not None:

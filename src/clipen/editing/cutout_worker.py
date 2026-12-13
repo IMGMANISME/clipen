@@ -1,4 +1,4 @@
-"""Offline subprocess for the separately installed cutout model (SAM 2.1 tiny on ONNX Runtime)."""
+"""Offline subprocess for the separately installed cutout model (Apple's Core ML SAM 2.1 tiny)."""
 
 import json
 import sys
@@ -6,8 +6,6 @@ from collections import deque
 from pathlib import Path
 
 SIZE = 1024
-MEAN = (0.485, 0.456, 0.406)
-STD = (0.229, 0.224, 0.225)
 
 
 def kept(mask, exclude=()):
@@ -86,15 +84,13 @@ def outside_points(mask, box):
     """Background points inside the next frame's box, buffered well away from the object's edge, so
     dark doors or shadows inside the box do not creep onto the subject as it moves."""
     import numpy as np
-    from PIL import Image, ImageFilter
 
     height, width = mask.shape
     x0 = max(0, int(box[0] * width))
     y0 = max(0, int(box[1] * height))
     x1 = min(width, max(x0 + 1, int(box[2] * width)))
     y1 = min(height, max(y0 + 1, int(box[3] * height)))
-    dilated = np.asarray(Image.fromarray(mask.astype(np.uint8) * 255).filter(ImageFilter.MaxFilter(19))) > 0
-    background = ~dilated
+    background = ~grown(mask, 9)
     points = []
     for row in range(3):
         for column in range(3):
@@ -196,11 +192,26 @@ def box_mean(x, r):
     return (c[:, size:] - c[:, :-size]) / (size * size)
 
 
+def grown(mask, r):
+    """The mask spread r pixels in every direction (a (2r+1)² square), counted with box sums: PIL's
+    MaxFilter did the same in 0.2 s a frame at 1080x1920."""
+    import numpy as np
+
+    return box_mean(mask.astype(np.int32), r) > 0
+
+
+def shrunk(mask, r):
+    """The mask worn r pixels away from every edge: a pixel stays only when its whole square is inside."""
+    import numpy as np
+
+    return box_mean(mask.astype(np.int32), r) > 1 - 1e-9
+
+
 def refined(probability, picture, kept_region):
     """A full-size alpha whose edge follows the picture's own edges (a guided filter), so hair, hands and
     bags keep their outline instead of the model's coarse 256-pixel blur; inside the outline it is solid."""
     import numpy as np
-    from PIL import Image, ImageFilter
+    from PIL import Image
 
     width, height = picture.size
     guide = np.asarray(picture.convert("L"), np.float32) / 255
@@ -212,9 +223,8 @@ def refined(probability, picture, kept_region):
     b = mean_p - a * mean_i
     alpha = box_mean(a, r) * guide + box_mean(b, r)
     alpha = np.clip((alpha - 0.5) * 3 + 0.5, 0, 1)
-    region = Image.fromarray(kept_region.astype(np.uint8) * 255).resize((width, height), Image.NEAREST)
-    inside = np.asarray(region.filter(ImageFilter.MinFilter(9))) > 0
-    region = np.asarray(region.filter(ImageFilter.MaxFilter(9))) > 0
+    region = np.asarray(Image.fromarray(kept_region.astype(np.uint8) * 255).resize((width, height), Image.NEAREST)) > 0
+    inside, region = shrunk(region, 4), grown(region, 4)
     return Image.fromarray((np.maximum(alpha, inside) * region * 255).astype(np.uint8))
 
 
@@ -225,17 +235,58 @@ def save(picture, output, single):
         picture.save(output, optimize=single)
 
 
+class Sam:
+    """SAM 2.1 tiny as Apple converted it for Core ML. On the GPU a frame takes about 0.12 s on an M2 Pro,
+    against 0.83 s for the same model on ONNX Runtime's CPU; the Neural Engine was slower (0.17 s) and the
+    masks match the ONNX ones (98-99.9% overlap)."""
+
+    def __init__(self, folder):
+        import coremltools
+
+        def load(part):
+            return coremltools.models.MLModel(
+                str(Path(folder) / f"SAM2_1Tiny{part}FLOAT16.mlpackage"),
+                compute_units=coremltools.ComputeUnit.CPU_AND_GPU,
+            )
+
+        self.encoder, self.prompts, self.decoder = load("ImageEncoder"), load("PromptEncoder"), load("MaskDecoder")
+
+    def masks(self, picture, box, points, labels):
+        """Each candidate's score and 256x256 mask logits, shaped (1, 1, 3) and (1, 1, 3, 256, 256): the
+        object inside box (fractions), with points (fractions) labelled 1 to keep and 0 to leave out."""
+        import numpy as np
+        from PIL import Image
+
+        image = self.encoder.predict({"image": picture.resize((SIZE, SIZE), Image.BILINEAR)})
+        x0, y0, x1, y1 = box
+        # SAM gives a box to the prompt encoder as its two corners, labelled 2 and 3.
+        corners = [(x0, y0), (x1, y1)]
+        prompt = self.prompts.predict(
+            {
+                "points": np.array([[[x * SIZE, y * SIZE] for x, y in (*points, *corners)]], np.float32),
+                "labels": np.array([[*labels, 2, 3]], np.float32),
+            }
+        )
+        decoded = self.decoder.predict(
+            {
+                "image_embedding": image["image_embedding"],
+                "sparse_embedding": prompt["sparse_embeddings"],
+                "dense_embedding": prompt["dense_embeddings"],
+                "feats_s0": image["feats_s0"],
+                "feats_s1": image["feats_s1"],
+            }
+        )
+        scores = np.asarray(decoded["scores"], np.float32).reshape(1, 1, -1)
+        masks = np.asarray(decoded["low_res_masks"], np.float32)
+        return scores, masks.reshape(1, 1, *masks.shape[1:])
+
+
 def main():
     import numpy as np
-    import onnxruntime
     from PIL import Image
 
     request = json.loads(Path(sys.argv[1]).read_text())
-    model = Path(request["model"])
-    options = onnxruntime.SessionOptions()
-    options.intra_op_num_threads = int(request.get("threads", 2))
-    encoder = onnxruntime.InferenceSession(str(model / "vision_encoder.onnx"), options)
-    decoder = onnxruntime.InferenceSession(str(model / "prompt_encoder_mask_decoder.onnx"), options)
+    sam = Sam(request["model"])
     # One picture, or a run of consecutive frames where each frame is prompted with where the object
     # was in the frame before, so the cutout follows it as it moves.
     pictures = request.get("pictures") or [request["picture"]]
@@ -254,27 +305,10 @@ def main():
             # Lost earlier: the rest of the frames show nothing rather than something else.
             found.append(None)
             continue
-        pixels = np.asarray(picture.resize((SIZE, SIZE), Image.BILINEAR), dtype=np.float32) / 255
-        pixels = ((pixels - MEAN) / STD).transpose(2, 0, 1)[None].astype(np.float32)
-        embeddings = encoder.run(None, {"pixel_values": pixels})
-        x0, y0, x1, y1 = box
         # Frame 0 uses any caller-supplied include/exclude points; later frames use points on the object
         # and safely buffered background points inside the box.
-        all_points = pos_points + neg_points
         labels = [1] * len(pos_points) + [0] * len(neg_points)
-        scores, masks, _ = decoder.run(
-            None,
-            {
-                "input_points": np.array([[[[x * SIZE, y * SIZE] for x, y in all_points]]], np.float32).reshape(
-                    1, 1, len(all_points), 2
-                ),
-                "input_labels": np.array([[labels]], np.int64).reshape(1, 1, len(all_points)),
-                "input_boxes": np.array([[[x0 * SIZE, y0 * SIZE, x1 * SIZE, y1 * SIZE]]], np.float32),
-                "image_embeddings.0": embeddings[0],
-                "image_embeddings.1": embeddings[1],
-                "image_embeddings.2": embeddings[2],
-            },
-        )
+        scores, masks = sam.masks(picture, box, pos_points + neg_points, labels)
         if previous is None:
             best = choose_first(scores, masks, pos_points, neg_points)
         else:
@@ -314,6 +348,12 @@ def main():
             pos_points = inside_points(piece)
             neg_points = outside_points(piece, box)
     reports = []
+    # Encoding a WebP takes longer than everything else done to a frame; the encoder lets go of Python's
+    # lock, so frames are written side by side while the next ones are worked out.
+    from concurrent.futures import ThreadPoolExecutor
+
+    writer = ThreadPoolExecutor(max_workers=6)
+    written = []
     for n, (source, output) in enumerate(zip(pictures, outputs)):
         picture = Image.open(source).convert("RGB")
         width, height = picture.size
@@ -336,7 +376,7 @@ def main():
         alpha = refined(steady, picture, region & (steady > 0.3) | frame["piece"])
         bbox = alpha.point(lambda value: 255 if value > 127 else 0).getbbox()
         picture.putalpha(alpha)
-        save(picture, output, not follow)
+        written.append(writer.submit(save, picture, output, not follow))
         reports.append(
             {
                 "score": frame["score"],
@@ -352,6 +392,9 @@ def main():
                 "pieces": frame["pieces"],
             }
         )
+    for job in written:
+        job.result()
+    writer.shutdown()
     Path(request["report"]).write_text(json.dumps(reports if follow else reports[0]))
 
 

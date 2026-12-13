@@ -245,7 +245,7 @@ MESSAGES = {
     "本機去背目前支援 Mac。": "Local cutout runs on Macs.",
     "本機去背目錄尚未設定。": "The local cutout folder is not set up.",
     "現有去背環境未通過驗證，請修復該本機環境。": "The existing cutout environment failed its check. Repair it.",
-    "準備去背模型需要額外約 700 MB 可用空間。": "Preparing the cutout model needs about 700 MB more free space.",
+    "準備去背模型需要額外約 600 MB 可用空間。": "Preparing the cutout model needs about 600 MB more free space.",
     "去背的框要在畫面內：x0 < x1、y0 < y1，數值介於 0 到 1。": "A cutout box must lie inside the frame: x0 < x1, y0 < y1, each between 0 and 1.",
     "去背的指定點要在畫面內：[x, y] 數值介於 0 到 1。": "Cutout points must lie inside the frame: each [x, y] between 0 and 1.",
     # editing/component_looks.py

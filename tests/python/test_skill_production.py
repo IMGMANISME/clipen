@@ -576,24 +576,29 @@ class SkillProductionTests(unittest.TestCase):
             run_cutout(self.root / "no-models", self.root / "frame.jpg", (0, 0, 1, 1), self.root / "out.png", None)
         self.assertEqual(missing.exception.code, "cutout_unavailable")
 
-    def test_cutouts_use_one_thread_per_performance_core(self):
-        from clipen.editing import cutout
-
-        def counted(found):
-            cutout.threads.cache_clear()
-            reply = subprocess.CompletedProcess([], 0, stdout=found)
-            with patch("clipen.editing.cutout.sys.platform", "darwin"), patch(
-                "clipen.editing.cutout.subprocess.run", return_value=reply
-            ):
-                return cutout.threads()
-
+    def test_cutout_edges_grow_and_shrink_like_square_filters(self):
+        """Run with the cutout runtime's numpy: box sums give what PIL's square min and max filters gave."""
         try:
-            self.assertEqual(counted("6\n"), 6)
-            self.assertEqual(counted("16\n"), 8)
-            self.assertEqual(counted("1\n"), 2)
-            self.assertEqual(counted(""), 4)
-        finally:
-            cutout.threads.cache_clear()
+            import numpy as np
+        except ImportError:
+            self.skipTest("numpy is only in the cutout runtime")
+        from PIL import Image, ImageFilter
+
+        from clipen.editing.cutout_worker import grown, shrunk
+
+        mask = np.zeros((60, 80), dtype=bool)
+        mask[10:40, 15:50] = True
+        mask[45:50, 60:62] = True
+        picture = Image.fromarray(mask.astype(np.uint8) * 255)
+        self.assertTrue((grown(mask, 4) == (np.asarray(picture.filter(ImageFilter.MaxFilter(9))) > 0)).all())
+        self.assertTrue((shrunk(mask, 4) == (np.asarray(picture.filter(ImageFilter.MinFilter(9))) > 0)).all())
+
+    def test_every_cutout_model_file_is_pinned_by_size_and_digest(self):
+        from clipen.editing.cutout import FILES
+        from clipen.editing.cutout_setup import HASHES
+
+        self.assertEqual(set(FILES), set(HASHES))
+        self.assertEqual(len(FILES), 9)
 
     def test_cutout_include_exclude_points_and_no_orphaned_source_jpgs(self):
         from PIL import Image
