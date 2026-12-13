@@ -505,7 +505,7 @@ class SkillCompositionTests(CustomSkillProductionTests):
             ],
         )
         content = self.read(run)["content"]
-        self.assertIn("Editing Skill cited by clipen-travel-vlog: behind-the-subject v1.1.0", content)
+        self.assertIn("Editing Skill cited by clipen-travel-vlog: behind-the-subject v1.2.0", content)
         self.assertLess(content.index("# 旅遊 vlog"), content.index(behind))
         # The ones it does not cite are listed by name only.
         listed = content[content.index("Other editing Skills in the arsenal") :]

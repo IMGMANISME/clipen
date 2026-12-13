@@ -81,7 +81,7 @@ class LanguageTest(unittest.TestCase):
 
     def test_messages_with_numbers_keep_their_numbers(self):
         with i18n.speaking("en"):
-            self.assertEqual(i18n.tr("畫自由設計元件 3/12"), "Drawing custom graphic 3/12")
+            self.assertEqual(i18n.tr("製作畫面效果 3/12"), "Drawing custom graphic 3/12")
 
     def test_an_english_session_asks_the_ai_to_write_english(self):
         from clipen.providers import editing_agent

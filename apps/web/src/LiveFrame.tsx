@@ -136,18 +136,18 @@ export function LiveFrame(props: Props) {
   const ratio = width / height
   return <div className="rv-live" ref={surface} style={{ aspectRatio: `${width}/${height}`, width: `min(100%, calc(var(--review-frame-height, max(300px, 100vh - 350px)) * ${ratio}))` }}>
     <video ref={cut} src={`${base}/cut?revision=${encodeURIComponent(revisionId)}`} muted playsInline autoPlay preload="auto"
-      onLoadedMetadata={(e) => { e.currentTarget.currentTime = hold === undefined ? Math.max(0, at / fps - PAD_SECONDS) : hold / fps }} onError={() => setFailed(true)} aria-label={t('元件即時預覽', 'The graphic, live')} />
+      onLoadedMetadata={(e) => { e.currentTarget.currentTime = hold === undefined ? Math.max(0, at / fps - PAD_SECONDS) : hold / fps }} onError={() => setFailed(true)} aria-label={t('畫面效果即時預覽', 'The graphic, live')} />
     <div className="rv-live-page" style={{ width, height, transform: `scale(${scale})` }}>
-      {[pages.shown, pages.next].filter(Boolean).map((src) => <iframe key={src} ref={(element) => { frames.current[src] = element }} src={src} title={t('元件設計', 'Graphic design')}
+      {[pages.shown, pages.next].filter(Boolean).map((src) => <iframe key={src} ref={(element) => { frames.current[src] = element }} src={src} title={t('畫面效果設計', 'Graphic design')}
         sandbox="allow-scripts" referrerPolicy="no-referrer" tabIndex={-1}
         style={{ width, height, left: x * width, top: y * height, opacity: src === pages.shown ? 1 : 0 }} />)}
     </div>
-    {box && onMove && <div className="rv-grab" role="slider" tabIndex={0} aria-label={t('元件位置，拖曳或用方向鍵移動', 'Graphic position; drag or use the arrow keys')}
+    {box && onMove && <div className="rv-grab" role="slider" tabIndex={0} aria-label={t('畫面效果位置，拖曳或用方向鍵移動', 'Graphic position; drag or use the arrow keys')}
       aria-valuetext={t(`水平 ${Math.round(x * 100)}%，垂直 ${Math.round(y * 100)}%`, `${Math.round(x * 100)}% across, ${Math.round(y * 100)}% down`)}
       style={{ left: `${(box.x + x) * 100}%`, top: `${(box.y + y) * 100}%`, width: `${box.width * 100}%`, height: `${box.height * 100}%` }}
       onPointerDown={down} onPointerMove={move} onPointerUp={() => { drag.current = null }} onPointerCancel={() => { drag.current = null }} onKeyDown={nudge} />}
     <div className="rv-motion-badge" role="status">
-      <span>{pages.next && !pages.shown ? t('正在載入…', 'Loading…') : caption ? t('即時預覽 · 只顯示這句字幕，其他字幕與元件暫時隱藏', 'Live · this caption only; others are hidden for now') : t('即時預覽 · 只顯示這個元件，字幕與其他元件暫時隱藏', 'Live · this graphic only; captions and others are hidden for now')}</span>
+      <span>{pages.next && !pages.shown ? t('正在載入…', 'Loading…') : caption ? t('即時預覽 · 只顯示這句字幕，其他字幕與畫面效果暫時隱藏', 'Live · this caption only; others are hidden for now') : t('即時預覽 · 只顯示這個畫面效果，字幕與其他畫面效果暫時隱藏', 'Live · this graphic only; captions and others are hidden for now')}</span>
       <button type="button" onClick={() => setPlaying(!playing)}>{playing ? t('暫停', 'Pause') : t('播放', 'Play')}</button>
     </div>
   </div>

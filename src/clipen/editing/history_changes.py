@@ -48,7 +48,7 @@ def _media(payload, kind):
 def _name(item):
     first = (item.get("text") or "").split("\n", 1)[0].strip()
     if not first:
-        return tr("一個元件", "a graphic")
+        return tr("一個畫面效果", "a graphic")
     shown = f"{first[:18]}{'…' if len(first) > 18 else ''}"
     return tr(f"「{shown}」", f"“{shown}”")
 

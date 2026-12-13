@@ -1,6 +1,6 @@
 {
   "skill_id": "marquee-ribbon-tape",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "name": "斜角跑馬燈封條",
   "description": "在開場、高潮或反轉瞬間，跨過畫面一角拉出一到兩條斜角文字跑馬燈封條，文字逐格連續滾動，拉滿潮流雜誌感。"
 }

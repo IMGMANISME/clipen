@@ -78,7 +78,7 @@ export function parseClock(value: string) {
   return parts.length === 2 ? Number(parts[0]) * 60 + Number(parts[1]) : Number(parts[0])
 }
 export function clips(timeline: EditAgentTimeline) { return timeline.tracks.filter((track) => track.kind === 'video').flatMap((track) => track.items) }
-function trackName(trackId: string | undefined) { return trackId === 'agent-subtitles' ? t('字幕', 'Caption') : trackId?.startsWith('program-components') ? t('元件', 'Graphic') : t('文字', 'Text') }
+function trackName(trackId: string | undefined) { return trackId === 'agent-subtitles' ? t('字幕', 'Caption') : trackId?.startsWith('program-components') ? t('畫面效果', 'Graphic') : t('文字', 'Text') }
 /** Everything on screen at `frame`: the shot first, then captions and components. */
 export function targetsAt(timeline: EditAgentTimeline, frame: number): Target[] {
   const shots = clips(timeline)

@@ -14,6 +14,10 @@ from .agent_models import ToolResult
 from .production_catalog import validate_arguments, within_read_bounds
 from .refinement_references import without_notes
 
+# One sample_source call reads at most this many frames per candidate and in all.
+SAMPLE_PER_CANDIDATE = 8
+SAMPLE_TOTAL = 12
+
 
 def problem(message):
     return ProjectError("agent_input_invalid", message, status_code=422)
@@ -167,7 +171,24 @@ class ProductionTools:
 
         return search_dialogue(self, args)
 
+    def _production_survey_source_media(self, args):
+        from .source_survey import survey
+
+        return survey(self, args.get("offset", 0))
+
     def _production_register_source_range(self, args):
+        registered = []
+        for number, entry in enumerate(args["ranges"], 1):
+            try:
+                registered.append(self._register_range(entry))
+            except ProjectError as error:
+                if len(args["ranges"]) == 1:
+                    raise
+                done = f"前 {number - 1} 個已登記。" if number > 1 else ""
+                raise problem(f"第 {number} 個範圍：{error}{done}") from error
+        return ToolResult({"candidates": registered, "authority": "model_authored_observation"})
+
+    def _register_range(self, args):
         from clipen.candidates import SourceCandidate, TranscriptReliability
         from clipen.domain import Rational
         from clipen.finishing.models import digest
@@ -210,13 +231,7 @@ class ProductionTools:
         if len(candidates) > 512:
             raise problem("本次新增候選已達上限。")
         atomic_json(self._workdir("analysis") / "candidates.json", [c.to_storage() for c in candidates.values()])
-        return ToolResult(
-            {
-                "candidate": candidate.to_provider(),
-                "authority": "model_authored_observation",
-                "source": span.to_storage(),
-            }
-        )
+        return {"candidate": candidate.to_provider(), "source": span.to_storage()}
 
     def _production_record_story_plan(self, args):
         from .production_media import atomic_json
@@ -224,8 +239,18 @@ class ProductionTools:
         for section in args["sections"]:
             for identifier in section["candidate_ids"]:
                 self._candidate(identifier)
+        path = self._workdir("analysis") / "story-plan.json"
+        comparison = args.get("cut_comparison")
+        if comparison is None and path.is_file() and not path.is_symlink():
+            comparison = json.loads(path.read_text()).get("cut_comparison")
+        if comparison is not None:
+            for option in comparison.get("options", ()):
+                for identifier in option["candidate_ids"]:
+                    self._candidate(identifier)
         plan = {"authority": "model_authored", "user_intent": self._context_value().brief, **args}
-        atomic_json(self._workdir("analysis") / "story-plan.json", plan)
+        if comparison is not None:
+            plan["cut_comparison"] = comparison
+        atomic_json(path, plan)
         return ToolResult({"story_plan": plan})
 
     def _production_read_story_plan(self, args):
@@ -259,6 +284,44 @@ class ProductionTools:
         return plan_episode(self, args)
 
     def _production_sample_source(self, args):
+        """Several candidates in one call; offsets past the per-candidate and total bounds are reported, not read."""
+        samples, images, not_read, budget = [], [], [], SAMPLE_TOTAL
+        for request in args["samples"]:
+            offsets = list(request["offsets_seconds"])
+            keep = min(len(offsets), SAMPLE_PER_CANDIDATE, budget)
+            if keep < len(offsets):
+                not_read.append({"candidate_id": request["candidate_id"], "offsets_seconds": offsets[keep:]})
+            if keep == 0:
+                continue
+            budget -= keep
+            result = self._sample_one({"candidate_id": request["candidate_id"], "offsets_seconds": offsets[:keep]})
+            frames = result.payload["samples"]
+            samples.append({"candidate_id": request["candidate_id"], "frames": frames})
+            if len(result.images) == 1:
+                images.extend(result.images)
+            else:
+                # Every image stays in the conversation: one small sheet per candidate keeps it short.
+                from .production_media import frame_sheet
+
+                labels = [f"{n + 1}  {f['offset_seconds']:.2f}s" for n, f in enumerate(frames)]
+                images.append(frame_sheet(result.images, labels, self._workdir("samples")))
+        return ToolResult(
+            {
+                "samples": samples,
+                "images": "one image per candidate, in order: a single frame, or a sheet of its frames "
+                "labelled with their number and offset",
+                "coverage": "selected instants, not continuous motion",
+                **({} if self._wants_scene() else {"scene": "not measured in the cut turn; the design turn reads it"}),
+                **({"not_read": not_read} if not_read else {}),
+            },
+            tuple(images),
+        )
+
+    def _wants_scene(self):
+        """Colour and calm-area readings place graphics; the cut turn only picks shots and skips them."""
+        return not self.repository.in_cut_turn(self.project_id, self.run_id)
+
+    def _sample_one(self, args):
         from clipen.media import MediaPreviewRepository
 
         from .production_media import sample_frames
@@ -271,7 +334,13 @@ class ProductionTools:
             raise problem("取樣時間超出候選來源範圍。")
         media = getattr(self, "media", None) or MediaPreviewRepository(self.repository.projects)
         paths, manifest = sample_frames(
-            media, self.project_id, span, args["offsets_seconds"], self._workdir("samples"), self._cancel_event()
+            media,
+            self.project_id,
+            span,
+            args["offsets_seconds"],
+            self._workdir("samples"),
+            self._cancel_event(),
+            measure_scene=self._wants_scene(),
         )
         return ToolResult(
             {
@@ -297,7 +366,7 @@ class ProductionTools:
             span = candidate.source
             duration = float(span.duration_pts * Fraction(span.time_base.numerator, span.time_base.denominator))
             offsets = [duration * 0.05, duration * 0.5, duration * 0.95]
-            result = self._production_sample_source({"candidate_id": identifier, "offsets_seconds": offsets})
+            result = self._sample_one({"candidate_id": identifier, "offsets_seconds": offsets})
             speech = self._production_list_transcripts({"candidate_id": identifier}).payload
             candidates.append(
                 {
@@ -865,7 +934,7 @@ class ProductionTools:
             delivery_issues.append(
                 {
                     "code": "program_graphics_missing",
-                    "message": "節目 Skill 需要有用途的後製畫面，請檢視素材後選擇合適元件。",
+                    "message": "節目 Skill 需要有用途的後製畫面，請檢視素材後選擇合適畫面效果。",
                 }
             )
         from .speech_coverage import speech_coverage
@@ -1042,6 +1111,7 @@ class ProductionTools:
             "delivery_issues": delivery_issues,
             "advisories": advisories,
             "design_notes": self._component_design_notes(),
+            "graphics_timing": self._graphics_timing(),
             "production_contents": production_contents(self.repository.projects, self.project_id, self._timeline()),
             "revision_id": self.repository.current_revision(self.project_id, self.run_id).revision_id,
             "render_review": finish_review_status(self),

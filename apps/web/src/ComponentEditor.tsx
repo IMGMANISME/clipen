@@ -47,23 +47,23 @@ export function ComponentInspector({ edit, settings, editing, fps, busy, disable
       {!edit.saved.look && <option value="">{t('不使用外觀（頁面自己定字型與顏色）', 'No look (the page sets its own type and colour)')}</option>}
       {editing.looks?.map((look) => <option key={look.look_id} value={look.look_id}>{look.name}</option>)}</select></label>}
     <p className="rv-hint">{(settings.fields?.texts.length ?? 0) + (settings.fields?.colors.length ?? 0) > 0
-      ? t('這是 AI 自由設計的元件。想改版面或動畫，在下方寫給 AI 修改。', 'The AI designed this graphic freely. To change its layout or animation, tell the AI below.')
-      : t('這是 AI 自由設計的元件，沒有標出可以直接改的文字或顏色。想改它，在下方寫給 AI 修改。', 'The AI designed this graphic freely and marked no text or colours to edit directly. To change it, tell the AI below.')}</p>
+      ? t('這是 AI 自由設計的畫面效果。想改版面或動畫，在下方寫給 AI 修改。', 'The AI designed this graphic freely. To change its layout or animation, tell the AI below.')
+      : t('這是 AI 自由設計的畫面效果，沒有標出可以直接改的文字或顏色。想改它，在下方寫給 AI 修改。', 'The AI designed this graphic freely and marked no text or colours to edit directly. To change it, tell the AI below.')}</p>
     <div className="rv-pair">
       <Field label={t('出現', 'Starts')} value={edit.at / fps} format={(value) => clock(value, true)} parse={parseClock} disabled={disabled || busy}
         onCommit={(seconds) => update(retime(edit, seconds * fps, edit.duration))} />
       <Field label={t('長度', 'Length')} suffix={t('秒', 's')} value={edit.duration / fps} format={(value) => value.toFixed(1)} parse={Number} disabled={disabled || busy}
         onCommit={(seconds) => update(retime(edit, edit.at, Math.min(seconds * fps, edit.total - edit.at)))} />
     </div>
-    <p className="rv-hint">{t('在畫面上拖曳元件就能移動，方向鍵可以微調；在下方時間線拖曳可以改出現時間或換軌，拉兩端可以改長度。', 'Drag the graphic on the picture to move it; arrow keys nudge it. On the timeline below, drag to change when it appears or its lane, and pull an end to change its length.')}
-      {t(`元件從 ${clock(shotAt(edit).start / fps, true)} 開始的鏡頭出現，重剪時會跟著這段素材走，長度可以跨過剪接點。`, ` It sits on the shot starting at ${clock(shotAt(edit).start / fps, true)} and follows that footage when the film is recut; it may run past a cut.`)}
+    <p className="rv-hint">{t('在畫面上拖曳畫面效果就能移動，方向鍵可以微調；在下方時間線拖曳可以改出現時間或換軌，拉兩端可以改長度。', 'Drag the graphic on the picture to move it; arrow keys nudge it. On the timeline below, drag to change when it appears or its lane, and pull an end to change its length.')}
+      {t(`畫面效果從 ${clock(shotAt(edit).start / fps, true)} 開始的鏡頭出現，重剪時會跟著這段素材走，長度可以跨過剪接點。`, ` It sits on the shot starting at ${clock(shotAt(edit).start / fps, true)} and follows that footage when the film is recut; it may run past a cut.`)}
       {moved && <button type="button" className="rv-link" onClick={() => update({ x: edit.saved.x, y: edit.saved.y })}>{t('回到原位', 'Back to where it was')}</button>}
       {(edit.at !== edit.saved.at || edit.duration !== edit.saved.duration || edit.lane !== edit.saved.lane) &&
         <button type="button" className="rv-link" onClick={() => update({ at: edit.saved.at, duration: edit.saved.duration, lane: edit.saved.lane })}>{t('恢復原本的時間', 'Back to its original timing')}</button>}</p>
     <div className="rv-row">
       <button type="button" className="button primary" disabled={disabled || busy || !changed || !valid} onClick={onSave}>{busy ? t('儲存中…', 'Saving…') : t('儲存', 'Save')}</button>
       <button type="button" className="button ghost" onClick={onCancel}>{t('取消', 'Cancel')}</button>
-      <button type="button" className="rv-text-button is-danger" disabled={disabled || busy} onClick={onRemove}>{t('刪除元件', 'Delete graphic')}</button>
+      <button type="button" className="rv-text-button is-danger" disabled={disabled || busy} onClick={onRemove}>{t('刪除畫面效果', 'Delete graphic')}</button>
     </div>
   </div>
 }
@@ -121,7 +121,7 @@ export function StillFrame({ projectId, csrf, runId, revisionId, timeline, frame
   return <div className={`rv-still${shown.key !== key && image ? ' is-loading' : ''}`} ref={surface}
     style={{ aspectRatio: `${timeline.canvas.width}/${timeline.canvas.height}`, width: `min(100%, calc(var(--review-frame-height, max(300px, 100vh - 350px)) * ${ratio}))` }}>
     {image ? <img src={image} alt={t(`${clock(frame / fps)} 的畫面`, `The picture at ${clock(frame / fps)}`)} draggable={false} /> : <span className="rv-still-wait">{t('正在取得畫面…', 'Getting the picture…')}</span>}
-    {place && box && <div className="rv-grab" role="slider" tabIndex={0} aria-label={t('元件位置，拖曳或用方向鍵移動', 'Graphic position; drag or use the arrow keys')} aria-valuetext={t(`水平 ${Math.round((component?.x ?? 0) * 100)}%，垂直 ${Math.round((component?.y ?? 0) * 100)}%`, `${Math.round((component?.x ?? 0) * 100)}% across, ${Math.round((component?.y ?? 0) * 100)}% down`)}
+    {place && box && <div className="rv-grab" role="slider" tabIndex={0} aria-label={t('畫面效果位置，拖曳或用方向鍵移動', 'Graphic position; drag or use the arrow keys')} aria-valuetext={t(`水平 ${Math.round((component?.x ?? 0) * 100)}%，垂直 ${Math.round((component?.y ?? 0) * 100)}%`, `${Math.round((component?.x ?? 0) * 100)}% across, ${Math.round((component?.y ?? 0) * 100)}% down`)}
       style={{ left: `${place.left * 100}%`, top: `${place.top * 100}%`, width: `${box.width * 100}%`, height: `${box.height * 100}%` }}
       onPointerDown={down} onPointerMove={move} onPointerUp={release} onPointerCancel={release} onKeyDown={nudge} />}
     {error && <p className="rv-still-error" role="alert">{error}</p>}

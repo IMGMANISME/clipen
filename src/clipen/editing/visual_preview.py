@@ -222,7 +222,7 @@ def live_page(repository, project_id, run_id, expected_revision_id, component):
         raise ProjectError("revision_conflict", "影片已更新，正在重新讀取編輯畫面。", status_code=409)
     draft, profile, _ = tools_for(repository, project_id, run_id)._component_draft(component, checked=False)
     if not custom_components.is_custom(profile):
-        raise ProjectError("component_not_live", "這個元件不能在瀏覽器即時播放。", status_code=422)
+        raise ProjectError("component_not_live", "這個畫面效果不能在瀏覽器即時播放。", status_code=422)
     return custom_components.live_page(revision.timeline, draft, profile)
 
 
@@ -253,7 +253,7 @@ def _drafted(repository, project_id, run_id, revision_id, element_id):
             timeline = repository._read_revision(db, revision_id).timeline
         item, profile = saved(timeline, element_id)
         if item is None:
-            raise ProjectError("component_not_found", "找不到這個畫面元件。", status_code=404)
+            raise ProjectError("component_not_found", "找不到這個畫面效果。", status_code=404)
         return (
             {
                 "source": "saved",
@@ -354,7 +354,7 @@ def drafting_page(repository, project_id, run_id, revision_id=None, element_id=N
 
     state, timeline, profile = _drafted(repository, project_id, run_id, revision_id, element_id)
     if profile is None:
-        raise ProjectError("drafting_missing", "AI 現在沒有在畫元件。", status_code=404)
+        raise ProjectError("drafting_missing", "AI 現在沒有在製作畫面效果。", status_code=404)
     html = profile["html"] if upto is None else profile["html"][: max(0, upto)]
     # A tag cut part way would show as text.
     if html.rfind("<") > html.rfind(">"):

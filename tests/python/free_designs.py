@@ -46,11 +46,11 @@ def place(
     item_id,
     start_offset_frames,
     duration_frames,
-    text="元件",
+    text="畫面效果",
     x=0.0,
     y=0.0,
     evidence="",
-    summary="自由設計元件",
+    summary="畫面效果",
     **_older,
 ):
     """A graphic the AI designed, with its title marked so people can change it."""
@@ -73,7 +73,7 @@ def place(
     return _store(tools, profile, element_id, shot, start_offset_frames, duration_frames, text, summary)
 
 
-def retired(tools, *, element_id, item_id, start_offset_frames, duration_frames, text="舊樣板元件"):
+def retired(tools, *, element_id, item_id, start_offset_frames, duration_frames, text="舊樣板效果"):
     """A graphic older films carry from the retired built-in templates: kept in the film, never drawn."""
     shot = next(i for i in tools._video().items if i.item_id == item_id)
     profile = {
@@ -84,7 +84,7 @@ def retired(tools, *, element_id, item_id, start_offset_frames, duration_frames,
         "x": 0.06,
         "y": 0.12,
     }
-    return _store(tools, profile, element_id, shot, start_offset_frames, duration_frames, text, "舊樣板元件")
+    return _store(tools, profile, element_id, shot, start_offset_frames, duration_frames, text, "舊樣板效果")
 
 
 def _store(tools, profile, element_id, shot, start_offset_frames, duration_frames, text, summary):

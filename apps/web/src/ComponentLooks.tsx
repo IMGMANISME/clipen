@@ -9,9 +9,9 @@ type Props = { looks: ComponentLook[]; fonts: FontChoice[]; disabled: boolean; o
 export function ComponentLooks({ looks, fonts, disabled, onSave }: Props) {
   const [drafts, setDrafts] = useState<Record<string, Change>>({})
   const [saving, setSaving] = useState('')
-  if (!looks.length) return <p className="rv-looks-empty">{t('AI 還沒有替元件定外觀。較早做的元件沒有外觀；請 AI 重新設計後，就能在這裡統一換字型和配色。', 'The AI has not set looks for the graphics yet. Older graphics have none; once the AI redesigns them, you can change their fonts and colours together here.')}</p>
+  if (!looks.length) return <p className="rv-looks-empty">{t('AI 還沒有替畫面效果定外觀。較早做的畫面效果沒有外觀；請 AI 重新設計後，就能在這裡統一換字型和配色。', 'The AI has not set looks for the graphics yet. Older graphics have none; once the AI redesigns them, you can change their fonts and colours together here.')}</p>
   return <div className="rv-looks">
-    <p className="rv-looks-intro">{t('同一類元件共用一套字型和配色。改這裡，用這套外觀的元件會一起換；版面和動畫不變。', 'Graphics of one kind share fonts and colours. Change them here and every graphic with this look follows; layout and animation stay.')}</p>
+    <p className="rv-looks-intro">{t('同一類畫面效果共用一套字型和配色。改這裡，用這套外觀的畫面效果會一起換；版面和動畫不變。', 'Graphics of one kind share fonts and colours. Change them here and every graphic with this look follows; layout and animation stay.')}</p>
     {looks.map((look) => {
       const draft = drafts[look.look_id] ?? { fonts: {}, colors: {} }
       const dirty = Object.keys(draft.fonts).length + Object.keys(draft.colors).length > 0
@@ -23,7 +23,7 @@ export function ComponentLooks({ looks, fonts, disabled, onSave }: Props) {
         if (ok) setDrafts((all) => { const { [look.look_id]: _, ...rest } = all; return rest })
       }
       return <section key={look.look_id} className="rv-look" aria-label={t(`${look.name}外觀`, `${look.name} look`)}>
-        <header><strong>{look.name}</strong><span>{look.used_by ? t(`${look.used_by} 個元件`, `${look.used_by} ${plural(look.used_by, 'graphic', 'graphics')}`) : t('還沒有元件使用', 'Not used yet')}</span></header>
+        <header><strong>{look.name}</strong><span>{look.used_by ? t(`${look.used_by} 個畫面效果`, `${look.used_by} ${plural(look.used_by, 'graphic', 'graphics')}`) : t('還沒有畫面效果使用', 'Not used yet')}</span></header>
         {look.fonts.map((font) => {
           const family = draft.fonts[font.key] ?? font.family
           return <label key={font.key} className="rv-look-font">{font.label}

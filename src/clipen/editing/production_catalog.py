@@ -62,14 +62,38 @@ EXTRA_TOOLS = (
         [],
     ),
     schema(
+        "survey_source_media",
+        "Screen the entire video inventory in contact sheets before choosing first-cut shots. Each page shows early, middle and late frames per source, or the opening frame for very short takes. Follow next_offset; inspect promising footage more deeply. This is visual sampling, not continuous motion or speech analysis.",
+        {"offset": {"type": "integer", "minimum": 0, "maximum": 10000}},
+        [],
+    ),
+    schema(
         "register_source_range",
-        "Create an executable candidate anywhere inside an inventoried source stream. Record observations as model-authored evidence, not verified transcript.",
+        "Create executable candidates anywhere inside inventoried source streams, up to 12 per call: register every range you want from a screening pass in one call. Record observations as model-authored evidence, not verified transcript.",
         {
-            "version_id": ID,
-            "stream_index": {"type": "integer", "minimum": 0, "maximum": 4096},
-            "start_offset_seconds": {"type": "number", "minimum": 0},
-            "duration_seconds": {"type": "number", "exclusiveMinimum": 0, "maximum": 3600},
-            "description": TEXT,
+            "ranges": {
+                "type": "array",
+                "minItems": 1,
+                "maxItems": 12,
+                "items": {
+                    "type": "object",
+                    "properties": {
+                        "version_id": ID,
+                        "stream_index": {"type": "integer", "minimum": 0, "maximum": 4096},
+                        "start_offset_seconds": {"type": "number", "minimum": 0},
+                        "duration_seconds": {"type": "number", "exclusiveMinimum": 0, "maximum": 3600},
+                        "description": TEXT,
+                    },
+                    "required": [
+                        "version_id",
+                        "stream_index",
+                        "start_offset_seconds",
+                        "duration_seconds",
+                        "description",
+                    ],
+                    "additionalProperties": False,
+                },
+            }
         },
     ),
     schema(
@@ -103,6 +127,10 @@ EXTRA_TOOLS = (
                         "moment": {**TEXT, "description": "When it happens and what is on screen before and after."},
                         "idea": {**TEXT, "description": "What the viewer sees, in any technique."},
                         "reason": {**TEXT, "description": "What the viewer should understand or feel because of it."},
+                        "footage_integration": {
+                            **TEXT,
+                            "description": "For an effect tied to the footage, name the actual edge, motion or material that drives it, the before/after shots and what must line up.",
+                        },
                     },
                     "required": ["moment", "idea", "reason"],
                     "additionalProperties": False,
@@ -119,6 +147,55 @@ EXTRA_TOOLS = (
                 "minLength": 1,
                 "maxLength": 500,
                 "description": "The film's look and feel: type, colour, graphics, captions, pacing and sound, written so it can be reproduced.",
+            },
+            "cut_comparison": {
+                "type": "object",
+                "description": "Before assembling a new film, compare two viable ways to open and develop it using actual footage. Carry this into later versions of the story plan.",
+                "oneOf": [
+                    {
+                        "properties": {
+                            "options": {
+                                "type": "array",
+                                "minItems": 2,
+                                "maxItems": 2,
+                                "uniqueItems": True,
+                                "items": {
+                                    "type": "object",
+                                    "properties": {
+                                        "opening": TEXT,
+                                        "development": TEXT,
+                                        "candidate_ids": {
+                                            "type": "array",
+                                            "items": ID,
+                                            "minItems": 1,
+                                            "maxItems": 12,
+                                            "uniqueItems": True,
+                                        },
+                                    },
+                                    "required": ["opening", "development", "candidate_ids"],
+                                    "additionalProperties": False,
+                                },
+                            },
+                            "selected": {"type": "integer", "minimum": 0, "maximum": 1},
+                            "reason": {
+                                **TEXT,
+                                "description": "Why the selected version serves this viewer better, and what the other one would give up.",
+                            },
+                        },
+                        "required": ["options", "selected", "reason"],
+                        "additionalProperties": False,
+                    },
+                    {
+                        "properties": {
+                            "constraint": {
+                                **TEXT,
+                                "description": "The specific footage or brief constraint that leaves only one viable treatment.",
+                            },
+                        },
+                        "required": ["constraint"],
+                        "additionalProperties": False,
+                    },
+                ],
             },
         },
         ["intent", "sections", "uncertainties", "moments"],
@@ -178,15 +255,27 @@ EXTRA_TOOLS = (
     ),
     schema(
         "sample_source",
-        "Choose exact sample offsets inside a candidate. Returns actual frames with source timestamps and a measured scene reading (main colors, calmest areas) for placing graphics; does not infer unseen motion.",
+        "Choose exact sample offsets inside up to three candidates in one call (at most 8 per candidate, 12 in all; extra offsets are reported, not read). Returns actual frames with source timestamps and a measured scene reading (main colors, calmest areas) for placing graphics; does not infer unseen motion.",
         {
-            "candidate_id": ID,
-            "offsets_seconds": {
+            "samples": {
                 "type": "array",
-                "items": {"type": "number", "minimum": 0},
                 "minItems": 1,
-                "maxItems": 8,
-            },
+                "maxItems": 3,
+                "items": {
+                    "type": "object",
+                    "properties": {
+                        "candidate_id": ID,
+                        "offsets_seconds": {
+                            "type": "array",
+                            "items": {"type": "number", "minimum": 0},
+                            "minItems": 1,
+                            "maxItems": 24,
+                        },
+                    },
+                    "required": ["candidate_id", "offsets_seconds"],
+                    "additionalProperties": False,
+                },
+            }
         },
     ),
     schema(
@@ -209,7 +298,7 @@ EXTRA_TOOLS = (
     ),
     schema(
         "review_cut",
-        "Save an editorial assessment of the exact current revision after inspecting every changed rendered shot (unchanged shots accepted earlier in this run are carried and may be omitted). Keep specific unresolved problems as revise/matches=false; these block finish. This is a model assessment, not human approval.",
+        "Save an editorial assessment of the exact current revision after inspecting every changed rendered shot. Include whole_cut when intent.first_cut_review_required is true and there is no latest_revision_request. Unchanged accepted shots may be omitted. Mark concrete unresolved problems as revise/matches=false; these block finish.",
         {
             "shots": {
                 "type": "array",
@@ -252,7 +341,37 @@ EXTRA_TOOLS = (
                 **TEXT,
                 "description": "Which images a viewer will remember after one watch, judged from the rendered stills.",
             },
+            "whole_cut": {
+                "type": "object",
+                "description": "First-cut observations grounded in the render and the requested style, including stretches outside the planned moments.",
+                "properties": {
+                    "opening": {
+                        **TEXT,
+                        "pattern": r"\S",
+                        "description": "What the opening gives the viewer and where.",
+                    },
+                    "development": {
+                        **TEXT,
+                        "pattern": r"\S",
+                        "description": "Which stretch outside the highlights you checked, and what its cut, sound or purposeful pause contributes.",
+                    },
+                    "ending": {**TEXT, "pattern": r"\S", "description": "Where the ending lands and why it fits."},
+                    "effects": {
+                        **TEXT,
+                        "pattern": r"\S",
+                        "description": "Count perceptible effects and animations separately from standalone titles and labels. Give rendered timestamps, distribution and how the effects integrate with the footage. Explain when the intended treatment calls for restraint.",
+                    },
+                    "gaps": {
+                        **TEXT,
+                        "pattern": r"\S",
+                        "description": "For each of validate_sequence graphics_timing.longest_gaps, say what the viewer gets across its shots and whether the selected Skills want it there; if a stretch only waits for the next effect, mark its shots revise.",
+                    },
+                },
+                "required": ["opening", "development", "ending", "effects", "gaps"],
+                "additionalProperties": False,
+            },
         },
+        ["shots", "text_checks", "story_assessment", "audio_limitations", "moments", "memorable"],
     ),
     schema(
         "replace_clip_source",
@@ -447,7 +566,7 @@ EXTRA_TOOLS = (
     ),
     schema(
         "inspect_audio",
-        "Read measured loudness, peaks, onsets, BPM and source/license metadata. This is analysis, not listening.",
+        "Read measured loudness, peaks, BPM, beats_seconds, offbeats_seconds (hits heard halfway between beats; a song often measures at half its felt tempo, so both are cut points) and source/license metadata. This is analysis, not listening.",
         {"asset_id": ID},
     ),
     schema(
@@ -472,13 +591,14 @@ EXTRA_TOOLS = (
     ),
     schema(
         "inspect_preview",
-        "Wait at most 30 seconds for a run-owned preview and inspect exact output timestamps. Does not claim audio listening or full-motion review.",
+        "Wait at most 30 seconds for a run-owned preview and inspect it. Give offsets_seconds for up to eight exact output timestamps, or coverage_page (from 0, following next_page) for contact sheets of every shot and text still that finish_edit requires; a whole film takes a few pages. Does not claim audio listening or full-motion review.",
         {
             "render_id": ID,
             "offsets_seconds": {"type": "array", "items": {"type": "number", "minimum": 0}, "maxItems": 8},
+            "coverage_page": {"type": "integer", "minimum": 0},
             "wait_seconds": {"type": "number", "minimum": 0, "maximum": 30},
         },
-        ["render_id", "offsets_seconds"],
+        ["render_id"],
     ),
     schema("cancel_preview", "Cancel a preview started in this run; preserves the timeline.", {"render_id": ID}),
     schema(
@@ -797,6 +917,40 @@ EXTRA_TOOLS += (
         "read_mutation_receipt",
         "Read one run-owned mutation outcome after a lost response. A started receipt means outcome unknown: inspect the current revision before choosing another action.",
         {"mutation_id": ID},
+    ),
+)
+EXTRA_TOOLS += (
+    schema(
+        "review_effect_sheets",
+        "Independent review turn only: the frame sheets of the film's designed effects, four per page. Page with next_offset until every effect is seen.",
+        {"offset": {"type": "integer", "minimum": 0, "maximum": 200}},
+        [],
+    ),
+    schema(
+        "record_effect_review",
+        "Independent review turn only: one verdict for every designed effect. pass delivers the film when nothing needs revising; revise sends those effects back to the designer.",
+        {
+            "verdicts": {
+                "type": "array",
+                "minItems": 1,
+                "maxItems": 60,
+                "items": {
+                    "type": "object",
+                    "properties": {
+                        "element_id": ID,
+                        "verdict": {"enum": ["pass", "revise"]},
+                        "frames_seconds": {
+                            "type": "array",
+                            "maxItems": 6,
+                            "items": {"type": "number", "minimum": 0, "maximum": 3600},
+                        },
+                        "observation": TEXT,
+                    },
+                    "required": ["element_id", "verdict", "observation"],
+                    "additionalProperties": False,
+                },
+            }
+        },
     ),
 )
 EXTRA_NAMES = tuple(t["name"] for t in EXTRA_TOOLS)

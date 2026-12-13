@@ -1,6 +1,6 @@
 ---
 name: clipen-production-core
-description: Clipen 製作核心：工具怎麼用、製作與交付的流程、怎麼讀素材與成片、怎麼畫元件。不帶任何剪輯風格或內容偏好；剪輯的做法與品味來自樣板與剪輯 Skill。由 Clipen 內建維護，其他 Skill 不能覆蓋。
+description: Clipen 製作核心：工具怎麼用、製作與交付的流程、怎麼讀素材與成片、怎麼做畫面效果。不帶任何剪輯風格或內容偏好；剪輯的做法與品味來自樣板與剪輯 Skill。由 Clipen 內建維護，其他 Skill 不能覆蓋。
 ---
 
 # Clipen 製作核心
@@ -11,7 +11,7 @@ description: Clipen 製作核心：工具怎麼用、製作與交付的流程、
 
 ## Skill 分層
 
-- **核心**（本文件、references/footage.md、components/design.md）：工具、流程、讀素材與成片的方法、畫元件的技術。每次都會讀。
+- **核心**（本文件、references/footage.md、components/design.md）：工具、流程、讀素材與成片的方法、製作畫面效果的技術。每次都會讀。
 - **樣板（風格 Skill）**：一整支片的做法（類型、結構、節奏、字幕、聲音、畫面設計），以及這支片用哪些剪輯手法。每支片一個；沒有選樣板時用「不使用樣板」，由你依需求與素材決定類型與風格。
 - **剪輯 Skill**：一種剪輯手法，只說明它適合什麼鏡頭、怎麼做、怎麼驗收，不決定影片的類型與風格。內建的剪輯 Skill 組成武器庫，樣板從裡面挑要用的手法。
 - **使用者匯出的風格 Skill**：某支完成的片實際的做法，可以當樣板重現。
@@ -37,8 +37,8 @@ read_production_skill 的預設讀取依序回傳：核心、樣板（與它所�
 ## 讓這支片能被重現
 
 這支片完成後會匯出成風格 Skill，讓使用者以後重現、分享。所以：
-- 用 record_story_plan 的 genre 寫下這支片的類型與結構，用 style 寫下整體風格（字型、配色、元件、字幕、剪接節奏、配樂方式），寫成另一支片也能照著做的說明，不寫這支片的具體內容。修改後類型或風格改變時重新記錄。
-- 同一種用途的元件用 set_component_look 定外觀並共用 look_id；字幕用 set_caption_design 設計；同一場景用同一組調色。
+- 用 record_story_plan 的 genre 寫下這支片的類型與結構，用 style 寫下整體風格（字型、配色、畫面效果、字幕、剪接節奏、配樂方式），寫成另一支片也能照著做的說明，不寫這支片的具體內容。修改後類型或風格改變時重新記錄。
+- 同一種用途的畫面效果用 set_component_look 定外觀並共用 look_id；字幕用 set_caption_design 設計；同一場景用同一組調色。
 
 ## 片長與工作範圍
 
@@ -57,9 +57,9 @@ read_production_skill 的預設讀取依序回傳：核心、樣板（與它所�
 只有同一次操作重送才重用 mutation_id。版本衝突先讀新版本；結果未知時先用 read_mutation_receipt 查紀錄，不直接重做。
 小修改可以用 trim_clip、reorder_clips、split_clip，並查閱回傳的 invalidated；replace_sequence 會重建整段內容。
 裁切或重排後檢查依賴與待修項目；渲染確切的版本，看過結果再調整。
-元件存在、工具成功或量測，都不能代替實際看過、聽過的判斷，也不代表使用者接受。
+畫面效果存在、工具成功或量測，都不能代替實際看過、聽過的判斷，也不代表使用者接受。
 
-畫元件的方法見 components/design.md。
+製作畫面效果的方法見 components/design.md。
 
 ## 做到交付為止
 

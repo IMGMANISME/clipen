@@ -308,53 +308,141 @@ def inspect_preview(tools, args):
         ).fetchone()
     timeline = json.loads(row["payload_json"])
     seconds = timeline["duration_frames"] * timeline["frame_rate"]["den"] / timeline["frame_rate"]["num"]
-    if any(t >= seconds for t in args["offsets_seconds"]):
-        raise ProjectError("agent_input_invalid", "檢視時間超出預覽範圍。", status_code=422)
     fps = timeline["frame_rate"]["num"] / timeline["frame_rate"]["den"]
-    images = []
-    for n, offset in enumerate(args["offsets_seconds"]):
-        image = tools._workdir("reviews") / (args["render_id"] + "-" + str(n) + "-" + str(time.time_ns()) + ".png")
-        seek = frame_seek_seconds(offset, fps)
-        run_process(
-            [
-                "ffmpeg",
-                "-v",
-                "error",
-                "-nostdin",
-                "-ss",
-                str(seek),
-                "-i",
-                str(path),
-                "-frames:v",
-                "1",
-                "-vf",
-                "scale=640:-2",
-                "-threads",
-                "1",
-                str(image),
-            ],
-            tools._cancel_event(),
-            timeout=30,
-        )
-        if not image.is_file():
-            raise ProjectError("preview_frame_missing", "指定時間沒有可解碼畫面。", status_code=409)
-        images.append(image)
-    if images:
-        _event(
-            tools,
-            "production_review",
-            {
-                "render_id": args["render_id"],
-                "revision_id": entry["revision_id"],
-                "recipe_id": entry.get("recipe_id"),
-                "offsets_seconds": args["offsets_seconds"],
-            },
-        )
+    if "coverage_page" in args:
+        if payload["stale"]:
+            return ToolResult({**payload, "next": "render_preview the current revision before reviewing coverage"})
+        return _coverage_page(tools, args, entry, path, fps)
+    offsets = list(args.get("offsets_seconds") or ())
+    if any(t >= seconds for t in offsets):
+        raise ProjectError("agent_input_invalid", "檢視時間超出預覽範圍。", status_code=422)
+    images = [_extract(tools, args["render_id"], path, offset, fps) for offset in offsets]
+    _record_review(tools, args["render_id"], entry, offsets)
     from .production_media import optional_scene
 
     # Read on the film's own frame: a reframed shot shows only part of its source.
     scenes = [optional_scene(image).get("scene") for image in images]
-    return ToolResult({**payload, "sample_offsets_seconds": args["offsets_seconds"], "scenes": scenes}, tuple(images))
+    return ToolResult({**payload, "sample_offsets_seconds": offsets, "scenes": scenes}, tuple(images))
+
+
+def _extract(tools, render_id, path, offset, fps, width=640):
+    image = tools._workdir("reviews") / (render_id + "-" + secrets.token_hex(6) + ".png")
+    run_process(
+        [
+            "ffmpeg",
+            "-v",
+            "error",
+            "-nostdin",
+            "-ss",
+            str(frame_seek_seconds(offset, fps)),
+            "-i",
+            str(path),
+            "-frames:v",
+            "1",
+            "-vf",
+            f"scale={width}:-2",
+            "-threads",
+            "1",
+            str(image),
+        ],
+        tools._cancel_event(),
+        timeout=30,
+    )
+    if not image.is_file():
+        raise ProjectError("preview_frame_missing", "指定時間沒有可解碼畫面。", status_code=409)
+    return image
+
+
+def _record_review(tools, render_id, entry, offsets):
+    if offsets:
+        _event(
+            tools,
+            "production_review",
+            {
+                "render_id": render_id,
+                "revision_id": entry["revision_id"],
+                "recipe_id": entry.get("recipe_id"),
+                "offsets_seconds": list(offsets),
+            },
+        )
+
+
+COVERAGE_PAGE = 24
+
+
+def coverage_list(tools):
+    """Every still the delivery check needs from the current revision, in film order.
+
+    Shots and texts accepted in an earlier review and unchanged since are left out.
+    """
+    from .editorial_review import carried_reviews, coverage_targets, text_targets
+
+    revision = tools.repository.current_revision(tools.project_id, tools.run_id)
+    carried_shots, carried_texts = carried_reviews(tools, revision, render_recipe_id())
+    wanted = [
+        (offset, item, mark)
+        for item, offsets in coverage_targets(revision.timeline).items()
+        if item not in carried_shots
+        for offset, mark in zip(offsets, ("start", "middle", "end"))
+    ]
+    wanted += [
+        (offset, item, "text") for item, offset in text_targets(revision.timeline).items() if item not in carried_texts
+    ]
+    return sorted(wanted)
+
+
+def _coverage_page(tools, args, entry, path, fps):
+    """One contact sheet of the rendered film: a page of the stills finish_edit requires."""
+    from concurrent.futures import ThreadPoolExecutor
+
+    from PIL import Image, ImageDraw, ImageFont
+
+    wanted = coverage_list(tools)
+    start = args["coverage_page"] * COVERAGE_PAGE
+    page = wanted[start : start + COVERAGE_PAGE]
+    pages = math.ceil(len(wanted) / COVERAGE_PAGE)
+    if not page:
+        return ToolResult({"coverage_page": args["coverage_page"], "pages": pages, "stills": [], "next_page": None})
+    with ThreadPoolExecutor(4) as pool:
+        frames = list(pool.map(lambda w: _extract(tools, args["render_id"], path, w[0], fps, 360), page))
+    tiles = []
+    for frame in frames:
+        with Image.open(frame) as image:
+            tiles.append(image.convert("RGB"))
+    portrait = tiles[0].height > tiles[0].width
+    columns, width = (6, 200) if portrait else (4, 300)
+    tiles = [t.resize((width, round(t.height * width / t.width))) for t in tiles]
+    height, label = max(t.height for t in tiles), 18
+    rows = math.ceil(len(tiles) / columns)
+    sheet = Image.new("RGB", (columns * (width + 4), rows * (height + label + 4)), "white")
+    draw = ImageDraw.Draw(sheet)
+    font = ImageFont.load_default(size=13)
+    for n, (tile, (offset, item, mark)) in enumerate(zip(tiles, page)):
+        x, y = (n % columns) * (width + 4), (n // columns) * (height + label + 4)
+        draw.text((x + 2, y + 2), f"{n + 1}  {offset:.2f}s  {mark}", fill="black", font=font)
+        sheet.paste(tile, (x, y + label))
+    image = tools._workdir("reviews") / (args["render_id"] + "-coverage-" + secrets.token_hex(6) + ".jpg")
+    sheet.save(image, quality=88)
+    _record_review(tools, args["render_id"], entry, [w[0] for w in page])
+    following = args["coverage_page"] + 1
+    return ToolResult(
+        {
+            "render_id": args["render_id"],
+            "revision_id": entry["revision_id"],
+            "coverage_page": args["coverage_page"],
+            "pages": pages,
+            "next_page": following if following < pages else None,
+            "stills": [
+                {"tile": n + 1, "timeline_seconds": round(offset, 3), "item_id": item, "sample": mark}
+                for n, (offset, item, mark) in enumerate(page)
+            ],
+            "how_to_read": "One sheet, read left to right, top to bottom; each tile is labelled with its number, "
+            "film time and which sample it is (a shot's start, middle or end, or a text's midpoint). "
+            "Check that each shot shows what the plan says and that every text is legible and correct.",
+            "coverage": "selected instants only; audio not listened to",
+        },
+        (image,),
+    )
 
 
 def finish_review_status(tools):

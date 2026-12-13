@@ -48,14 +48,14 @@ _MANUAL = {
     "remove_clip_effect": "移除效果",
     "place_audio": "音樂與音效",
     "remove_audio": "移除聲音",
-    "remove_program_component": "移除節目元件",
-    "add_custom_component": "新增自由設計元件",
-    "update_custom_component": "修改自由設計元件",
-    "set_component_text": "元件文字",
-    "edit_component": "修改元件",
+    "remove_program_component": "移除畫面效果",
+    "add_custom_component": "新增畫面效果",
+    "update_custom_component": "修改畫面效果",
+    "set_component_text": "畫面效果文字",
+    "edit_component": "修改畫面效果",
     "edit_caption": "修改字幕",
     "slip_clip": "微調鏡頭片段",
-    "edit_component_look": "元件外觀",
+    "edit_component_look": "畫面效果外觀",
 }
 
 _MANUAL_EN = {

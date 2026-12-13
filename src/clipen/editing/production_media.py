@@ -54,7 +54,8 @@ class AgentAudioStore:
         atomic_json(self.manifest, records)
 
     def measure_whole(self, asset_id, cancel):
-        """Measure again a track stored when only its first 90 seconds were analysed."""
+        """Measure again a track stored when only its first 90 seconds were analysed, or before
+        off-beats were measured."""
         from clipen.finishing.audio import ANALYZED_SECONDS_LIMIT, measure_audio
 
         records = self.records()
@@ -62,7 +63,8 @@ class AgentAudioStore:
         if record is None:
             return
         asset = record["asset"]
-        if asset.get("analyzed_seconds", 0) >= min(asset["duration_seconds"], ANALYZED_SECONDS_LIMIT) - 1:
+        whole = asset.get("analyzed_seconds", 0) >= min(asset["duration_seconds"], ANALYZED_SECONDS_LIMIT) - 1
+        if whole and "offbeats_seconds" in asset:
             return
         fd, _ = open_asset(self.context(asset_id), asset_id)
         try:
@@ -148,7 +150,7 @@ def optional_scene(path):
         return {}  # The still itself is the evidence; the reading only helps place graphics.
 
 
-def sample_frames(media, project_id, span, offsets, directory, cancel):
+def sample_frames(media, project_id, span, offsets, directory, cancel, *, width=640, measure_scene=True):
     source = media.open(project_id, span.version_id)
     paths = []
     manifest = []
@@ -176,7 +178,7 @@ def sample_frames(media, project_id, span, offsets, directory, cancel):
                     "-frames:v",
                     "1",
                     "-vf",
-                    "scale=640:-2",
+                    f"scale={width}:-2",
                     "-threads",
                     "1",
                     str(path),
@@ -189,10 +191,34 @@ def sample_frames(media, project_id, span, offsets, directory, cancel):
                 raise ProjectError("agent_sample_missing", "取樣時間沒有可解碼畫面。", status_code=409)
             paths.append(path)
             entry = {"offset_seconds": offset, "source_seconds": float(seconds), "version_id": span.version_id}
-            manifest.append(entry | optional_scene(path))
+            manifest.append(entry | optional_scene(path) if measure_scene else entry)
     finally:
         source.close()
     return tuple(paths), manifest
+
+
+def frame_sheet(paths, labels, directory, *, columns=4, width=320):
+    """Several stills on one labelled sheet: a model reads them for a fraction of separate images."""
+    from PIL import Image, ImageDraw, ImageFont
+
+    tiles = []
+    for path in paths:
+        with Image.open(path) as frame:
+            tile = frame.convert("RGB")
+        tiles.append(tile.resize((width, round(tile.height * width / tile.width))))
+    height, label = max(t.height for t in tiles), 16
+    columns = min(columns, len(tiles))
+    rows = -(-len(tiles) // columns)
+    sheet = Image.new("RGB", (columns * (width + 4) - 4, rows * (height + label + 4) - 4), "white")
+    draw = ImageDraw.Draw(sheet)
+    font = ImageFont.load_default(size=12)
+    for n, (tile, text) in enumerate(zip(tiles, labels)):
+        x, y = (n % columns) * (width + 4), (n // columns) * (height + label + 4)
+        draw.text((x + 2, y + 1), text, fill="black", font=font)
+        sheet.paste(tile, (x, y + label))
+    path = directory / ("sheet-" + secrets.token_hex(12) + ".jpg")
+    sheet.save(path, quality=88)
+    return path
 
 
 def still_frame(media, project_id, item, timeline, offset_frames, cancel, *, folder=None):

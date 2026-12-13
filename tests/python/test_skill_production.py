@@ -114,12 +114,16 @@ class SkillProductionTests(unittest.TestCase):
         source = self.call("list_source_media").payload["sources"][0]
         self.candidate = self.call(
             "register_source_range",
-            version_id=source["version_id"],
-            stream_index=0,
-            start_offset_seconds=0,
-            duration_seconds=8,
-            description="待檢視的事件範圍",
-        ).payload["candidate"]["candidate_id"]
+            ranges=[
+                {
+                    "version_id": source["version_id"],
+                    "stream_index": 0,
+                    "start_offset_seconds": 0,
+                    "duration_seconds": 8,
+                    "description": "待檢視的事件範圍",
+                }
+            ],
+        ).payload["candidates"][0]["candidate"]["candidate_id"]
         from free_designs import design_captions
 
         # Captions are always designed by the AI; tests start with a plain design already set.
@@ -1053,6 +1057,17 @@ class SkillProductionTests(unittest.TestCase):
         with self.assertRaises(ProjectError):
             self.repository.resume_stopped(self.project.project_id, self.run.run_id)
 
+    def test_a_run_stopped_by_closing_clipen_resumes_from_its_draft(self):
+        self.cut()
+        before = self.repository.get(self.project.project_id, self.run.run_id)
+        self.repository.interrupt_incomplete(self.project.project_id)
+        stopped = self.repository.get(self.project.project_id, self.run.run_id)
+        self.assertEqual((stopped.state, stopped.error_code), ("interrupted", "controller_stopped"))
+        resumed = self.repository.resume_stopped(self.project.project_id, self.run.run_id)
+        self.assertEqual(resumed.state, "queued")
+        self.assertEqual(resumed.current_revision_id, before.current_revision_id)
+        self.assertEqual(resumed.tool_calls, before.tool_calls)
+
     def test_stages_count_review_only_after_a_render_and_fill_up_when_finished(self):
         from clipen.editing.production_progress import STAGES, _stages
 
@@ -1209,13 +1224,17 @@ class SkillProductionTests(unittest.TestCase):
             candidate = tools.call(
                 "register_source_range",
                 {
-                    "version_id": source["version_id"],
-                    "stream_index": 0,
-                    "start_offset_seconds": 0,
-                    "duration_seconds": 8,
-                    "description": "合成來源，測試交付片長政策",
+                    "ranges": [
+                        {
+                            "version_id": source["version_id"],
+                            "stream_index": 0,
+                            "start_offset_seconds": 0,
+                            "duration_seconds": 8,
+                            "description": "合成來源，測試交付片長政策",
+                        }
+                    ]
                 },
-            ).payload["candidate"]["candidate_id"]
+            ).payload["candidates"][0]["candidate"]["candidate_id"]
             clips = [{"candidate_id": candidate, "start_offset_seconds": 0, "duration_seconds": 2}] * 99
             clips += [{"candidate_id": candidate, "start_offset_seconds": 0, "duration_seconds": 1}] * 16
             revision = self.repository.current_revision(self.project.project_id, run.run_id).revision_id
@@ -1346,13 +1365,17 @@ class SkillProductionTests(unittest.TestCase):
             candidate = long.call(
                 "register_source_range",
                 {
-                    "version_id": candidate["version_id"],
-                    "stream_index": 0,
-                    "start_offset_seconds": 0,
-                    "duration_seconds": 12,
-                    "description": "合成素材邊界測試",
+                    "ranges": [
+                        {
+                            "version_id": candidate["version_id"],
+                            "stream_index": 0,
+                            "start_offset_seconds": 0,
+                            "duration_seconds": 12,
+                            "description": "合成素材邊界測試",
+                        }
+                    ]
                 },
-            ).payload["candidate"]["candidate_id"]
+            ).payload["candidates"][0]["candidate"]["candidate_id"]
             revision = self.repository.current_revision(self.project.project_id, run.run_id).revision_id
             clips = [{"candidate_id": candidate, "start_offset_seconds": 0, "duration_seconds": 12}] * 50
             long.call(
@@ -2222,13 +2245,17 @@ class SkillProductionTests(unittest.TestCase):
             candidate = following.call(
                 "register_source_range",
                 {
-                    "version_id": source["version_id"],
-                    "stream_index": 0,
-                    "start_offset_seconds": 0,
-                    "duration_seconds": 8,
-                    "description": "相同來源",
+                    "ranges": [
+                        {
+                            "version_id": source["version_id"],
+                            "stream_index": 0,
+                            "start_offset_seconds": 0,
+                            "duration_seconds": 8,
+                            "description": "相同來源",
+                        }
+                    ]
                 },
-            ).payload["candidate"]["candidate_id"]
+            ).payload["candidates"][0]["candidate"]["candidate_id"]
             cached = following.call("transcribe_source_range", {"candidate_id": candidate}).payload
             self.assertTrue(cached["reused"])
             self.assertEqual(cached["job"]["state"], "succeeded")

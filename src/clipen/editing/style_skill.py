@@ -229,7 +229,7 @@ def _text(timeline, styles):
         examples = dict.fromkeys(i.text for i in graphics[:8])
         lines.append(
             tr(
-                f"- 畫面元件 {len(graphics)} 個，例如：{'、'.join(examples)}。",
+                f"- 畫面效果 {len(graphics)} 個，例如：{'、'.join(examples)}。",
                 f"- {len(graphics)} graphics, for example: {', '.join(examples)}.",
             )
         )
@@ -240,7 +240,7 @@ def _text(timeline, styles):
                 seen.add(html)
                 designs.append((i.text, html, styles[i.style_id].get("look"), _seconds(i.duration_frames, timeline)))
     else:
-        lines.append(tr("- 不加畫面元件。", "- No graphics."))
+        lines.append(tr("- 不加畫面效果。", "- No graphics."))
     return lines, designs
 
 
@@ -423,7 +423,7 @@ def _build(repository, project_id, run_id):
         ]
     body += [tr("## 節奏與畫面", "## Pacing and picture"), "", *_pacing(timeline, video), ""]
     body += [tr("## 調色", "## Colour"), "", *_colour(video), ""]
-    body += [tr("## 字幕與元件", "## Captions and graphics"), "", *text_lines, *_looks(designs), ""]
+    body += [tr("## 字幕與畫面效果", "## Captions and graphics"), "", *text_lines, *_looks(designs), ""]
     body += [tr("## 聲音", "## Sound"), "", *_sound(video), ""]
     if skill.get("name"):
         body += [
@@ -440,7 +440,7 @@ def _build(repository, project_id, run_id):
         files[path] = text
 
     description = tr(
-        f"沿用「{project.name}」的剪輯風格：{len(video)} 個鏡頭的節奏、調色、字幕與元件設計、配樂方式，"
+        f"沿用「{project.name}」的剪輯風格：{len(video)} 個鏡頭的節奏、調色、字幕與畫面效果設計、配樂方式，"
         f"以及使用者 {len(requests)} 次修改要求反映的口味。",
         f"Reuses the editing style of “{project.name}”: the pacing of its {len(video)} shots, colour, caption and "
         f"graphics design, music, and the taste shown in {len(requests)} review requests.",

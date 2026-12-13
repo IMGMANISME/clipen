@@ -53,7 +53,8 @@ export function ProductionStatusPanel({ status, busy, onResume, onCancel, onEdit
   const active = ['queued', 'running'].includes(run.state)
   const failed = ['failed', 'interrupted'].includes(run.state)
   // Timeouts, account usage limits and early stops leave a valid draft that can continue later.
-  const canResume = run.state === 'failed' && ['provider_timed_out', 'provider_usage_limit', 'provider_stopped_early', 'provider_authentication_required'].includes(run.error_code ?? '')
+  const canResume = (run.state === 'failed' && ['provider_timed_out', 'provider_usage_limit', 'provider_stopped_early', 'provider_authentication_required'].includes(run.error_code ?? ''))
+    || (run.state === 'interrupted' && run.error_code === 'controller_stopped')
   // A draft held back by delivery checks, or an AI that stopped to ask for something, is fixed through a revision request.
   const canRefine = run.state === 'failed' && ['delivery_blocked', 'provider_stopped_early', 'provider_mismatch'].includes(run.error_code ?? '')
   // Another AI made this draft: name both, and say how to hand it over.

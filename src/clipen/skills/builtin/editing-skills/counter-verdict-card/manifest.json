@@ -1,6 +1,6 @@
 {
   "skill_id": "counter-verdict-card",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "name": "跳表數據／評分揭曉卡",
   "description": "用逐格程式驅動數字滾動跳表（價格、總花費、評分、星等或規格）搭配進度條點亮，在重點揭曉時刻做出高質感資訊卡。"
 }

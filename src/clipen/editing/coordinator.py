@@ -187,6 +187,33 @@ class EditAgentCoordinator:
                 from .production_preview import render_recipe_id
 
                 recipe_id = render_recipe_id()
+                projects = self.repository.projects
+                draft_contents = production_contents(projects, project_id, draft.timeline)
+                film_info = {}
+
+                def preview_film_info(revision_id):
+                    if revision_id not in film_info:
+                        revision = draft
+                        contents = draft_contents
+                        if revision_id != draft.revision_id:
+                            with projects.connect(project_id) as db:
+                                revision = self.repository._read_revision(db, revision_id)
+                            contents = production_contents(projects, project_id, revision.timeline)
+                        timeline = revision.timeline
+                        film_info[revision_id] = {
+                            "duration_seconds": timeline_stats(timeline).duration_seconds,
+                            "width": timeline.width,
+                            "height": timeline.height,
+                            "caption_count": sum(len(t.items) for t in timeline.tracks if t.track_id == "agent-subtitles"),
+                            "component_count": sum(
+                                len(t.items) for t in timeline.tracks
+                                if t.track_id == "program-components" or t.track_id.startswith("program-components-")
+                            ),
+                            "summary": revision.summary,
+                            "music": contents["music"],
+                            "export_url": self._export_url(project_id, latest.run_id, revision_id),
+                        }
+                    return film_info[revision_id]
 
                 def preview_value(row):
                     if row is None:
@@ -205,6 +232,7 @@ class EditAgentCoordinator:
                         "revision_id": entry["revision_id"],
                         "stale": entry["revision_id"] != draft.revision_id or entry.get("recipe_id") != recipe_id,
                         "media_url": f"/api/projects/{project_id}/preview/{entry['render_id']}/media",
+                        **({"film_info": preview_film_info(entry["revision_id"])} if render["state"] == "succeeded" else {}),
                     }
 
                 preview = preview_value(previews)
@@ -252,7 +280,7 @@ class EditAgentCoordinator:
                     "validation": validation,
                     "ai_review": ai_review,
                     "local_jobs": local_jobs,
-                    "production_contents": production_contents(self.repository.projects, project_id, draft.timeline),
+                    "production_contents": draft_contents,
                     "export_url": self._export_url(project_id, latest.run_id, draft.revision_id),
                     "progress": progress,
                 }

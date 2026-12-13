@@ -8,7 +8,7 @@ from clipen.projects import ProjectError
 def visual_styles(skill):
     return skill.get(
         "visual_styles",
-        [{"visual_style_id": "variety", "name": "活潑綜藝", "description": "本工作原有的元件樣式。", "overrides": {}}],
+        [{"visual_style_id": "variety", "name": "活潑綜藝", "description": "本工作原有的畫面效果樣式。", "overrides": {}}],
     )
 
 

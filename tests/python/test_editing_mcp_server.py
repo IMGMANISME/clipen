@@ -24,6 +24,10 @@ class FakeTools:
         self.calls.append((name, arguments))
         if name == "finish_edit" and arguments.get("summary") == "blocked":
             raise ProjectError("tool_not_allowed", "blocked", status_code=404)
+        if name == "finish_edit" and arguments.get("summary") == "crash":
+            from clipen.rendering.custom_components import CustomRenderError
+
+            raise CustomRenderError("custom_component_frame_timeout")
         images = () if self.image is None else (self.image,)
         return ToolResult({"ok": True}, images)
 
@@ -139,6 +143,15 @@ class EditingMcpServerTests(unittest.TestCase):
         )
         self.assertTrue(response["result"]["isError"])
         self.assertIn("tool_not_allowed", response["result"]["content"][0]["text"])
+
+    def test_an_unexpected_failure_is_reported_and_the_server_keeps_serving(self):
+        server = EditingMcpServer(FakeTools())
+        call = {"jsonrpc": "2.0", "method": "tools/call", "params": {"name": "finish_edit"}}
+        failed = server.handle({**call, "id": 1, "params": {**call["params"], "arguments": {"summary": "crash"}}})
+        self.assertTrue(failed["result"]["isError"])
+        self.assertIn("custom_component_frame_timeout", failed["result"]["content"][0]["text"])
+        again = server.handle({**call, "id": 2, "params": {**call["params"], "arguments": {"summary": "ok"}}})
+        self.assertFalse(again["result"]["isError"])
 
     def test_tools_it_does_not_list_never_reach_clipen(self):
         tools = FakeTools()

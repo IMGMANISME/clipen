@@ -1,6 +1,6 @@
 {
   "skill_id": "magazine-page-flip",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "name": "雜誌翻頁轉場",
   "description": "在剪接點用 CSS 3D 透視把上一鏡定格像精裝雜誌一樣翻頁掀開（附紙張折痕光影與頁碼），優雅露出下一鏡。"
 }

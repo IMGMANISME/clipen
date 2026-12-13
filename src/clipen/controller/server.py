@@ -548,6 +548,22 @@ async def _serve(
         listener.close()
 
 
+def _reserve_controller_file_descriptors() -> None:
+    """Allow media files, worker pipes and browser sockets to coexist on macOS."""
+    if sys.platform != "darwin":
+        return
+    import resource
+
+    try:
+        soft, hard = resource.getrlimit(resource.RLIMIT_NOFILE)
+        target = 4096 if hard == resource.RLIM_INFINITY else min(4096, hard)
+        if soft != resource.RLIM_INFINITY and soft < target:
+            resource.setrlimit(resource.RLIMIT_NOFILE, (target, hard))
+    except (ValueError, OSError):
+        # The host may enforce a lower ceiling than the reported hard limit.
+        pass
+
+
 def run_server(
     paths: ServerPaths,
     provider: ProviderStatus,
@@ -584,6 +600,7 @@ def run_server(
             _print_ui_url(existing.public_url, first_connection=True)
         return 0
     try:
+        _reserve_controller_file_descriptors()
         asyncio.run(
             _serve(
                 paths,

@@ -113,13 +113,17 @@ class ProductionFixture:
         self.version_id = source["version_id"]
         return tools._production_register_source_range(
             {
-                "version_id": source["version_id"],
-                "stream_index": 0,
-                "start_offset_seconds": start,
-                "duration_seconds": duration,
-                "description": "早上的東京街景",
+                "ranges": [
+                    {
+                        "version_id": source["version_id"],
+                        "stream_index": 0,
+                        "start_offset_seconds": start,
+                        "duration_seconds": duration,
+                        "description": "早上的東京街景",
+                    }
+                ]
             }
-        ).payload["candidate"]["candidate_id"]
+        ).payload["candidates"][0]["candidate"]["candidate_id"]
 
     def call(self, tools, name, arguments):
         """Call a tool as the production provider does, guarding timeline mutations."""

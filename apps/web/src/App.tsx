@@ -129,7 +129,7 @@ const analysisBlockedCopy: Record<string, string> = {
 
 const asrSetupErrorCopy: Record<string, string> = {
   asr_runtime_create_failed: t('無法建立隔離的執行環境，請確認磁碟空間後再試一次。', 'Could not create the isolated environment. Check disk space and try again.'),
-  asr_runtime_install_failed: t('語音辨識元件下載或安裝失敗，請確認網路後再試一次。', 'Downloading or installing speech recognition failed. Check the network and try again.'),
+  asr_runtime_install_failed: t('語音辨識工具下載或安裝失敗，請確認網路後再試一次。', 'Downloading or installing speech recognition failed. Check the network and try again.'),
   asr_disk_space_insufficient: t('磁碟空間不足，請至少保留約 3.5 GB 可用空間後再安裝。', 'Not enough disk space. Free about 3.5 GB, then install.'),
   asr_disk_space_unavailable: t('目前無法確認安裝磁碟的可用空間。', 'Could not check the free space on the install disk.'),
   asr_runtime_install_timeout: t('安裝時間超過安全上限，已停止這次設定。', 'Installing took too long and was stopped.'),

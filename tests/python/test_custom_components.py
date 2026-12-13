@@ -100,16 +100,16 @@ class CancelTests(unittest.TestCase):
                 )
         self.assertEqual(caught.exception.code, "cancelled")
         # The status names the graphic being drawn, out of how many.
-        self.assertEqual(drawn, ["畫自由設計元件 1/4", "畫自由設計元件 2/4"])
+        self.assertEqual(drawn, ["製作畫面效果 1/4", "製作畫面效果 2/4"])
         self.assertEqual(reports, [0.1, 0.125])
 
     def test_the_step_file_sits_beside_the_film_and_reads_back(self):
         with tempfile.TemporaryDirectory() as folder:
             film = Path(folder) / "render_1.mp4"
             self.assertIsNone(read_stage(film))
-            stage_path(film).write_text("畫自由設計元件 3/9", encoding="utf-8")
+            stage_path(film).write_text("製作畫面效果 3/9", encoding="utf-8")
             self.assertEqual(stage_path(film).name, ".render_1.stage")
-            self.assertEqual(read_stage(film), "畫自由設計元件 3/9")
+            self.assertEqual(read_stage(film), "製作畫面效果 3/9")
 
 
 @unittest.skipUnless(CHROME, "needs Chrome and Playwright")

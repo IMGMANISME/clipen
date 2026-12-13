@@ -60,7 +60,8 @@ _TOOLS = (
     ),
     _tool(
         "inspect_sequence",
-        "Read the current immutable timeline revision. Long films return an outline; then read parts with "
+        "Read the current immutable timeline revision: source ranges in seconds and each item's effects "
+        "as effect id to parameters. Long films return an outline; then read parts with "
         "track (video, title or audio) and/or from_seconds/to_seconds.",
         {
             "track": {"type": "string", "enum": ["video", "title", "audio"]},
@@ -326,6 +327,27 @@ class EditingMcpServer:
                     "isError": True,
                 },
             )
+        except Exception as error:
+            # One failing tool must not end the server: the model would lose every tool for the rest of the turn.
+            code = getattr(error, "code", None)
+            return self._result(
+                identifier,
+                {
+                    "content": [
+                        {
+                            "type": "text",
+                            "text": json.dumps(
+                                {
+                                    "error": code if isinstance(code, str) else "tool_failed",
+                                    "message": "這個工具執行失敗；請先用 get_edit_status 確認目前版本，再換個做法。",
+                                },
+                                ensure_ascii=False,
+                            ),
+                        }
+                    ],
+                    "isError": True,
+                },
+            )
         return self._result(identifier, self._content(result))
 
     @staticmethod
@@ -402,9 +424,16 @@ def run_stdio(
             response = server._error(None, -32600, "Message too large")
         else:
             try:
-                response = server.handle(json.loads(raw))
+                message = json.loads(raw)
             except (UnicodeDecodeError, json.JSONDecodeError):
                 response = server._error(None, -32700, "Parse error")
+            else:
+                try:
+                    response = server.handle(message)
+                except Exception:
+                    # Never end the server over one message: the model would lose every tool for the turn.
+                    identifier = message.get("id") if isinstance(message, dict) else None
+                    response = server._error(identifier, -32603, "Internal error")
         if response is not None:
             output_stream.write(json.dumps(response, ensure_ascii=False, separators=(",", ":")).encode("utf-8") + b"\n")
             output_stream.flush()

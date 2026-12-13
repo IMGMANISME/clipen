@@ -383,11 +383,11 @@ def compose_dense_titles(
     for count, item in enumerate(components):
         if cancel.is_set():
             raise TitleRenderError("cancelled")
-        set_stage(f"畫自由設計元件 {count + 1}/{len(components)}")
+        set_stage(f"製作畫面效果 {count + 1}/{len(components)}")
         report(0.1 + 0.1 * count / len(components))
         boundaries |= component_boundaries(item, custom_styles[item.style_id], timeline, cancel)
     boundaries = sorted(boundaries)
-    set_stage("繪製字幕與元件")
+    set_stage("繪製字幕與畫面效果")
     lines = ["ffconcat version 1.0"]
     events = max(1, len(boundaries) - 1)
     for index, (start, end) in enumerate(zip(boundaries, boundaries[1:])):
@@ -417,7 +417,7 @@ def compose_dense_titles(
     )
     manifest = directory / "text-events.ffconcat"
     manifest.write_text("\n".join(lines) + "\n")
-    set_stage("把字幕與元件疊上影片")
+    set_stage("把字幕與畫面效果疊上影片")
     report(0.4)
     seconds = timeline.duration_frames / fps
     progress_file = directory / "overlay-progress.txt"

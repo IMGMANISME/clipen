@@ -193,14 +193,14 @@ class ResolveExportTests(unittest.TestCase):
         stills = list(root.iter("video"))
         self.assertEqual(len(stills), 1)
         self.assertEqual(stills[0].get("lane"), "1")
-        self.assertEqual(len(list((package / "元件").glob("*.png"))), 1)
+        self.assertEqual(len(list((package / "畫面效果").glob("*.png"))), 1)
         self.assertEqual(
             (package / "字幕.srt").read_text(encoding="utf-8"), "1\n00:00:01,000 --> 00:00:02,500\n第一句字幕\n第二行\n"
         )
         self.assertEqual(result["captions"], 1)
         self.assertEqual(result["overlays"], 1)
         # This fixture's components use the classic skin, which Resolve titles cannot rebuild yet.
-        self.assertFalse((package / "元件" / ".clipen 元件.json").exists())
+        self.assertFalse((package / "畫面效果" / ".clipen 畫面效果.json").exists())
         # Music: Clipen's ducked mix plays; the original source waits, disabled, for a remix.
         lanes = {c.get("lane"): c for c in root.iter("asset-clip") if c.get("lane")}
         self.assertEqual(lanes["-1"].get("duration"), "8s")
@@ -219,7 +219,7 @@ class ResolveExportTests(unittest.TestCase):
         with patch("clipen.rendering.titles.TitleCardRenderer._MAX_TITLES", 1):
             result, _ = self.export(replace(revision, timeline=replace(timeline, tracks=timeline.tracks + (extra,))))
         self.assertEqual(result["overlays"], 2)
-        self.assertEqual(len(list((Path(result["folder"]) / "元件").glob("*.png"))), 2)
+        self.assertEqual(len(list((Path(result["folder"]) / "畫面效果").glob("*.png"))), 2)
 
     def test_a_second_export_never_overwrites_the_first(self):
         revision = self.film()

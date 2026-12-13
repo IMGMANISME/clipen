@@ -21,6 +21,7 @@ from pathlib import Path
 from typing import Mapping
 
 from clipen.editing.agent import AgentRun, EditAgentRepository
+from clipen.editing.effect_review import EFFECT_CHECKLIST
 from clipen.editing.production_catalog import AGENT_NAMES
 from clipen.providers import drafting, liveness
 from clipen.providers.model_selection import model_lock
@@ -169,11 +170,13 @@ Before graphics, read components/design.md (how graphics are drawn), the graphic
 the selected Skills, and list_program_components. Share type and colour through looks with
 set_component_look, and design every graphic yourself with add_custom_component (any
 HTML/CSS/SVG/JS); there are no built-in templates. What graphics a film has, how many and in
-what form follow the selected Skills and the person's request. Plan them in the
-record_story_plan sections' treatment, and name the few moments worth real design effort
-in its moments (an idea found in the footage around each, and why it exists), before
-building; then build and check them off. A
-full-picture graphic across a cut is a transition of your own design. Mark the main words and
+what form follow the brief, footage and selected Skills. Without a chosen template
+or requested reference, derive the visual language from this film's material and purpose.
+Use a selected template's style when the person chooses it. While planning the cut,
+record how each section contributes through its shots, sound, graphics, or purposeful
+quiet. In record_story_plan moments, anchor the ideas to actual footage and explain
+why they help. A full-picture graphic across a cut is a transition of your own design.
+Mark the main words and
 colours so people can change them themselves, look at each returned still, and protect faces
 and subtitles. When the film uses music, search licensed public music, arrange it, and keep
 source credits.
@@ -185,7 +188,21 @@ Render exact revisions, inspect actual results, revise specific failures. Local 
 tools preserve unaffected post-production; inspect any dependencies they invalidate.
 Finish only when requested content and technical checks are complete and the exact
 final render has been inspected. validate_sequence reports outstanding issues and
-coverage. review_cut records model judgement, never human acceptance. Keep budget
+coverage. On the first cut, when intent.first_cut_review_required is true and there
+is no latest_revision_request, fill review_cut.whole_cut from the rendered opening,
+development and ending. Review the stretches between planned highlights. If a stretch
+does not serve the chosen treatment, mark affected shots as revise and fix the cut,
+sound or visual design before reviewing again. Quiet and sustained shots can serve
+the film. In whole_cut.effects, count perceptible effects and animations in the render,
+record where they occur and whether their density fits the brief, selected style and
+footage. Report standalone titles and labels separately. validate_sequence measures
+graphics_timing: when each graphic shows and the longest stretches without one. In
+whole_cut.gaps, judge each listed stretch by the selected Skills. Check whether the main effects
+follow the footage's edges, motion, depth or material before, during and after they appear.
+When an effect feels pasted on, or the requested style calls for more visual design than
+the cut has, mark the affected shots as revise and recheck the rendered result.
+In user-facing text name the actual effect, animation, transition or title.
+review_cut records model judgement, never human acceptance. Keep budget
 for rendering, inspection and finish_edit. While budget remains and delivery is
 blocked, keep fixing the reported problems instead of ending your turn; unfinished
 work is the next step, not a reason to stop. Report incomplete work only when a tool
@@ -193,6 +210,8 @@ is unsupported, the budget is nearly spent, or you need the user's material or d
 The budget is the budget object every tool returns: it is nearly spent only when
 remaining_tool_calls is under 15 or no preview renders remain. Your own sense of how
 long the session has run is not the budget; never cite a limit those numbers don't show.
+In anything the person reads, name each graphic for what it is (effect, animation, title,
+transition); "component" and 元件 are tool terms, never words for the person.
 The person reads Traditional Chinese: write the change report, your closing message,
 and titles, chapter cards, labels and other on-screen text in Traditional Chinese, whatever language these instructions use
 (brief English accents are fine when the style calls for them).
@@ -218,38 +237,101 @@ _ENGLISH = (
 )
 
 
-# A new film is made in two turns, each a fresh provider context: the cut, then the graphics.
+# A new film is made in fresh provider contexts: the cut, the graphics, an independent review of
+# the effects, then a final turn that fixes them and renders and reviews the film once.
 # Graphics made at the end of a long cutting context get the least attention; a turn of
 # their own starts clean and spends its whole context on design.
 _PHASES = {
     "cut": """
-This run has two turns, each with a fresh context. This first turn makes the cut: story
+This run has several turns, each with a fresh context. This first turn makes the cut: story
 plan, footage, sequence, reframes, grade, camera sound, and the music and captions the film
-uses, checked with validate_sequence. Both turns share one tool budget and the design turn needs at least
-half of it: check budget in get_edit_status, sample only enough footage to choose shots
-(not every source and every moment), and wrap the cut up so it ends before tool_calls
-reaches half of max_tool_calls. Render at most one rough-cut preview: the design turn needs
-the rest. Do not make graphics, component looks
+uses, checked with validate_sequence. Do not render a preview: the final turn renders the
+finished film once. When intent.source_survey_required is true, use
+survey_source_media and follow next_offset until every source is screened. Read each
+sheet before picking favourites. Retry a failed page if needed and report sources
+that could not be read. Use closer samples and original sound or speech evidence for
+promising shots. Identify where the footage can support visible effects or animation
+through motion, depth, framing, texture or sound. Save these opportunities in the plan
+so the design turn has actual source material to work with.
+All turns share one tool budget and the later turns need at least
+half of it: check budget in get_edit_status and wrap the cut up so it ends before tool_calls
+reaches half of max_tool_calls. Past half, Clipen refuses every tool except get_edit_status,
+read_story_plan and record_story_plan. Before assembling the first sequence, use actual source ranges to compare
+two viable openings and ways of developing the film, then record the choice and its
+trade-off in record_story_plan.cut_comparison. Compare what each cut lets the viewer
+follow or feel; consider holding, shortening, replacing or dropping a stretch.
+A title or effect change alone does not make a different edit. If the brief or footage
+fixes the cut, record that concrete constraint. Build only the selected version.
+Do not make graphics, component looks
 or designed transitions and do not call finish_edit: the second turn designs every graphic
 on top of your cut. Before ending, record_story_plan with genre and style (the visual
-direction for the designer: type, colour, motion and the reference style's signature
-moves) and, in each section's treatment, where it is (place names grounded in signs,
-speech, the user's notes or media details; a broader place when unsure), who appears,
-what happens, numbers worth showing, and the moments that deserve graphics. Then end
-your turn with a short note of what is done and what the designer should know.
+direction for the designer: type, colour and motion, plus signature choices when the
+person chose a template or reference). In each section's treatment, record the
+grounded place, people and action, and where the footage's movement, sound, or
+composition suggests a design that the cut should leave room for.
+For scene-integrated effects, use each planned moment's footage_integration to name
+the actual edge, motion, or material in the sampled footage. Compare both sides
+of the cut and choose a different source or timing if the geometry or motion does
+not support the idea. A product title or descriptive label can serve on its own.
+End your turn with a short note of what is done and what the designer should know.
 """,
     "design": """
-This run has two turns, each with a fresh context. The first turn made the cut and it is
-done: keep its clips, sound and captions, and change a cut only where a graphic needs it
-(split_clip for a beat hit, a small trim). This turn gives the film's graphics your full
-attention, then delivers. Start with get_edit_status, read_story_plan and inspect_sequence;
-read components/design.md and the graphics guidance of the selected Skills; look at the
+This run has several turns, each with a fresh context. The first turn made the rough cut.
+Use it as a starting point for visual design. Keep the choices that serve the film and
+revise the cut or sound where the shots show a problem.
+Start with get_edit_status, read_story_plan and inspect_sequence;
+check the opening and one stretch between highlights against the comparison or a
+specific alternative the shots suggest. Decide what the viewer gains from
+keeping that stretch, and whether shortening, replacing or removing it works better.
+If the cut comparison is missing, make it now before designing graphics.
+Read components/design.md and the graphics guidance of the selected Skills; look at the
 shots. Plan the film's graphics the way those Skills and the person's request ask, write the
-plan in the story plan, build it, render, check every graphic against that guidance and
-revise; then finish_edit with a change report covering the whole film (cut, sound and graphics). If the
-cut is unfinished, finish it first.
+plan in the story plan. When visual design leads the film, build the strongest
+effect that interacts with the footage first. Check the local sheets that add_custom_component or
+update_custom_component return before building the rest; do not render the full film,
+a later turn does that once. Compare the footage before, during and after the effect. A same-direction
+stripe, detached sticker or barely visible glint cannot count as a main integrated
+effect. If the local test fails, fix the actual tracking, pick a better cut or try a
+different technique once; if it still fails, choose a different moment. Justify any
+restraint from the brief or template. When the local designs are ready, call finish_edit
+with a change report covering the whole film (cut, sound and graphics). If the cut is
+unfinished, finish it first. finish_edit hands the film to an independent reviewer and a
+final turn; when it says so, end your turn. Only if it asks for a preview review instead,
+render the film once and review it with inspect_preview coverage pages and review_cut.
+""",
+    "review": """
+In this turn you are an independent reviewer, not the designer. You did not make these effects
+and you cannot change the film. Read the selected template Skill with read_production_skill for
+its standards, then page through review_effect_sheets until you have seen every effect. Judge
+only what the frames show, never what an effect is called. For each effect ask: """
+    + EFFECT_CHECKLIST
+    + """; (7) does the selected Skill want it there. Mark revise when any answer fails, name the
+frames and say what you see. Do not pass an effect because the problem is small or the idea is good.
+Then call record_effect_review once with a verdict for every effect and end your turn.
+""",
+    "finish": """
+This run continues in a fresh context for its final turn. The film is cut and designed, and an
+independent reviewer checked every effect; its findings are below. Start with get_edit_status
+and inspect_sequence, then fix each listed effect: correct the tracking or mask, choose a
+different technique, or remove it when the footage cannot carry it. Keep everything else and do
+not re-read Skills you do not need for these fixes. Check each local sheet from
+update_custom_component. Then render the full film once with render_preview and read it with
+inspect_preview coverage_page 0, following next_page to the end: each page is one contact sheet
+of the shot and text stills finish_edit requires. Use offsets_seconds only to look closer at
+something a sheet leaves unclear. Check the mix with inspect_mix on the same render. Record review_cut, fix what it finds, and call finish_edit
+with a change report covering the whole film.
+Reviewer findings:
 """,
 }
+
+
+# How many times a turn that lost its Clipen tools starts again before the run stops.
+_MAX_RESTARTS = 2
+
+
+def _lost_tools(stdout):
+    """Whether the provider lost its connection to Clipen's tools during the turn."""
+    return b"Transport closed" in stdout
 
 
 def _phases(session):
@@ -344,6 +426,8 @@ list_source_media and register_source_range let you revisit any inventoried raw
 source range; use record_story_plan to persist your own treatment and unknowns.
 sample_source lets you inspect
 precise new source moments instead of trusting sparse cached images alone.
+Both take batches: register every range from one screening pass in a single call and
+sample up to three candidates together; each call resends the whole conversation.
 Build scenes with setup, meaningful action and reaction/payoff. A short proof
 should demonstrate a coherent scene/treatment, not compress every shooting day
 into an arbitrary slideshow. Match the user's desired mood and reference notes.
@@ -399,6 +483,8 @@ why) and not_done. Whatever your tools can do, do before finish_edit; leave work
 when the person must decide or supply something (needs_you) or no tool can do it
 (cannot), and say which. Never repeat limits that hold every time, such as not having
 heard the audio, and keep unfinished work out of summary. Never claim more than you did.
+In anything the person reads, name each graphic for what it is (effect, animation, title,
+transition); "component" and 元件 are tool terms, never words for the person.
 The person reads Traditional Chinese: write the change report, every reply to a note,
 your closing message, and any new on-screen text in Traditional Chinese, whatever language these instructions use
 (brief English accents are fine when the style calls for them).
@@ -558,8 +644,17 @@ class BoundedEditingAgent:
         started = time.monotonic()
         usage = None
         event_types: tuple[str, ...] = ()
-        for phase in _phases(session):
-            self._prompt = prompt + _PHASES.get(phase, "")
+        phases = list(self._remaining_phases(project_id, run_id, _phases(session)))
+        restarts = 0
+        while phases:
+            phase = phases[0]
+            self._prompt = (
+                prompt + _PHASES.get(phase, "") + (self._review_notes(project_id, run_id) if phase == "finish" else "")
+            )
+            if phase == "cut":
+                self.repository.record_cut_turn_started(project_id, run_id)
+            if phase == "review":
+                self.repository.record_run_event(project_id, run_id, "review_turn_started")
             if self._language == "en":
                 self._prompt = _in_english(self._prompt)
             attempt_id = "agent-" + uuid.uuid4().hex
@@ -569,8 +664,8 @@ class BoundedEditingAgent:
             diagnostics = workspace / "diagnostics.log"
             final_message = workspace / "final.txt"
             command = self.command(project_id, run_id, workspace, final_message)
-            # Both turns share one backstop: the design turn gets what the cut left.
-            remaining = timeout_seconds if phase != "design" else max(timeout_seconds - (time.monotonic() - started), 1)
+            # All turns share one backstop: later turns get what the earlier ones left.
+            remaining = timeout_seconds if phase == "cut" else max(timeout_seconds - (time.monotonic() - started), 1)
             self._slept = []
             counted = False
             try:
@@ -590,9 +685,32 @@ class BoundedEditingAgent:
                 usage, event_types, counted = _total(usage, turn), event_types + types, True
                 self.record_account(stdout, command)
                 self.raise_for_failure(stdout, diagnostics.read_bytes(), returncode)
+                lost = _lost_tools(stdout)
                 del stdout
                 finished = self.repository.get(project_id, run_id)
+                if (
+                    lost
+                    and finished.state == "running"
+                    and restarts < _MAX_RESTARTS
+                    and not (cancel is not None and cancel.is_set())
+                ):
+                    # The turn lost its Clipen tools mid-way; everything it saved is kept, so the
+                    # same turn starts again in a fresh context and carries on from the draft.
+                    restarts += 1
+                    record_event = getattr(self.repository, "record_run_event", None)
+                    if record_event is not None:
+                        record_event(project_id, run_id, "turn_restarted", {"phase": phase, "restart": restarts})
+                    continue
                 if phase == "cut" and finished.state == "running":
+                    self.repository.record_first_cut_turn(project_id, run_id)
+                    phases.pop(0)
+                    continue
+                if (
+                    phase in ("design", "review")
+                    and finished.state == "running"
+                    and self._next_turn_ready(project_id, run_id, phase)
+                ):
+                    phases.pop(0)
                     continue
                 if finished.state != "succeeded" or finished.final_revision_id is None:
                     # Tell a draft held back by Clipen's own delivery checks apart
@@ -627,6 +745,31 @@ class BoundedEditingAgent:
                 )
                 raise
         raise AssertionError("an editing attempt always returns or raises")
+
+    def _remaining_phases(self, project_id, run_id, phases):
+        """Where a new film's turns resume: cut, design, independent review, then the final turn."""
+        if phases != ("cut", "design"):
+            return phases
+        event = getattr(self.repository, "run_event", lambda *args: None)
+        if event(project_id, run_id, "effect_review_recorded") is not None:
+            return ("finish",)
+        if event(project_id, run_id, "finish_requested") is not None:
+            return ("review", "finish")
+        if self.repository.first_cut_turn_completed(project_id, run_id):
+            return ("design", "review", "finish")
+        return ("cut", "design", "review", "finish")
+
+    def _next_turn_ready(self, project_id, run_id, phase):
+        """Design hands over by asking to finish; review hands over by recording its verdicts."""
+        event = getattr(self.repository, "run_event", lambda *args: None)
+        wanted = "finish_requested" if phase == "design" else "effect_review_recorded"
+        return event(project_id, run_id, wanted) is not None
+
+    def _review_notes(self, project_id, run_id):
+        from clipen.editing.effect_review import review_notes
+
+        review = self.repository.run_event(project_id, run_id, "effect_review_recorded") or {}
+        return review_notes(review.get("verdicts", ())) + "\n"
 
     def _run(
         self,

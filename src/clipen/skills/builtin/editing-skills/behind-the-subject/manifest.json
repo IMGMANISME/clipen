@@ -1,6 +1,6 @@
 {
   "skill_id": "behind-the-subject",
-  "version": "1.1.0",
+  "version": "1.2.0",
   "name": "字在主體後面",
   "description": "讓文字或圖形藏在畫面裡的人、車、建築地標、食物或任何前景物件後面，像是長在場景裡，而不是浮在最上層。"
 }

@@ -84,25 +84,50 @@ class ProductionToolsTests(unittest.TestCase):
         self.assertEqual(wide["trimmed_to_bounds"], {"limit": {"asked": 200, "used": 50}})
         self.assertEqual(len(wide["sources"]), wide["total"])
         self.assertNotIn(self.fixture.temporary.name, json.dumps(listed))
-        candidate = self.call(
+        version = listed[0]["version_id"]
+        registered = self.call(
             "register_source_range",
-            version_id=listed[0]["version_id"],
-            stream_index=0,
-            start_offset_seconds=0.25,
-            duration_seconds=8,
-            description="LLM 重新檢視的原片範圍",
+            ranges=[
+                {
+                    "version_id": version,
+                    "stream_index": 0,
+                    "start_offset_seconds": 0.25,
+                    "duration_seconds": 8,
+                    "description": "LLM 重新檢視的原片範圍",
+                },
+                {
+                    "version_id": version,
+                    "stream_index": 0,
+                    "start_offset_seconds": 1,
+                    "duration_seconds": 2,
+                    "description": "同一次篩選的另一段",
+                },
+            ],
         ).payload
+        candidate = registered["candidates"][0]
         identifier = candidate["candidate"]["candidate_id"]
         self.assertEqual(candidate["source"]["start_pts"], "22500")
-        self.assertEqual(candidate["authority"], "model_authored_observation")
-        with self.assertRaises(ProjectError):
+        self.assertEqual(len(registered["candidates"]), 2)
+        self.assertEqual(registered["authority"], "model_authored_observation")
+        with self.assertRaisesRegex(ProjectError, "第 2 個範圍"):
             self.call(
                 "register_source_range",
-                version_id=listed[0]["version_id"],
-                stream_index=0,
-                start_offset_seconds=9,
-                duration_seconds=8,
-                description="超出來源",
+                ranges=[
+                    {
+                        "version_id": version,
+                        "stream_index": 0,
+                        "start_offset_seconds": 2,
+                        "duration_seconds": 1,
+                        "description": "可用",
+                    },
+                    {
+                        "version_id": version,
+                        "stream_index": 0,
+                        "start_offset_seconds": 9,
+                        "duration_seconds": 8,
+                        "description": "超出來源",
+                    },
+                ],
             )
         self.call(
             "record_story_plan",
@@ -270,15 +295,31 @@ class ProductionToolsTests(unittest.TestCase):
             intent="讓幾個時刻被記得",
             sections=[{"purpose": "抵達", "candidate_ids": [identifier], "treatment": "原音"}],
             uncertainties=[],
+            cut_comparison={"constraint": "這個測試只提供一段抵達素材和指定起點"},
             moments=[
                 {"moment": "塔外接塔內", "idea": "外景的塔縮小飛進窗外", "reason": "從外面走進了塔裡"},
                 {"moment": "她轉頭的那一拍", "idea": "吐槽字打在轉頭那格", "reason": "讓反應更好笑"},
             ],
         )
         shots = [{"item_id": i.item_id, "observation": "看過", "decision": "keep"} for i in self.tools._video().items]
-        review = {"shots": shots, "text_checks": [], "story_assessment": "測試", "audio_limitations": "未聆聽"}
+        review = {
+            "shots": shots,
+            "text_checks": [],
+            "story_assessment": "測試",
+            "audio_limitations": "未聆聽",
+            "whole_cut": {
+                "opening": "由入口建立地點",
+                "development": "保留進門動作",
+                "ending": "在反應鏡頭收尾",
+                "effects": "有一段換景動畫，位於入口；另有一處文字未與反應對齊",
+                "gaps": "進門前沒有畫面效果，留給入口建立地點",
+            },
+        }
         status = {"render_coverage_complete": True, "unresolved": []}
-        with patch("clipen.editing.production_preview.finish_review_status", return_value=status):
+        with (
+            patch("clipen.editing.production_preview.finish_review_status", return_value=status),
+            patch("clipen.editing.source_survey.missing_sources", return_value=[]),
+        ):
             with self.assertRaises(ProjectError) as error:
                 self.call(
                     "review_cut",
@@ -374,6 +415,11 @@ class ProductionToolsTests(unittest.TestCase):
     def test_long_timelines_and_history_are_read_in_parts(self):
         full = self.call("inspect_sequence").payload
         self.assertIn("tracks", full["timeline"])
+        # Read in brief: the source range in seconds and effects by id.
+        shot = full["timeline"]["tracks"][0]["items"][0]
+        self.assertLessEqual({"version_id", "start_seconds", "end_seconds"}, set(shot["source"]))
+        self.assertNotIn("time_base", shot["source"])
+        self.assertIsInstance(shot["effects"], dict)
         video = self.call("inspect_sequence", track="video", from_seconds=0, to_seconds=1).payload
         self.assertEqual([t["kind"] for t in video["timeline"]["tracks"]], ["video"])
         self.assertTrue(all(i["start_frame"] < 30 for i in video["timeline"]["tracks"][0]["items"]))
@@ -826,18 +872,40 @@ class ProductionToolsTests(unittest.TestCase):
         )
         ninth = self.tools._video().items[-1].item_id
         self.call("set_transition", item_id=ninth, kind="dip_black", duration_frames=12, summary="跨分批邊界的轉場")
-        sampled = self.call("sample_source", candidate_id=self.candidate, offsets_seconds=[0.5, 2, 5])
-        self.assertEqual(len(sampled.images), 3)
+        sampled = self.call("sample_source", samples=[{"candidate_id": self.candidate, "offsets_seconds": [0.5, 2, 5]}])
+        # Several frames of one candidate come back as one labelled sheet.
+        self.assertEqual(len(sampled.images), 1)
         # Each still carries measured colours and its calmest areas, for placing graphics.
-        scene = sampled.payload["samples"][0]["scene"]
+        scene = sampled.payload["samples"][0]["frames"][0]["scene"]
         self.assertTrue(all(re.fullmatch(r"#[0-9a-f]{6}", c) for c in scene["colors"]))
         self.assertEqual(len(scene["calm_areas"]), 3)
         self.assertLessEqual({k for a in scene["calm_areas"] for k in a}, {"area", "detail", "tone", "color"})
-        many = self.call("sample_source", candidate_id=self.candidate, offsets_seconds=[0.5 * n for n in range(10)])
-        self.assertEqual(len(many.images), 8)
-        self.assertEqual(many.payload["trimmed_to_bounds"]["offsets_seconds"]["not_read"], [4.0, 4.5])
+        # The cut turn only picks shots: no colour readings, which design needs and cutting does not.
+        ids = (self.project.project_id, self.run.run_id)
+        self.tools.repository.record_cut_turn_started(*ids)
+        cutting = self.call("sample_source", samples=[{"candidate_id": self.candidate, "offsets_seconds": [0.5, 2]}])
+        self.assertNotIn("scene", cutting.payload["samples"][0]["frames"][0])
+        self.assertIn("scene", cutting.payload)
+        self.tools.repository.record_first_cut_turn(*ids)
+        many = self.call(
+            "sample_source",
+            samples=[
+                {"candidate_id": self.candidate, "offsets_seconds": [0.5 * n for n in range(10)]},
+                {"candidate_id": self.candidate, "offsets_seconds": [1, 2, 3, 4, 5, 6]},
+            ],
+        )
+        # Eight from the first candidate, then four more until the call's twelve frames are read.
+        self.assertEqual(len(many.images), 2)
+        self.assertEqual(sum(len(c["frames"]) for c in many.payload["samples"]), 12)
+        self.assertEqual(
+            many.payload["not_read"],
+            [
+                {"candidate_id": self.candidate, "offsets_seconds": [4.0, 4.5]},
+                {"candidate_id": self.candidate, "offsets_seconds": [5, 6]},
+            ],
+        )
         with self.assertRaises(ProjectError):
-            self.call("sample_source", candidate_id=self.candidate, offsets_seconds=[11])
+            self.call("sample_source", samples=[{"candidate_id": self.candidate, "offsets_seconds": [11]}])
         prepared = self.call("extract_audio", candidate_id=self.candidate, start_offset_seconds=1, duration_seconds=2)
         asset = prepared.payload["assets"][0]
         self.assertEqual(asset["provenance"]["license"], "user_source_rights_unknown")
@@ -852,6 +920,12 @@ class ProductionToolsTests(unittest.TestCase):
         remeasured = self.call("inspect_audio", asset_id=asset["asset_id"]).payload["asset"]
         self.assertAlmostEqual(remeasured["analyzed_seconds"], 2, delta=0.1)
         self.assertAlmostEqual(store.records()[0]["asset"]["analyzed_seconds"], 2, delta=0.1)
+        # A track measured before off-beats existed is measured again so they can be read.
+        records = store.records()
+        records[0]["asset"].pop("offbeats_seconds")
+        store.manifest.write_text(json.dumps(records))
+        remeasured = self.call("inspect_audio", asset_id=asset["asset_id"]).payload["asset"]
+        self.assertIn("offbeats_seconds", remeasured)
         self.call(
             "set_mosaic",
             item_id="agent-video-0001",
@@ -931,6 +1005,17 @@ class ProductionToolsTests(unittest.TestCase):
         # then record concrete revision-bound findings before finishing.
         with self.without_delivery_issues(), self.assertRaises(ProjectError):
             self.call("finish_edit", summary="只看幾張圖還不能完成")
+        # Contact sheets cover every required still in a few calls.
+        from clipen.editing.production_preview import finish_review_status
+
+        page, sheets = 0, []
+        while page is not None:
+            sheet = self.call("inspect_preview", render_id=started["render"]["render_id"], coverage_page=page)
+            self.assertEqual(len(sheet.images), 1)
+            sheets.append(sheet.payload)
+            page = sheet.payload["next_page"]
+        self.assertEqual(len(sheets), sheets[0]["pages"])
+        self.assertTrue(finish_review_status(self.tools)["render_coverage_complete"])
         ids = [i.item_id for i in self.tools._video().items]
         for n in range(0, len(ids), 3):
             seen = self.call("inspect_cut", item_ids=ids[n : n + 3], render_id=started["render"]["render_id"])
@@ -950,15 +1035,71 @@ class ProductionToolsTests(unittest.TestCase):
             {"item_id": i, "observation": "測試圖案在三個時間點皆可見，轉場前後位置正確", "decision": "keep"}
             for i in ids
         ]
-        self.call(
-            "review_cut",
-            shots=shots,
-            text_checks=[],
-            story_assessment="技術測試素材連續排列，沒有敘事品質判定",
-            audio_limitations="沒有聽音訊，只驗證本機混音",
-            moments=[],
-            memorable="測試圖案，沒有要記得的畫面",
-        )
+        review = {
+            "shots": shots,
+            "text_checks": [],
+            "story_assessment": "技術測試素材連續排列，沒有敘事品質判定",
+            "audio_limitations": "沒有聽音訊，只驗證本機混音",
+            "moments": [],
+            "memorable": "測試圖案，沒有要記得的畫面",
+        }
+        with self.assertRaises(ProjectError) as error:
+            self.call(
+                "review_cut",
+                **review,
+                whole_cut={
+                    "opening": "看到測試圖案",
+                    "development": "中段留足檢查時間",
+                    "ending": "末鏡完成淡出",
+                    "effects": "僅有片尾淡出，測試素材保留原樣",
+                    "gaps": "整段沒有畫面效果，技術測試素材不需要設計",
+                },
+            )
+        self.assertEqual(error.exception.code, "agent_review_incomplete")
+        self.assertIn("cut_comparison", str(error.exception))
+        plan = {
+            "intent": "用測試圖案檢查剪點",
+            "sections": [{"purpose": "檢查連續畫面", "candidate_ids": [self.candidate], "treatment": "比較開場"}],
+            "uncertainties": [],
+            "moments": [],
+        }
+        comparison = {
+            "options": [
+                {"opening": "先看圖案全貌", "development": "再逐段對照", "candidate_ids": [self.candidate]},
+                {"opening": "先讓下一個剪點入場", "development": "回看前後差異", "candidate_ids": [self.candidate]},
+            ],
+            "selected": 0,
+            "reason": "先建立圖案基準，觀眾才有辦法判斷後續差異",
+        }
+        self.call("record_story_plan", **plan, cut_comparison=comparison)
+        updated = self.call("record_story_plan", **{**plan, "intent": "從全貌開始檢查剪點"})
+        self.assertEqual(updated.payload["story_plan"]["cut_comparison"], comparison)
+        with self.assertRaises(ProjectError) as error:
+            self.call("review_cut", **review)
+        self.assertEqual(error.exception.code, "agent_review_incomplete")
+        self.assertIn("whole_cut", str(error.exception))
+        whole_cut = {"opening": "看到測試圖案", "development": "中段留足檢查畫面的時間", "ending": "末鏡完成淡出"}
+        with self.assertRaises(ProjectError):
+            self.call("review_cut", **review, whole_cut=whole_cut)
+        whole_cut["effects"] = "僅有片尾淡出，測試素材保留原樣"
+        with self.assertRaises(ProjectError):
+            self.call("review_cut", **review, whole_cut=whole_cut)
+        whole_cut["gaps"] = "整段沒有畫面效果，技術測試素材不需要設計"
+        with self.assertRaises(ProjectError) as error:
+            self.call("review_cut", **review, whole_cut=whole_cut)
+        self.assertIn("survey_source_media", str(error.exception))
+        survey = self.call("survey_source_media")
+        self.assertEqual(survey.payload["total"], 1)
+        self.assertIsNone(survey.payload["next_offset"])
+        self.assertEqual(len(survey.payload["sources"][0]["offsets_seconds"]), 3)
+        with Image.open(survey.images[0]) as sheet:
+            self.assertEqual(sheet.size, (720, 160))
+        reviewed = self.call("review_cut", **review, whole_cut=whole_cut)
+        self.assertEqual(reviewed.payload["assessment"]["whole_cut"], whole_cut)
+        timing = reviewed.payload["assessment"]["graphics_timing"]
+        self.assertEqual(timing["count"], 0)
+        self.assertEqual(timing["longest_gaps"][0]["start_seconds"], 0)
+        self.assertEqual(timing["longest_gaps"][0]["seconds"], timing["film_seconds"])
         with self.without_delivery_issues():
             finished = self.call(
                 "finish_edit", summary="已檢視的版本", changes=[{"what": "檢查分批渲染與效果", "why": "技術測試"}]

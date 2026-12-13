@@ -10,7 +10,9 @@
     "旅遊行程的地名標示、激動句子放大、資訊寫進字幕；轉成 Clipen 原創版面。": "Place names along the route, excited lines made big, facts written into captions; turned into Clipen's own layouts.",
     "左上角地點小標、店名與評價的小字標示、收斂的畫面質感；轉成 Clipen 原創版面。": "A small place label top left, small shop-name and rating tags, a restrained look; turned into Clipen's own layouts.",
     "描邊字幕與黃色重點、貼在人物旁的反應字；轉成 Clipen 原創版面。": "Outlined captions with yellow highlights and reaction words beside people; turned into Clipen's own layouts.",
-    "YouTube 頻道": "YouTube channel"
+    "YouTube 頻道": "YouTube channel",
+    "實拍合成短片的審片紀錄": "Review notes from composited footage shorts",
+    "字被實景遮擋、實拍物件去背、用車身與窗柱換景；整理成 Clipen 原創做法。": "Text hidden by the real scene, cut-out objects from the footage, scene changes through train bodies and window pillars; turned into Clipen's own techniques."
   },
   "templates": {
     "travel-program": {
@@ -92,6 +94,14 @@
       "design_direction": "Big vertical text with a red and black double outline, neon block labels, key words popping with the lines, large captions.",
       "music_direction": "Brisk music; cuts fall on the beat.",
       "tags": ["Vertical 9:16", "Hook in 1 second", "Fast pace"]
+    },
+    "travel-vfx-reels": {
+      "name": "Travel effects reel", "category": "Travel",
+      "description": "A trip cut into a vertical short where effects, animation and text live inside the footage.",
+      "editorial_direction": "Hook the first two seconds with a scene change carried by the footage; every section gets a design brought out by something in the shot, with a change of pace around each high point.",
+      "design_direction": "Place names tucked behind the real scene and covered by passing vehicles or people; scene changes through doors, windows or passing foregrounds; cut-out objects from the footage take part in the composite.",
+      "music_direction": "Music drives the pace, original sound marks the hits, cuts fall on the beat.",
+      "tags": ["Vertical 9:16", "Effects inside the scene", "Right on the first cut"]
     }
   }
 }

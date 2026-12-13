@@ -1,6 +1,6 @@
 {
   "skill_id": "portal-zoom-through",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "name": "窗框／螢幕穿鏡轉場",
   "description": "把上一鏡裡的真實螢幕、車窗、門框或拱門挖成透明洞口，讓下一鏡先在框內播放，再把鏡頭推進穿過洞口走進下一場。"
 }

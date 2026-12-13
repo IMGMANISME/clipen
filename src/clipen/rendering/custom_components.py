@@ -26,6 +26,10 @@ from .titles import TitleRenderError
 
 MAX_HTML_BYTES = 2_000_000
 FRAME_TIMEOUT_SECONDS = 10
+# What a batch of frames may take on average. Each frame alone may take FRAME_TIMEOUT_SECONDS; rich
+# effects drawn on the CPU (noise, displacement and blur over a full vertical frame) take one to two
+# seconds a frame, so the batch allows more than that before it gives up.
+FRAME_BUDGET_SECONDS = 5
 CUSTOM = "custom"
 
 
@@ -386,7 +390,7 @@ def frames(timeline, item, profile, wanted, cancel=None):
                 "stills": still_files(profile),
                 "follow": follow,
             }
-            _run(job, timeout=30 + FRAME_TIMEOUT_SECONDS + len(missing) * 1.5, cancel=cancel)
+            _run(job, timeout=30 + FRAME_TIMEOUT_SECONDS + len(missing) * FRAME_BUDGET_SECONDS, cancel=cancel)
     return paths
 
 
@@ -454,7 +458,8 @@ def _run(job, timeout, cancel=None):
                 if cancel is not None and cancel.is_set():
                     raise CustomRenderError("cancelled")
                 if time.monotonic() >= deadline:
-                    raise CustomRenderError("custom_component_frame_timeout")
+                    # The whole batch ran out of time, not one frame.
+                    raise CustomRenderError("custom_component_too_slow")
                 time.sleep(0.1)
         finally:
             if process.poll() is None:
@@ -740,7 +745,11 @@ def draw_captions(timeline, captions, cancel=None, progress=None):
 
     def one(job):
         frames = sum(len(page["frames"]) for page in job["pages"])
-        _run(job, timeout=30 + FRAME_TIMEOUT_SECONDS + frames * 1.5 + len(job["pages"]) * 2, cancel=cancel)
+        _run(
+            job,
+            timeout=30 + FRAME_TIMEOUT_SECONDS + frames * FRAME_BUDGET_SECONDS + len(job["pages"]) * 2,
+            cancel=cancel,
+        )
         done[0] += len(job["pages"])
         if progress:
             progress(done[0] / total)

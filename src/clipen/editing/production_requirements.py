@@ -2,9 +2,10 @@
 
 import json
 
-from clipen.domain import EditTimeline, TrackKind
+from clipen.domain import EditTimeline, TextClip, TrackKind
+from clipen.rendering.custom_components import is_custom
 
-from .production_media import AgentAudioStore
+from .production_media import AgentAudioStore, load_text_styles
 
 # Sessions frozen before Skills declared what they need were held to all of it.
 LEGACY_DELIVERIES = ("captions", "editing", "graphics", "music", "transitions")
@@ -14,6 +15,46 @@ def required_deliveries(tools):
     """What this film must have before it is delivered: only what its Skills ask for."""
     skill = tools._skill_value()
     return set(skill["delivery"] if "delivery" in skill else LEGACY_DELIVERIES)
+
+
+def _custom_transitions(projects, project_id, timeline, videos, fps):
+    titles = [item for track in timeline.tracks for item in track.items if isinstance(item, TextClip)]
+    if not titles or len(videos) < 2:
+        return []
+    styles = load_text_styles(projects, project_id)
+    custom = []
+    for item in titles:
+        profile = styles.get(item.style_id, {})
+        if not is_custom(profile):
+            continue
+        sources = {
+            still.get("item_id") for still in (profile.get("stills") or {}).values() if isinstance(still, dict)
+        }
+        custom.append((item, profile.get("anchor_item_id"), sources))
+
+    transitions = []
+    for outgoing, incoming in zip(videos, videos[1:]):
+        cut = incoming.start_frame
+        if outgoing.start_frame + outgoing.duration_frames != cut:
+            continue
+        # An anchored graphic carrying an outgoing plate over the cut is a
+        # transition. A title or light effect confined to one shot is not.
+        for item, anchor, sources in custom:
+            if (
+                item.start_frame <= cut < item.start_frame + item.duration_frames
+                and anchor in (outgoing.item_id, incoming.item_id)
+                and outgoing.item_id in sources
+            ):
+                transitions.append(
+                    {
+                        "item_id": incoming.item_id,
+                        "at_seconds": cut / fps,
+                        "kind": "custom",
+                        "duration_frames": item.duration_frames,
+                    }
+                )
+                break
+    return transitions
 
 
 def production_contents(projects, project_id, timeline):
@@ -55,6 +96,12 @@ def production_contents(projects, project_id, timeline):
                 transitions.append({"item_id": item.item_id, "at_seconds": item.start_frame / fps, **effect.parameters})
             elif effect.effect_id in {"video.punch_in", "video.slow_push", "video.reframe", "video.speed_ramp"}:
                 motion.append({"item_id": item.item_id, "effect_id": effect.effect_id})
+    built_in_cuts = {transition["item_id"] for transition in transitions}
+    transitions.extend(
+        transition for transition in _custom_transitions(projects, project_id, timeline, videos, fps)
+        if transition["item_id"] not in built_in_cuts
+    )
+    transitions.sort(key=lambda transition: transition["at_seconds"])
     return {
         "clip_count": len(videos),
         "cut_count": max(0, len(videos) - 1),
@@ -93,7 +140,7 @@ def requirement_issues(tools):
         issues.append(
             {
                 "code": "production_transition_required",
-                "message": "使用者要求轉場。請在有敘事用途的剪點使用 set_transition；只有片尾淡出不算剪點轉場。",
+                "message": "請在有敘事用途的剪點安排轉場。可使用內建轉場，或讓自訂畫面效果把前一鏡的畫面帶過剪點。",
             }
         )
     if required.get("editing"):

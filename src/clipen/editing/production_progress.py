@@ -23,6 +23,7 @@ _TOOL_GROUPS = (
         "尋找與檢視來源素材",
         (
             "list_source_media",
+            "survey_source_media",
             "search_media",
             "search_source_dialogue",
             "register_source_range",
@@ -88,6 +89,7 @@ _TOOL_GROUPS = (
         "檢查畫面、字幕與聲音",
         ("inspect_preview", "inspect_cut", "review_cut", "validate_sequence", "inspect_mix", "inspect_pacing"),
     ),
+    ("獨立審查畫面效果", ("review_effect_sheets", "record_effect_review")),
     ("等待或處理本機工作結果", ("read_evidence_job", "retry_evidence_job", "cancel_evidence_job")),
     ("整理交付檔案", ("export_edit", "finish_edit")),
 )
@@ -108,6 +110,10 @@ _EVENT_LABELS = {
     "run_cancelled": "製作已停止",
     "run_interrupted": "製作已中斷",
     "budget_exhausted": "本次工作已達操作上限",
+    "finish_requested": "畫面效果交給獨立審查",
+    "review_turn_started": "獨立審查畫面效果",
+    "effect_review_recorded": "審查完成",
+    "turn_restarted": "與剪輯工具的連線中斷，已自動接續",
 }
 # A failed attempt is described by why it stopped, not as a generic error.
 _FAILURE_LABELS = {
@@ -128,6 +134,10 @@ _ENGLISH = {
     "輸出樣片預覽": "Rendering a preview",
     "檢查畫面、字幕與聲音": "Checking picture, captions and sound",
     "等待或處理本機工作結果": "Waiting on local work",
+    "獨立審查畫面效果": "Independent review of the effects",
+    "畫面效果交給獨立審查": "Effects handed to an independent review",
+    "審查完成": "Review done",
+    "與剪輯工具的連線中斷，已自動接續": "Lost the editing tools for a moment; carried on automatically",
     "整理交付檔案": "Preparing the delivery",
     "AI 正在操作剪輯工具": "The AI is using the editing tools",
     "製作工作已建立": "Production created",
@@ -161,6 +171,9 @@ _STAGE_OF_LABEL = {
     "輸出樣片預覽": "render",
     "已提交預覽合成": "render",
     "檢查畫面、字幕與聲音": "review",
+    "獨立審查畫面效果": "review",
+    "畫面效果交給獨立審查": "review",
+    "審查完成": "review",
     "整理交付檔案": "review",
 }
 

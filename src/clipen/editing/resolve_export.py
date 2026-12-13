@@ -483,7 +483,7 @@ def _write(repository, project_id, package, name, timeline, video, cancel):
             (captions if _is_caption(track, item, styles) else overlays).append((track, item))
     rendered, editable = [], 0
     if overlays:
-        directory = package / "元件"
+        directory = package / "畫面效果"
         directory.mkdir()
         with tempfile.TemporaryDirectory(dir=package) as temporary:
             images = []
@@ -503,7 +503,7 @@ def _write(repository, project_id, package, name, timeline, video, cancel):
                     images += TitleCardRenderer(styles).render(only, folder)
             except TitleRenderError as error:
                 raise ProjectError(
-                    "resolve_overlay_failed", f"元件圖片無法產生（{error.code}）。", status_code=500
+                    "resolve_overlay_failed", f"畫面效果圖片無法產生（{error.code}）。", status_code=500
                 ) from error
             for number, ((_, item), image) in enumerate(zip(overlays, images), 1):
                 label = _safe_name(item.text.split("\n", 1)[0])[:40]
@@ -527,9 +527,9 @@ def _write(repository, project_id, package, name, timeline, video, cancel):
                 item.start_frame,
             )
         notes.append(
-            f"畫面元件 {len(rendered)} 個先以透明 PNG 放在影片上層，位置和外觀與 Clipen 相同，彈出動畫不會保留。"
+            f"畫面效果 {len(rendered)} 個先以透明 PNG 放在影片上層，位置和外觀與 Clipen 相同，彈出動畫不會保留。"
             + (
-                f"其中 {editable} 個可以換成能改字的 DaVinci 標題，做法見上面「想在 Resolve 改元件的字」。"
+                f"其中 {editable} 個可以換成能改字的 DaVinci 標題，做法見上面「想在 Resolve 改畫面效果的字」。"
                 if editable
                 else ""
             )
@@ -652,10 +652,10 @@ def _guide(package: Path, fcpxml: Path, captions: bool, notes: list[str]):
     steps += [
         "",
         "如果 Resolve 顯示「clips were not yet found」，按「Locate」（尋找），選擇毛片資料夾（也就是「Clipen 匯出」所在的資料夾）。",
-        "App Store 版的 Resolve 只能讀取你打開過的資料夾，選一次毛片資料夾，素材和這裡的元件、音樂就都找得到。",
+        "App Store 版的 Resolve 只能讀取你打開過的資料夾，選一次毛片資料夾，素材和這裡的畫面效果、音樂就都找得到。",
         "",
         "影片片段直接指向原始素材，前後保留可延長的長度。若搬動了素材，Resolve 會請你重新連結。",
-        "這個資料夾裡的元件、音樂和已處理片段也被時間線使用，請保持資料夾完整。",
+        "這個資料夾裡的畫面效果、音樂和已處理片段也被時間線使用，請保持資料夾完整。",
     ]
     if notes:
         steps += ["", "需要留意", ""] + [f"・{note}" for note in notes]

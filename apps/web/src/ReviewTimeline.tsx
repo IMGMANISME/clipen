@@ -120,7 +120,7 @@ export function ReviewTimeline({ timeline, now, notes, video, onSeek, selected =
     }))
   const lower = captions.length ? 3 : 2
   const tracks: Array<{ id: string; name: string; label: string; spans: Span[]; kind: string; lane?: number }> = [
-    ...graphics.map((spans, lane) => ({ id: `g${lane}`, name: `V${lower + lane}`, label: graphics.length > 1 ? t(`元件 ${lane + 1}`, `Graphics ${lane + 1}`) : t('元件', 'Graphics'), spans, kind: 'component', lane })).reverse(),
+    ...graphics.map((spans, lane) => ({ id: `g${lane}`, name: `V${lower + lane}`, label: graphics.length > 1 ? t(`畫面效果 ${lane + 1}`, `Graphics ${lane + 1}`) : t('畫面效果', 'Graphics'), spans, kind: 'component', lane })).reverse(),
     ...(captions.length ? [{ id: 'v2', name: 'V2', label: t('字幕', 'Captions'), spans: captions, kind: 'caption' }] : []),
     { id: 'v1', name: 'V1', label: t('畫面', 'Picture'), spans: shots, kind: 'shot' },
     ...(music.length ? [{ id: 'a1', name: 'A1', label: t('配樂', 'Music'), spans: music, kind: 'music' }] : []),
@@ -206,7 +206,7 @@ export function ReviewTimeline({ timeline, now, notes, video, onSeek, selected =
     <div className="nle-toolbar">
       <span className="nle-clock">{clock(now, true)}</span>
       <span className="nle-duration">/ {clock(seconds)}</span>
-      {unseen.length > 0 && <span className="nle-unseen" title={t('AI 這一版只看過部分畫面；虛線框的字幕與元件它沒有看過，建議先檢查。', 'The AI looked at only part of this version; it never saw the dashed captions and graphics. Check them first.')}>
+      {unseen.length > 0 && <span className="nle-unseen" title={t('AI 這一版只看過部分畫面；虛線框的字幕與畫面效果它沒有看過，建議先檢查。', 'The AI looked at only part of this version; it never saw the dashed captions and graphics. Check them first.')}>
         <span className="nle-unseen-key" aria-hidden="true" />{t(`AI 沒看過 ${unseen.length} 處`, `${unseen.length} the AI did not see`)}
         <button type="button" className="button ghost" onClick={nextUnseen}>{t('跳到下一處', 'Next one')}</button></span>}
       <label className="nle-zoom">{t('縮放', 'Zoom')}<input type="range" min={0} max={6} step={1} value={zoom} onChange={(event) => setZoom(Number(event.target.value))} aria-label={t('時間軸縮放', 'Timeline zoom')} /></label>

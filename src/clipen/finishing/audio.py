@@ -146,11 +146,12 @@ def measure_audio(fd, stream_index, cancel):
     rms = math.sqrt(sum(v * v for v in samples) / max(1, len(samples))) / 32768
     if rms < 0.0001:
         raise ValueError("silent audio")
-    beats, bpm = detect_beats(samples)
+    beats, offbeats, bpm = detect_pulse(samples)
     return {
         "rms_db": round(20 * math.log10(rms), 2),
         "peak_db": round(20 * math.log10(max(abs(v) for v in samples) / 32768), 2),
         "beats_seconds": beats,
+        "offbeats_seconds": offbeats,
         "bpm": bpm,
         "analyzed_seconds": len(samples) / 8000,
     }
@@ -158,29 +159,51 @@ def measure_audio(fd, stream_index, cancel):
 
 def detect_beats(samples):
     """Energy-onset autocorrelation, with no fabricated beats for flat audio."""
+    beats, _, bpm = detect_pulse(samples)
+    return beats, bpm
+
+
+def detect_pulse(samples):
+    """The measured pulse plus the hits observed halfway between its beats.
+
+    A pulse can be read at two speeds: a song felt at 125 BPM often measures as 62.5, and
+    editors cut on either level. Off-beats are reported only where an onset was heard, so a
+    film can cut on the faster level without anyone inventing timestamps.
+    """
     hop = 160  # 20 ms, 50 observations per second
     energy = [math.sqrt(sum(v * v for v in samples[i : i + hop]) / hop) for i in range(0, len(samples) - hop, hop)]
     onsets = [max(0.0, energy[i] - energy[i - 1]) for i in range(1, len(energy))]
     if not onsets or max(onsets) < 30:
-        return [], None
+        return [], [], None
     scores = [(sum(onsets[i] * onsets[i - lag] for i in range(lag, len(onsets))), lag) for lag in range(17, 51)]
     score, lag = max(scores)
     if score <= 0:
-        return [], None
+        return [], [], None
     # Return observed onset peaks near the periodic pulse; do not invent timestamps. Each found beat
     # sets where the next is looked for, so a pulse that is no whole number of hops does not drift.
     phase = max(range(lag), key=lambda p: sum(onsets[p::lag]))
     strongest, beats, index = max(onsets), [], phase
+    seconds = lambda i: round((i + 1) * hop / 8000, 3)
     while index < len(onsets):
         low, high = max(0, index - 3), min(len(onsets), index + 4)
         peak = max(range(low, high), key=lambda i: onsets[i])
         if onsets[peak] > strongest * 0.08:
-            value = round((peak + 1) * hop / 8000, 3)
+            value = seconds(peak)
             if not beats or value - beats[-1] > 0.20:
                 beats.append(value)
             index = peak
         index += lag
-    return beats, round(3000 / lag, 1)
+    offbeats = []
+    period = lag * hop / 8000
+    for left, right in zip(beats, beats[1:]):
+        if right - left > period * 1.5:
+            continue  # a beat was not heard in between, so the halfway point is unknown
+        middle = round((left + right) / 2 * 8000 / hop) - 1
+        low, high = max(0, middle - 2), min(len(onsets), middle + 3)
+        peak = max(range(low, high), key=lambda i: onsets[i])
+        if onsets[peak] > strongest * 0.08:
+            offbeats.append(seconds(peak))
+    return beats, offbeats, round(3000 / lag, 1)
 
 
 def open_asset(context, asset_id):

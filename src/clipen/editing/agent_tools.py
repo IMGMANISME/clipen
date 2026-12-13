@@ -30,6 +30,7 @@ from .agent_models import (
     bounded_text,
 )
 from .agent_repository import EditAgentRepository
+from .effect_review import EffectReviewTools
 from .evidence_jobs import EvidenceTools
 from .production_catalog import EXTRA_NAMES
 from .production_tools import ProductionTools
@@ -37,7 +38,42 @@ from .refinement_references import without_notes
 from .skill_tools import SkillTools, SourceContext
 
 
-class EditAgentTools(SkillTools, EvidenceTools, ProductionTools):
+def _brief_item(item):
+    """A timeline item as the model reads it: every value it edits, without storage detail.
+
+    The film is read many times in a long turn and each read stays in the conversation, so the
+    source range is given in seconds and each effect as its id and parameters.
+    """
+    item = dict(item)
+    source = item.get("source")
+    if isinstance(source, dict) and "time_base" in source:
+        base = source["time_base"]["num"] / source["time_base"]["den"]
+        brief = {
+            "version_id": source["version_id"],
+            "stream_index": source["stream_index"],
+            "start_seconds": round(int(source["start_pts"]) * base, 4),
+            "end_seconds": round(int(source["end_pts"]) * base, 4),
+        }
+        for side in ("handle_before_pts", "handle_after_pts"):
+            if str(source.get(side, "0")) != "0":
+                brief[side.replace("_pts", "_seconds")] = round(int(source[side]) * base, 4)
+        item["source"] = brief
+    if isinstance(item.get("effects"), list):
+        item["effects"] = {
+            effect["effect_id"]: effect.get("parameters", {})
+            for effect in item["effects"]
+            if isinstance(effect, dict) and "effect_id" in effect
+        }
+    return item
+
+
+# Delivery checks that only a rendered preview can satisfy.
+_AFTER_RENDER = frozenset({"mix_review_required"})
+# Past half the budget a new film's cut turn may only read its state and save its plan.
+_CUT_WRAP_UP_TOOLS = frozenset({"get_edit_status", "read_story_plan", "record_story_plan"})
+
+
+class EditAgentTools(SkillTools, EvidenceTools, ProductionTools, EffectReviewTools):
     """Small allowlisted tool surface; it never returns source filesystem paths."""
 
     def __init__(
@@ -103,6 +139,8 @@ class EditAgentTools(SkillTools, EvidenceTools, ProductionTools):
             raise ProjectError("revision_conflict", "作品版本已更新，請先讀取目前版本。", status_code=409)
         try:
             if not getattr(self, "_user_edit", False):
+                self._guard_cut_budget(name)
+                self._guard_review_turn(name)
                 self.repository.consume_tool_call(self.project_id, self.run_id, name)
             result = handler(arguments)
         except Exception as error:
@@ -134,6 +172,19 @@ class EditAgentTools(SkillTools, EvidenceTools, ProductionTools):
         return ToolResult(
             {**result.payload, "budget": self.repository.get(self.project_id, self.run_id).to_public()["budget"]},
             result.images,
+        )
+
+    def _guard_cut_budget(self, name: str) -> None:
+        """A new film's cut turn may spend half the shared budget; the design turn keeps the rest."""
+        if name in _CUT_WRAP_UP_TOOLS:
+            return
+        run = self.repository.get(self.project_id, self.run_id)
+        if run.tool_calls * 2 < run.max_tool_calls or not self.repository.in_cut_turn(self.project_id, self.run_id):
+            return
+        raise ProjectError(
+            "cut_budget_reached",
+            "剪輯回合已用掉一半工具預算：請用 record_story_plan 記下目前的剪輯與留給設計的機會，然後結束這一回合。",
+            status_code=409,
         )
 
     def _context_value(self) -> SourceContext:
@@ -225,6 +276,8 @@ class EditAgentTools(SkillTools, EvidenceTools, ProductionTools):
         revision = self.repository.current_revision(self.project_id, self.run_id)
         payload = revision.to_public(include_timeline=True)
         timeline = payload["timeline"]
+        for track in timeline["tracks"]:
+            track["items"] = [_brief_item(item) for item in track["items"]]
         fps = revision.timeline.frame_rate.numerator / revision.timeline.frame_rate.denominator
         start = round((bounds[0] or 0) * fps)
         end = round(bounds[1] * fps) if bounds[1] is not None else timeline["duration_frames"]
@@ -287,7 +340,7 @@ class EditAgentTools(SkillTools, EvidenceTools, ProductionTools):
         if self._session_value()["intent"].get("latest_revision_request") and self._timeline().duration_frames > 0:
             raise ProjectError(
                 "incremental_revision_required",
-                "這是既有影片的修訂，請使用裁切、替換單一片段、重排或元件工具保留其他內容，不可清空重建整條時間軸。",
+                "這是既有影片的修訂，請使用裁切、替換單一片段、重排或畫面效果工具保留其他內容，不可清空重建整條時間軸。",
                 status_code=409,
             )
         selections = arguments["clips"]
@@ -424,12 +477,19 @@ class EditAgentTools(SkillTools, EvidenceTools, ProductionTools):
     def _finish_edit(self, arguments: Mapping[str, object]) -> ToolResult:
         self._require_keys(arguments, {"summary"}, optional={"changes", "notes", "not_done"})
         issues = self._production_validate_sequence({}).payload["issues"]
+        # A new film's effects go to an independent reviewer before anything is rendered: the
+        # final turn renders the film once, after the fixes, and runs the checks a render needs.
+        handing_over = self._review_before_delivery()
+        if handing_over:
+            issues = [i for i in issues if i.get("code") not in _AFTER_RENDER]
         if issues:
             raise ProjectError(
                 "agent_sequence_invalid",
                 "時間軸或交付條件尚未通過，請先呼叫 validate_sequence 查看實際範圍與待修項目。",
                 status_code=422,
             )
+        if handing_over:
+            return self._hand_to_review(arguments)
         # Production bounds, including minimum delivery duration, are reported by validate_sequence.
         from .production_preview import finish_review_status
 

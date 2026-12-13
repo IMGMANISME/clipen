@@ -17,7 +17,7 @@ const problems: Record<string, ProductionProblem> = {
   provider_unavailable: { title: '目前無法使用 {provider}', next: '確認 {provider} 可以啟動，重啟 Clipen 後再試。' },
   provider_launch_failed: { title: 'AI 工作未能啟動', next: '確認 {provider} 可以啟動，重啟 Clipen 後再試。' },
   provider_mismatch: { title: '這份工作屬於另一個 AI', next: '用建立它的 AI 重新啟動 Clipen 再繼續，或建立新的製作工作。' },
-  controller_stopped: { title: 'Clipen 關閉時中斷了製作', next: '先檢查已保留的草稿；重新製作會建立另一個工作。' },
+  controller_stopped: { title: 'Clipen 關閉時中斷了製作', next: '草稿已保留，按「繼續這份草稿」就能從中斷的地方接著做。' },
   controller_restarted: { title: '上次製作尚未完成', next: '先檢查已保留的草稿；重新製作會建立另一個工作。' },
   root_unavailable: { title: '讀不到素材磁碟', next: '重新連接磁碟，回到素材頁確認位置並完成檢查。' },
   root_changed: { title: '素材位置已改變', next: '回到素材頁重新選擇資料夾並完成檢查。' },
@@ -37,7 +37,7 @@ const problemsEn: Record<string, ProductionProblem> = {
   provider_unavailable: { title: '{provider} is not available', next: 'Check {provider} starts, restart Clipen and try again.' },
   provider_launch_failed: { title: 'The AI job did not start', next: 'Check {provider} starts, restart Clipen and try again.' },
   provider_mismatch: { title: 'This job belongs to another AI', next: 'Restart Clipen with the AI that started it to continue, or start a new production.' },
-  controller_stopped: { title: 'Clipen closed during the production', next: 'Look at the draft that was kept; making it again starts another job.' },
+  controller_stopped: { title: 'Clipen closed during the production', next: 'The draft was kept. Press “Continue this draft” to pick up where it stopped.' },
   controller_restarted: { title: 'The last production did not finish', next: 'Look at the draft that was kept; making it again starts another job.' },
   root_unavailable: { title: 'The footage drive cannot be read', next: 'Reconnect the drive, then check the folder and the footage on the Footage page.' },
   root_changed: { title: 'The footage folder changed', next: 'Choose the folder again on the Footage page and check it.' },
@@ -64,7 +64,8 @@ const PLAIN: Record<string, [string, string, string, string]> = {
   production_music_required: ['影片還沒有配樂', 'the film has no music yet', '加上配樂', 'add music'],
   user_music_mismatch: ['配樂不是你指定的那首', 'the music is not the track you chose', '改用我指定的配樂', 'use the music I chose'],
   production_duration_below_target: ['影片比你要的長度短', 'the film is shorter than you asked for', '把影片補到我要的長度', 'bring the film up to the length I asked for'],
-  program_graphics_missing: ['影片還沒有標題、地點這類畫面元件', 'the film has no graphics such as titles or place names yet', '加上標題、地點這類畫面元件', 'add graphics such as titles and place names'],
+  program_graphics_missing: ['影片還沒有片名、地名或其他畫面設計', 'the film has no graphics such as titles or place names yet', '依畫面加上適合的字卡、特效或動畫', 'add a title, effect or animation that fits the footage'],
+  production_transition_required: ['找不到跨過剪點的轉場', 'no transition carries one shot into the next', '在適合的剪點加入轉場，或用自訂動畫把前一鏡的畫面帶到下一鏡', 'add a transition at a suitable cut or use a custom graphic that carries the outgoing image into the next shot'],
 }
 type Blocker = { what: string; fix: string }
 /** The one check that held a draft back, said plainly; null when no check is one a person would recognise. */

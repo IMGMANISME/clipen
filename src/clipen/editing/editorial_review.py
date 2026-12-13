@@ -265,8 +265,16 @@ def inspect_cut(tools, args):
                 return max(Fraction(0), min(Fraction(clip.duration_frames - 1, 1) / fps, duration - 1 / fps))
 
             def sample(clip, offsets):
+                # Source stills only judge content and continuity; small ones keep the conversation short.
                 return sample_frames(
-                    media, tools.project_id, clip.source.span, offsets, tools._workdir("samples"), tools._cancel_event()
+                    media,
+                    tools.project_id,
+                    clip.source.span,
+                    offsets,
+                    tools._workdir("samples"),
+                    tools._cancel_event(),
+                    width=320,
+                    measure_scene=tools._wants_scene(),
                 )
 
             last = last_frame(item)
@@ -303,13 +311,12 @@ def inspect_cut(tools, args):
                 "dialogue_problems": [c for c in limitations if c["item_id"] == identifier],
             }
         )
-    from .programme_review import pacing
-
     return ToolResult(
         {
             "revision_id": revision.revision_id,
             "shots": shots,
-            "pacing": pacing(timeline),
+            # The whole film's rhythm is the same on every call; inspect_pacing reads it once.
+            "pacing": "whole-film rhythm: call inspect_pacing",
             "image_order": "shots in requested order; for each, the cut_in sheet first (when present), then its samples",
             "cut_in": "A shot after the first opens with one sheet of its cut: the previous shot's last third of a second, a yellow band at the cut, then this shot's first third. Landscape films stack them (previous on top); vertical films read left to right. Use it to judge whether movement, eyelines and framing carry across the cut.",
             "coverage": "cut-in frames, middle and end stills; continuous motion and audio remain unreviewed",
@@ -354,7 +361,8 @@ def review_cut(tools, args):
             status_code=422,
         )
     path = tools._workdir("analysis") / "story-plan.json"
-    planned = json.loads(path.read_text()).get("moments", []) if path.is_file() and not path.is_symlink() else []
+    plan = json.loads(path.read_text()) if path.is_file() and not path.is_symlink() else {}
+    planned = plan.get("moments", [])
     if [m["plan_index"] for m in args["moments"]] != list(range(len(planned))):
         raise ProjectError(
             "agent_review_incomplete",
@@ -371,6 +379,36 @@ def review_cut(tools, args):
                 "這個版本已記錄待修問題；請先實際修改時間軸，再輸出並檢視新版，不能只改評語清除問題。",
                 status_code=409,
             )
+    intent = tools._session_value()["intent"]
+    if (
+        intent.get("first_cut_comparison_required")
+        and not intent.get("latest_revision_request")
+        and not plan.get("cut_comparison")
+    ):
+        raise ProjectError(
+            "agent_review_incomplete",
+            "首版請先在 record_story_plan 的 cut_comparison 記錄有素材依據的剪法比較。",
+            status_code=422,
+        )
+    if (
+        intent.get("first_cut_review_required")
+        and not intent.get("latest_revision_request")
+        and "whole_cut" not in args
+    ):
+        raise ProjectError(
+            "agent_review_incomplete",
+            "首版請在 review_cut 的 whole_cut 記錄開場、中段（包括未列為重點的段落）與收尾的成片觀察。",
+            status_code=422,
+        )
+    if intent.get("source_survey_required") and not intent.get("latest_revision_request"):
+        from .source_survey import missing_sources
+
+        if missing_sources(tools):
+            raise ProjectError(
+                "agent_review_incomplete",
+                "首版還有毛片未完成畫面取樣，請用 survey_source_media 補齊。",
+                status_code=422,
+            )
     from .production_preview import render_recipe_id
 
     shot_prints, text_prints = shot_fingerprints(revision.timeline), text_fingerprints(revision.timeline)
@@ -379,6 +417,7 @@ def review_cut(tools, args):
         "recipe_id": render_recipe_id(),
         "authority": "model_authored",
         **args,
+        **({"graphics_timing": tools._graphics_timing()} if "whole_cut" in args else {}),
         # Carried items keep their earlier acceptance for later revisions.
         "carried_shots": sorted(shot_prints[i] for i in carried_shots - set(listed_shots)),
         "carried_texts": sorted(text_prints[i] for i in carried_texts - set(listed_texts)),

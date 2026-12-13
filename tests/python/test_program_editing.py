@@ -14,7 +14,7 @@ import test_finishing as evidence_fixtures
 from production_fixture import PRODUCTION, ProductionFixture
 from test_custom_components import CHROME
 
-from clipen.domain import Track, TrackKind
+from clipen.domain import TextClip, Track, TrackKind
 from clipen.editing.production_media import load_text_styles, transcript_cues
 from clipen.editing.program_direction import FULL_PRODUCTION_REQUIREMENTS, PROGRAM_DIRECTION
 from clipen.editing.program_story import read_episode
@@ -459,6 +459,45 @@ class ProgrammeTranscriptTests(unittest.TestCase):
 
 
 class AutonomousProgrammeTests(unittest.TestCase):
+    def test_only_custom_graphics_carrying_outgoing_footage_across_cut_count(self):
+        from clipen.editing.production_requirements import production_contents
+
+        f = ProgramEditingTests()
+        f.setUp()
+        try:
+            timeline = f.tools._timeline()
+            outgoing, incoming = f.tools._video().items[:2]
+            cut = incoming.start_frame
+            in_shot = TextClip("in-shot", cut - 8, 4, "鏡頭內的光效", "style.carry")
+            graphics = Track(
+                "program-components", TrackKind.TITLE,
+                (TextClip("decoration", cut - 2, 4, "一般標題", "style.decoration"), in_shot),
+            )
+            styles = {
+                "style.decoration": {"component_id": "custom", "anchor_item_id": outgoing.item_id},
+                "style.carry": {
+                    "component_id": "custom",
+                    "anchor_item_id": outgoing.item_id,
+                    "stills": {"plate": {"item_id": outgoing.item_id}},
+                },
+            }
+
+            def transitions(track):
+                candidate = replace(timeline, tracks=(*timeline.tracks, track))
+                return production_contents(f.f.projects, timeline.project_id, candidate)["transitions"]
+
+            with patch("clipen.editing.production_requirements.load_text_styles", return_value=styles):
+                self.assertEqual(transitions(graphics), [])
+                carry = replace(in_shot, start_frame=cut - 2)
+                self.assertEqual(transitions(replace(graphics, items=(carry,))), [{
+                    "item_id": incoming.item_id,
+                    "at_seconds": cut * timeline.frame_rate.denominator / timeline.frame_rate.numerator,
+                    "kind": "custom",
+                    "duration_frames": 4,
+                }])
+        finally:
+            f.tearDown()
+
     def test_full_production_cannot_finish_as_captions_only_or_ending_fade(self):
         from clipen.editing.production_requirements import production_contents, requirement_issues
         from clipen.editing.program_direction import FULL_PRODUCTION_REQUIREMENTS, validate_direction

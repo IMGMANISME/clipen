@@ -1,6 +1,6 @@
 {
   "skill_id": "price-receipt-list",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "name": "擬真明細小票",
   "description": "在點餐、逛街採買或總結花費時，滑出一張鋸齒邊熱感紙小票逐條印出項目與金額並加總，極具生活感與記憶點。"
 }

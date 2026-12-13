@@ -142,14 +142,14 @@ export function ProductionSection({ projectId, csrf, brief, sourceReady, viewSlo
   const viewingDraft = Boolean(draft && (showDraft || !finished))
   const fallback = latestPreview?.state === 'succeeded' ? latestPreview : production?.last_successful_preview ?? latestPreview
   const preview = viewingDraft ? draft : finished ?? fallback
+  const filmInfo = preview?.film_info
+  const shownDuration = filmInfo?.duration_seconds ?? preview?.version?.duration_seconds
+  const previewMatchesDraft = preview?.revision_id === production?.draft.revision_id
   const shownVersion = viewingDraft ? draft?.version : preview === finished ? finished?.version : null
   const showingPreviousPreview = !viewingDraft && preview?.state === 'succeeded' && preview.render_id !== latestPreview?.render_id && !draft
   const timeline = production?.draft.timeline
   // A draft the delivery checks held back opens review with the fix already written.
   const blockedRequest = run?.state === 'failed' && run.error_code === 'delivery_blocked' && production ? deliveryRequest(production.validation, production.draft.timeline.frame_rate) : null
-  const components = timeline?.tracks.filter((track) => track.track_id === 'program-components' || track.track_id.startsWith('program-components-')).reduce((total, track) => total + track.items.length, 0) ?? 0
-  const captions = timeline?.tracks.find((track) => track.track_id === 'agent-subtitles')?.items.length ?? 0
-  const duration = timeline ? timeline.duration_frames * timeline.frame_rate.den / timeline.frame_rate.num : 0
   useEffect(() => { if (view !== 'overview') overviewPlayer.current?.pause() }, [view])
   useEffect(() => {
     const dialog = exportDialog.current
@@ -172,9 +172,10 @@ export function ProductionSection({ projectId, csrf, brief, sourceReady, viewSlo
   }
 
   // Every player here takes the film's own shape.
-  const shape = timeline?.canvas ? { ['--film-aspect']: `${timeline.canvas.width} / ${timeline.canvas.height}`, ['--film-ratio']: timeline.canvas.width / timeline.canvas.height } as CSSProperties : undefined
+  const canvas = view === 'overview' && filmInfo ? filmInfo : timeline?.canvas
+  const shape = canvas ? { ['--film-aspect']: `${canvas.width} / ${canvas.height}`, ['--film-ratio']: canvas.width / canvas.height } as CSSProperties : undefined
   // Upright and square films are limited by screen height, so review puts them beside the timeline, not above it.
-  const upright = timeline?.canvas ? timeline.canvas.width <= timeline.canvas.height : false
+  const upright = canvas ? canvas.width <= canvas.height : false
   return <section className="production-workspace" style={shape} data-upright={upright || undefined} aria-labelledby="production-heading" onPlayCapture={(event) => {
     event.currentTarget.querySelectorAll('video').forEach((video) => { if (video !== event.target) video.pause() })
   }}>
@@ -213,19 +214,21 @@ export function ProductionSection({ projectId, csrf, brief, sourceReady, viewSlo
           {viewingDraft && finished && <button type="button" className="button ghost" onClick={() => setShowDraft(false)}>{t('回到完成的版本', 'Back to the finished version')}</button>}
           {!viewingDraft && draft && <button type="button" className="button ghost" onClick={() => setShowDraft(true)}>{t('看草稿', 'Watch the draft')}</button>}
           {/* Keeping the film and changing it are the two ways on from here, side by side above the film. */}
-          <span className="film-version-actions"><span className="studio-version">{Math.floor(duration / 60)}:{String(Math.round(duration % 60)).padStart(2, '0')}</span>
+          <span className="film-version-actions">{shownDuration !== undefined && <span className="studio-version">{clock(Math.round(shownDuration))}</span>}
             <button type="button" className="button secondary" onClick={() => setView('edit')}><StudioIcon name="edit" />{t('審片並交給 AI 修改', 'Review and have the AI change it')}</button>
             <a className="button secondary" href={preview.media_url} download><StudioIcon name="download" />{t('下載預覽檔', 'Download preview')}</a>
-            <button type="button" className="button primary" disabled={!run || active || busy || preview.revision_id !== production.draft.revision_id} onClick={() => setExportOpen(true)} title={preview.revision_id !== production.draft.revision_id ? t('請先輸出目前版本的預覽，再輸出成品。', 'Render the current version preview before exporting.') : undefined}><StudioIcon name="download" />{t('輸出成品', 'Export the film')}</button></span>
+            <button type="button" className="button primary" disabled={!run || active || busy || !previewMatchesDraft} onClick={() => setExportOpen(true)}><StudioIcon name="download" />{t('輸出成品', 'Export the film')}</button></span>
         </div>
-        {preview.revision_id !== production.draft.revision_id && <p className="production-hint">{t('目前播放的是先前版本；請到「審片修改」輸出目前版本的預覽後，再輸出成品。', 'This is an earlier version. Render the current preview in Review before exporting the film.')}</p>}
+        {!previewMatchesDraft && <p className="production-hint">{draft?.revision_id === production.draft.revision_id
+          ? t('若要輸出最新草稿，請先選「看草稿」。', 'Choose “Watch the draft” to export the latest draft.')
+          : t('若要輸出最新剪輯，請先到「審片修改」產生該版預覽。', 'Render a preview of the latest edit in Review before exporting it.')}</p>}
         <video ref={overviewPlayer} key={preview.render_id} controls preload="metadata" src={preview.media_url} aria-label={t('影片預覽', 'Film preview')} />
       </> : <p>{preview && ['queued', 'running'].includes(preview.state) ? t('正在合成預覽…', 'Rendering a preview…') : preview?.state === 'failed' ? t('這次預覽輸出失敗，草稿仍保留。', 'This preview failed to render; the draft is kept.') : t('AI 尚未產生可觀看預覽。', 'The AI has not made a preview to watch yet.')}</p>}
       <details className="production-film-info"><summary>{t('影片資訊與配樂來源', 'Film details and music credits')}</summary>
         <p>{production.skill.name} · {production.skill.version}</p>
-        <p>{t(`${duration.toFixed(1)} 秒 · ${captions} 段字幕 · ${components} 個畫面元件`, `${duration.toFixed(1)} s · ${captions} ${plural(captions, 'caption', 'captions')} · ${components} ${plural(components, 'graphic', 'graphics')}`)}</p>
-        <p>{production.draft.summary}</p>
-      {production.production_contents?.music.map((music, index) => <div className="finishing-music-credit" key={`${music.name}-${index}`}>
+        {filmInfo && <p>{t(`${filmInfo.duration_seconds.toFixed(1)} 秒 · ${filmInfo.caption_count} 段字幕 · ${filmInfo.component_count} 項特效、動畫與字卡`, `${filmInfo.duration_seconds.toFixed(1)} s · ${filmInfo.caption_count} ${plural(filmInfo.caption_count, 'caption', 'captions')} · ${filmInfo.component_count} ${plural(filmInfo.component_count, 'graphic', 'graphics')}`)}</p>}
+        {filmInfo && <p>{filmInfo.summary}</p>}
+      {filmInfo?.music.map((music, index) => <div className="finishing-music-credit" key={`${music.name}-${index}`}>
         <strong>{music.role === 'music' ? t('配樂', 'Music') : t('聲音素材', 'Sound')}{t('：', ': ')}{music.name}</strong>
         <p>{t('音源使用 ', 'Uses ')}{clock(music.source_offset_seconds ?? 0, true)}–{clock((music.source_offset_seconds ?? 0) + music.duration_seconds, true)}{music.source_duration_seconds != null ? t(`／原曲 ${clock(music.source_duration_seconds, true)}`, ` of ${clock(music.source_duration_seconds, true)}`) : ''}</p>
         <p>{music.provenance.creator ? t(`作者：${music.provenance.creator} · `, `By ${music.provenance.creator} · `) : ''}{music.provenance.license === 'by' ? `CC BY ${music.provenance.license_version ?? ''}` : music.provenance.license === 'cc0' ? 'CC0' : music.provenance.license === 'user_supplied' ? t('使用者提供', 'Your own') : music.provenance.license ?? t('授權條件尚未取得', 'License not known yet')}</p>
@@ -234,7 +237,7 @@ export function ProductionSection({ projectId, csrf, brief, sourceReady, viewSlo
         {music.provenance.source_url && <a href={music.provenance.source_url} target="_blank" rel="noreferrer">{t('曲目來源', 'Track source')}</a>}{' '}
         {music.provenance.license_url && <a href={music.provenance.license_url} target="_blank" rel="noreferrer">{t('授權條件', 'License')}</a>}
       </div>)}
-      {production.export_url && <a className="button ghost" href={production.export_url} download>{t('下載剪輯資料', 'Download the edit data')}</a>}
+      {filmInfo?.export_url && <a className="button ghost" href={filmInfo.export_url} download>{t('下載剪輯資料', 'Download the edit data')}</a>}
       {run?.usage && <p>{t(`最近一次 AI 執行用量：輸入 ${run.usage.input_tokens.toLocaleString()}、快取輸入 ${run.usage.cached_input_tokens.toLocaleString()}、輸出 ${run.usage.output_tokens.toLocaleString()} Tokens。`,
         `Latest AI run: ${run.usage.input_tokens.toLocaleString()} input (${run.usage.cached_input_tokens.toLocaleString()} cached), ${run.usage.output_tokens.toLocaleString()} output tokens.`)}</p>}
       {run && !run.usage && <p>{t('實際 AI 用量尚未取得，不代表零用量。', 'The actual AI usage is not known yet; that does not mean zero.')}</p>}

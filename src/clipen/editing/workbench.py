@@ -151,7 +151,7 @@ def edit(repository, project_id, run_id, name, arguments, expected, mutation_id)
     idle(repository, project_id, run_id)
     if name not in USER_TOOLS:
         raise ProjectError(
-            "tool_not_allowed", "請用審片注記交給 AI 修改；這裡只能還原版本或編輯元件。", status_code=422
+            "tool_not_allowed", "請用審片注記交給 AI 修改；這裡只能還原版本或編輯畫面效果。", status_code=422
         )
     tools = tools_for(repository, project_id, run_id)
     try:

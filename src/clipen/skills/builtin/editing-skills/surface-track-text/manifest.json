@@ -1,6 +1,6 @@
 {
   "skill_id": "surface-track-text",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "name": "實景平面 3D 字",
   "description": "用 CSS 3D 透視把文字、箭頭或小標貼齊畫面裡的牆面、路面、桌面或招牌角度，像真的印在場景裡。"
 }

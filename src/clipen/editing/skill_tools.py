@@ -11,6 +11,7 @@ from clipen.projects import ProjectError
 from clipen.skills import list_skills
 
 from .agent_models import ToolResult
+from .effect_review import EFFECT_CHECKLIST
 
 # The longest one graphic may stay on screen. A title, a place or a reaction is one moment; a page
 # that runs for most of the film is several graphics in one, which a person cannot move or edit apart.
@@ -213,7 +214,7 @@ class SkillTools:
         from .production_media import load_text_styles
 
         if not isinstance(args, dict) or not isinstance(args.get("element_id"), str):
-            raise ProjectError("agent_input_invalid", "元件設定格式不正確。", status_code=422)
+            raise ProjectError("agent_input_invalid", "畫面效果設定格式不正確。", status_code=422)
         timeline = self._timeline()
         item = next(
             (
@@ -232,12 +233,12 @@ class SkillTools:
         )
         if profile.get("kind") != "program_component":
             raise ProjectError(
-                "component_not_found", "找不到這個畫面元件，影片可能已經更新，請重新讀取。", status_code=404
+                "component_not_found", "找不到這個畫面效果，影片可能已經更新，請重新讀取。", status_code=404
             )
         if profile.get("component_id") != "custom":
             raise ProjectError(
                 "component_retired",
-                "這個元件用的是已停用的內建模板，不能再修改；刪掉它，或請 AI 重新設計一個。",
+                "這個畫面效果用的是已停用的內建模板，不能再修改；刪掉它，或請 AI 重新設計一個。",
                 status_code=422,
             )
         return self._custom_draft(args, timeline, item, profile, checked)
@@ -250,7 +251,7 @@ class SkillTools:
         def shift(key):
             value = args.get(key, profile.get(key, 0))
             if isinstance(value, bool) or not isinstance(value, (int, float)) or not -1 < value < 1:
-                raise ProjectError("component_unsafe_position", "元件要留在畫面裡。", status_code=422)
+                raise ProjectError("component_unsafe_position", "畫面效果要留在畫面裡。", status_code=422)
             return round(float(value), 4)
 
         shot, start, duration = self._component_time(args, item, profile)
@@ -294,7 +295,7 @@ class SkillTools:
                     "component_field_invalid",
                     problem
                     if isinstance(given, dict) and set(given) <= set(designed)
-                    else "這個元件沒有這個可編輯欄位。",
+                    else "這個畫面效果沒有這個可編輯欄位。",
                     status_code=422,
                 )
             # Only what differs from the design is kept, so an untouched field follows a redesign.
@@ -408,7 +409,7 @@ class SkillTools:
         styles = load_text_styles(self.repository.projects, self.project_id)
         styles[draft.style_id] = profile
         atomic_json(text_style_path(self.repository.projects, self.project_id), styles)
-        return self._save(replace(self._timeline(), tracks=tracks), args.get("summary") or "使用者修改元件")
+        return self._save(replace(self._timeline(), tracks=tracks), args.get("summary") or "使用者修改畫面效果")
 
     def _production_get_font(self, args):
         """Fetch an open font from Google Fonts so pages can use it by name."""
@@ -510,7 +511,7 @@ class SkillTools:
         shot_id = args.get("item_id", profile.get("anchor_item_id"))
         shot = next((i for i in self._video().items if i.item_id == shot_id), None)
         if shot is None:
-            raise ProjectError("component_anchor_missing", "這個元件所在的鏡頭已經不在影片裡。", status_code=409)
+            raise ProjectError("component_anchor_missing", "這個畫面效果所在的鏡頭已經不在影片裡。", status_code=409)
         moved = shot_id != profile.get("anchor_item_id")
         start = args.get("start_offset_frames", 0 if moved else item.start_frame - shot.start_frame)
         duration = args.get("duration_frames", item.duration_frames)
@@ -522,7 +523,7 @@ class SkillTools:
         ):
             raise ProjectError(
                 "component_time_out_of_bounds",
-                "元件要從這個鏡頭裡開始、在影片結束前結束，至少顯示 0.2 秒。",
+                "畫面效果要從這個鏡頭裡開始、在影片結束前結束，至少顯示 0.2 秒。",
                 status_code=422,
             )
         return shot, start, duration
@@ -555,7 +556,7 @@ class SkillTools:
             if lane > len(lanes):
                 raise ProjectError("component_lane_invalid", "沒有這一軌。", status_code=422)
             if lane < len(lanes) and not free(lane):
-                raise ProjectError("component_lane_busy", "那一軌在這段時間已經有元件了。", status_code=422)
+                raise ProjectError("component_lane_busy", "那一軌在這段時間已經有畫面效果了。", status_code=422)
             target = lane
         else:
             target = (
@@ -632,14 +633,25 @@ class SkillTools:
         fps = timeline.frame_rate.numerator / timeline.frame_rate.denominator
         issues = []
         boxes = []
+        from .component_review import SHORTEST_GRAPHIC_SECONDS
+
         for element in elements:
+            if element.duration_frames < SHORTEST_GRAPHIC_SECONDS * fps:
+                issues.append(
+                    {
+                        "code": "component_too_short",
+                        "item_id": element.item_id,
+                        "message": f"這個畫面效果不到 {SHORTEST_GRAPHIC_SECONDS} 秒，播放時看不到，還可能留下黑畫面；"
+                        "可能是重剪時鏡頭變短了。請把它放回足夠長的鏡頭上，或刪掉。",
+                    }
+                )
             if element.duration_frames > LONGEST_COMPONENT_SECONDS * fps:
                 issues.append(
                     {
                         "code": "component_too_long",
                         "item_id": element.item_id,
-                        "message": f"這個元件超過 {LONGEST_COMPONENT_SECONDS} 秒，像是把好幾次出現寫在同一個頁面；"
-                        "拆成每次出現各一個元件，放在各自的鏡頭上，再刪掉這個。",
+                        "message": f"這個畫面效果超過 {LONGEST_COMPONENT_SECONDS} 秒，像是把好幾次出現寫在同一個頁面；"
+                        "拆成每次出現各一個畫面效果，放在各自的鏡頭上，再刪掉這個。",
                     }
                 )
             profile = styles.get(element.style_id, {})
@@ -653,7 +665,7 @@ class SkillTools:
                         "code": "component_retired",
                         "item_id": element.item_id,
                         "advisory": True,
-                        "message": "這個元件用的是已停用的內建模板，不會出現在影片裡；用 remove_program_component 刪掉，需要的話重新設計一個。",
+                        "message": "這個畫面效果用的是已停用的內建模板，不會出現在影片裡；用 remove_program_component 刪掉，需要的話重新設計一個。",
                     }
                 )
                 continue
@@ -685,6 +697,19 @@ class SkillTools:
                 ):
                     issues.append({"code": "program_component_collision", "item_ids": [a.item_id, b.item_id]})
         return issues
+
+    def _graphic_elements(self):
+        return [
+            i
+            for t in self._timeline().tracks
+            if (t.track_id == "program-components" or t.track_id.startswith("program-components-"))
+            for i in t.items
+        ]
+
+    def _graphics_timing(self):
+        from .component_review import graphics_timing
+
+        return graphics_timing(self._timeline(), self._graphic_elements())
 
     def _component_design_notes(self):
         from .component_review import design_notes
@@ -797,7 +822,10 @@ class SkillTools:
         self._check_box(box)
         self._check_points(include)
         self._check_points(exclude)
-        points = {**({"include": [list(p) for p in include]} if include else {}), **({"exclude": [list(p) for p in exclude]} if exclude else {})}
+        points = {
+            **({"include": [list(p) for p in include]} if include else {}),
+            **({"exclude": [list(p) for p in exclude]} if exclude else {}),
+        }
         with tempfile.TemporaryDirectory() as temporary:
             # WebP: a frame of a followed cutout is about a ninth of the same frame as PNG.
             outputs = [Path(temporary) / f"follow-{n:04d}.webp" for n in range(len(sources))]
@@ -862,7 +890,10 @@ class SkillTools:
         self._check_box(box)
         self._check_points(include)
         self._check_points(exclude)
-        points = {**({"include": [list(p) for p in include]} if include else {}), **({"exclude": [list(p) for p in exclude]} if exclude else {})}
+        points = {
+            **({"include": [list(p) for p in include]} if include else {}),
+            **({"exclude": [list(p) for p in exclude]} if exclude else {}),
+        }
         with tempfile.TemporaryDirectory() as temporary:
             output = Path(temporary) / "cutout.png"
             report = run_cutout(
@@ -885,7 +916,7 @@ class SkillTools:
         current = next((i for t in timeline.tracks for i in t.items if i.item_id == args["element_id"]), None)
         previous = styles.get(current.style_id, {}) if isinstance(current, TextClip) else {}
         if updating and not custom_components.is_custom(previous):
-            raise ProjectError("component_not_found", "找不到要更新的自由元件。", status_code=404)
+            raise ProjectError("component_not_found", "找不到要更新的畫面效果。", status_code=404)
         if not updating and current is not None:
             raise ProjectError("component_identity_conflict", "這個 element_id 已經被使用。", status_code=409)
         settings = {
@@ -908,13 +939,13 @@ class SkillTools:
         if settings["duration_frames"] > LONGEST_COMPONENT_SECONDS * fps:
             raise ProjectError(
                 "component_too_long",
-                f"一個元件最多顯示 {LONGEST_COMPONENT_SECONDS} 秒。每個標題、地點、資訊或反應字各做一個元件，"
+                f"一個畫面效果最多顯示 {LONGEST_COMPONENT_SECONDS} 秒。每個標題、地點、資訊或反應字各做一個畫面效果，"
                 "放在它出現的鏡頭上；不要把好幾次出現寫進同一個頁面再用動畫控制時間，使用者才能在時間軸上單獨移動、修改或刪除。",
                 status_code=422,
             )
         shot = next((i for i in self._video().items if i.item_id == settings["item_id"]), None)
         if shot is None:
-            raise ProjectError("component_anchor_missing", "畫面元件需要有效的鏡頭錨點。", status_code=422)
+            raise ProjectError("component_anchor_missing", "畫面效果需要有效的鏡頭錨點。", status_code=422)
         if (
             settings["start_offset_frames"] >= shot.duration_frames
             or shot.start_frame + settings["start_offset_frames"] + settings["duration_frames"]
@@ -922,7 +953,7 @@ class SkillTools:
         ):
             raise ProjectError(
                 "component_time_out_of_bounds",
-                f"元件要從這個鏡頭裡開始（這個鏡頭長 {shot.duration_frames} 格），並在影片結束前結束。",
+                f"畫面效果要從這個鏡頭裡開始（這個鏡頭長 {shot.duration_frames} 格），並在影片結束前結束。",
                 status_code=422,
             )
         skill = self._skill_value()
@@ -959,7 +990,7 @@ class SkillTools:
             args["element_id"],
             shot.start_frame + settings["start_offset_frames"],
             settings["duration_frames"],
-            settings["name"].strip() or "自由元件",
+            settings["name"].strip() or "畫面效果",
             "pending",
         )
         try:
@@ -995,7 +1026,9 @@ class SkillTools:
             editable_by_people=editable,
             look_id=look_id,
             **({"cutouts": cutouts} if cutouts else {}),
-            inspection_required="Look at both images: the resting still for legibility, faces and subtitles; the frame sheet (entry to exit, labelled by frame) for whether the motion reads and ends cleanly."
+            inspection_required="Use the frame sheet to compare the surrounding footage with the effect's entry, overlap and exit. The sheet steps through the whole effect. An independent reviewer will ask these same questions of this sheet, so fix any that fails now: "
+            + EFFECT_CHECKLIST
+            + ". At a crossed cut, check the actual edge or movement that carries the two shots. Frames labelled design only cannot establish integration."
             + (
                 " The last image shows each cutout on grey with a 0.2-step coordinate grid: check for missing limbs or clinging background blobs, and use cutout.include / cutout.exclude coordinates to fix them instead of shrinking the box through the subject."
                 if cutouts
@@ -1011,10 +1044,23 @@ class SkillTools:
                 }
             ),
         )
-        images = self._custom_still(result.payload["revision"]["revision_id"], item)
+        try:
+            images, preview = self._custom_still(result.payload["revision"]["revision_id"], item)
+        except custom_components.CustomRenderError as error:
+            # Saved, but its frames could not be drawn for the check: say so instead of failing the call.
+            return ToolResult(
+                {
+                    **result.payload,
+                    "local_preview": {
+                        "unavailable": error.code,
+                        "message": _custom_problem(error),
+                        "next": "Fix it with update_custom_component, or remove it, before relying on it.",
+                    },
+                }
+            )
         if cutouts:
             images += (self._cutout_sheet(item, stills),)
-        return ToolResult(result.payload, images)
+        return ToolResult({**result.payload, "local_preview": preview}, images)
 
     def _cutout_sheet(self, item, stills):
         """Each object lifted out of its still, on grey with a subtle 0.2-step coordinate grid so the Agent can
@@ -1080,47 +1126,48 @@ class SkillTools:
         timeline = self._timeline()
         fps = timeline.frame_rate.numerator / timeline.frame_rate.denominator
         last = item.duration_frames - 1
-        # Dense through the entry, where most motion is, then the middle and the exit.
-        moments = sorted(
-            {
-                0,
-                min(last, round(fps * 0.1)),
-                min(last, round(fps * 0.25)),
-                min(last, round(fps * 0.5)),
-                item.duration_frames // 2,
-                max(0, last - round(fps * 0.3)),
-                max(0, last - round(fps * 0.1)),
-                last,
-            }
+        # Spend the local frame samples on the effect's boundaries and the cut it carries.
+        cut = next(
+            (
+                clip.start_frame - item.start_frame
+                for clip in self._video().items
+                if item.start_frame < clip.start_frame <= item.start_frame + last
+            ),
+            None,
         )
-        offline = False
+        middle = item.duration_frames // 2
+        moments = [
+            offset
+            for offset in sheet_offsets(item.duration_frames, cut)
+            if 0 <= item.start_frame + offset < timeline.duration_frames
+        ]
+        footage_frames = set()
 
         def picture(relative):
-            nonlocal offline
-            if not offline:
-                try:
-                    still = frame(
-                        self.repository, self.project_id, self.run_id, revision_id, item.start_frame + relative
-                    )
-                    with Image.open(BytesIO(base64.b64decode(still["image_data_url"].split(",", 1)[1]))) as image:
-                        return image.convert("RGB")
-                except ProjectError:
-                    offline = True  # Footage not connected: the design alone on grey still shows the motion.
+            try:
+                still = frame(self.repository, self.project_id, self.run_id, revision_id, item.start_frame + relative)
+                with Image.open(BytesIO(base64.b64decode(still["image_data_url"].split(",", 1)[1]))) as image:
+                    footage_frames.add(relative)
+                    return image.convert("RGB")
+            except ProjectError:
+                # A gap or unavailable source affects only this sample.
+                pass
             image = Image.new("RGBA", (timeline.width, timeline.height), (128, 128, 128, 255))
-            custom_components.draw(ImageDraw.Draw(image), timeline, item, load_style(self, item.style_id), relative)
+            if 0 <= relative <= last:
+                custom_components.draw(ImageDraw.Draw(image), timeline, item, load_style(self, item.style_id), relative)
             image = image.convert("RGB")
             image.thumbnail((960, 960))
             return image
 
         folder = self._workdir("custom-components")
         name = f"{item.item_id}-{revision_id[-12:]}"
-        resting = picture(item.duration_frames // 2)
+        resting = picture(middle)
+        tiles = [(relative, resting if relative == middle else picture(relative)) for relative in moments]
         still = folder / f"{name}.jpg"
         resting.save(still, "JPEG", quality=88)
-        tiles = [(relative, picture(relative)) for relative in moments]
-        width = 320
+        width = 240
         height = round(width * tiles[0][1].height / tiles[0][1].width)
-        columns = 4
+        columns = 5
         rows = (len(tiles) + columns - 1) // columns
         sheet = Image.new("RGB", (columns * width, rows * (height + 22)), (16, 16, 18))
         label = ImageFont.load_default(size=15)
@@ -1128,10 +1175,23 @@ class SkillTools:
         for index, (relative, image) in enumerate(tiles):
             x, y = index % columns * width, index // columns * (height + 22)
             sheet.paste(image.resize((width, height)), (x, y + 22))
-            draw.text((x + 6, y + 3), f"frame {relative}  +{relative / fps:.2f}s", fill=(230, 230, 230), font=label)
+            background = "footage" if relative in footage_frames else "design only"
+            draw.text(
+                (x + 6, y + 3),
+                f"{(item.start_frame + relative) / fps:.2f}s  {background}",
+                fill=(230, 230, 230),
+                font=label,
+            )
         frames = folder / f"{name}-motion.jpg"
         sheet.save(frames, "JPEG", quality=80)
-        return (still, frames)
+        return (still, frames), {
+            "samples": [
+                {"frame": item.start_frame + relative, "has_footage": relative in footage_frames}
+                for relative in moments
+            ],
+            "crossed_cut_frame": None if cut is None else item.start_frame + cut,
+            "coverage": "local composited stills; check the final render separately for playback and audio",
+        }
 
     def _production_remove_program_component(self, args):
         timeline = self._timeline()
@@ -1141,7 +1201,7 @@ class SkillTools:
             if (t.track_id == "program-components" or t.track_id.startswith("program-components-"))
             for i in t.items
         ):
-            raise ProjectError("component_not_found", "找不到這個畫面元件。", status_code=404)
+            raise ProjectError("component_not_found", "找不到這個畫面效果。", status_code=404)
         return self._save(
             replace(
                 timeline,
@@ -1154,19 +1214,34 @@ class SkillTools:
         )
 
 
+SHEET_STEPS = 10
+
+
+def sheet_offsets(duration_frames, cut=None):
+    """Frames for an effect's check sheet, relative to its start: the footage either side, evenly spaced
+    frames through the whole effect so a mask or wipe is seen mid-move, and both sides of a crossed cut."""
+    last = duration_frames - 1
+    steps = min(duration_frames, SHEET_STEPS)
+    through = {round(last * i / (steps - 1)) for i in range(steps)} if steps > 1 else {0}
+    around = {cut - 1, cut} if cut is not None else set()
+    return sorted({-1, last + 1} | through | around)
+
+
 def _custom_problem(error):
     """What went wrong with an Agent's page, in words it can act on."""
     detail = f"（{error.detail}）" if getattr(error, "detail", "") else ""
     return {
-        "custom_component_html_missing": "請提供元件的 HTML。",
-        "custom_component_html_too_large": "元件頁面超過 200 KB，請精簡或改用向量繪製。",
+        "custom_component_html_missing": "請提供畫面效果的 HTML。",
+        "custom_component_html_too_large": "畫面效果頁面超過 200 KB，請精簡或改用向量繪製。",
         "custom_component_empty": "頁面在開頭、中間和結尾都沒有畫出任何東西；請確認元素可見，背景以外的地方保持透明。",
         "custom_component_load_timeout": "頁面在 10 秒內沒有載入完成，可能有無窮迴圈或等待網路。",
         "custom_component_load_failed": "頁面載入失敗" + detail + "。",
         "custom_component_script_error": "頁面的程式出錯" + detail + "。",
         "custom_component_frame_timeout": "有一格超過 10 秒還沒畫完；clipenFrame 要能直接畫出指定的那一格。",
-        "custom_component_renderer_missing": "這台電腦沒有可用的 Chrome，無法繪製自由元件" + detail + "。",
-    }.get(error.code, "自由元件繪製失敗" + detail + "。")
+        "custom_component_too_slow": "整個畫面效果平均每格要畫超過 5 秒。效果可以保留，但請讓濾鏡的範圍貼著畫面，"
+        "雜訊、扭曲與模糊只作用在需要的區域，或降低層數與模糊強度。",
+        "custom_component_renderer_missing": "這台電腦沒有可用的 Chrome，無法繪製畫面效果" + detail + "。",
+    }.get(error.code, "畫面效果繪製失敗" + detail + "。")
 
 
 def load_style(tools, style_id):
@@ -1182,9 +1257,13 @@ def _cutout_warnings(box, report, frames):
     if (x1 - x0) * (y1 - y0) > 0.5:
         warnings.append("框住了大半個畫面，模型容易選到背景或好幾樣東西；只框住要取出的那一個物件再取一次。")
     if report.get("coverage", 0) > 0.4:
-        warnings.append("取出的範圍佔畫面四成以上，可能多帶了背景；看去背檢查圖的座標網格，用 exclude 點掉背景雜塊，不要為了避開雜塊把手臂或身體切掉。")
+        warnings.append(
+            "取出的範圍佔畫面四成以上，可能多帶了背景；看去背檢查圖的座標網格，用 exclude 點掉背景雜塊，不要為了避開雜塊把手臂或身體切掉。"
+        )
     if report.get("pieces", 1) > 1:
-        warnings.append("取出的物件分成好幾塊，可能混進了旁邊的背景；從去背檢查圖讀出雜塊座標加到 exclude，或確認每一塊都屬於這個物件。")
+        warnings.append(
+            "取出的物件分成好幾塊，可能混進了旁邊的背景；從去背檢查圖讀出雜塊座標加到 exclude，或確認每一塊都屬於這個物件。"
+        )
     lost = report.get("lost_frames") or []
     if lost and lost[0] < frames * 2 / 3:
         warnings.append(

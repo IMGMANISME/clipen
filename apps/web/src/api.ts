@@ -329,7 +329,11 @@ export type ReportLeft = { what: string; reason: 'needs_you' | 'cannot' | null; 
 export type ChangeReport = { summary: string; changes: Array<{ what: string; why: string }>; notes: ReportNote[]; not_done: ReportLeft[] }
 export type FilmVersion = { report?: ChangeReport; revision_id: string; number: number; kind: 'ai_complete' | 'ai_partial' | 'manual' | 'restore'; label: string; detail: string | null; created_at: string; changes?: string | null; restored_from?: string; usage?: TokenUsage | null; work_seconds?: number | null; duration_seconds?: number; preview_url?: string | null }
 export type FilmPreview = PreviewRender & { stale: boolean; revision_id: string; media_url: string; version?: FilmVersion | null
-  /** The step a running render is on, such as 畫自由設計元件 33/99. */
+  film_info?: {
+    duration_seconds: number; width: number; height: number; caption_count: number; component_count: number
+    summary: string; music: NonNullable<EditAgentResult['production_contents']>['music']; export_url: string | null
+  }
+  /** The step a running render is on, such as 畫自由設計畫面效果 33/99. */
   stage?: string | null }
 
 
@@ -438,8 +442,8 @@ export type EditAgentStatus = {
     intent: { authority: string; brief: string; target_duration_seconds?: number; aspect_ratio?: AspectRatio; music_choice?: { mode: string; asset_id: string; name: string } | null }
     skill: ProductionSkill & { limitations: string[]; editing_skills?: Array<{ skill_id: string; name: string }> }
     draft: { revision_id: string; ordinal: number; summary: string; timeline: EditAgentTimeline }
-    preview: (PreviewRender & { stale: boolean; revision_id: string; media_url: string; stage?: string | null }) | null
-    last_successful_preview?: (PreviewRender & { stale: boolean; revision_id: string; media_url: string }) | null
+    preview: FilmPreview | null
+    last_successful_preview?: FilmPreview | null
     finished_preview?: FilmPreview | null
     draft_preview?: FilmPreview | null
     validation: { revision_id: string; valid: boolean; issues: Array<{ code: string; message?: string; ranges?: Array<{ start_frame: number }> }> } | null
@@ -1041,7 +1045,7 @@ export function restoreProduction(csrf: string, projectId: string, runId: string
 }
 /** Reword one on-screen graphic; its look, place and timing stay the same. */
 export function editComponent(csrf: string, projectId: string, runId: string, expectedRevision: string, draft: ComponentDraft): Promise<unknown> {
-  return command(`/api/projects/${projectId}/production/${runId}/workbench/edit`, csrf, { tool: 'edit_component', arguments: { ...draft, summary: t('使用者修改元件', "Edited a graphic") }, expected_revision_id: expectedRevision, mutation_id: crypto.randomUUID() })
+  return command(`/api/projects/${projectId}/production/${runId}/workbench/edit`, csrf, { tool: 'edit_component', arguments: { ...draft, summary: t('使用者修改畫面效果', "Edited a graphic") }, expected_revision_id: expectedRevision, mutation_id: crypto.randomUUID() })
 }
 /** Other typefaces or colours for a look; every graphic using it follows. */
 /** A person's correction to one caption: its words, delivery and emphasised words. */
@@ -1050,10 +1054,10 @@ export function editCaption(csrf: string, projectId: string, runId: string, expe
   return command(`/api/projects/${projectId}/production/${runId}/workbench/edit`, csrf, { tool: 'edit_caption', arguments: { ...draft, summary: t('使用者修改字幕', 'Edited a caption') }, expected_revision_id: expectedRevision, mutation_id: crypto.randomUUID() })
 }
 export function editComponentLook(csrf: string, projectId: string, runId: string, expectedRevision: string, look: { look_id: string; fonts?: Record<string, string>; colors?: Record<string, string> }): Promise<unknown> {
-  return command(`/api/projects/${projectId}/production/${runId}/workbench/edit`, csrf, { tool: 'edit_component_look', arguments: { ...look, summary: t('使用者修改元件外觀', "Changed a graphic's look") }, expected_revision_id: expectedRevision, mutation_id: crypto.randomUUID() })
+  return command(`/api/projects/${projectId}/production/${runId}/workbench/edit`, csrf, { tool: 'edit_component_look', arguments: { ...look, summary: t('使用者修改畫面效果外觀', "Changed a graphic's look") }, expected_revision_id: expectedRevision, mutation_id: crypto.randomUUID() })
 }
 export function removeComponent(csrf: string, projectId: string, runId: string, expectedRevision: string, elementId: string): Promise<unknown> {
-  return command(`/api/projects/${projectId}/production/${runId}/workbench/edit`, csrf, { tool: 'remove_program_component', arguments: { element_id: elementId, summary: t('使用者刪除元件', "Removed a graphic") }, expected_revision_id: expectedRevision, mutation_id: crypto.randomUUID() })
+  return command(`/api/projects/${projectId}/production/${runId}/workbench/edit`, csrf, { tool: 'remove_program_component', arguments: { element_id: elementId, summary: t('使用者刪除畫面效果', "Removed a graphic") }, expected_revision_id: expectedRevision, mutation_id: crypto.randomUUID() })
 }
 export function renderProduction(csrf: string, projectId: string, runId: string, expectedRevision: string): Promise<unknown> {
   return command(`/api/projects/${projectId}/production/${runId}/workbench/render`, csrf, { expected_revision_id: expectedRevision })

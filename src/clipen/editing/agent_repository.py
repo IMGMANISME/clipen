@@ -244,6 +244,9 @@ class EditAgentRepository:
                                 **({"template": template} if template else {}),
                                 "authority": "user",
                                 "brief": production["intent"],
+                                "first_cut_review_required": True,
+                                "first_cut_comparison_required": True,
+                                "source_survey_required": True,
                                 "allow_local_model_downloads": True,
                                 "visual_style_id": selected,
                                 "font_style_id": selected_font,
@@ -476,9 +479,7 @@ class EditAgentRepository:
                 intent["music_choice"] = choice
             # A revision is written in the language of whoever asked for it; Chinese instructions or notes stay zh-TW.
             note_texts = [
-                item.get("note", "")
-                for item in (reference_snapshot.get("items") or ())
-                if isinstance(item, dict)
+                item.get("note", "") for item in (reference_snapshot.get("items") or ()) if isinstance(item, dict)
             ]
             asked = " ".join(part for part in (instruction, *note_texts) if isinstance(part, str)).strip()
             chinese_request = _has_cjk(asked) if asked else _has_cjk(intent.get("brief"))
@@ -605,10 +606,13 @@ class EditAgentRepository:
                 raise ProjectError("edit_agent_resume_invalid", "已有較新的製作工作，請使用最新工作。", status_code=409)
             if db.execute("SELECT 1 FROM edit_agent_runs WHERE state IN ('queued','running')").fetchone():
                 raise ProjectError("edit_agent_busy", "目前已有 AI 製作工作。", status_code=409)
-            if run.state != "failed" or run.error_code not in self.RESUMABLE_ERRORS:
+            # Closing Clipen mid-run keeps the draft; it continues like any other stopped attempt.
+            stopped = run.state == "failed" and run.error_code in self.RESUMABLE_ERRORS
+            closed = run.state == "interrupted" and run.error_code == "controller_stopped"
+            if not (stopped or closed):
                 raise ProjectError(
                     "edit_agent_resume_invalid",
-                    "只能接續因 AI 逾時、額度不足、登入過期或提早結束而停止的工作。",
+                    "只能接續因 AI 逾時、額度不足、登入過期、提早結束或 Clipen 關閉而停止的工作。",
                     status_code=409,
                 )
             if not db.execute("SELECT 1 FROM production_sessions WHERE run_id=?", (normalized,)).fetchone():
@@ -638,6 +642,55 @@ class EditAgentRepository:
             result = self._read_run(db, normalized)
             db.commit()
             return result
+
+    def first_cut_turn_completed(self, project_id: str, run_id: str) -> bool:
+        with self.projects.connect(project_id) as db:
+            return (
+                db.execute(
+                    "SELECT 1 FROM edit_agent_events WHERE run_id=? AND event_type='first_cut_turn_completed' LIMIT 1",
+                    (run_id,),
+                ).fetchone()
+                is not None
+            )
+
+    def record_run_event(self, project_id: str, run_id: str, event_type: str, payload: object = None) -> None:
+        with self.projects.connect(project_id) as db:
+            self._append_event(db, run_id, event_type, payload or {}, utc_now())
+
+    def run_event(self, project_id: str, run_id: str, event_type: str) -> dict | None:
+        """The latest payload of one event type in this run, or None when it never happened."""
+        with self.projects.connect(project_id) as db:
+            row = db.execute(
+                "SELECT payload_json FROM edit_agent_events WHERE run_id=? AND event_type=? ORDER BY sequence DESC LIMIT 1",
+                (run_id, event_type),
+            ).fetchone()
+        return None if row is None else json.loads(row[0])
+
+    def record_cut_turn_started(self, project_id: str, run_id: str) -> None:
+        with self.projects.connect(project_id) as db:
+            self._append_event(db, run_id, "cut_turn_started", {}, utc_now())
+
+    def in_review_turn(self, project_id: str, run_id: str) -> bool:
+        """True while an independent turn reviews the graphics and has not recorded its verdicts."""
+        started = self.run_event(project_id, run_id, "review_turn_started")
+        return started is not None and self.run_event(project_id, run_id, "effect_review_recorded") is None
+
+    def in_cut_turn(self, project_id: str, run_id: str) -> bool:
+        """True while the provider runs a new film's cut turn, which keeps half the budget for design."""
+        with self.projects.connect(project_id) as db:
+            kinds = {
+                row[0]
+                for row in db.execute(
+                    "SELECT DISTINCT event_type FROM edit_agent_events WHERE run_id=? "
+                    "AND event_type IN ('cut_turn_started','first_cut_turn_completed')",
+                    (run_id,),
+                )
+            }
+        return kinds == {"cut_turn_started"}
+
+    def record_first_cut_turn(self, project_id: str, run_id: str) -> None:
+        with self.projects.connect(project_id) as db:
+            self._append_event(db, run_id, "first_cut_turn_completed", {}, utc_now())
 
     def record_machine_sleep(self, project_id: str, run_id: object, periods) -> None:
         """Note each time the Mac slept during an attempt, so a stall is not blamed on the AI."""
@@ -928,7 +981,11 @@ class EditAgentRepository:
                     "attempt_id": attempt_id,
                     "usage": usage,
                     "error_code": error_code,
-                    **({"error_reason": " ".join(error_reason.split())[:300]} if error_reason and error_reason.strip() else {}),
+                    **(
+                        {"error_reason": " ".join(error_reason.split())[:300]}
+                        if error_reason and error_reason.strip()
+                        else {}
+                    ),
                     "message": _closing_message(message),
                 },
                 now,

@@ -18,7 +18,7 @@ from clipen.domain import (
     Track,
     TrackKind,
 )
-from clipen.finishing.audio import detect_beats, run_process
+from clipen.finishing.audio import detect_beats, detect_pulse, run_process
 from clipen.finishing.models import encoded
 from clipen.projects import ProjectError
 
@@ -149,6 +149,38 @@ class FinishingAudioTests(unittest.TestCase):
         self.assertGreater(beats[-1], length - 2)
         self.assertGreater(len(beats), len(clicks) * 0.95)
         self.assertLess(max(min(abs(beat - click) for click in clicks) for beat in beats), 0.03)
+
+    def test_offbeats_are_the_hits_heard_between_beats(self):
+        # A kick every 0.96 s with a softer hit halfway: the pulse reads at the slow level and the
+        # halfway hits come back as off-beats, so a film can cut at either speed.
+        period, length = 0.96, 60
+        samples = array("h", [0] * (length * 8000))
+
+        def hit(start, level):
+            first = int(start * 8000)
+            for offset in range(80):
+                samples[first + offset] = level
+
+        kicks = [index * period + 0.25 for index in range(int((length - 1) / period))]
+        for start in kicks:
+            hit(start, 12000)
+            hit(start + period / 2, 5000)
+        beats, offbeats, bpm = detect_pulse(samples)
+        self.assertGreater(len(offbeats), len(beats) * 0.9)
+        halfway = [start + period / 2 for start in kicks]
+        self.assertLess(max(min(abs(o - h) for h in halfway) for o in offbeats), 0.03)
+        self.assertGreater(min(min(abs(b - o) for o in offbeats) for b in beats), period / 4)
+
+    def test_no_offbeats_are_invented_where_nothing_is_heard(self):
+        period, length = 0.5, 30
+        samples = array("h", [0] * (length * 8000))
+        for index in range(int((length - 1) / period)):
+            first = int((index * period + 0.25) * 8000)
+            for offset in range(80):
+                samples[first + offset] = 12000
+        beats, offbeats, _ = detect_pulse(samples)
+        self.assertGreater(len(beats), 50)
+        self.assertEqual(offbeats, [])
 
     def test_subprocess_can_cancel_without_waiting_for_stdout(self):
         import sys

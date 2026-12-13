@@ -297,7 +297,7 @@ def normalize(value, revision):
             or found[1].start_frame >= begin + length
             or found[1].start_frame + found[1].duration_frames <= begin
         ):
-            raise ProjectError("reference_invalid", "指定的字幕或元件不在這段時間。", status_code=422)
+            raise ProjectError("reference_invalid", "指定的字幕或畫面效果不在這段時間。", status_code=422)
         track, element = found
         item.update(
             element_id=element_id,

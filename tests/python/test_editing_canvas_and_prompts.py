@@ -103,6 +103,25 @@ class CanvasAndPromptTests(unittest.TestCase):
         self.assertEqual(self.repository.current_revision(self.project, self.run), before)
         self.assertEqual(self.repository.get(self.project, self.run), budget)
 
+    def test_local_effect_preview_checks_both_sides_of_a_cut_without_a_film_render(self):
+        self.f.real_media()
+        with patch("clipen.editing.visual_preview.MediaPreviewRepository", return_value=self.f.tools.media):
+            result = self.f.call(
+                "add_custom_component",
+                element_id="across-cut",
+                item_id="agent-video-0001",
+                start_offset_frames=115,
+                duration_frames=15,
+                name="跨剪點測試",
+                html="<div style='color:white' data-clipen-text='title'>跨剪點</div>",
+                summary="預覽跨剪點畫面",
+            )
+        local = result.payload["local_preview"]
+        self.assertEqual(local["crossed_cut_frame"], 120)
+        self.assertEqual([sample["frame"] for sample in local["samples"]], [114, 115, 117, 118, 119, 120, 121, 123, 124, 126, 127, 129, 130])
+        self.assertTrue(all(sample["has_footage"] for sample in local["samples"]))
+        self.assertEqual(self.repository.get(self.project, self.run).preview_renders, 0)
+
     def test_a_still_can_preview_unsaved_component_settings(self):
         self.f.component(element_id="live-label", start_offset_frames=0, duration_frames=60, text="原標註")
         self.f.real_media()

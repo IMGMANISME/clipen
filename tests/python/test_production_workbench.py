@@ -141,7 +141,7 @@ class ProductionWorkbenchTests(unittest.TestCase):
             x=0.08,
             y=0.25,
             evidence="測試畫面標註",
-            summary="元件",
+            summary="畫面效果",
         )
         before = self.repository.current_revision(self.project, self.run)
         self.f.call("remove_item", item_id="header", summary="AI 拿掉標題")
@@ -246,7 +246,7 @@ class ProductionWorkbenchTests(unittest.TestCase):
         self.assertEqual(profile()["edits"], {"texts": {"title": "我改好的標題"}})
         self.assertEqual((item("header").start_frame, item("header").duration_frames), (0, 60))
         self.assertEqual(self.repository.get(self.project, self.run).tool_calls, budget)
-        self.assertEqual(state(self.repository, self.project, self.run)["history"][0]["label"], "手動修改：修改元件")
+        self.assertEqual(state(self.repository, self.project, self.run)["history"][0]["label"], "手動修改：修改畫面效果")
         # Changing it back gives the same picture as before, yet it is a new step at the top of the history.
         change({"texts": {"title": "原來的標題"}}, "reword-back")
         history = state(self.repository, self.project, self.run)["history"]
@@ -282,13 +282,13 @@ class ProductionWorkbenchTests(unittest.TestCase):
             self.project,
             self.run,
             "remove_program_component",
-            {"element_id": "header", "summary": "使用者刪除元件"},
+            {"element_id": "header", "summary": "使用者刪除畫面效果"},
             current().revision_id,
             "remove",
         )
         self.assertFalse(any(i.item_id == "header" for t in current().timeline.tracks for i in t.items))
         self.assertEqual(
-            state(self.repository, self.project, self.run)["history"][0]["label"], "手動修改：移除節目元件"
+            state(self.repository, self.project, self.run)["history"][0]["label"], "手動修改：移除畫面效果"
         )
 
     def test_a_person_corrects_a_caption_and_sees_it_live_first(self):

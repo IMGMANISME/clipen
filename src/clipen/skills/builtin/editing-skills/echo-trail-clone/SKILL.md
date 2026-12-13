@@ -7,7 +7,7 @@
 
 - 主體有**清楚、連續的橫向或動作位移**（轉身、奔跑、揮手、列車駛過、滑板），持續 1–2 秒。
 - 鏡頭固定或緩慢平滑移動；主體輪廓乾淨不與背景黏在一起。
-- 一支片一次就好，放在音樂副歌或動作最帥的 1–2 秒。
+- 放在動作最帥的那 1–2 秒（通常也是音樂最強的地方）。
 
 ## 做法
 
@@ -15,11 +15,19 @@
 1. 先確認已呼叫 `prepare_local_cutout`，用 `stills` 加 `cutout` 框住主體並設定 `follow_frames`（約 24–45 格，0.8–1.5 秒）。
 2. **用 `window.clipenFrame` 畫出 3 層時間延遲殘影**：
    - 在頁面疊 3 張滿版 `<img>`（`trail3`、`trail2`、`trail1`，從遠到近）加上最上層的 `<img data-clipen-follow="hero">`（本尊壓在最前面，保證本尊清晰不被殘影蓋髒）。
-   - 在 `window.clipenFrame = (frame) => { ... }` 裡讀取 `window.clipen.follow.hero`（`first`、`count`、`bboxes`），把這 3 張殘影圖的 `src` 分別指向 `https://clipen.local/stills/hero/${idx}.png`（`idx = frame - 9`、`frame - 6`、`frame - 3`，若 `< 0` 或該格無 `bbox` 則隱藏）。
+   - 在 `window.clipenFrame = (frame) => { ... }` 裡讀取 `window.clipen.follow.hero`（`first`、`count`、`bboxes`），先算本尊現在是第幾張 `n = frame - first`，再把這 3 張殘影圖的 `src` 分別指向 `https://clipen.local/stills/hero/${idx}.png`（`idx = n - 9`、`n - 6`、`n - 3`；`idx < 0`、`idx >= count` 或 `bboxes[idx]` 是 null 時隱藏）。
    - 給 3 層殘影遞減透明度與微色調（例如最遠層 `opacity: 0.22; filter: hue-rotate(-18deg) saturate(1.4)`、中層 `0.38`、近層 `0.58`），最後 6 格一起平滑淡出收掉。
+
+## 容易穿幫
+
+- 直接拿 `frame` 當序號、沒有減掉 `first`：畫面效果不是剛好從跟拍第一格開始時，殘影會領先或落後本尊。
+- 鏡頭在動：殘影是過去幾格的位置，背景已經移走，殘影會偏到不對的地方。只用固定或很慢的鏡頭。
+- 跟丟的格沒有跳過，殘影突然閃一下或消失。
+- 去背帶到背景雜塊，雜塊也一起拖出殘影。
 
 ## 驗收
 
-- 看多格對照：3 層殘影是否自然拖在移動主體的後方，且本尊永遠清晰在最上層？
-- 去背邊緣乾淨、沒有把背景雜塊也拖出殘影？
-- 殘影出現與消散的過渡平順，沒有生硬閃現？
+- 多格對照的每一格：殘影在本尊移動方向的後方，本尊始終在最上層、清楚。
+- 殘影的序號從 `frame - first` 往回算；跟拍第一格之前沒有殘影。
+- 去背檢查圖沒有背景雜塊，`lost_frames` 是空的，或跟丟的格已經跳過。
+- 殘影淡出後畫面乾淨，沒有殘留。

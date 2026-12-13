@@ -809,11 +809,11 @@ def create_app(
         query = request.query_params
         revision_id, element_id = query.get("revision") or None, query.get("element") or None
         if (revision_id is None) != (element_id is None):
-            raise ProjectError("drafting_invalid", "元件設定格式不正確。", status_code=422)
+            raise ProjectError("drafting_invalid", "畫面效果設定格式不正確。", status_code=422)
         try:
             upto = int(query["upto"]) if query.get("upto") else None
         except ValueError as error:
-            raise ProjectError("drafting_invalid", "元件設定格式不正確。", status_code=422) from error
+            raise ProjectError("drafting_invalid", "畫面效果設定格式不正確。", status_code=422) from error
         return revision_id, element_id, upto
 
     async def workbench_drafting(request: Request) -> Response:
@@ -874,7 +874,7 @@ def create_app(
                 padded = request.query_params.get("draft", "")
                 draft = json.loads(base64.urlsafe_b64decode(padded + "=" * (-len(padded) % 4)))
             except (ValueError, UnicodeDecodeError) as error:
-                raise ProjectError("component_invalid", "元件設定格式不正確。", status_code=422) from error
+                raise ProjectError("component_invalid", "畫面效果設定格式不正確。", status_code=422) from error
             page = await run_in_threadpool(live_page, coordinator.repository, project, run, revision, draft)
             return Response(page, media_type="text/html; charset=utf-8", headers={"Cache-Control": "no-store"})
         except ProjectError as error:
