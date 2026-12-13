@@ -91,6 +91,29 @@ _PRELUDE = """
       els.forEach((el) => el.style.setProperty('font-family', value, 'important'));
     });
   };
+  // A person's move of a design that shows pieces of the film (a still or a cutout): only the design's own
+  // text and shapes move, and the film's pieces stay where they are in the picture beneath, so a cutout
+  // building never shows up twice. Every largest part of the page that holds no piece of film moves.
+  // The live page gets the move with each frame it is asked for (window.__clipenShiftBy), as it is dragged.
+  let shifted = false;
+  window.__clipenShift = () => {
+    const [dx, dy] = window.__clipenShiftBy || window.clipen.shift || [0, 0];
+    if ((!dx && !dy && !shifted) || !document.body) return;
+    shifted = true;
+    const origin = window.clipen.stillOrigin;
+    const film = (el) => el.hasAttribute('data-clipen-follow') || (el.tagName === 'IMG' && (el.currentSrc || el.getAttribute('src') || '').startsWith(origin))
+      || (getComputedStyle(el).backgroundImage || '').includes(origin);
+    const holds = new Set();
+    document.body.querySelectorAll('*').forEach((el) => {
+      if (!film(el)) return;
+      for (let up = el; up && up !== document.body; up = up.parentElement) holds.add(up);
+    });
+    const place = (parent) => Array.from(parent.children).forEach((el) => {
+      if (!holds.has(el)) el.style.setProperty('translate', `${dx}px ${dy}px`);
+      else if (!film(el)) place(el);
+    });
+    place(document.body);
+  };
   // Followed objects without frame-by-frame code: an <img data-clipen-follow="key"> shows the object as
   // it is in this frame (laid over the page's text, the text is behind it), and an element with
   // data-clipen-pin="key" is placed on it each frame at data-clipen-anchor (center, top, bottom, left,
@@ -242,6 +265,7 @@ async ([frame, fps]) => {
   if (typeof window.clipenFrame === 'function') await window.clipenFrame(frame, ms / 1000);
   hold();
   if (window.__clipenOneFace) window.__clipenOneFace();
+  if (window.__clipenShift) window.__clipenShift();
   await document.fonts.ready;
   await new Promise((done) => requestAnimationFrame(() => done()));
 }
@@ -334,6 +358,7 @@ def _draw_page(context, job, one):
         "durationFrames": int(one["duration"]),
         "follow": job.get("follow") or {},
         "stillOrigin": STILL_ORIGIN,
+        "shift": job.get("shift") or [0, 0],
     }
     page = context.new_page()
     page.set_default_timeout(float(job.get("frame_timeout", 10)) * 1000)

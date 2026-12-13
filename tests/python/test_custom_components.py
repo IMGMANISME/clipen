@@ -158,6 +158,36 @@ class CustomRenderTests(unittest.TestCase):
         moved = self.picture(SLIDE, 29, x=0.25)
         self.assertEqual(moved.getpixel((60 + 80, 50))[:3], (255, 0, 0))
 
+    def test_moving_a_design_leaves_the_films_pieces_where_they_are(self):
+        # A cutout laid over the text (a building in front of the words) must not move with the words,
+        # or the picture shows the building twice.
+        with tempfile.TemporaryDirectory() as stills, patch.dict(os.environ, {"CLIPEN_STILL_CACHE": stills}):
+            plate = Image.new("RGBA", (TIMELINE.width, TIMELINE.height), (0, 0, 0, 0))
+            ImageDraw.Draw(plate).rectangle((200, 100, 259, 139), fill=(0, 255, 0, 255))
+            plate.save(Path(stills) / "plate.png")
+            html = """<div style="position:absolute;left:40px;top:30px;width:100px;height:40px;background:rgb(255,0,0)"></div>
+            <div><img src="https://clipen.local/stills/plate.png" style="position:absolute;left:0;top:0"></div>"""
+
+            def picture(x):
+                image = Image.new("RGBA", (TIMELINE.width, TIMELINE.height), (0, 0, 0, 255))
+                profile = {
+                    "component_id": "custom",
+                    "html": html,
+                    "x": x,
+                    "y": 0,
+                    "stills": {"plate": {"file": "plate.png"}},
+                }
+                program_components.draw_program_component(ImageDraw.Draw(image), None, TIMELINE, item(), profile, 0)
+                return image
+
+            still, moved = picture(0), picture(0.25)
+            self.assertEqual(still.getpixel((60, 50))[:3], (255, 0, 0))
+            # The design's own shape moves a quarter of the width; the film's piece stays.
+            self.assertEqual(moved.getpixel((60 + 80, 50))[:3], (255, 0, 0))
+            self.assertEqual(moved.getpixel((60, 50))[:3], (0, 0, 0))
+            self.assertEqual(moved.getpixel((230, 120))[:3], (0, 255, 0))
+            self.assertEqual(moved.getpixel((230 + 80, 120))[:3], (0, 0, 0))
+
     def test_script_driven_pages_draw_the_frame_they_are_asked_for(self):
         html = """<canvas id="c" width="320" height="180"></canvas><script>
         window.clipenFrame = (frame) => { const g = document.getElementById('c').getContext('2d');

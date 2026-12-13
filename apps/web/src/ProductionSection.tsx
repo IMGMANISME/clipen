@@ -203,11 +203,12 @@ export function ProductionSection({ projectId, csrf, brief, sourceReady, viewSlo
       {preview?.state === 'succeeded' ? <>
         {/* One line says which film is playing, why it may not be the newest, and how to switch. */}
         <div className={`film-version-bar ${viewingDraft ? 'is-draft' : ''}`} role="status">
-          <span className="film-version-now">{t('正在看：', 'Watching: ')}<strong>{viewingDraft ? t(`未完成的草稿${draft?.version?.kind === 'ai_partial' ? `（${draft.version.label}）` : ''}`, `unfinished draft${draft?.version?.kind === 'ai_partial' ? ` (${draft.version.label})` : ''}`)
+          <span className="film-version-now">{t('正在看：', 'Watching: ')}<strong>{viewingDraft && draft?.first_cut ? t('初剪', 'the first cut') : viewingDraft ? t(`未完成的草稿${draft?.version?.kind === 'ai_partial' ? `（${draft.version.label}）` : ''}`, `unfinished draft${draft?.version?.kind === 'ai_partial' ? ` (${draft.version.label})` : ''}`)
             : finished && preview === finished ? t(`完成的版本${finished.version ? `（${finished.version.label}）` : ''}`, `finished version${finished.version ? ` (${finished.version.label})` : ''}`)
               : preview.stale || showingPreviousPreview ? t('先前的版本', 'an earlier version') : t('目前的預覽', 'the current preview')}</strong>
             {shownVersion && <small>{when(shownVersion.created_at)}</small>}</span>
-          <span className="film-version-why">{viewingDraft ? (active ? t('AI 還在製作，畫面可能只改了一部分。', 'The AI is still at work; the picture may be only partly changed.') : t('AI 沒做完這一輪的檢查，畫面可能只改了一部分。', 'The AI did not finish checking this round; the picture may be only partly changed.'))
+          <span className="film-version-why">{viewingDraft && draft?.first_cut ? (active ? t('還沒加特效。AI 正在設計特效，做完會換成完成的影片。', 'No effects yet. The AI is designing them now; the finished film replaces this when it is done.') : t('這是還沒加特效的初剪。', 'This is the first cut, before any effects.'))
+            : viewingDraft ? (active ? t('AI 還在製作，畫面可能只改了一部分。', 'The AI is still at work; the picture may be only partly changed.') : t('AI 沒做完這一輪的檢查，畫面可能只改了一部分。', 'The AI did not finish checking this round; the picture may be only partly changed.'))
             : draft ? (active ? t('AI 製作中，有一份新的草稿。', 'The AI is at work and there is a newer draft.') : t('有一份比這版新、但還沒做完的草稿。', 'There is a newer draft that is not finished.'))
             : showingPreviousPreview ? (latestPreview && ['queued', 'running'].includes(latestPreview.state) ? t('新的影片正在輸出。', 'A new film is rendering.') : t('最新一次輸出沒有完成。', 'The latest render did not finish.'))
             : preview.stale ? t('之後的修改還沒輸出成影片。', 'Later changes have not been rendered yet.') : ''}</span>

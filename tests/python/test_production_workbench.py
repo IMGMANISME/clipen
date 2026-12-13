@@ -895,6 +895,70 @@ class ProductionWorkbenchTests(unittest.TestCase):
             self.assertNotEqual(first, second)
             self.assertEqual(self.repository.get(self.project, self.run).preview_renders, 1)
 
+    def test_the_first_cut_is_rendered_for_the_person_without_using_the_ais_previews(self):
+        from clipen.editing.agent_tools import EditAgentTools
+        from clipen.editing.coordinator import EditAgentCoordinator
+        from clipen.editing.production_preview import first_cut_preview
+        from clipen.rendering import PreviewRenderRepository
+
+        class Renderer:
+            def __init__(self, *args, **kwargs):
+                pass
+
+            def render(self, project, timeline, output, cancel, progress):
+                output.write_bytes(b"preview")
+                progress(1)
+
+        clean = type("Result", (), {"payload": {"render_issues": []}})()
+        before = self.repository.get(self.project, self.run)
+        with (
+            patch("clipen.editing.production_preview.verify_output"),
+            patch("clipen.editing.production_preview.FfmpegPreviewRenderer", Renderer),
+            patch.object(EditAgentTools, "_production_validate_sequence", return_value=clean),
+        ):
+            result = first_cut_preview(self.repository, self.project, self.run)
+            render_id = result.payload["render"]["render_id"]
+            deadline = threading.Event()
+            store = PreviewRenderRepository(self.f.projects)
+            for _ in range(60):
+                if store.get(self.project, render_id)["state"] == "succeeded":
+                    break
+                deadline.wait(0.05)
+            self.assertEqual(store.get(self.project, render_id)["state"], "succeeded")
+        # The AI keeps every one of its own previews, and the run carries on.
+        after = self.repository.get(self.project, self.run)
+        self.assertEqual(after.preview_renders, before.preview_renders)
+        self.assertEqual(after.state, "running")
+        draft = EditAgentCoordinator(self.repository, self.f.root).status(self.project)["production"]["draft_preview"]
+        self.assertEqual(draft["render_id"], render_id)
+        self.assertTrue(draft["first_cut"])
+
+    def test_films_the_person_watches_are_rendered_sharp_and_the_ais_working_previews_are_not(self):
+        from dataclasses import replace
+
+        from clipen.editing.production_preview import person_size
+        from clipen.editing.workbench import tools_for
+
+        portrait = replace(self.repository.current_revision(self.project, self.run).timeline, width=720, height=1280)
+        person = tools_for(self.repository, self.project, self.run)
+        with patch("clipen.editing.film_export._footage_short_side", return_value=2160):
+            self.assertEqual(person_size(person, portrait), [1080, 1920])
+            # The AI checks its own work at the edit's size, which is quicker to render.
+            self.assertIsNone(person_size(self.f.tools, portrait))
+            # Already that sharp: nothing to change.
+            self.assertIsNone(person_size(person, replace(portrait, width=1080, height=1920)))
+        # Footage smaller than 1080 gains nothing from it.
+        with patch("clipen.editing.film_export._footage_short_side", return_value=720):
+            self.assertIsNone(person_size(person, portrait))
+
+    def test_a_first_cut_that_cannot_render_is_left_to_the_ai(self):
+        from clipen.editing.agent_tools import EditAgentTools
+        from clipen.editing.production_preview import first_cut_preview
+
+        broken = type("Result", (), {"payload": {"render_issues": [{"code": "gap"}]}})()
+        with patch.object(EditAgentTools, "_production_validate_sequence", return_value=broken):
+            self.assertIsNone(first_cut_preview(self.repository, self.project, self.run))
+
     def test_manual_preview_does_not_consume_ai_budget_or_cancel_terminal_run(self):
         self.stop()
         from clipen.editing.coordinator import EditAgentCoordinator

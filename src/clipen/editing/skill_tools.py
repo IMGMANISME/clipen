@@ -2,6 +2,7 @@
 
 import base64
 import hashlib
+import json
 import os
 from dataclasses import dataclass, replace
 from pathlib import Path
@@ -826,6 +827,20 @@ class SkillTools:
             **({"include": [list(p) for p in include]} if include else {}),
             **({"exclude": [list(p) for p in exclude]} if exclude else {}),
         }
+        # The same frames, box and points follow the same way: a redesign that keeps its cutout (the
+        # usual case) reuses it instead of following the object again for a minute or more.
+        from clipen.rendering.custom_components import still_root
+
+        material = hashlib.sha256(json.dumps([list(box), points], sort_keys=True).encode())
+        for source in sources:
+            material.update(hashlib.sha256(Path(source).read_bytes()).digest())
+        kept = still_root() / "follows" / (material.hexdigest()[:32] + ".json")
+        try:
+            found = json.loads(kept.read_text(encoding="utf-8"))
+            if all((still_root() / file).is_file() for file in found["follow"]["files"]):
+                return found
+        except (OSError, ValueError, KeyError, TypeError):
+            pass
         with tempfile.TemporaryDirectory() as temporary:
             # WebP: a frame of a followed cutout is about a ninth of the same frame as PNG.
             outputs = [Path(temporary) / f"follow-{n:04d}.webp" for n in range(len(sources))]
@@ -841,12 +856,17 @@ class SkillTools:
         scores = [r["score"] for r in reports]
         lost = [n for n, r in enumerate(reports) if not r["bbox"]]
         cutout = {**reports[0], "lowest_score": min(scores), "lost_frames": lost[:20]}
-        return {
+        result = {
             "file": files[0],
             "cutout": {"box": list(box), **points, **cutout, **_cutout_warnings(box, cutout, len(sources))},
             # Where the object is in each frame, so a graphic can stay with it.
             "follow": {"files": files, "bboxes": [r["bbox"] for r in reports]},
         }
+        kept.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+        partial = kept.with_name(f".{kept.name}.part")
+        partial.write_text(json.dumps(result), encoding="utf-8")
+        os.replace(partial, kept)
+        return result
 
     @staticmethod
     def _check_box(box):
@@ -1011,6 +1031,12 @@ class SkillTools:
             if any(keep.values()):
                 profile["edits"] = {kind: values for kind, values in keep.items() if values}
             item = replace(item, style_id="agent.component." + digest(profile)[:24])
+            # The check and the sheet shown afterwards share one Chrome run.
+            moments, _ = self._sheet_moments(timeline, item)
+            last = item.duration_frames - 1
+            custom_components.frames(
+                timeline, item, profile, [m for m in {0, last, item.duration_frames // 2, *moments} if 0 <= m <= last]
+            )
             custom_components.check(timeline, item, profile)
         except custom_components.CustomRenderError as error:
             raise ProjectError(error.code, _custom_problem(error), status_code=422) from error
@@ -1111,6 +1137,25 @@ class SkillTools:
         sheet.save(path, "JPEG", quality=85)
         return path
 
+    def _sheet_moments(self, timeline, item):
+        """The frames of an effect's check sheet, relative to its start, and the cut it crosses, if any."""
+        last = item.duration_frames - 1
+        # Spend the local frame samples on the effect's boundaries and the cut it carries.
+        cut = next(
+            (
+                clip.start_frame - item.start_frame
+                for clip in self._video().items
+                if item.start_frame < clip.start_frame <= item.start_frame + last
+            ),
+            None,
+        )
+        moments = [
+            offset
+            for offset in sheet_offsets(item.duration_frames, cut)
+            if 0 <= item.start_frame + offset < timeline.duration_frames
+        ]
+        return moments, cut
+
     def _custom_still(self, revision_id, item):
         """What the Agent looks at after saving: the graphic at rest over the actual footage, large enough
         to judge legibility, and a sheet of frames from entry to exit, so it can judge the motion too."""
@@ -1126,21 +1171,12 @@ class SkillTools:
         timeline = self._timeline()
         fps = timeline.frame_rate.numerator / timeline.frame_rate.denominator
         last = item.duration_frames - 1
-        # Spend the local frame samples on the effect's boundaries and the cut it carries.
-        cut = next(
-            (
-                clip.start_frame - item.start_frame
-                for clip in self._video().items
-                if item.start_frame < clip.start_frame <= item.start_frame + last
-            ),
-            None,
-        )
+        moments, cut = self._sheet_moments(timeline, item)
         middle = item.duration_frames // 2
-        moments = [
-            offset
-            for offset in sheet_offsets(item.duration_frames, cut)
-            if 0 <= item.start_frame + offset < timeline.duration_frames
-        ]
+        # Every frame of the design the sheet shows, drawn in one Chrome run rather than one run each.
+        custom_components.frames(
+            timeline, item, load_style(self, item.style_id), [m for m in {*moments, middle} if 0 <= m <= last]
+        )
         footage_frames = set()
 
         def picture(relative):
@@ -1161,8 +1197,13 @@ class SkillTools:
 
         folder = self._workdir("custom-components")
         name = f"{item.item_id}-{revision_id[-12:]}"
-        resting = picture(middle)
-        tiles = [(relative, resting if relative == middle else picture(relative)) for relative in moments]
+        # Each sample decodes its own footage frame; a few at once keep the sheet from waiting on each in turn.
+        from concurrent.futures import ThreadPoolExecutor
+
+        with ThreadPoolExecutor(max_workers=4) as pool:
+            drawn = dict(zip([middle, *moments], pool.map(picture, [middle, *moments])))
+        resting = drawn[middle]
+        tiles = [(relative, drawn[relative]) for relative in moments]
         still = folder / f"{name}.jpg"
         resting.save(still, "JPEG", quality=88)
         width = 240

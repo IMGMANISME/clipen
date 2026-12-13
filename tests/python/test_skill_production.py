@@ -486,6 +486,16 @@ class SkillProductionTests(unittest.TestCase):
             )
             self.assertEqual(asked, [(10, (0.1, 0.2, 0.5, 0.9))])
             self.assertEqual(result.payload["cutouts"]["walker"]["lowest_score"], 0.81)
+            # A redesign that keeps the same cutout reuses it rather than following the object again.
+            again = self.call(
+                "update_custom_component",
+                element_id="walk",
+                html=page + "<!-- redesigned -->",
+                summary="改設計",
+                stills=[walker],
+            )
+            self.assertEqual(asked, [(10, (0.1, 0.2, 0.5, 0.9))])
+            self.assertEqual(again.payload["cutouts"]["walker"]["lowest_score"], 0.81)
             # The check image shows the first, middle and last frame of the run.
             with Image.open(result.images[-1]) as sheet:
                 self.assertGreater(sheet.width, 2 * sheet.height)

@@ -23,6 +23,7 @@ EFFECT_QUESTIONS = (
     "does it look stitched into the footage or laid on top, such as a drawn frame, a ringed label "
     "or a flat colour panel",
     "can a viewer see what changes at normal speed, or is it too faint or too quick to read",
+    "is every word crisp at its edges, or softened by a blur, a wide glow or a heavy shadow",
 )
 EFFECT_CHECKLIST = "; ".join(f"({n}) {question}" for n, question in enumerate(EFFECT_QUESTIONS, 1))
 # What the reviewer may use: the frame sheets, the selected Skills' standards and the run status.

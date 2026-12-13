@@ -342,6 +342,7 @@ def _key(profile, timeline, duration, follow=None):
             "one-face-2",
             *([{key: still["file"] for key, still in profile["stills"].items()}] if profile.get("stills") else []),
             *([still_files(profile), follow] if follow else []),
+            *([{"shift": _shift(timeline, profile)}] if _shift(timeline, profile) else []),
         ],
         ensure_ascii=False,
         sort_keys=True,
@@ -389,6 +390,7 @@ def frames(timeline, item, profile, wanted, cancel=None):
                 "face_rules": face_rules(profile),
                 "stills": still_files(profile),
                 "follow": follow,
+                "shift": _shift(timeline, profile),
             }
             _run(job, timeout=30 + FRAME_TIMEOUT_SECONDS + len(missing) * FRAME_BUDGET_SECONDS, cancel=cancel)
     return paths
@@ -486,7 +488,22 @@ def _image(path):
         return image.convert("RGBA")
 
 
+def anchored(profile):
+    """A design showing pieces of the film moves inside its page, so those pieces stay in place."""
+    return bool(profile.get("stills"))
+
+
+def _shift(timeline, profile):
+    """A person's move of an anchored design, in the page's own pixels; None when the picture moves whole."""
+    if not anchored(profile) or not (profile.get("x") or profile.get("y")):
+        return None
+    width, height, _ = _page(timeline)
+    return [round(profile.get("x", 0) * width, 2), round(profile.get("y", 0) * height, 2)]
+
+
 def _offset(timeline, profile):
+    if anchored(profile):
+        return 0, 0
     return round(profile.get("x", 0) * timeline.width), round(profile.get("y", 0) * timeline.height)
 
 
@@ -577,8 +594,11 @@ _LIVE = """
   };
   addEventListener('message', async (event) => {
     if (event.source !== parent || !event.data || typeof event.data.frame !== 'number') return;
+    // A design showing pieces of the film moves inside the page, leaving those pieces in place; the
+    // player then leaves the page where it is and reads the moved box as is.
+    if (window.clipen.anchored && Array.isArray(event.data.shift)) window.__clipenShiftBy = event.data.shift;
     await seek([event.data.frame, event.data.fps]);
-    parent.postMessage({ clipenFrame: event.data.frame, box: measure() }, '*');
+    parent.postMessage({ clipenFrame: event.data.frame, box: measure(), anchored: Boolean(window.clipen.anchored) }, '*');
   });
   addEventListener('load', () => document.fonts.ready.then(() => parent.postMessage({ clipenReady: true }, '*')));
 })();
@@ -600,6 +620,7 @@ def live_page(timeline, item, profile):
         "fps": _fps(timeline),
         "durationFrames": item.duration_frames,
         "follow": follow_info(timeline, item, profile),
+        "anchored": anchored(profile),
     }
     prelude = (
         _PRELUDE.replace("__INFO__", safe(info))

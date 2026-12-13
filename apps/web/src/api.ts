@@ -334,7 +334,9 @@ export type FilmPreview = PreviewRender & { stale: boolean; revision_id: string;
     summary: string; music: NonNullable<EditAgentResult['production_contents']>['music']; export_url: string | null
   }
   /** The step a running render is on, such as 畫自由設計畫面效果 33/99. */
-  stage?: string | null }
+  stage?: string | null
+  /** Rendered by Clipen as soon as the first cut was done, before the AI added any effects. */
+  first_cut?: boolean }
 
 
 type EditAgentState =

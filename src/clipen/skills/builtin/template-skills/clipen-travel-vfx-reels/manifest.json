@@ -1,10 +1,10 @@
 {
   "skill_id": "clipen-travel-vfx-reels",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "name": "旅遊實景特效",
   "template_id": "travel-vfx-reels",
   "visual_style_id": "tpl-travel-vfx-reels",
-  "font_style_id": "interface-tw",
+  "font_style_id": "default",
   "editing_skills": [
     "portal-zoom-through",
     "wipe-behind-passer",

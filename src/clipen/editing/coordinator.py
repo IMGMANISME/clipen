@@ -232,6 +232,8 @@ class EditAgentCoordinator:
                         "revision_id": entry["revision_id"],
                         "stale": entry["revision_id"] != draft.revision_id or entry.get("recipe_id") != recipe_id,
                         "media_url": f"/api/projects/{project_id}/preview/{entry['render_id']}/media",
+                        # Rendered by Clipen when the first cut was done, before any effects.
+                        **({"first_cut": True} if entry.get("first_cut") else {}),
                         **({"film_info": preview_film_info(entry["revision_id"])} if render["state"] == "succeeded" else {}),
                     }
 

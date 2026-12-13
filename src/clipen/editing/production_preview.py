@@ -74,8 +74,39 @@ def check_renderable(tools):
         )
 
 
+def first_cut_preview(repository, project_id, run_id):
+    """Render the first cut as soon as it is done, so the person can watch it while the AI goes on
+    to design effects. Clipen's own render: it does not use the AI's previews, and a cut that is
+    not ready to render is simply left to the AI's later previews."""
+    from .agent_tools import EditAgentTools
+
+    tools = EditAgentTools(repository, project_id, run_id)
+    tools._first_cut = True
+    try:
+        return render_preview(tools)
+    except ProjectError:
+        return None
+
+
+def person_size(tools, timeline):
+    """The size a film the person watches is rendered at: as sharp as an export of the footage, with the
+    graphics drawn at that size. None keeps the edit's own size, as the AI's working previews do, for speed."""
+    if not getattr(tools, "_user_edit", False):
+        return None
+    from .aspect import aspect_of, canvas
+    from .film_export import _footage_short_side
+
+    aspect = aspect_of(timeline.width, timeline.height)
+    footage = _footage_short_side(tools.repository, tools.project_id, timeline)
+    if aspect is None or (footage and footage < 1080) or min(timeline.width, timeline.height) >= 1080:
+        return None
+    return list(canvas(aspect, 1080))
+
+
 def render_preview(tools):
     revision = tools.repository.current_revision(tools.project_id, tools.run_id)
+    first_cut = getattr(tools, "_first_cut", False)
+    size = person_size(tools, revision.timeline)
     recipe_id = render_recipe_id()
     check_renderable(tools)
     store = PreviewRenderRepository(tools.repository.projects)
@@ -87,7 +118,11 @@ def render_preview(tools):
         ).fetchall()
     for row in prior:
         entry = json.loads(row["payload_json"])
-        if entry["revision_id"] == revision.revision_id and entry.get("recipe_id") == recipe_id:
+        if (
+            entry["revision_id"] == revision.revision_id
+            and entry.get("recipe_id") == recipe_id
+            and entry.get("size") == size
+        ):
             saved = store.get(tools.project_id, entry["render_id"])
             if saved["state"] in {"queued", "running", "succeeded"}:
                 # Back on a version rendered before (after an undo or going back in History): its film is
@@ -109,6 +144,8 @@ def render_preview(tools):
                 )
     current = store.current(tools.project_id)
     if current and current["state"] in {"queued", "running", "cancelling"}:
+        if first_cut:
+            raise ProjectError("preview_busy", "另一支預覽正在輸出。", status_code=409)
         mine = current["render_id"] in {json.loads(r["payload_json"])["render_id"] for r in prior}
         raise ProjectError(
             "preview_busy",
@@ -123,25 +160,30 @@ def render_preview(tools):
     with tools.repository.projects.connect(tools.project_id) as db:
         db.execute("BEGIN IMMEDIATE")
         run = tools.repository._read_run(db, tools.run_id)
-        if not getattr(tools, "_user_edit", False) and run.preview_renders >= run.max_preview_renders:
+        counted = not getattr(tools, "_user_edit", False) and not first_cut
+        if counted and run.preview_renders >= run.max_preview_renders:
             raise ProjectError(
                 "preview_budget_exhausted",
                 "已達本次預覽上限，請使用已完成的版本或回報尚未完成的檢視。",
                 status_code=409,
             )
-        if not getattr(tools, "_user_edit", False):
+        if counted:
             db.execute("UPDATE edit_agent_runs SET preview_renders=preview_renders+1 WHERE run_id=?", (tools.run_id,))
         db.commit()
     request_id = (
         ("user-preview-" + secrets.token_hex(16))
         if getattr(tools, "_user_edit", False)
+        else "first-cut-preview-" + tools.run_id + "-" + revision.revision_id
+        if first_cut
         else "agent-preview-" + tools.run_id + "-" + revision.revision_id + "-" + str(run.preview_renders + 1)
     )
     render = store.create(tools.project_id, request_id, revision.revision_id)
     _event(
         tools,
         "production_preview",
-        {"render_id": render["render_id"], "revision_id": revision.revision_id, "recipe_id": recipe_id},
+        {"render_id": render["render_id"], "revision_id": revision.revision_id, "recipe_id": recipe_id}
+        | ({"first_cut": True} if first_cut else {})
+        | ({"size": size} if size else {}),
     )
     cancel = threading.Event()
     if not hasattr(tools, "_preview_jobs"):
@@ -200,12 +242,23 @@ def render_preview(tools):
             stage_file = stage_path(final)
             set_stage(None)
             store.mark_running(tools.project_id, render["render_id"])
-            renderer.render(tools.project_id, revision.timeline, staging, cancel, progress)
+            film = revision.timeline
+            if size:
+                from dataclasses import replace
+
+                from clipen.rendering.custom_components import designed_at
+
+                film = replace(film, width=size[0], height=size[1])
+                # Graphics keep the layout they were designed and checked at, drawn sharp at this size.
+                with designed_at(revision.timeline.width, revision.timeline.height):
+                    renderer.render(tools.project_id, film, staging, cancel, progress)
+            else:
+                renderer.render(tools.project_id, film, staging, cancel, progress)
             if cancel.is_set():
                 raise ProjectError("user_cancelled", "已取消預覽。", status_code=409)
             set_stage("檢查輸出的影片")
             say("檢查輸出的影片")
-            verify_output(staging, revision.timeline, cancel)
+            verify_output(staging, film, cancel)
             os.replace(staging, final)
             final.chmod(0o600)
             for suffix in (".music.wav", ".camera.wav", ".mix.wav", ".mix.json"):

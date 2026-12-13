@@ -22,7 +22,7 @@ def component_bounds(draw, font_path, timeline, item, profile):
     if not custom_components.is_custom(profile):
         return None, None, 0
     box = custom_components.bounds(timeline, item, profile)
-    dx, dy = round(profile.get("x", 0) * timeline.width), round(profile.get("y", 0) * timeline.height)
+    dx, dy = custom_components._offset(timeline, profile)
     return (box or (dx, dy, dx, dy)), None, 0
 
 

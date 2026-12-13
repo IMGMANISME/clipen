@@ -56,6 +56,10 @@ export function LiveFrame(props: Props) {
   const waiting = useRef(false)
   const drag = useRef<{ x: number; y: number; clientX: number; clientY: number } | null>(null)
   const x = component?.x ?? 0, y = component?.y ?? 0
+  // A design showing pieces of the film moves inside its page, so those pieces stay put; the page says so.
+  const [anchored, setAnchored] = useState(false)
+  const shift = useRef([x * width, y * height])
+  useEffect(() => { shift.current = [x * width, y * height] }, [x, y, width, height])
 
   useEffect(() => {
     if (wanted === pages.next || wanted === pages.shown) return
@@ -76,11 +80,12 @@ export function LiveFrame(props: Props) {
   useEffect(() => {
     function heard(event: MessageEvent) {
       const source = Object.entries(frames.current).find(([, frame]) => frame?.contentWindow === event.source)?.[0]
-      const data = event.data as { clipenReady?: boolean; clipenFrame?: number; box?: Box | null } | null
+      const data = event.data as { clipenReady?: boolean; clipenFrame?: number; box?: Box | null; anchored?: boolean } | null
       if (!source || !data || typeof data !== 'object') return
       if (data.clipenReady && source === pages.next) { setPages({ shown: source, next: '' }); waiting.current = false }
       if (typeof data.clipenFrame === 'number' && source === pages.shown) {
         waiting.current = false
+        setAnchored(Boolean(data.anchored))
         if (data.box === null || (data.box && [data.box.x, data.box.y, data.box.width, data.box.height].every(Number.isFinite))) setBox(data.box ?? null)
       }
     }
@@ -90,7 +95,7 @@ export function LiveFrame(props: Props) {
 
   // The film's clock drives the page: each painted frame of the player asks the page for the same frame.
   useEffect(() => {
-    let handle = 0, last = -1
+    let handle = 0, last = ''
     const start = Math.max(0, at / fps - PAD_SECONDS), end = Math.min(timeline.duration_frames, at + duration) / fps + PAD_SECONDS
     function tick() {
       const video = cut.current, page = frames.current[pages.shown]
@@ -99,9 +104,11 @@ export function LiveFrame(props: Props) {
         const relative = Math.round(video.currentTime * fps) - at
         const visible = relative >= 0 && relative < duration
         if (page) page.style.visibility = visible ? 'visible' : 'hidden'
-        if (visible && page?.contentWindow && !waiting.current && relative !== last) {
-          waiting.current = true; last = relative
-          page.contentWindow.postMessage({ frame: relative, fps }, '*')
+        // A drag asks again for the same frame, so a design that moves inside its page redraws.
+        const asked = `${relative}|${shift.current.join(',')}`
+        if (visible && page?.contentWindow && !waiting.current && asked !== last) {
+          waiting.current = true; last = asked
+          page.contentWindow.postMessage({ frame: relative, fps, shift: shift.current }, '*')
         }
       }
       handle = requestAnimationFrame(tick)
@@ -140,11 +147,11 @@ export function LiveFrame(props: Props) {
     <div className="rv-live-page" style={{ width, height, transform: `scale(${scale})` }}>
       {[pages.shown, pages.next].filter(Boolean).map((src) => <iframe key={src} ref={(element) => { frames.current[src] = element }} src={src} title={t('畫面效果設計', 'Graphic design')}
         sandbox="allow-scripts" referrerPolicy="no-referrer" tabIndex={-1}
-        style={{ width, height, left: x * width, top: y * height, opacity: src === pages.shown ? 1 : 0 }} />)}
+        style={{ width, height, left: anchored ? 0 : x * width, top: anchored ? 0 : y * height, opacity: src === pages.shown ? 1 : 0 }} />)}
     </div>
     {box && onMove && <div className="rv-grab" role="slider" tabIndex={0} aria-label={t('畫面效果位置，拖曳或用方向鍵移動', 'Graphic position; drag or use the arrow keys')}
       aria-valuetext={t(`水平 ${Math.round(x * 100)}%，垂直 ${Math.round(y * 100)}%`, `${Math.round(x * 100)}% across, ${Math.round(y * 100)}% down`)}
-      style={{ left: `${(box.x + x) * 100}%`, top: `${(box.y + y) * 100}%`, width: `${box.width * 100}%`, height: `${box.height * 100}%` }}
+      style={{ left: `${(box.x + (anchored ? 0 : x)) * 100}%`, top: `${(box.y + (anchored ? 0 : y)) * 100}%`, width: `${box.width * 100}%`, height: `${box.height * 100}%` }}
       onPointerDown={down} onPointerMove={move} onPointerUp={() => { drag.current = null }} onPointerCancel={() => { drag.current = null }} onKeyDown={nudge} />}
     <div className="rv-motion-badge" role="status">
       <span>{pages.next && !pages.shown ? t('正在載入…', 'Loading…') : caption ? t('即時預覽 · 只顯示這句字幕，其他字幕與畫面效果暫時隱藏', 'Live · this caption only; others are hidden for now') : t('即時預覽 · 只顯示這個畫面效果，字幕與其他畫面效果暫時隱藏', 'Live · this graphic only; captions and others are hidden for now')}</span>
@@ -168,6 +175,9 @@ export function PickLayer({ projectId, runId, revisionId, timeline, frame, items
   const base = `/api/projects/${encodeURIComponent(projectId)}/production/${encodeURIComponent(runId)}/live`
   const pages = items.map((item) => ({ ...item, src: `${base}/page?revision=${encodeURIComponent(revisionId)}&draft=${encode(item.draft)}` }))
   const [boxes, setBoxes] = useState<Record<string, Box | null>>({})
+  // Pages of designs showing pieces of the film draw the move themselves, so their box is already moved.
+  const [anchored, setAnchored] = useState<Record<string, boolean>>({})
+  const moved = (page: { src: string; x: number; y: number }) => anchored[page.src] ? { x: 0, y: 0 } : { x: page.x, y: page.y }
   const [ready, setReady] = useState<string[]>([])
   const frames = useRef<Record<string, HTMLIFrameElement | null>>({})
   const surface = useRef<HTMLDivElement>(null)
@@ -184,10 +194,13 @@ export function PickLayer({ projectId, runId, revisionId, timeline, frame, items
   useEffect(() => {
     function heard(event: MessageEvent) {
       const src = Object.entries(frames.current).find(([, element]) => element?.contentWindow === event.source)?.[0]
-      const data = event.data as { clipenReady?: boolean; clipenFrame?: number; box?: Box | null } | null
+      const data = event.data as { clipenReady?: boolean; clipenFrame?: number; box?: Box | null; anchored?: boolean } | null
       if (!src || !data || typeof data !== 'object') return
       if (data.clipenReady) setReady((last) => last.includes(src) ? last : [...last, src])
-      if (typeof data.clipenFrame === 'number') setBoxes((last) => ({ ...last, [src]: data.box ?? null }))
+      if (typeof data.clipenFrame === 'number') {
+        setBoxes((last) => ({ ...last, [src]: data.box ?? null }))
+        setAnchored((last) => last[src] === Boolean(data.anchored) ? last : { ...last, [src]: Boolean(data.anchored) })
+      }
     }
     window.addEventListener('message', heard)
     return () => window.removeEventListener('message', heard)
@@ -197,15 +210,15 @@ export function PickLayer({ projectId, runId, revisionId, timeline, frame, items
   useEffect(() => {
     setBoxes({})
     pages.forEach((page) => {
-      if (ready.includes(page.src)) frames.current[page.src]?.contentWindow?.postMessage({ frame: frame - page.at, fps }, '*')
+      if (ready.includes(page.src)) frames.current[page.src]?.contentWindow?.postMessage({ frame: frame - page.at, fps, shift: [page.x * width, page.y * height] }, '*')
     })
   }, [frame, key, ready]) // eslint-disable-line react-hooks/exhaustive-deps
 
   // A double-click is answered once every graphic on screen has said where it draws, or after a wait;
   // where graphics overlap, the one drawn on top wins.
   const hit = () => [...pages].reverse().find((page) => {
-    const box = boxes[page.src]
-    return box && aim && aim.x >= box.x + page.x && aim.x <= box.x + page.x + box.width && aim.y >= box.y + page.y && aim.y <= box.y + page.y + box.height
+    const box = boxes[page.src], { x, y } = moved(page)
+    return box && aim && aim.x >= box.x + x && aim.x <= box.x + x + box.width && aim.y >= box.y + y && aim.y <= box.y + y + box.height
   })?.id ?? null
   useEffect(() => {
     if (aim && pages.every((page) => page.src in boxes)) onAim?.(hit())
@@ -222,9 +235,9 @@ export function PickLayer({ projectId, runId, revisionId, timeline, frame, items
       {pages.map((page) => <iframe key={page.src} ref={(element) => { frames.current[page.src] = element }} src={page.src} title="" sandbox="allow-scripts" referrerPolicy="no-referrer" tabIndex={-1} style={{ width, height }} />)}
     </div>
     {pages.map((page) => {
-      const box = boxes[page.src]
+      const box = boxes[page.src], { x, y } = moved(page)
       return box && <div key={page.id} className="rv-pick-box" aria-hidden="true"
-        style={{ left: `${(box.x + page.x) * 100}%`, top: `${(box.y + page.y) * 100}%`, width: `${box.width * 100}%`, height: `${box.height * 100}%` }} />
+        style={{ left: `${(box.x + x) * 100}%`, top: `${(box.y + y) * 100}%`, width: `${box.width * 100}%`, height: `${box.height * 100}%` }} />
     })}
   </div>
 }

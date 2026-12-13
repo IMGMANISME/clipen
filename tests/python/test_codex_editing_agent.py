@@ -143,11 +143,20 @@ class CodexEditingAgentTests(unittest.TestCase):
                 diagnostics.write_text("")
                 return 0
 
-            with patch.object(agent, "_run", side_effect=turn):
+            shown = []
+            with (
+                patch.object(agent, "_run", side_effect=turn),
+                patch(
+                    "clipen.editing.production_preview.first_cut_preview",
+                    side_effect=lambda *args: shown.append((len(prompts), args[1:])),
+                ),
+            ):
                 # get() is read once for the provider check, then after each turn.
                 states[:] = [running, running]
                 agent.execute("prj_" + "a" * 32, "editrun_" + "b" * 32)
                 self.assertEqual(len(prompts), 2)
+                # The finished cut is rendered for the person right after the cut turn, before design.
+                self.assertEqual(shown, [(1, ("prj_" + "a" * 32, "editrun_" + "b" * 32))])
                 self.assertIn("This first turn makes the cut", prompts[0])
                 self.assertIn("record_story_plan.cut_comparison", prompts[0])
                 self.assertIn("Use it as a starting point for visual design", prompts[1])

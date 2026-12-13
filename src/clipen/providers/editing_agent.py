@@ -703,6 +703,7 @@ class BoundedEditingAgent:
                     continue
                 if phase == "cut" and finished.state == "running":
                     self.repository.record_first_cut_turn(project_id, run_id)
+                    self._show_first_cut(project_id, run_id)
                     phases.pop(0)
                     continue
                 if (
@@ -728,6 +729,8 @@ class BoundedEditingAgent:
                     usage=None if usage is None else usage.to_dict(),
                     message=self._optional_message(events, final_message),
                 )
+                if getattr(final, "state", None) == "succeeded":
+                    self._show_finished(project_id, run_id)
                 return EditingResult(final, time.monotonic() - started, event_types)
             except Exception as error:
                 if not counted:
@@ -745,6 +748,27 @@ class BoundedEditingAgent:
                 )
                 raise
         raise AssertionError("an editing attempt always returns or raises")
+
+    def _show_first_cut(self, project_id, run_id):
+        """The first cut is watchable long before the effects are done: render it now."""
+        try:
+            from clipen.editing.production_preview import first_cut_preview
+
+            first_cut_preview(self.repository, project_id, run_id)
+        except Exception:
+            # Only a head start for the person; the AI's own previews still come later.
+            pass
+
+    def _show_finished(self, project_id, run_id):
+        """The AI checks its film at the edit's own size; the person watches it sharp, rendered once it is done."""
+        try:
+            from clipen.editing.production_preview import render_preview
+            from clipen.editing.workbench import tools_for
+
+            render_preview(tools_for(self.repository, project_id, run_id))
+        except Exception:
+            # The AI's own preview is still there to watch.
+            pass
 
     def _remaining_phases(self, project_id, run_id, phases):
         """Where a new film's turns resume: cut, design, independent review, then the final turn."""
