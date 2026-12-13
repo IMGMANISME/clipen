@@ -62,8 +62,10 @@ class InventoryCoordinator:
         *,
         discovery_factory: Callable[[], _Discovery] = MediaDiscovery,
         probe_factory: Callable[[], _Probe] = FFprobeAdapter,
+        on_published: Callable[[str], None] | None = None,
     ) -> None:
         self.repository = repository
+        self._on_published = on_published
         self._discovery_factory = discovery_factory
         self._probe_factory = probe_factory
         self._queue: queue.Queue[_Job | None] = queue.Queue()
@@ -181,6 +183,8 @@ class InventoryCoordinator:
             if batch:
                 self.repository.stage_items(job.project_id, job.run_id, tuple(batch))
             self.repository.publish(job.project_id, job.run_id)
+            if self._on_published is not None:
+                self._on_published(job.project_id)
         except DiscoveryError as error:
             if error.code == "cancelled":
                 self._finish_cancel(job)

@@ -37,6 +37,7 @@ from clipen.analysis import (
 from clipen.analysis.evidence_service import EvidenceService
 from clipen.annotations import AnnotationRepository
 from clipen.editing import EditAgentCoordinator, EditAgentRepository
+from clipen.editing.source_proxies import SourceProxies
 from clipen.media import InventoryCoordinator, InventoryRepository, MediaPreviewRepository
 from clipen.projects import ProjectWorkspace
 from clipen.provider_registry import exec_adapter_factory
@@ -245,7 +246,9 @@ def probe_antigravity(attempt_root: Path) -> ProviderStatus:
     try:
         result = AntigravityCliAdapter().probe()
     except ProviderUnavailable:
-        return ProviderStatus("Antigravity", ProviderState.UNAVAILABLE, "找不到可用的 Antigravity CLI（agy）", "antigravity")
+        return ProviderStatus(
+            "Antigravity", ProviderState.UNAVAILABLE, "找不到可用的 Antigravity CLI（agy）", "antigravity"
+        )
     except Exception:
         return ProviderStatus("Antigravity", ProviderState.UNAVAILABLE, "Antigravity 檢查無法完成", "antigravity")
     if not result.authenticated:
@@ -423,12 +426,14 @@ async def _serve(
     annotations = None
     media_previews = None
     edit_agents = None
+    proxies = None
     try:
         lease.publish(port)
         workspace = ProjectWorkspace(paths.projects_root) if paths.projects_root is not None else None
         if workspace is not None:
             annotations = AnnotationRepository(workspace.repository)
             media_previews = MediaPreviewRepository(workspace.repository)
+            proxies = SourceProxies(workspace.repository, media_previews)
             edit_agent_repository = EditAgentRepository(workspace.repository)
             # Every schema-bound AI step uses the provider Clipen was started with.
             exec_adapter = exec_adapter_factory(provider.provider_id)
@@ -437,6 +442,7 @@ async def _serve(
                     edit_agent_repository,
                     paths.attempt_root,
                     provider_id=provider.provider_id,
+                    on_run=proxies.request,
                     local_runtime=(paths.attempt_root.parent, paths.asr_requirements)
                     if paths.asr_requirements
                     else None,
@@ -446,7 +452,7 @@ async def _serve(
                 for project in workspace.repository.list_projects():
                     edit_agent_repository.interrupt_incomplete(project.project_id)
             repository = InventoryRepository(workspace.repository)
-            inventories = InventoryCoordinator(repository)
+            inventories = InventoryCoordinator(repository, on_published=proxies.request)
             inventories.recover_incomplete(project.project_id for project in workspace.repository.list_projects())
             evidence_service = EvidenceService(
                 workspace.repository,
@@ -545,6 +551,8 @@ async def _serve(
             analysis_runtime.close()
         if inventories is not None:
             inventories.close()
+        if proxies is not None:
+            proxies.close()
         listener.close()
 
 

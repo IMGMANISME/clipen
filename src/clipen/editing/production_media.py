@@ -151,7 +151,13 @@ def optional_scene(path):
 
 
 def sample_frames(media, project_id, span, offsets, directory, cancel, *, width=640, measure_scene=True):
+    """Frames of a source for looking at; from its small stand-in when one is ready and wide enough."""
+    from .source_proxies import proxy_for
+
     source = media.open(project_id, span.version_id)
+    proxy = proxy_for(media.projects, project_id, span.version_id, span.stream_index)
+    if proxy is not None and proxy[1] < width:
+        proxy = None
     paths = []
     manifest = []
     try:
@@ -161,6 +167,12 @@ def sample_frames(media, project_id, span, offsets, directory, cancel, *, width=
         for offset in offsets:
             seconds = int(span.start_pts) * unit + Fraction(str(offset))
             path = directory / ("frame-" + secrets.token_hex(12) + ".png")
+            if proxy is not None:
+                # The stand-in's clock starts at the stream's first frame.
+                at, reading, stream, fds = float(seconds) - proxy[2], str(proxy[0]), "0:v:0", ()
+            else:
+                reading, stream = f"/dev/fd/{source.descriptor}", f"0:{span.stream_index}"
+                at, fds = float(seconds), (source.descriptor,)
             run_process(
                 [
                     "ffmpeg",
@@ -170,11 +182,11 @@ def sample_frames(media, project_id, span, offsets, directory, cancel, *, width=
                     "-seek_timestamp",
                     "1",
                     "-ss",
-                    f"{float(seconds):.9f}",
+                    f"{max(0.0, at):.9f}",
                     "-i",
-                    f"/dev/fd/{source.descriptor}",
+                    reading,
                     "-map",
-                    f"0:{span.stream_index}",
+                    stream,
                     "-frames:v",
                     "1",
                     "-vf",
@@ -184,7 +196,7 @@ def sample_frames(media, project_id, span, offsets, directory, cancel, *, width=
                     str(path),
                 ],
                 cancel,
-                pass_fds=(source.descriptor,),
+                pass_fds=fds,
                 timeout=30,
             )
             if not path.is_file() or not path.stat().st_size:

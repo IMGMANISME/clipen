@@ -27,6 +27,7 @@ class EditAgentCoordinator:
         queue_capacity: int = 4,
         local_runtime: tuple[Path, Path] | None = None,
         provider_id: str = "codex",
+        on_run=None,
     ) -> None:
         root = Path(attempt_root).resolve(strict=True)
         if not root.is_dir() or attempt_root.is_symlink():
@@ -46,6 +47,8 @@ class EditAgentCoordinator:
 
             adapter_factory = editing_agent_factory(provider_id)
         self.adapter_factory = adapter_factory
+        # Called with the project id as a run begins, to get its footage ready to look at.
+        self._on_run = on_run
         self._queue: queue.Queue[tuple[str, str] | None] = queue.Queue(queue_capacity)
         self._cancel: dict[tuple[str, str], threading.Event] = {}
         self._projects: set[str] = set()
@@ -204,9 +207,12 @@ class EditAgentCoordinator:
                             "duration_seconds": timeline_stats(timeline).duration_seconds,
                             "width": timeline.width,
                             "height": timeline.height,
-                            "caption_count": sum(len(t.items) for t in timeline.tracks if t.track_id == "agent-subtitles"),
+                            "caption_count": sum(
+                                len(t.items) for t in timeline.tracks if t.track_id == "agent-subtitles"
+                            ),
                             "component_count": sum(
-                                len(t.items) for t in timeline.tracks
+                                len(t.items)
+                                for t in timeline.tracks
                                 if t.track_id == "program-components" or t.track_id.startswith("program-components-")
                             ),
                             "summary": revision.summary,
@@ -234,7 +240,11 @@ class EditAgentCoordinator:
                         "media_url": f"/api/projects/{project_id}/preview/{entry['render_id']}/media",
                         # Rendered by Clipen when the first cut was done, before any effects.
                         **({"first_cut": True} if entry.get("first_cut") else {}),
-                        **({"film_info": preview_film_info(entry["revision_id"])} if render["state"] == "succeeded" else {}),
+                        **(
+                            {"film_info": preview_film_info(entry["revision_id"])}
+                            if render["state"] == "succeeded"
+                            else {}
+                        ),
                     }
 
                 preview = preview_value(previews)
@@ -535,6 +545,8 @@ class EditAgentCoordinator:
                     **({"local_runtime": self.local_runtime} if self.local_runtime else {}),
                 )
                 self._end_attempt_renders(key)
+                if self._on_run is not None:
+                    self._on_run(key[0])
                 adapter.execute(*key, cancel=cancel)
             except (ProjectError, ProviderCancelled):
                 pass
