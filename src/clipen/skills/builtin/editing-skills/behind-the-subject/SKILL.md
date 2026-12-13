@@ -67,3 +67,10 @@
 - 前景經過字的每一格，字都在前景後面，邊緣沒有破洞、雜塊或缺角；`lost_frames` 是空的。
 - 字被擋住時仍讀得出來，沒有蓋到臉或手。
 - 只看這一段、不聽聲音：看起來像字立在場景裡，而不是浮在最上層。
+
+## 參考範例
+
+實際成片用過的程式，示範這個手法怎麼接；可以照著改、只取一段，或完全不用。字是佔位，位置和時間要照新鏡頭重新量：
+- `editing-skills/behind-the-subject/references/vehicle-crosses-text.md`：移動的車經過、擋住字（跟拍去背當遮罩）
+- `editing-skills/behind-the-subject/references/text-rises-behind-object.md`：字從幾乎不動的前景後面升起
+- `editing-skills/behind-the-subject/references/text-follows-pan-behind-vehicle.md`：鏡頭平移時字跟著背景走，再被車擋住

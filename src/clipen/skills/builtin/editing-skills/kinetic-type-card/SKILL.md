@@ -35,3 +35,8 @@
 - 鏤空字的筆畫裡看得出底下影片的顏色與動作。
 - 逐詞版本：每個詞切入的那一格，和 beats_seconds 或 offbeats_seconds 相差不超過 2 格。
 - 結束那一格完全透明，沒有殘留色塊。
+
+## 參考範例
+
+實際成片用過的程式，示範這個手法怎麼接；可以照著改、只取一段，或完全不用。字是佔位，位置和時間要照新鏡頭重新量：
+- `editing-skills/kinetic-type-card/references/title-on-horizon.md`：片名站在水平線上，下方有倒影

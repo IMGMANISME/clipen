@@ -505,7 +505,7 @@ class SkillCompositionTests(CustomSkillProductionTests):
             ],
         )
         content = self.read(run)["content"]
-        self.assertIn("Editing Skill cited by clipen-travel-vlog: behind-the-subject v1.2.0", content)
+        self.assertIn("Editing Skill cited by clipen-travel-vlog: behind-the-subject v1.3.0", content)
         self.assertLess(content.index("# 旅遊 vlog"), content.index(behind))
         # The ones it does not cite are listed by name only.
         listed = content[content.index("Other editing Skills in the arsenal") :]
@@ -518,6 +518,37 @@ class SkillCompositionTests(CustomSkillProductionTests):
         self.assertNotIn(behind, content)
         self.assertIn("behind-the-subject（字在主體後面）", content)
         self.assertIn("editing-skills/behind-the-subject/SKILL.md", session["skill"]["resources"])
+
+    def test_editing_skill_examples_are_readable_and_carry_no_real_places(self):
+        import re
+
+        run, session = self.start("examples", template_id="travel-vlog", skill_id="clipen-basic")
+        resources = session["skill"]["resources"]
+        pointed = {
+            path
+            for name, text in resources.items()
+            if name.startswith("editing-skills/") and name.endswith("/SKILL.md")
+            for path in re.findall(r"`(editing-skills/[a-z-]+/references/[a-z-]+\.md)`", text)
+        }
+        examples = {name for name in resources if re.fullmatch(r"editing-skills/[a-z-]+/references/.+\.md", name)}
+        # Every example a Skill points to exists, and none sits there unpointed.
+        self.assertEqual(pointed, examples)
+        self.assertGreaterEqual(len(examples), 7)
+        for name in examples:
+            # Examples come from real films; their words must be placeholders, never a place to copy.
+            for word in ("江之電", "湘南", "鎌倉", "東京", "淺草", "澀谷"):
+                self.assertNotIn(word, resources[name], name)
+        tools = EditAgentTools(self.repository, self.project.project_id, run.run_id)
+        tools.activate()
+        try:
+            read = tools.call(
+                "read_production_skill",
+                {"resource": "editing-skills/behind-the-subject/references/vehicle-crosses-text.md"},
+            ).payload
+        finally:
+            tools.close_production()
+            self.repository.cancel(self.project.project_id, run.run_id)
+        self.assertIn("data-clipen-follow", read["content"])
 
     def test_a_template_cannot_cite_an_editing_skill_that_does_not_exist(self):
         from clipen.skills.catalog import _cited
