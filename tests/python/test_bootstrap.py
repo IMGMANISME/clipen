@@ -31,6 +31,10 @@ class BootstrapTests(unittest.TestCase):
         has_ffmpeg = mock.patch("clipen.own_ffmpeg.needed", return_value=False)
         has_ffmpeg.start()
         self.addCleanup(has_ffmpeg.stop)
+        # Nor download the headless Chromium; ChromeSetupTests covers that.
+        has_chrome = mock.patch("clipen.bootstrap._chrome_ready", return_value=True)
+        has_chrome.start()
+        self.addCleanup(has_chrome.stop)
         self.temporary = tempfile.TemporaryDirectory()
         self.root = Path(self.temporary.name)
         self.repo = self.root / "repo"
@@ -914,3 +918,70 @@ class UpdateTests(unittest.TestCase):
                 status, _ = self.update(Path(directory))
             self.assertEqual(status, 1)
             latest.assert_not_called()
+
+
+class ChromeSetupTests(unittest.TestCase):
+    def setUp(self) -> None:
+        language = mock.patch.dict("os.environ", {"CLIPEN_LANG": "zh-TW", "PLAYWRIGHT_BROWSERS_PATH": ""})
+        language.start()
+        self.addCleanup(language.stop)
+        self.temporary = tempfile.TemporaryDirectory()
+        self.addCleanup(self.temporary.cleanup)
+        self.root = Path(self.temporary.name)
+        self.home = self.root / "home"
+        self.runtime = self.root / "runtime"
+        listing = self.runtime / "lib/python3.10/site-packages/playwright/driver/package/browsers.json"
+        listing.parent.mkdir(parents=True)
+        listing.write_text(
+            json.dumps(
+                {
+                    "browsers": [
+                        {"name": "chromium", "revision": "1187"},
+                        {"name": "chromium-headless-shell", "revision": "1187"},
+                    ]
+                }
+            ),
+            encoding="utf-8",
+        )
+        self.shell = self.home / "Library/Caches/ms-playwright/chromium_headless_shell-1187"
+
+    def ensure(self, run_logged, *, chrome: bool = False) -> str:
+        output = io.StringIO()
+        with (
+            mock.patch.object(bootstrap, "_run_logged", run_logged),
+            mock.patch.object(bootstrap, "_has_google_chrome", return_value=chrome),
+        ):
+            bootstrap._ensure_chrome(self.runtime, self.root / "data", self.home, output)
+        return output.getvalue()
+
+    def test_ready_means_the_headless_chromium_this_runtime_launches_is_installed(self):
+        self.assertFalse(bootstrap._chrome_ready(self.runtime, self.home))
+        # Another Playwright's build does not count.
+        (self.home / "Library/Caches/ms-playwright/chromium_headless_shell-1255").mkdir(parents=True)
+        (self.home / "Library/Caches/ms-playwright/chromium_headless_shell-1255/INSTALLATION_COMPLETE").touch()
+        self.assertFalse(bootstrap._chrome_ready(self.runtime, self.home))
+        self.shell.mkdir(parents=True)
+        self.assertFalse(bootstrap._chrome_ready(self.runtime, self.home))
+        (self.shell / "INSTALLATION_COMPLETE").touch()
+        self.assertTrue(bootstrap._chrome_ready(self.runtime, self.home))
+        self.assertFalse(bootstrap._chrome_ready(self.root / "no-runtime", self.home))
+
+    def test_the_headless_chromium_is_downloaded_even_with_google_chrome_installed(self):
+        commands = []
+        self.ensure(lambda command, **_: commands.append(tuple(command)[1:]), chrome=True)
+        self.assertEqual(commands, [("-m", "playwright", "install", "chromium-headless-shell")])
+
+    def test_nothing_is_downloaded_once_it_is_installed(self):
+        self.shell.mkdir(parents=True)
+        (self.shell / "INSTALLATION_COMPLETE").touch()
+        run_logged = mock.Mock()
+        self.ensure(run_logged)
+        run_logged.assert_not_called()
+
+    def test_a_failed_download_falls_back_to_google_chrome_or_stops_without_it(self):
+        def fails(command, **_):
+            raise bootstrap.BootstrapError("offline")
+
+        self.assertIn("先用 Google Chrome 繪製畫面", self.ensure(fails, chrome=True))
+        with self.assertRaises(bootstrap.BootstrapError):
+            self.ensure(fails, chrome=False)

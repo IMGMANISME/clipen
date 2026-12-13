@@ -26,10 +26,11 @@ def _chrome_available():
         return False
     try:
         with sync_playwright() as playwright:
+            # The same order Clipen draws in: Playwright's headless Chromium, then Google Chrome.
             try:
-                playwright.chromium.launch(channel="chrome").close()
-            except Exception:
                 playwright.chromium.launch().close()
+            except Exception:
+                playwright.chromium.launch(channel="chrome").close()
         return True
     except Exception:
         return False
