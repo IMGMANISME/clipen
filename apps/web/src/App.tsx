@@ -849,6 +849,14 @@ function MaterialsWorkspace({
   }, [project.project_id, project.revision])
 
   const latestState = inventory?.latest?.state
+  // "The check has started" is only true while it runs; once it ends the outcome speaks for itself.
+  const checkStartedNotice = useRef<string | null>(null)
+  useEffect(() => {
+    if (!latestState || ['queued', 'running', 'cancelling'].includes(latestState)) return
+    const started = checkStartedNotice.current
+    checkStartedNotice.current = null
+    if (started) setNotice((current) => (current === started ? null : current))
+  }, [latestState])
   useEffect(() => {
     if (!latestState || !['queued', 'running', 'cancelling'].includes(latestState)) return
     let mounted = true
@@ -1013,7 +1021,9 @@ function MaterialsWorkspace({
       }
       const run = await startInventory(csrf, target)
       setInventory((previous) => ({ latest: run, current: previous?.current ?? null }))
-      setNotice(t('素材檢查已開始，你可以留在這裡查看進度', 'The footage check has started; progress shows here'))
+      const started = t('素材檢查已開始，你可以留在這裡查看進度', 'The footage check has started; progress shows here')
+      checkStartedNotice.current = started
+      setNotice(started)
     } catch (caught) {
       await recoverConflict(caught)
     } finally {

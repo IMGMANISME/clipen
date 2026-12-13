@@ -489,7 +489,7 @@ class EditAgentTools(SkillTools, EvidenceTools, ProductionTools, EffectReviewToo
                 status_code=422,
             )
         if handing_over:
-            return self._hand_to_review(arguments)
+            return self._hand_to_review(arguments, handing_over)
         # Production bounds, including minimum delivery duration, are reported by validate_sequence.
         from .production_preview import finish_review_status
 

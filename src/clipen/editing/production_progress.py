@@ -113,6 +113,9 @@ _EVENT_LABELS = {
     "finish_requested": "畫面效果交給獨立審查",
     "review_turn_started": "獨立審查畫面效果",
     "effect_review_recorded": "審查完成",
+    "recheck_requested": "修好的畫面效果再交給審查",
+    "recheck_turn_started": "再次審查修好的畫面效果",
+    "effect_recheck_recorded": "再次審查完成",
     "turn_restarted": "與剪輯工具的連線中斷，已自動接續",
 }
 # A failed attempt is described by why it stopped, not as a generic error.
@@ -137,6 +140,9 @@ _ENGLISH = {
     "獨立審查畫面效果": "Independent review of the effects",
     "畫面效果交給獨立審查": "Effects handed to an independent review",
     "審查完成": "Review done",
+    "修好的畫面效果再交給審查": "Fixed effects handed back for review",
+    "再次審查修好的畫面效果": "Second review of the fixed effects",
+    "再次審查完成": "Second review done",
     "與剪輯工具的連線中斷，已自動接續": "Lost the editing tools for a moment; carried on automatically",
     "整理交付檔案": "Preparing the delivery",
     "AI 正在操作剪輯工具": "The AI is using the editing tools",
@@ -174,6 +180,9 @@ _STAGE_OF_LABEL = {
     "獨立審查畫面效果": "review",
     "畫面效果交給獨立審查": "review",
     "審查完成": "review",
+    "修好的畫面效果再交給審查": "review",
+    "再次審查修好的畫面效果": "review",
+    "再次審查完成": "review",
     "整理交付檔案": "review",
 }
 

@@ -210,11 +210,16 @@ class CodexEditingAgentTests(unittest.TestCase):
                 environment={"PATH": "/usr/bin", "HOME": str(root)},
             )
             # Each turn does what its phase hands over: design asks to finish, review records verdicts.
+            rechecked = [
+                {"element_id": "train", "verdict": "revise", "frames_seconds": [1.5], "observation": "窗框仍在滑"}
+            ]
             handover = iter(
                 [
                     None,
                     ("finish_requested", {"arguments": {"summary": "完成"}}),
                     ("effect_review_recorded", {"verdicts": verdicts}),
+                    ("recheck_requested", {"arguments": {"summary": "修好了"}}),
+                    ("effect_recheck_recorded", {"verdicts": rechecked}),
                     ("fixed", {}),
                 ]
             )
@@ -230,12 +235,19 @@ class CodexEditingAgentTests(unittest.TestCase):
 
             with patch.object(agent, "_run", side_effect=turn):
                 agent.execute("prj_" + "a" * 32, "editrun_" + "b" * 32)
-            self.assertEqual(len(prompts), 4)
+            self.assertEqual(len(prompts), 6)
             self.assertIn("independent reviewer, not the designer", prompts[2])
             self.assertIn("review_turn_started", events)
             self.assertIn("Reviewer findings:", prompts[3])
-            self.assertIn("coverage_page 0", prompts[3])
             self.assertIn("- train (frames 2.10s): 車窗殘影", prompts[3])
+            # The fixes go back to a fresh reviewer before anything is rendered.
+            self.assertIn("end your turn without rendering", prompts[3])
+            self.assertIn("lists only those", prompts[4])
+            self.assertIn("recheck_turn_started", events)
+            self.assertIn("coverage_page 0", prompts[5])
+            self.assertIn("second and last check", prompts[5])
+            self.assertIn("- train (frames 1.50s): 窗框仍在滑", prompts[5])
+            self.assertNotIn("車窗殘影", prompts[5])
 
     def test_a_turn_that_loses_its_tools_starts_again_by_itself(self):
         with tempfile.TemporaryDirectory() as temporary:
