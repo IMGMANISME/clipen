@@ -924,6 +924,35 @@ class SkillTools:
                 "cutout": {"box": list(box), **points, **report, **_cutout_warnings(box, report, 1)},
             }
 
+    def _save_component(self, item, shot, args, editable, look_id, cutouts):
+        """Place one effect on the newest timeline; the caller holds the timeline lock."""
+        return self._save(
+            replace(self._timeline(), tracks=self._component_lanes(item)),
+            args["summary"],
+            element_id=item.item_id,
+            anchor_item_id=shot.item_id,
+            editable_by_people=editable,
+            look_id=look_id,
+            **({"cutouts": cutouts} if cutouts else {}),
+            inspection_required="Use the frame sheet to compare the surrounding footage with the effect's entry, overlap and exit. The sheet steps through the whole effect. Ask these questions of this sheet and fix any that fails now; the final turn only sees the rendered film: "
+            + EFFECT_CHECKLIST
+            + ". At a crossed cut, check the actual edge or movement that carries the two shots. Frames labelled design only cannot establish integration."
+            + (
+                " The last image shows each cutout on grey with a 0.2-step coordinate grid: check for missing limbs or clinging background blobs, and use cutout.include / cutout.exclude coordinates to fix them instead of shrinking the box through the subject."
+                if cutouts
+                else ""
+            ),
+            **(
+                {}
+                if any(editable.values())
+                else {
+                    "notes": [
+                        "沒有標出可編輯的文字或顏色，使用者只能請你重做。用 data-clipen-text 與 --clipen-* 顏色變數標出主要文字和顏色。"
+                    ]
+                }
+            ),
+        )
+
     def _write_custom_component(self, args, *, updating):
         """A graphic the Agent designs itself as a web page; only technical checks apply."""
         from clipen.finishing.models import digest
@@ -1040,36 +1069,14 @@ class SkillTools:
             custom_components.check(timeline, item, profile)
         except custom_components.CustomRenderError as error:
             raise ProjectError(error.code, _custom_problem(error), status_code=422) from error
-        styles[item.style_id] = profile
-        atomic_json(text_style_path(self.repository.projects, self.project_id), styles)
         editable = {kind: [f["label"] for f in profile["fields"][kind]] for kind in ("texts", "colors")}
         cutouts = {key: still["cutout"] for key, still in (stills or {}).items() if "cutout" in still}
-        result = self._save(
-            replace(timeline, tracks=self._component_lanes(item)),
-            args["summary"],
-            element_id=item.item_id,
-            anchor_item_id=shot.item_id,
-            editable_by_people=editable,
-            look_id=look_id,
-            **({"cutouts": cutouts} if cutouts else {}),
-            inspection_required="Use the frame sheet to compare the surrounding footage with the effect's entry, overlap and exit. The sheet steps through the whole effect. An independent reviewer will ask these same questions of this sheet, so fix any that fails now: "
-            + EFFECT_CHECKLIST
-            + ". At a crossed cut, check the actual edge or movement that carries the two shots. Frames labelled design only cannot establish integration."
-            + (
-                " The last image shows each cutout on grey with a 0.2-step coordinate grid: check for missing limbs or clinging background blobs, and use cutout.include / cutout.exclude coordinates to fix them instead of shrinking the box through the subject."
-                if cutouts
-                else ""
-            ),
-            **(
-                {}
-                if any(editable.values())
-                else {
-                    "notes": [
-                        "沒有標出可編輯的文字或顏色，使用者只能請你重做。用 data-clipen-text 與 --clipen-* 顏色變數標出主要文字和顏色。"
-                    ]
-                }
-            ),
-        )
+        with self._timeline_lock():
+            # Re-read both: another designer may have saved its own effect while this one was drawn.
+            styles = load_text_styles(self.repository.projects, self.project_id)
+            styles[item.style_id] = profile
+            atomic_json(text_style_path(self.repository.projects, self.project_id), styles)
+            result = self._save_component(item, shot, args, editable, look_id, cutouts)
         try:
             images, preview = self._custom_still(result.payload["revision"]["revision_id"], item)
         except custom_components.CustomRenderError as error:
@@ -1235,6 +1242,10 @@ class SkillTools:
         }
 
     def _production_remove_program_component(self, args):
+        with self._timeline_lock():
+            return self._remove_component(args)
+
+    def _remove_component(self, args):
         timeline = self._timeline()
         if not any(
             i.item_id == args["element_id"]

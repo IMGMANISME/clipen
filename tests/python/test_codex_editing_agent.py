@@ -38,7 +38,7 @@ class CodexEditingAgentTests(unittest.TestCase):
                 environment={"PATH": "/usr/bin", "HOME": str(root)},
             )
 
-            def success(command, workspace, events, diagnostics, timeout, cancel):
+            def success(command, workspace, events, diagnostics, timeout, cancel, prompt=None):
                 events.write_text(
                     json.dumps({"type": "item.completed", "image": "x" * 2_100_000})
                     + "\n"
@@ -92,7 +92,7 @@ class CodexEditingAgentTests(unittest.TestCase):
             )
             timeouts = []
 
-            def success(command, workspace, events, diagnostics, timeout, cancel):
+            def success(command, workspace, events, diagnostics, timeout, cancel, prompt=None):
                 timeouts.append(timeout)
                 events.write_text('{"type":"turn.completed"}\n')
                 diagnostics.write_text("")
@@ -108,7 +108,7 @@ class CodexEditingAgentTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 agent.execute("p", "r", timeout_seconds=14401)
 
-    def test_a_new_film_is_cut_then_designed_in_a_fresh_turn(self):
+    def test_a_new_film_is_cut_then_planned_in_a_fresh_turn(self):
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)
             projects = root / "projects"
@@ -136,8 +136,8 @@ class CodexEditingAgentTests(unittest.TestCase):
                 environment={"PATH": "/usr/bin", "HOME": str(root)},
             )
 
-            def turn(command, workspace, events, diagnostics, timeout, cancel):
-                prompts.append(agent._prompt)
+            def turn(command, workspace, events, diagnostics, timeout, cancel, prompt=None):
+                prompts.append(prompt)
                 usage = {"input_tokens": 100, "cached_input_tokens": 50, "output_tokens": 10}
                 events.write_text(json.dumps({"type": "turn.completed", "usage": usage}) + "\n")
                 diagnostics.write_text("")
@@ -159,19 +159,19 @@ class CodexEditingAgentTests(unittest.TestCase):
                 self.assertEqual(shown, [(1, ("prj_" + "a" * 32, "editrun_" + "b" * 32))])
                 self.assertIn("This first turn makes the cut", prompts[0])
                 self.assertIn("record_story_plan.cut_comparison", prompts[0])
-                self.assertIn("Use it as a starting point for visual design", prompts[1])
-                self.assertIn("revise the cut or sound where the shots show a problem", prompts[1])
-                self.assertIn("do not render the full film", prompts[1])
+                self.assertIn("plan the film's effects", prompts[1])
+                self.assertIn("Fix the cut and sound now where the shots show a", prompts[1])
+                self.assertIn("Do not build effects yourself and do not render", prompts[1])
                 self.assertIn("Do not render a preview", prompts[0])
                 self.assertEqual(
                     outcomes[-1]["usage"], {"input_tokens": 200, "cached_input_tokens": 100, "output_tokens": 20}
                 )
-                # An interrupted design turn resumes directly from the saved rough cut.
+                # An interrupted planning turn resumes directly from the saved rough cut.
                 prompts.clear()
                 states[:] = [running]
                 agent.execute("prj_" + "a" * 32, "editrun_" + "b" * 32)
                 self.assertEqual(len(prompts), 1)
-                self.assertIn("Use it as a starting point for visual design", prompts[0])
+                self.assertIn("plan the film's effects", prompts[0])
                 self.assertEqual(len(checkpoints), 1)
                 # A revision changes the existing cut in one turn.
                 prompts.clear()
@@ -180,121 +180,99 @@ class CodexEditingAgentTests(unittest.TestCase):
                 self.assertEqual(len(prompts), 1)
                 self.assertNotIn("This run has two turns", prompts[0])
 
-    def test_a_new_film_is_reviewed_by_a_fresh_turn_then_finished_once(self):
+    def _film_in_turns(self, root, *, lose_plan_once=False, designer_fails=None):
+        """A new film run end to end with fake provider turns that do what each turn is told."""
+        running = SimpleNamespace(provider="codex", state="running", final_revision_id=None)
+        finished = SimpleNamespace(provider="codex", state="succeeded", final_revision_id="editrev_" + "c" * 32)
+        events, prompts, commands, cuts, lost = {}, [], [], [], []
+        made = SimpleNamespace(timeline=SimpleNamespace(tracks=[SimpleNamespace(items=[SimpleNamespace(item_id="a")])]))
+        repository = SimpleNamespace(
+            production_session=lambda *args: {"intent": {"target_duration_seconds": 60}},
+            first_cut_turn_completed=lambda *args: bool(cuts),
+            record_cut_turn_started=lambda *args: None,
+            record_first_cut_turn=lambda *args: cuts.append(args),
+            record_run_event=lambda project, run, name, payload=None: events.__setitem__(name, payload or {}),
+            run_event=lambda project, run, name: events.get(name),
+            current_revision=lambda *args: made,
+            get=lambda *args: finished if "fixed" in events else running,
+            record_provider_outcome=lambda *args, **kwargs: finished,
+        )
+        agent = CodexEditingAgent(
+            root / "projects",
+            root / "attempts",
+            repository,
+            binary="/bin/echo",
+            python="/usr/bin/python3",
+            environment={"PATH": "/usr/bin", "HOME": str(root)},
+        )
+        plan = {
+            "direction": "暖白字",
+            "effects": [
+                {"element_id": n, "item_id": "clip", "moment": "1s", "technique": "behind-the-subject", "idea": n}
+                for n in ("a", "b", "c", "d", "e")
+            ],
+        }
+
+        def turn(command, workspace, events_path, diagnostics, timeout, cancel, prompt=None):
+            prompts.append(prompt)
+            commands.append(command)
+            failed = '{"type":"item.completed","item":{"type":"mcp_tool_call","error":"Transport closed"}}\n'
+            text = '{"type":"turn.completed"}\n'
+            if "plan the film's effects" in prompt:
+                if lose_plan_once and not lost:
+                    lost.append(True)
+                    text = failed + text
+                else:
+                    events["effect_plan_recorded"] = plan
+            elif "Your effects:" in prompt and designer_fails and designer_fails in prompt:
+                text = '{"type":"turn.failed","error":{"message":"boom"}}\n'
+            elif "for its final turn" in prompt:
+                events["fixed"] = {}
+            events_path.write_text(text)
+            diagnostics.write_text("")
+            return 0
+
+        with patch.object(agent, "_run", side_effect=turn):
+            agent.execute("prj_" + "a" * 32, "editrun_" + "b" * 32)
+        return events, prompts, commands
+
+    def test_a_new_film_plans_its_effects_builds_them_side_by_side_then_finishes_once(self):
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)
             (root / "projects").mkdir()
             (root / "attempts").mkdir()
-            running = SimpleNamespace(provider="codex", state="running", final_revision_id=None)
-            finished = SimpleNamespace(provider="codex", state="succeeded", final_revision_id="editrev_" + "c" * 32)
-            events, prompts, cuts = {}, [], []
-            verdicts = [
-                {"element_id": "train", "verdict": "revise", "frames_seconds": [2.1], "observation": "車窗殘影"}
-            ]
-            repository = SimpleNamespace(
-                production_session=lambda *args: {"intent": {"target_duration_seconds": 60}},
-                first_cut_turn_completed=lambda *args: bool(cuts),
-                record_cut_turn_started=lambda *args: None,
-                record_first_cut_turn=lambda *args: cuts.append(args),
-                record_run_event=lambda project, run, name, payload=None: events.__setitem__(name, payload or {}),
-                run_event=lambda project, run, name: events.get(name),
-                get=lambda *args: finished if "fixed" in events else running,
-                record_provider_outcome=lambda *args, **kwargs: finished,
-            )
-            agent = CodexEditingAgent(
-                root / "projects",
-                root / "attempts",
-                repository,
-                binary="/bin/echo",
-                python="/usr/bin/python3",
-                environment={"PATH": "/usr/bin", "HOME": str(root)},
-            )
-            # Each turn does what its phase hands over: design asks to finish, review records verdicts.
-            handover = iter(
-                [
-                    None,
-                    ("finish_requested", {"arguments": {"summary": "完成"}}),
-                    ("effect_review_recorded", {"verdicts": verdicts}),
-                    ("fixed", {}),
-                ]
-            )
+            events, prompts, commands = self._film_in_turns(root)
+        self.assertEqual(len(prompts), 6)
+        designers = [p for p in prompts if "Your effects:" in p]
+        # Effect a is already in the film; the other four are dealt out to three designers in film order.
+        self.assertEqual(events["design_turns_started"], {"designers": [["b", "e"], ["c"], ["d"]]})
+        self.assertEqual(len(designers), 3)
+        self.assertIn("- b on shot clip at 1s: behind-the-subject. b", designers[0])
+        self.assertNotIn("- c on", designers[0])
+        # Each designer's Clipen tools know which effects are its own.
+        self.assertEqual(sum("--effects" in " ".join(c) and "b,e" in " ".join(c) for c in commands), 1)
+        self.assertIn("coverage_page 0", prompts[-1])
+        self.assertNotIn("reviewer", prompts[-1])
+        self.assertEqual(events["design_turns_finished"], {"stopped": []})
 
-            def turn(command, workspace, events_path, diagnostics, timeout, cancel):
-                prompts.append(agent._prompt)
-                step = next(handover)
-                if step:
-                    events[step[0]] = step[1]
-                events_path.write_text('{"type":"turn.completed"}\n')
-                diagnostics.write_text("")
-                return 0
-
-            with patch.object(agent, "_run", side_effect=turn):
-                agent.execute("prj_" + "a" * 32, "editrun_" + "b" * 32)
-            self.assertEqual(len(prompts), 4)
-            self.assertIn("independent reviewer, not the designer", prompts[2])
-            self.assertIn("review_turn_started", events)
-            self.assertIn("Reviewer findings:", prompts[3])
-            self.assertIn("coverage_page 0", prompts[3])
-            self.assertIn("- train (frames 2.10s): 車窗殘影", prompts[3])
+    def test_a_designer_that_breaks_off_leaves_the_rest_to_the_final_turn(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            (root / "projects").mkdir()
+            (root / "attempts").mkdir()
+            events, prompts, _ = self._film_in_turns(root, designer_fails="- c on")
+        self.assertEqual(events["design_turns_finished"]["stopped"][0]["effects"], ["c"])
+        self.assertIn("for its final turn", prompts[-1])
 
     def test_a_turn_that_loses_its_tools_starts_again_by_itself(self):
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)
             (root / "projects").mkdir()
             (root / "attempts").mkdir()
-            running = SimpleNamespace(provider="codex", state="running", final_revision_id=None)
-            finished = SimpleNamespace(provider="codex", state="succeeded", final_revision_id="editrev_" + "c" * 32)
-            events, prompts, cuts = {}, [], []
-            verdicts = [
-                {"element_id": "train", "verdict": "revise", "frames_seconds": [2.1], "observation": "車窗殘影"}
-            ]
-            repository = SimpleNamespace(
-                production_session=lambda *args: {"intent": {"target_duration_seconds": 60}},
-                first_cut_turn_completed=lambda *args: bool(cuts),
-                record_cut_turn_started=lambda *args: None,
-                record_first_cut_turn=lambda *args: cuts.append(args),
-                record_run_event=lambda project, run, name, payload=None: events.__setitem__(name, payload or {}),
-                run_event=lambda project, run, name: events.get(name),
-                get=lambda *args: finished if "fixed" in events else running,
-                record_provider_outcome=lambda *args, **kwargs: finished,
-            )
-            agent = CodexEditingAgent(
-                root / "projects",
-                root / "attempts",
-                repository,
-                binary="/bin/echo",
-                python="/usr/bin/python3",
-                environment={"PATH": "/usr/bin", "HOME": str(root)},
-            )
-            # Each turn does what its phase hands over: design asks to finish, review records verdicts.
-            handover = iter(
-                [
-                    None,
-                    "lost",
-                    ("finish_requested", {"arguments": {"summary": "完成"}}),
-                    ("effect_review_recorded", {"verdicts": verdicts}),
-                    ("fixed", {}),
-                ]
-            )
-
-            def turn(command, workspace, events_path, diagnostics, timeout, cancel):
-                prompts.append(agent._prompt)
-                step = next(handover)
-                lost = step == "lost"
-                if step and not lost:
-                    events[step[0]] = step[1]
-                # The MCP server died mid-turn: every later tool call failed this way.
-                failed = '{"type":"item.completed","item":{"type":"mcp_tool_call","error":"Transport closed"}}\n'
-                events_path.write_text((failed if lost else "") + '{"type":"turn.completed"}\n')
-                diagnostics.write_text("")
-                return 0
-
-            with patch.object(agent, "_run", side_effect=turn):
-                agent.execute("prj_" + "a" * 32, "editrun_" + "b" * 32)
-            self.assertEqual(len(prompts), 5)
-            self.assertEqual(prompts[1], prompts[2])
-            self.assertEqual(events["turn_restarted"], {"phase": "design", "restart": 1})
-            self.assertIn("independent reviewer, not the designer", prompts[3])
+            events, prompts, _ = self._film_in_turns(root, lose_plan_once=True)
+        self.assertEqual(prompts[1], prompts[2])
+        self.assertEqual(events["turn_restarted"], {"phase": "plan", "restart": 1})
+        self.assertIn("Your effects:", prompts[3])
 
     def test_silent_attempt_stops_and_one_that_keeps_writing_runs_on(self):
         from clipen.providers import ProviderTimedOut, editing_agent
@@ -342,7 +320,7 @@ class CodexEditingAgentTests(unittest.TestCase):
                 environment={"PATH": "/usr/bin", "HOME": str(root)},
             )
 
-            def failed(command, workspace, events, diagnostics, timeout, cancel):
+            def failed(command, workspace, events, diagnostics, timeout, cancel, prompt=None):
                 events.write_text(
                     json.dumps({"type": "turn.failed", "error": {"message": "You've hit your usage limit."}}) + "\n"
                 )
@@ -387,7 +365,7 @@ class CodexEditingAgentTests(unittest.TestCase):
                     environment={"PATH": "/usr/bin", "HOME": str(root)},
                 )
 
-                def ended(command, workspace, events, diagnostics, timeout, cancel):
+                def ended(command, workspace, events, diagnostics, timeout, cancel, prompt=None):
                     events.write_text('{"type":"turn.completed"}\n')
                     diagnostics.write_text("")
                     return 0

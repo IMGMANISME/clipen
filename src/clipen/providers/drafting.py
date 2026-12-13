@@ -58,31 +58,31 @@ class _Watch:
 
 
 _lock = threading.Lock()
-_watches: dict[str, _Watch] = {}
+# Several designers can draw at once; the page shows the newest call any of them is writing.
+_watches: dict[str, list[_Watch]] = {}
 
 
 def watch(run_id: str, events: Path, reader: Reader | None) -> None:
     with _lock:
-        if reader is None:
-            _watches.pop(run_id, None)
-        else:
-            _watches[run_id] = _Watch(events, reader)
+        if reader is not None:
+            _watches.setdefault(run_id, []).append(_Watch(events, reader))
 
 
 def forget(run_id: str, events: Path) -> None:
     with _lock:
-        if run_id in _watches and _watches[run_id].events == events:
-            del _watches[run_id]
+        kept = [w for w in _watches.get(run_id, ()) if w.events != events]
+        if kept:
+            _watches[run_id] = kept
+        else:
+            _watches.pop(run_id, None)
 
 
 def current(run_id: str) -> dict | None:
     """The design call the run's AI is writing or just wrote, with its arguments so far; None when
     its provider cannot show one, or nothing is being drawn."""
     with _lock:
-        watched = _watches.get(run_id)
-    if watched is None:
-        return None
-    call = watched.read()
+        watched = list(_watches.get(run_id, ()))
+    call = next((c for c in (w.read() for w in reversed(watched)) if c is not None), None)
     if call is None:
         return None
     return {**{k: v for k, v in call.items() if k != "arguments"}, "arguments": partial_arguments(call["arguments"])}

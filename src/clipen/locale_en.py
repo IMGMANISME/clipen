@@ -18,6 +18,13 @@ MESSAGES = {
     "Clipen 找不到待保存的分析成果。": "Clipen could not find the analysis results to save.",
     "Clipen 無法讀取分析成果。": "Clipen could not read the analysis results.",
     "Clipen 無法保存分析成果。": "Clipen could not save the analysis results.",
+    # editing/effect_plan.py
+    "每個畫面效果的 element_id 要不一樣。": "Each effect needs its own element_id.",
+    "畫面效果計畫指定的鏡頭不在目前的剪輯裡。": "An effect in the plan names a shot that is not in the current cut.",
+    "畫面效果計畫的 element_id 已經是剪輯裡的其他項目。": "An effect in the plan uses an element_id that another item in the cut already has.",
+    "這次製作還沒有畫面效果計畫。": "This production has no effect plan yet.",
+    "這一回合只做分到的畫面效果；剪輯、聲音、外觀與其他效果由別的回合處理。": "This turn makes only its own effects; the cut, sound, looks and other effects belong to other turns.",
+    "這一回合只做分到的畫面效果；用 read_effect_plan 看哪些是你的。": "This turn makes only its own effects; read_effect_plan shows which are yours.",
     # analysis/service.py
     "請確認主要語言與專有詞設定。": "Check the main language and glossary settings.",
     "Clipen 找不到已準備的音訊。": "Clipen could not find the prepared audio.",
@@ -156,8 +163,6 @@ MESSAGES = {
     "AI 剪輯工作並未執行。": "The AI editing job is not running.",
     "這次 AI 剪輯已達工具呼叫上限。": "This AI edit reached its tool call limit.",
     "這個工具執行失敗；請先用 get_edit_status 確認目前版本，再換個做法。": "This tool failed. Check the current version with get_edit_status, then try another way.",
-    "審查回合只能看檢查圖、讀 Skill 並記錄判定，不能修改影片。": "The review turn can only view frame sheets, read Skills and record verdicts; it cannot change the film.",
-    "只有獨立審查回合能使用這個工具。": "Only the independent review turn can use this tool.",
     "剪輯回合已用掉一半工具預算：請用 record_story_plan 記下目前的剪輯與留給設計的機會，然後結束這一回合。": "The cut turn has used half the tool budget: save the cut and the design openings with record_story_plan, then end this turn.",
     "作品版本已更新，請重新讀取目前版本後再修改。": "The project changed. Reload the current version, then make your change.",
     "剪輯版本不屬於這次製作。": "That edit version belongs to another production.",

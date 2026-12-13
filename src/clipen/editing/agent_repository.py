@@ -670,11 +670,6 @@ class EditAgentRepository:
         with self.projects.connect(project_id) as db:
             self._append_event(db, run_id, "cut_turn_started", {}, utc_now())
 
-    def in_review_turn(self, project_id: str, run_id: str) -> bool:
-        """True while an independent turn reviews the graphics and has not recorded its verdicts."""
-        started = self.run_event(project_id, run_id, "review_turn_started")
-        return started is not None and self.run_event(project_id, run_id, "effect_review_recorded") is None
-
     def in_cut_turn(self, project_id: str, run_id: str) -> bool:
         """True while the provider runs a new film's cut turn, which keeps half the budget for design."""
         with self.projects.connect(project_id) as db:

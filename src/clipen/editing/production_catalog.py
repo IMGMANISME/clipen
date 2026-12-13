@@ -921,36 +921,38 @@ EXTRA_TOOLS += (
 )
 EXTRA_TOOLS += (
     schema(
-        "review_effect_sheets",
-        "Independent review turn only: the frame sheets of the film's designed effects, four per page. Page with next_offset until every effect is seen.",
-        {"offset": {"type": "integer", "minimum": 0, "maximum": 200}},
-        [],
-    ),
-    schema(
-        "record_effect_review",
-        "Independent review turn only: one verdict for every designed effect. pass delivers the film when nothing needs revising; revise sends those effects back to the designer.",
+        "record_effect_plan",
+        "Planning turn of a new film: every effect the film gets, one entry each. Several designers then build "
+        "them at the same time, each from its entry alone, so say in each what a designer needs: the moment, the "
+        "real thing in the shot it works with, the technique and why it belongs there.",
         {
-            "verdicts": {
+            "direction": TEXT,
+            "effects": {
                 "type": "array",
                 "minItems": 1,
-                "maxItems": 60,
+                "maxItems": 40,
                 "items": {
                     "type": "object",
                     "properties": {
                         "element_id": ID,
-                        "verdict": {"enum": ["pass", "revise"]},
-                        "frames_seconds": {
-                            "type": "array",
-                            "maxItems": 6,
-                            "items": {"type": "number", "minimum": 0, "maximum": 3600},
-                        },
-                        "observation": TEXT,
+                        "item_id": ID,
+                        "moment": TEXT,
+                        "technique": TEXT,
+                        "idea": TEXT,
+                        "words": TEXT,
                     },
-                    "required": ["element_id", "verdict", "observation"],
+                    "required": ["element_id", "item_id", "moment", "technique", "idea"],
                     "additionalProperties": False,
                 },
-            }
+            },
         },
+        ["effects"],
+    ),
+    schema(
+        "read_effect_plan",
+        "The film's effect plan: each planned effect, whether it is made yet, and for a designer which are its own.",
+        {},
+        [],
     ),
 )
 EXTRA_NAMES = tuple(t["name"] for t in EXTRA_TOOLS)

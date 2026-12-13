@@ -21,7 +21,6 @@ from pathlib import Path
 from typing import Mapping
 
 from clipen.editing.agent import AgentRun, EditAgentRepository
-from clipen.editing.effect_review import EFFECT_CHECKLIST
 from clipen.editing.production_catalog import AGENT_NAMES
 from clipen.providers import drafting, liveness
 from clipen.providers.model_selection import model_lock
@@ -237,10 +236,10 @@ _ENGLISH = (
 )
 
 
-# A new film is made in fresh provider contexts: the cut, the graphics, an independent review of
-# the effects, then a final turn that fixes them and renders and reviews the film once.
-# Graphics made at the end of a long cutting context get the least attention; a turn of
-# their own starts clean and spends its whole context on design.
+# A new film is made in fresh provider contexts: the cut, a plan of every effect, several designers
+# building those effects at the same time, then a final turn that renders and reviews the film once.
+# Graphics made at the end of a long cutting context get the least attention; built side by side, each
+# designer spends its whole context on a few effects and the film's effects take a fraction of the time.
 _PHASES = {
     "cut": """
 This run has several turns, each with a fresh context. This first turn makes the cut: story
@@ -252,7 +251,7 @@ sheet before picking favourites. Retry a failed page if needed and report source
 that could not be read. Use closer samples and original sound or speech evidence for
 promising shots. Identify where the footage can support visible effects or animation
 through motion, depth, framing, texture or sound. Save these opportunities in the plan
-so the design turn has actual source material to work with.
+so the effects can be planned from actual source material.
 All turns share one tool budget and the later turns need at least
 half of it: check budget in get_edit_status and wrap the cut up so it ends before tool_calls
 reaches half of max_tool_calls. Past half, Clipen refuses every tool except get_edit_status,
@@ -263,9 +262,9 @@ follow or feel; consider holding, shortening, replacing or dropping a stretch.
 A title or effect change alone does not make a different edit. If the brief or footage
 fixes the cut, record that concrete constraint. Build only the selected version.
 Do not make graphics, component looks
-or designed transitions and do not call finish_edit: the second turn designs every graphic
+or designed transitions and do not call finish_edit: later turns plan and build every graphic
 on top of your cut. Before ending, record_story_plan with genre and style (the visual
-direction for the designer: type, colour and motion, plus signature choices when the
+direction for the graphics: type, colour and motion, plus signature choices when the
 person chose a template or reference). In each section's treatment, record the
 grounded place, people and action, and where the footage's movement, sound, or
 composition suggests a design that the cut should leave room for.
@@ -273,56 +272,60 @@ For scene-integrated effects, use each planned moment's footage_integration to n
 the actual edge, motion, or material in the sampled footage. Compare both sides
 of the cut and choose a different source or timing if the geometry or motion does
 not support the idea. A product title or descriptive label can serve on its own.
-End your turn with a short note of what is done and what the designer should know.
+End your turn with a short note of what is done and what the effects should build on.
 """,
-    "design": """
-This run has several turns, each with a fresh context. The first turn made the rough cut.
-Use it as a starting point for visual design. Keep the choices that serve the film and
-revise the cut or sound where the shots show a problem.
+    "plan": """
+This run has several turns, each with a fresh context. The first turn made the rough cut. In this
+turn you settle the cut and plan the film's effects; several designers then build them at the same
+time, each in a fresh context of its own, and a final turn renders and delivers the film.
 Start with get_edit_status, read_story_plan and inspect_sequence;
 check the opening and one stretch between highlights against the comparison or a
 specific alternative the shots suggest. Decide what the viewer gains from
 keeping that stretch, and whether shortening, replacing or removing it works better.
-If the cut comparison is missing, make it now before designing graphics.
+If the cut comparison is missing, make it now. Fix the cut and sound now where the shots show a
+problem: designers cannot change them.
 Read components/design.md and the graphics guidance of the selected Skills; look at the
-shots. Plan the film's graphics the way those Skills and the person's request ask, write the
-plan in the story plan. When visual design leads the film, build the strongest
-effect that interacts with the footage first. Check the local sheets that add_custom_component or
-update_custom_component return before building the rest; do not render the full film,
-a later turn does that once. Compare the footage before, during and after the effect. A same-direction
-stripe, detached sticker or barely visible glint cannot count as a main integrated
-effect. If the local test fails, fix the actual tracking, pick a better cut or try a
-different technique once; if it still fails, choose a different moment. Justify any
-restraint from the brief or template. When the local designs are ready, call finish_edit
-with a change report covering the whole film (cut, sound and graphics). If the cut is
-unfinished, finish it first. finish_edit hands the film to an independent reviewer and a
-final turn; when it says so, end your turn. Only if it asks for a preview review instead,
-render the film once and review it with inspect_preview coverage pages and review_cut.
+shots. Set up what the graphics share now, the looks with set_component_look and the captions with
+set_caption_design when the film has them: designers use these and cannot change them.
+Then call record_effect_plan with every effect the film gets, placed the way those Skills and the
+person's request ask. A designer sees only its own entries, the plan's direction, the story plan and
+the footage, so write each entry to stand on its own: the shot (item_id) and the moment in it, the
+real edge, motion or object there that the effect works with, the technique (name the editing Skill
+when one fits), any words it shows, and why it belongs there. When visual design leads the film,
+plan the strongest effects that interact with the footage. Put what every effect shares (type,
+colour, motion, which look to use) in direction. Do not build effects yourself and do not render.
+After record_effect_plan, end your turn.
 """,
-    "review": """
-In this turn you are an independent reviewer, not the designer. You did not make these effects
-and you cannot change the film. Read the selected template Skill with read_production_skill for
-its standards, then page through review_effect_sheets until you have seen every effect. Judge
-only what the frames show, never what an effect is called. For each effect ask: """
-    + EFFECT_CHECKLIST
-    + """; (7) does the selected Skill want it there. Mark revise when any answer fails, name the
-frames and say what you see. Do not pass an effect because the problem is small or the idea is good.
-Then call record_effect_review once with a verdict for every effect and end your turn.
+    "design": """
+This run has several turns. The cut is done and its effects are planned. You are one of several
+designers working at the same time, each on a few of the planned effects; build only yours, listed
+below. The others save to the same film while you work. You cannot change the cut, sound, looks,
+captions or anyone else's effects.
+Start with read_effect_plan for the shared direction, read components/design.md and the editing Skill
+each of your entries names with read_production_skill, and look at each shot. Build each effect with
+add_custom_component under its element_id and check the local sheet it returns against the
+questions there; fix the tracking or mask with update_custom_component. If an idea still fails on its
+sheet after a real fix, try a different technique at the same moment, or remove it with
+remove_program_component and say why. Do not render the film. When your effects are done, end your
+turn with a short note of what you built and what is left undone.
+Your effects:
 """,
     "finish": """
-This run continues in a fresh context for its final turn. The film is cut and designed, and an
-independent reviewer checked every effect; its findings are below. Start with get_edit_status
-and inspect_sequence, then fix each listed effect: correct the tracking or mask, choose a
-different technique, or remove it when the footage cannot carry it. Keep everything else and do
-not re-read Skills you do not need for these fixes. Check each local sheet from
-update_custom_component. Then render the full film once with render_preview and read it with
-inspect_preview coverage_page 0, following next_page to the end: each page is one contact sheet
-of the shot and text stills finish_edit requires. Use offsets_seconds only to look closer at
-something a sheet leaves unclear. Check the mix with inspect_mix on the same render. Record review_cut, fix what it finds, and call finish_edit
-with a change report covering the whole film.
-Reviewer findings:
+This run continues in a fresh context for its final turn. The film is cut and its effects were built
+by several designers at the same time. Start with get_edit_status and inspect_sequence, then render
+the full film once with render_preview and read it with inspect_preview coverage_page 0, following
+next_page to the end: each page is one contact sheet of the shot and text stills finish_edit requires.
+Use offsets_seconds only to look closer at something a sheet leaves unclear. Fix what the frames
+show: an effect that slides, ghosts, breaks or cannot be read; effects that clash or crowd one moment
+because different designers made them; a planned effect that is missing (read_effect_plan). Change
+only what needs it and keep everything else. Check the mix with inspect_mix on the same render.
+Record review_cut, fix what it finds, and call finish_edit with a change report covering the whole film.
 """,
 }
+# A new film's turns, in order.
+_NEW_FILM = ("cut", "plan", "design", "finish")
+# How many designers build a new film's effects at the same time.
+DESIGNERS = 3
 
 
 # How many times a turn that lost its Clipen tools starts again before the run stops.
@@ -335,9 +338,9 @@ def _lost_tools(stdout):
 
 
 def _phases(session):
-    """Two turns for a new film; a revision is one turn on the existing cut."""
+    """Several turns for a new film; a revision is one turn on the existing cut."""
     if session and "latest_revision_request" not in session.get("intent", {}):
-        return ("cut", "design")
+        return _NEW_FILM
     return (None,)
 
 
@@ -507,6 +510,7 @@ def mcp_server_arguments(
     run_id: str,
     local_runtime: tuple[Path, Path] | None,
     language: str = "zh-TW",
+    effects: tuple[str, ...] = (),
 ) -> list[str]:
     """Arguments that start the Clipen MCP server bound to one edit run, speaking the run's language."""
     args = [
@@ -523,6 +527,8 @@ def mcp_server_arguments(
         args += ["--data-root", str(local_runtime[0]), "--asr-requirements", str(local_runtime[1])]
     if language != "zh-TW":
         args += ["--language", language]
+    if effects:
+        args += ["--effects", ",".join(effects)]
     return args
 
 
@@ -553,6 +559,43 @@ def keep_awake(pid: int) -> subprocess.Popen[bytes] | None:
         )
     except OSError:
         return None
+
+
+@dataclass
+class _Turn:
+    """One provider attempt: where it works, what it is told, and what came of it."""
+
+    project_id: str
+    run_id: str
+    attempt_id: str
+    workspace: Path
+    prompt: str
+    effects: tuple[str, ...] = ()
+    command: tuple[str, ...] = ()
+    counted: bool = False
+    lost: bool = False
+
+    @property
+    def events(self) -> Path:
+        return self.workspace / "events.jsonl"
+
+    @property
+    def diagnostics(self) -> Path:
+        return self.workspace / "diagnostics.log"
+
+    @property
+    def final_message(self) -> Path:
+        return self.workspace / "final.txt"
+
+
+def _assignment(group):
+    """A designer's own effects, each as the plan describes it."""
+    return "".join(
+        f"- {e['element_id']} on shot {e['item_id']} at {e['moment']}: {e['technique']}. {e['idea']}"
+        + (f" Words: {e['words']}" if e.get("words") else "")
+        + "\n"
+        for e in group
+    )
 
 
 class BoundedEditingAgent:
@@ -591,6 +634,8 @@ class BoundedEditingAgent:
         self.environment = self.provider_environment(environment)
         self.repository = repository
         self.local_runtime = local_runtime
+        # Designers of one film finish at their own pace; their usage is added up under this lock.
+        self._count_lock = threading.Lock()
 
     # Provider-specific hooks ------------------------------------------------
 
@@ -642,54 +687,27 @@ class BoundedEditingAgent:
         if run.provider != self.provider_id:
             raise ValueError("editing run belongs to another provider")
         started = time.monotonic()
-        usage = None
-        event_types: tuple[str, ...] = ()
+        self._usage: ProviderUsage | None = None
+        self._event_types: tuple[str, ...] = ()
         phases = list(self._remaining_phases(project_id, run_id, _phases(session)))
         restarts = 0
         while phases:
             phase = phases[0]
-            self._prompt = (
-                prompt + _PHASES.get(phase, "") + (self._review_notes(project_id, run_id) if phase == "finish" else "")
-            )
             if phase == "cut":
                 self.repository.record_cut_turn_started(project_id, run_id)
-            if phase == "review":
-                self.repository.record_run_event(project_id, run_id, "review_turn_started")
-            if self._language == "en":
-                self._prompt = _in_english(self._prompt)
-            attempt_id = "agent-" + uuid.uuid4().hex
-            workspace = self.attempt_root / attempt_id
-            workspace.mkdir(mode=0o700, exist_ok=False)
-            events = workspace / "events.jsonl"
-            diagnostics = workspace / "diagnostics.log"
-            final_message = workspace / "final.txt"
-            command = self.command(project_id, run_id, workspace, final_message)
             # All turns share one backstop: later turns get what the earlier ones left.
             remaining = timeout_seconds if phase == "cut" else max(timeout_seconds - (time.monotonic() - started), 1)
             self._slept = []
-            counted = False
+            if phase == "design":
+                self._design_together(project_id, run_id, prompt, remaining, cancel)
+                phases.pop(0)
+                continue
+            turn = self._turn(project_id, run_id, prompt + _PHASES.get(phase, ""), ())
             try:
-                try:
-                    liveness.watch(run_id, events)
-                    drafting.watch(run_id, events, self.drafting_reader())
-                    returncode = self._run(command, workspace, events, diagnostics, remaining, cancel)
-                finally:
-                    liveness.forget(run_id, events)
-                    drafting.forget(run_id, events)
-                    record = getattr(self.repository, "record_machine_sleep", None)
-                    if self._slept and record is not None:
-                        record(project_id, run_id, self._slept)
-                # Read the (possibly large) event log once for every check.
-                stdout = events.read_bytes()
-                types, turn = self.events_and_usage(stdout)
-                usage, event_types, counted = _total(usage, turn), event_types + types, True
-                self.record_account(stdout, command)
-                self.raise_for_failure(stdout, diagnostics.read_bytes(), returncode)
-                lost = _lost_tools(stdout)
-                del stdout
+                self._attempt(turn, remaining, cancel)
                 finished = self.repository.get(project_id, run_id)
                 if (
-                    lost
+                    turn.lost
                     and finished.state == "running"
                     and restarts < _MAX_RESTARTS
                     and not (cancel is not None and cancel.is_set())
@@ -706,11 +724,7 @@ class BoundedEditingAgent:
                     self._show_first_cut(project_id, run_id)
                     phases.pop(0)
                     continue
-                if (
-                    phase in ("design", "review")
-                    and finished.state == "running"
-                    and self._next_turn_ready(project_id, run_id, phase)
-                ):
+                if phase == "plan" and finished.state == "running" and self._planned(project_id, run_id):
                     phases.pop(0)
                     continue
                 if finished.state != "succeeded" or finished.final_revision_id is None:
@@ -725,29 +739,126 @@ class BoundedEditingAgent:
                 final = self.repository.record_provider_outcome(
                     project_id,
                     run_id,
-                    attempt_id,
-                    usage=None if usage is None else usage.to_dict(),
-                    message=self._optional_message(events, final_message),
+                    turn.attempt_id,
+                    usage=None if self._usage is None else self._usage.to_dict(),
+                    message=self._optional_message(turn.events, turn.final_message),
                 )
                 if getattr(final, "state", None) == "succeeded":
                     self._show_finished(project_id, run_id)
-                return EditingResult(final, time.monotonic() - started, event_types)
+                return EditingResult(final, time.monotonic() - started, self._event_types)
             except Exception as error:
-                if not counted:
-                    usage = _total(usage, self._optional_usage(events))
-                error_code = self._error_code(error)
-                error_reason = " ".join(str(error).split())[:300] or None
-                self.repository.record_provider_outcome(
-                    project_id,
-                    run_id,
-                    attempt_id,
-                    usage=None if usage is None else usage.to_dict(),
-                    error_code=error_code,
-                    error_reason=error_reason,
-                    message=self._optional_message(events, final_message),
-                )
+                self._fail(project_id, run_id, turn, error)
                 raise
         raise AssertionError("an editing attempt always returns or raises")
+
+    def _turn(self, project_id, run_id, prompt, effects):
+        """A provider attempt ready to start: its workspace, prompt and command."""
+        if self._language == "en":
+            prompt = _in_english(prompt)
+        attempt_id = "agent-" + uuid.uuid4().hex
+        workspace = self.attempt_root / attempt_id
+        workspace.mkdir(mode=0o700, exist_ok=False)
+        turn = _Turn(project_id, run_id, attempt_id, workspace, prompt, tuple(effects))
+        # Commands are built one at a time: a provider may read the prompt and effects while building one.
+        self._prompt, self._effects = prompt, tuple(effects)
+        try:
+            turn.command = self.command(project_id, run_id, workspace, turn.final_message)
+        finally:
+            self._effects = ()
+        return turn
+
+    def _attempt(self, turn, remaining, cancel):
+        """Run one provider attempt to its end and count what it used."""
+        try:
+            liveness.watch(turn.run_id, turn.events)
+            drafting.watch(turn.run_id, turn.events, self.drafting_reader())
+            returncode = self._run(
+                turn.command, turn.workspace, turn.events, turn.diagnostics, remaining, cancel, prompt=turn.prompt
+            )
+        finally:
+            liveness.forget(turn.run_id, turn.events)
+            drafting.forget(turn.run_id, turn.events)
+            record = getattr(self.repository, "record_machine_sleep", None)
+            if self._slept and record is not None:
+                record(turn.project_id, turn.run_id, list(self._slept))
+                self._slept.clear()
+        # Read the (possibly large) event log once for every check.
+        stdout = turn.events.read_bytes()
+        types, usage = self.events_and_usage(stdout)
+        with self._count_lock:
+            self._usage, self._event_types = _total(self._usage, usage), self._event_types + types
+        turn.counted = True
+        self.record_account(stdout, turn.command)
+        self.raise_for_failure(stdout, turn.diagnostics.read_bytes(), returncode)
+        turn.lost = _lost_tools(stdout)
+
+    def _fail(self, project_id, run_id, turn, error):
+        """Record why the run stopped, with everything its attempts used."""
+        if not turn.counted:
+            self._usage = _total(self._usage, self._optional_usage(turn.events))
+        self.repository.record_provider_outcome(
+            project_id,
+            run_id,
+            turn.attempt_id,
+            usage=None if self._usage is None else self._usage.to_dict(),
+            error_code=self._error_code(error),
+            error_reason=" ".join(str(error).split())[:300] or None,
+            message=self._optional_message(turn.events, turn.final_message),
+        )
+
+    def _design_together(self, project_id, run_id, prompt, remaining, cancel):
+        """The planned effects, built by several designers side by side, each in its own context."""
+        from clipen.editing.effect_plan import assignments
+
+        plan = self.repository.run_event(project_id, run_id, "effect_plan_recorded") or {"effects": []}
+        made = {
+            item.item_id
+            for track in self.repository.current_revision(project_id, run_id).timeline.tracks
+            for item in track.items
+        }
+        groups = assignments(plan, made, DESIGNERS)
+        self.repository.record_run_event(
+            project_id, run_id, "design_turns_started", {"designers": [[e["element_id"] for e in g] for g in groups]}
+        )
+        turns = [
+            self._turn(
+                project_id, run_id, prompt + _PHASES["design"] + _assignment(group), [e["element_id"] for e in group]
+            )
+            for group in groups
+        ]
+        failures: list[tuple[_Turn, Exception]] = []
+
+        def design(turn):
+            try:
+                self._attempt(turn, remaining, cancel)
+            except Exception as error:
+                failures.append((turn, error))
+
+        threads = [threading.Thread(target=design, args=(turn,), name="clipen-designer") for turn in turns]
+        for thread in threads:
+            thread.start()
+        for thread in threads:
+            thread.join()
+        stopping = [
+            (turn, error)
+            for turn, error in failures
+            if isinstance(error, (ProviderCancelled, ProviderUsageLimitError))
+            or (cancel is not None and cancel.is_set())
+        ]
+        if stopping:
+            # Out of quota or cancelled: the run stops here, as a single turn would.
+            self._fail(project_id, run_id, *stopping[0])
+            raise stopping[0][1]
+        # A designer that broke off leaves its effects unmade; the final turn sees the plan and the film.
+        self.repository.record_run_event(
+            project_id,
+            run_id,
+            "design_turns_finished",
+            {"stopped": [{"effects": list(t.effects), "error": self._error_code(e)} for t, e in failures]},
+        )
+
+    def _planned(self, project_id, run_id):
+        return self.repository.run_event(project_id, run_id, "effect_plan_recorded") is not None
 
     def _show_first_cut(self, project_id, run_id):
         """The first cut is watchable long before the effects are done: render it now."""
@@ -771,29 +882,17 @@ class BoundedEditingAgent:
             pass
 
     def _remaining_phases(self, project_id, run_id, phases):
-        """Where a new film's turns resume: cut, design, independent review, then the final turn."""
-        if phases != ("cut", "design"):
+        """Where a new film's turns resume: cut, plan, designers, then the final turn."""
+        if phases != _NEW_FILM:
             return phases
         event = getattr(self.repository, "run_event", lambda *args: None)
-        if event(project_id, run_id, "effect_review_recorded") is not None:
+        if event(project_id, run_id, "design_turns_finished") is not None:
             return ("finish",)
-        if event(project_id, run_id, "finish_requested") is not None:
-            return ("review", "finish")
+        if event(project_id, run_id, "effect_plan_recorded") is not None:
+            return ("design", "finish")
         if self.repository.first_cut_turn_completed(project_id, run_id):
-            return ("design", "review", "finish")
-        return ("cut", "design", "review", "finish")
-
-    def _next_turn_ready(self, project_id, run_id, phase):
-        """Design hands over by asking to finish; review hands over by recording its verdicts."""
-        event = getattr(self.repository, "run_event", lambda *args: None)
-        wanted = "finish_requested" if phase == "design" else "effect_review_recorded"
-        return event(project_id, run_id, wanted) is not None
-
-    def _review_notes(self, project_id, run_id):
-        from clipen.editing.effect_review import review_notes
-
-        review = self.repository.run_event(project_id, run_id, "effect_review_recorded") or {}
-        return review_notes(review.get("verdicts", ())) + "\n"
+            return ("plan", "design", "finish")
+        return _NEW_FILM
 
     def _run(
         self,
@@ -803,18 +902,21 @@ class BoundedEditingAgent:
         diagnostics: Path,
         timeout_seconds: float,
         cancel: threading.Event | None,
+        *,
+        prompt: str | None = None,
     ) -> int:
         deadline = time.monotonic() + timeout_seconds
         name = self.display_name
-        with tempfile.TemporaryFile() as prompt:
-            prompt.write(getattr(self, "_prompt", _PROMPT).encode("utf-8"))
-            prompt.seek(0)
+        text = prompt if prompt is not None else getattr(self, "_prompt", _PROMPT)
+        with tempfile.TemporaryFile() as prompt_file:
+            prompt_file.write(text.encode("utf-8"))
+            prompt_file.seek(0)
             with events.open("xb") as stdout, diagnostics.open("xb") as stderr:
                 process = subprocess.Popen(
                     command,
                     cwd=workspace,
                     env=self.environment,
-                    stdin=prompt,
+                    stdin=prompt_file,
                     stdout=stdout,
                     stderr=stderr,
                     start_new_session=os.name == "posix",

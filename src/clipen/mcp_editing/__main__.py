@@ -20,6 +20,8 @@ def main() -> int:
     parser.add_argument("--data-root")
     parser.add_argument("--asr-requirements")
     parser.add_argument("--language", default="zh-TW")
+    # A designer of a new film's effects, given only these to make (comma-separated element ids).
+    parser.add_argument("--effects")
     arguments = parser.parse_args()
     # Tool messages read in the language of the person the AI works for.
     with speaking(arguments.language):
@@ -30,6 +32,8 @@ def _serve(arguments: argparse.Namespace) -> int:
     projects = ProjectRepository(Path(arguments.projects_root))
     repository = EditAgentRepository(projects)
     tools = EditAgentTools(repository, arguments.project_id, arguments.run_id)
+    if arguments.effects:
+        tools.assigned_effects = frozenset(arguments.effects.split(","))
     setup = None
     if arguments.data_root and arguments.asr_requirements:
         from clipen.analysis.setup import ASRSetupManager

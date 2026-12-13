@@ -12,28 +12,34 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 _lock = threading.Lock()
-_attempts: dict[str, Path] = {}
+# A run can have several AI processes at once (designers working side by side).
+_attempts: dict[str, list[Path]] = {}
 
 
 def watch(run_id: str, events: Path) -> None:
     with _lock:
-        _attempts[run_id] = events
+        _attempts.setdefault(run_id, []).append(events)
 
 
 def forget(run_id: str, events: Path) -> None:
     with _lock:
-        if _attempts.get(run_id) == events:
-            del _attempts[run_id]
+        watched = _attempts.get(run_id, [])
+        if events in watched:
+            watched.remove(events)
+        if not watched:
+            _attempts.pop(run_id, None)
 
 
 def last_output(run_id: str) -> str | None:
-    """The ISO time the run's AI process last wrote output, or None when no process runs for it."""
+    """The ISO time any of the run's AI processes last wrote output, or None when none runs for it."""
     with _lock:
-        events = _attempts.get(run_id)
-    if events is None:
+        watched = list(_attempts.get(run_id, ()))
+    times = []
+    for events in watched:
+        try:
+            times.append(events.stat().st_mtime)
+        except OSError:
+            continue
+    if not times:
         return None
-    try:
-        written = events.stat().st_mtime
-    except OSError:
-        return None
-    return datetime.fromtimestamp(written, timezone.utc).isoformat(timespec="microseconds")
+    return datetime.fromtimestamp(max(times), timezone.utc).isoformat(timespec="microseconds")

@@ -30,7 +30,7 @@ from .agent_models import (
     bounded_text,
 )
 from .agent_repository import EditAgentRepository
-from .effect_review import EffectReviewTools
+from .effect_plan import OWN_EFFECT_TOOLS, EffectPlanTools
 from .evidence_jobs import EvidenceTools
 from .production_catalog import EXTRA_NAMES
 from .production_tools import ProductionTools
@@ -67,13 +67,11 @@ def _brief_item(item):
     return item
 
 
-# Delivery checks that only a rendered preview can satisfy.
-_AFTER_RENDER = frozenset({"mix_review_required"})
 # Past half the budget a new film's cut turn may only read its state and save its plan.
 _CUT_WRAP_UP_TOOLS = frozenset({"get_edit_status", "read_story_plan", "record_story_plan"})
 
 
-class EditAgentTools(SkillTools, EvidenceTools, ProductionTools, EffectReviewTools):
+class EditAgentTools(SkillTools, EvidenceTools, ProductionTools, EffectPlanTools):
     """Small allowlisted tool surface; it never returns source filesystem paths."""
 
     def __init__(
@@ -126,6 +124,11 @@ class EditAgentTools(SkillTools, EvidenceTools, ProductionTools, EffectReviewToo
             raise ProjectError(
                 "mutation_guard_required", "修改前請提供目前 expected_revision_id 與本次 mutation_id。", status_code=422
             )
+        if not getattr(self, "_user_edit", False):
+            self._guard_designer(name, arguments)
+        if getattr(self, "assigned_effects", None) is not None and name in OWN_EFFECT_TOOLS:
+            # Other designers save while this one works; its change is merged onto the newest revision.
+            self._expected_revision_id = None
         if mutation_id is not None:
             if name not in TIMELINE_MUTATIONS:
                 raise ProjectError("agent_input_invalid", "這個讀取／工作工具不接受 mutation_id。", status_code=422)
@@ -140,7 +143,6 @@ class EditAgentTools(SkillTools, EvidenceTools, ProductionTools, EffectReviewToo
         try:
             if not getattr(self, "_user_edit", False):
                 self._guard_cut_budget(name)
-                self._guard_review_turn(name)
                 self.repository.consume_tool_call(self.project_id, self.run_id, name)
             result = handler(arguments)
         except Exception as error:
@@ -477,19 +479,12 @@ class EditAgentTools(SkillTools, EvidenceTools, ProductionTools, EffectReviewToo
     def _finish_edit(self, arguments: Mapping[str, object]) -> ToolResult:
         self._require_keys(arguments, {"summary"}, optional={"changes", "notes", "not_done"})
         issues = self._production_validate_sequence({}).payload["issues"]
-        # A new film's effects go to an independent reviewer before anything is rendered: the
-        # final turn renders the film once, after the fixes, and runs the checks a render needs.
-        handing_over = self._review_before_delivery()
-        if handing_over:
-            issues = [i for i in issues if i.get("code") not in _AFTER_RENDER]
         if issues:
             raise ProjectError(
                 "agent_sequence_invalid",
                 "時間軸或交付條件尚未通過，請先呼叫 validate_sequence 查看實際範圍與待修項目。",
                 status_code=422,
             )
-        if handing_over:
-            return self._hand_to_review(arguments)
         # Production bounds, including minimum delivery duration, are reported by validate_sequence.
         from .production_preview import finish_review_status
 

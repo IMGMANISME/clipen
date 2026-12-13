@@ -137,7 +137,7 @@ class ClaudeEditingAgentTests(unittest.TestCase):
             agent = self.agent(Path(temporary), repository)
             save_model(agent.attempt_root, "claude", "haiku")
 
-            def success(command, workspace, events, diagnostics, timeout, cancel):
+            def success(command, workspace, events, diagnostics, timeout, cancel, prompt=None):
                 self.assertEqual(command[command.index("--model") + 1], "haiku")
                 self.assertTrue(model_selection_locked(agent.attempt_root))
                 events.write_text(stream({**INIT, "model": "claude-haiku-5-5"}, {"type": "assistant"}, SUCCESS))
@@ -210,7 +210,7 @@ class ClaudeEditingAgentTests(unittest.TestCase):
                 )
                 agent = self.agent(Path(temporary), repository)
 
-                def failed(command, workspace, events, diagnostics, timeout, cancel):
+                def failed(command, workspace, events, diagnostics, timeout, cancel, prompt=None):
                     events.write_text(output)
                     diagnostics.write_text("")
                     return code
