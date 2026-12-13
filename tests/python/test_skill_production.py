@@ -562,6 +562,25 @@ class SkillProductionTests(unittest.TestCase):
             run_cutout(self.root / "no-models", self.root / "frame.jpg", (0, 0, 1, 1), self.root / "out.png", None)
         self.assertEqual(missing.exception.code, "cutout_unavailable")
 
+    def test_cutouts_use_one_thread_per_performance_core(self):
+        from clipen.editing import cutout
+
+        def counted(found):
+            cutout.threads.cache_clear()
+            reply = subprocess.CompletedProcess([], 0, stdout=found)
+            with patch("clipen.editing.cutout.sys.platform", "darwin"), patch(
+                "clipen.editing.cutout.subprocess.run", return_value=reply
+            ):
+                return cutout.threads()
+
+        try:
+            self.assertEqual(counted("6\n"), 6)
+            self.assertEqual(counted("16\n"), 8)
+            self.assertEqual(counted("1\n"), 2)
+            self.assertEqual(counted(""), 4)
+        finally:
+            cutout.threads.cache_clear()
+
     def test_cutout_include_exclude_points_and_no_orphaned_source_jpgs(self):
         from PIL import Image
 
