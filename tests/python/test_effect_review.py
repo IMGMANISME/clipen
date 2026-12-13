@@ -1,4 +1,4 @@
-"""A new film's designed effects get an independent review, and the fixed ones a second check, before delivery."""
+"""A new film's designed effects get one independent review before delivery."""
 
 import unittest
 from pathlib import Path
@@ -37,64 +37,11 @@ class EffectReviewTest(unittest.TestCase):
         return self.repository.run_event(*self.ids, name)
 
     def test_only_a_new_film_made_in_turns_is_reviewed_and_only_once(self):
-        self.assertIsNone(self.tools._review_before_delivery())
+        self.assertFalse(self.tools._review_before_delivery())
         self.repository.record_cut_turn_started(*self.ids)
-        self.assertEqual(self.tools._review_before_delivery(), "review")
-        passed = [{"element_id": e.item_id, "verdict": "pass", "observation": "成立"} for e in self.effects]
-        self.repository.record_run_event(*self.ids, "effect_review_recorded", {"verdicts": passed})
-        # Nothing was sent back, so there is nothing to check again.
-        self.assertIsNone(self.tools._review_before_delivery())
-
-    def test_fixed_effects_and_their_replacements_are_checked_once_more(self):
-        self.repository.record_cut_turn_started(*self.ids)
-        verdicts = [
-            {"element_id": "arch", "verdict": "pass", "observation": "邊緣貼著拱門"},
-            {"element_id": "train", "verdict": "revise", "observation": "車窗殘影"},
-            {"element_id": "title", "verdict": "revise", "observation": "字被裁掉"},
-        ]
-        self.repository.record_run_event(*self.ids, "effect_review_recorded", {"verdicts": verdicts})
-        # The final turn removed the title and made a new effect in place of it.
-        self.effects[:] = [effect("arch", 0), effect("train", 60), effect("wave", 90)]
-        self.assertEqual(self.tools._review_before_delivery(), "recheck")
-        handed = self.tools._hand_to_review({"summary": "修好了"}, "recheck")
-        self.assertTrue(handed.payload["handed_to_review"])
-        self.assertEqual(self.event("recheck_requested")["arguments"], {"summary": "修好了"})
-        # Asked once: the final turn's next finish_edit delivers.
-        self.assertIsNone(self.tools._review_before_delivery())
-
-        self.repository.record_run_event(*self.ids, "recheck_turn_started")
-        self.assertTrue(self.repository.in_review_turn(*self.ids))
-        with self.assertRaises(ProjectError) as editing:
-            self.tools.call("search_media", {})
-        self.assertEqual(editing.exception.code, "review_turn_read_only")
-        sheet = (Path("still.jpg"), Path("motion.jpg")), {"crossed_cut_frame": None}
-        with patch.object(type(self.tools), "_custom_still", lambda tools, revision, item: sheet):
-            sheets = self.tools._production_review_effect_sheets({})
-        self.assertEqual([e["element_id"] for e in sheets.payload["effects"]], ["train", "wave"])
-        with self.assertRaises(ProjectError) as incomplete:
-            self.tools._production_record_effect_review(
-                {"verdicts": [{"element_id": "train", "verdict": "pass", "observation": "殘影消失"}]}
-            )
-        self.assertEqual(incomplete.exception.code, "effect_review_incomplete")
-        rechecked = [
-            {"element_id": "train", "verdict": "pass", "observation": "殘影消失"},
-            {"element_id": "wave", "verdict": "revise", "frames_seconds": [3.2], "observation": "浪花浮在半空"},
-        ]
-        self.tools._production_record_effect_review({"verdicts": rechecked})
-        self.assertEqual(self.event("effect_recheck_recorded"), {"verdicts": rechecked})
-        # The first review stays as it was.
-        self.assertEqual(self.event("effect_review_recorded"), {"verdicts": verdicts})
-        self.assertFalse(self.repository.in_review_turn(*self.ids))
-        notes = review_notes(rechecked, recheck=True)
-        self.assertIn("second and last check", notes)
-        self.assertTrue(notes.endswith("- wave (frames 3.20s): 浪花浮在半空"))
-
-    def test_nothing_is_checked_again_when_every_sent_back_effect_was_removed(self):
-        self.repository.record_cut_turn_started(*self.ids)
-        verdicts = [{"element_id": e.item_id, "verdict": "pass", "observation": "成立"} for e in self.effects]
-        verdicts.append({"element_id": "spark", "verdict": "revise", "observation": "看不出來"})
-        self.repository.record_run_event(*self.ids, "effect_review_recorded", {"verdicts": verdicts})
-        self.assertIsNone(self.tools._review_before_delivery())
+        self.assertTrue(self.tools._review_before_delivery())
+        self.repository.record_run_event(*self.ids, "effect_review_recorded", {"verdicts": []})
+        self.assertFalse(self.tools._review_before_delivery())
 
     def test_asking_to_finish_hands_the_film_over_and_keeps_the_report(self):
         handed = self.tools._hand_to_review({"summary": "完成", "changes": []})

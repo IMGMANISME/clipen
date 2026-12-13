@@ -238,8 +238,7 @@ _ENGLISH = (
 
 
 # A new film is made in fresh provider contexts: the cut, the graphics, an independent review of
-# the effects, a final turn that fixes them, a fresh check of just those fixes, and the final turn
-# again to settle what still fails and render and review the film once.
+# the effects, then a final turn that fixes them and renders and reviews the film once.
 # Graphics made at the end of a long cutting context get the least attention; a turn of
 # their own starts clean and spends its whole context on design.
 _PHASES = {
@@ -310,44 +309,19 @@ only what the frames show, never what an effect is called. For each effect ask: 
 frames and say what you see. Do not pass an effect because the problem is small or the idea is good.
 Then call record_effect_review once with a verdict for every effect and end your turn.
 """,
-    "recheck": """
-In this turn you are an independent reviewer, not the designer. You did not make these effects
-and you cannot change the film. An earlier review sent some effects back and the designer has
-fixed or replaced them; review_effect_sheets lists only those. Read the selected template Skill
-with read_production_skill for its standards, then page through review_effect_sheets until you
-have seen every one. Judge only what the frames show, never what an effect is called or what the
-fix was meant to do. For each effect ask: """
-    + EFFECT_CHECKLIST
-    + """; (7) does the selected Skill want it there. Mark revise when any answer fails, name the
-frames and say what you see. Then call record_effect_review once with a verdict for every listed
-effect and end your turn.
-""",
     "finish": """
 This run continues in a fresh context for its final turn. The film is cut and designed, and an
 independent reviewer checked every effect; its findings are below. Start with get_edit_status
 and inspect_sequence, then fix each listed effect: correct the tracking or mask, choose a
 different technique, or remove it when the footage cannot carry it. Keep everything else and do
 not re-read Skills you do not need for these fixes. Check each local sheet from
-update_custom_component, then call finish_edit with a change report covering the whole film. If
-it hands the fixed effects back to the reviewer, end your turn without rendering. When it asks
-for a preview review instead, render the full film once with render_preview and read it with
+update_custom_component. Then render the full film once with render_preview and read it with
 inspect_preview coverage_page 0, following next_page to the end: each page is one contact sheet
 of the shot and text stills finish_edit requires. Use offsets_seconds only to look closer at
-something a sheet leaves unclear. Check the mix with inspect_mix on the same render. Record
-review_cut, fix what it finds, and call finish_edit again.
+something a sheet leaves unclear. Check the mix with inspect_mix on the same render. Record review_cut, fix what it finds, and call finish_edit
+with a change report covering the whole film.
 Reviewer findings:
 """,
-}
-
-
-# How each turn hands the film to the next: design asks to finish, a reviewer records its
-# verdicts, and the final turn's first finish_edit sends its fixes back for one more check.
-# A final turn that delivers instead ends the run.
-_HANDOVER = {
-    "design": "finish_requested",
-    "review": "effect_review_recorded",
-    "finish": "recheck_requested",
-    "recheck": "effect_recheck_recorded",
 }
 
 
@@ -679,8 +653,8 @@ class BoundedEditingAgent:
             )
             if phase == "cut":
                 self.repository.record_cut_turn_started(project_id, run_id)
-            if phase in ("review", "recheck"):
-                self.repository.record_run_event(project_id, run_id, phase + "_turn_started")
+            if phase == "review":
+                self.repository.record_run_event(project_id, run_id, "review_turn_started")
             if self._language == "en":
                 self._prompt = _in_english(self._prompt)
             attempt_id = "agent-" + uuid.uuid4().hex
@@ -733,7 +707,7 @@ class BoundedEditingAgent:
                     phases.pop(0)
                     continue
                 if (
-                    phase in _HANDOVER
+                    phase in ("design", "review")
                     and finished.state == "running"
                     and self._next_turn_ready(project_id, run_id, phase)
                 ):
@@ -801,29 +775,23 @@ class BoundedEditingAgent:
         if phases != ("cut", "design"):
             return phases
         event = getattr(self.repository, "run_event", lambda *args: None)
-        if event(project_id, run_id, "effect_recheck_recorded") is not None:
-            return ("finish",)
-        if event(project_id, run_id, "recheck_requested") is not None:
-            return ("recheck", "finish")
         if event(project_id, run_id, "effect_review_recorded") is not None:
-            return ("finish", "recheck", "finish")
+            return ("finish",)
         if event(project_id, run_id, "finish_requested") is not None:
-            return ("review", "finish", "recheck", "finish")
+            return ("review", "finish")
         if self.repository.first_cut_turn_completed(project_id, run_id):
-            return ("design", "review", "finish", "recheck", "finish")
-        return ("cut", "design", "review", "finish", "recheck", "finish")
+            return ("design", "review", "finish")
+        return ("cut", "design", "review", "finish")
 
     def _next_turn_ready(self, project_id, run_id, phase):
-        """Whether a turn handed the film over to the next: see _HANDOVER."""
+        """Design hands over by asking to finish; review hands over by recording its verdicts."""
         event = getattr(self.repository, "run_event", lambda *args: None)
-        return event(project_id, run_id, _HANDOVER[phase]) is not None
+        wanted = "finish_requested" if phase == "design" else "effect_review_recorded"
+        return event(project_id, run_id, wanted) is not None
 
     def _review_notes(self, project_id, run_id):
         from clipen.editing.effect_review import review_notes
 
-        recheck = self.repository.run_event(project_id, run_id, "effect_recheck_recorded")
-        if recheck is not None:
-            return review_notes(recheck.get("verdicts", ()), recheck=True) + "\n"
         review = self.repository.run_event(project_id, run_id, "effect_review_recorded") or {}
         return review_notes(review.get("verdicts", ())) + "\n"
 

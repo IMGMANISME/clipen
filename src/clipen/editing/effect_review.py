@@ -2,9 +2,8 @@
 
 The designer judges its own effects knowing what it meant them to be. Before a new film is
 delivered, a fresh turn that did not make them looks only at each effect's frame sheet and
-says whether it passes. A final turn fixes the effects marked revise; a fresh turn checks
-those fixes once more, and the final turn then settles what still fails, renders and reviews
-the whole film once and delivers it.
+says whether it passes. A final turn fixes the effects marked revise, then renders and
+reviews the whole film once and delivers it.
 """
 
 from clipen.projects import ProjectError
@@ -40,48 +39,28 @@ class EffectReviewTools:
             key=lambda i: (i.start_frame, i.item_id),
         )
 
-    def _rechecked_effects(self):
-        """After the fixes: the effects the reviewer sent back, and any made to replace them."""
-        review = self.repository.run_event(self.project_id, self.run_id, "effect_review_recorded") or {}
-        verdicts = review.get("verdicts", ())
-        judged = {v["element_id"] for v in verdicts}
-        revised = {v["element_id"] for v in verdicts if v["verdict"] == "revise"}
-        return [i for i in self._reviewable_effects() if i.item_id in revised or i.item_id not in judged]
-
-    def _effects_under_review(self):
-        if self.repository.in_recheck_turn(self.project_id, self.run_id):
-            return self._rechecked_effects()
-        return self._reviewable_effects()
-
     def _review_before_delivery(self):
-        """Who sees a new film's effects before it is delivered: "review" for every effect, then
-        "recheck" for the fixed ones, once each; None when it can be delivered."""
+        """A new film made in separate turns gets one independent review before it is delivered."""
         if self._session_value()["intent"].get("latest_revision_request"):
-            return None
+            return False
         run = (self.project_id, self.run_id)
         if self.repository.run_event(*run, "cut_turn_started") is None:
-            return None
-        if self.repository.run_event(*run, "effect_review_recorded") is None:
-            return "review" if self._reviewable_effects() else None
-        if self.repository.run_event(*run, "recheck_requested") is not None:
-            return None
-        return "recheck" if self._rechecked_effects() else None
+            return False
+        if self.repository.run_event(*run, "effect_review_recorded") is not None:
+            return False
+        return bool(self._reviewable_effects())
 
-    def _hand_to_review(self, arguments, kind="review"):
+    def _hand_to_review(self, arguments):
         current = self.repository.get(self.project_id, self.run_id).current_revision_id
-        event = "finish_requested" if kind == "review" else "recheck_requested"
         self.repository.record_run_event(
-            self.project_id, self.run_id, event, {"arguments": dict(arguments), "revision_id": current}
-        )
-        after = (
-            "An independent reviewer now checks every effect in a fresh turn, then a final turn renders and "
-            "delivers the film."
-            if kind == "review"
-            else "The reviewer now checks the effects you fixed in a fresh turn, then a final turn settles what "
-            "still fails, renders and delivers the film."
+            self.project_id, self.run_id, "finish_requested", {"arguments": dict(arguments), "revision_id": current}
         )
         return ToolResult(
-            {"handed_to_review": True, "next": after + " End your turn now with a short note; do not call more tools."}
+            {
+                "handed_to_review": True,
+                "next": "An independent reviewer now checks every effect in a fresh turn, then a final turn "
+                "renders and delivers the film. End your turn now with a short note; do not call more tools.",
+            }
         )
 
     def _guard_review_turn(self, name):
@@ -96,7 +75,7 @@ class EffectReviewTools:
             raise ProjectError("review_turn_only", "只有獨立審查回合能使用這個工具。", status_code=409)
 
     def _production_review_effect_sheets(self, args):
-        effects = self._effects_under_review()
+        effects = self._reviewable_effects()
         offset = args.get("offset", 0)
         page = effects[offset : offset + REVIEW_PAGE]
         timeline = self._timeline()
@@ -139,7 +118,7 @@ class EffectReviewTools:
         )
 
     def _production_record_effect_review(self, args):
-        effects = [i.item_id for i in self._effects_under_review()]
+        effects = [i.item_id for i in self._reviewable_effects()]
         verdicts = args["verdicts"]
         judged = [v["element_id"] for v in verdicts]
         if sorted(judged) != sorted(effects):
@@ -149,9 +128,7 @@ class EffectReviewTools:
                 f"每個畫面效果都要判定一次，不能重複或多出。還沒判定：{', '.join(missing) or '無'}。",
                 status_code=422,
             )
-        rechecking = self.repository.in_recheck_turn(self.project_id, self.run_id)
-        event = "effect_recheck_recorded" if rechecking else "effect_review_recorded"
-        self.repository.record_run_event(self.project_id, self.run_id, event, {"verdicts": verdicts})
+        self.repository.record_run_event(self.project_id, self.run_id, "effect_review_recorded", {"verdicts": verdicts})
         revise = [v["element_id"] for v in verdicts if v["verdict"] == "revise"]
         return ToolResult(
             {
@@ -162,7 +139,7 @@ class EffectReviewTools:
         )
 
 
-def review_notes(verdicts, recheck=False):
+def review_notes(verdicts):
     """The reviewer's findings, written for the final turn."""
     lines = []
     for verdict in verdicts:
@@ -170,10 +147,4 @@ def review_notes(verdicts, recheck=False):
             continue
         frames = ", ".join(f"{second:.2f}s" for second in verdict.get("frames_seconds", ()))
         lines.append(f"- {verdict['element_id']}{f' (frames {frames})' if frames else ''}: {verdict['observation']}")
-    if recheck:
-        intro = (
-            "This was the second and last check, of the effects fixed after the first review. Fix or remove "
-            "each one listed; no reviewer looks again, so remove one you cannot make hold up.\n"
-        )
-        return intro + ("\n".join(lines) or "None: every fixed effect passed; change no graphics.")
     return "\n".join(lines) or "None: every effect passed; change no graphics."
