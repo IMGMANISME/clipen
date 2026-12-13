@@ -42,6 +42,7 @@ from clipen.asr_release import (
     SUPERSEDED_RELEASE_IDS,
 )
 from clipen.i18n import tr
+from clipen.power import awake
 
 from .transcription import LocalModelSnapshot, Qwen3ASRAdapter
 
@@ -237,7 +238,7 @@ class ASRSetupManager:
                 progress_percent=1,
             )
             self._worker = threading.Thread(
-                target=self._install_worker,
+                target=awake(self._install_worker),
                 name="clipen-asr-setup",
                 daemon=True,
             )

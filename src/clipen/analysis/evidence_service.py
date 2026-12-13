@@ -371,10 +371,13 @@ class EvidenceService:
                     return
                 with self._lock:
                     token = self._cancel[key]
-                if key[2] is None:
-                    self._extract(*key[:2], token)
-                else:
-                    self._observe(*key, token)
+                from clipen.power import staying_awake
+
+                with staying_awake():
+                    if key[2] is None:
+                        self._extract(*key[:2], token)
+                    else:
+                        self._observe(*key, token)
             except Exception:
                 # A corrupt project must not kill the worker for all other projects.
                 try:

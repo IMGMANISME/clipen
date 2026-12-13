@@ -425,9 +425,32 @@ def create_app(
                 {"error": {"code": "session_required", "message": tr("請從 Clipen Terminal 重新開啟工作台。")}},
                 status_code=401,
             )
-        from clipen.power import power_status
+        from clipen.power import keep_screen_on, power_status, screen_kept_on
 
-        return JSONResponse(await run_in_threadpool(power_status))
+        status = await run_in_threadpool(power_status)
+        return JSONResponse(
+            {**status, "keep_screen_on": await run_in_threadpool(keep_screen_on), "screen_kept_on": screen_kept_on()}
+        )
+
+    async def choose_keep_screen_on(request: Request) -> Response:
+        # Whether the screen stays on while Clipen works plugged in.
+        from clipen.power import save_keep_screen_on
+
+        try:
+            payload = await read_json(request)
+            require_fields(payload, {"keep_screen_on"})
+            if not isinstance(payload["keep_screen_on"], bool):
+                raise ProjectError("setting_invalid", tr("設定值無效。", "Invalid setting."), status_code=400)
+            await run_in_threadpool(save_keep_screen_on, payload["keep_screen_on"])
+            return Response(status_code=204)
+        except ProjectError as error:
+            return await project_error_response(error)
+        except OSError:
+            return await project_error_response(
+                ProjectError(
+                    "setting_save_failed", tr("無法儲存設定。", "Could not save the setting."), status_code=500
+                )
+            )
 
     async def updates(request: Request) -> Response:
         # A newer Clipen and what this one changed, read from npm and clipen.app.
@@ -1794,6 +1817,7 @@ def create_app(
             Route("/api/provider/model-selection", model_selection_status, methods=["GET"]),
             Route("/api/provider/commands/choose-model", choose_model, methods=["POST"]),
             Route("/api/system/power", power, methods=["GET"]),
+            Route("/api/system/commands/keep-screen-on", choose_keep_screen_on, methods=["POST"]),
             Route("/api/system/updates", updates, methods=["GET"]),
             Route(
                 "/api/system/commands/remove-asr",

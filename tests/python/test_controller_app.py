@@ -4,6 +4,7 @@ import tempfile
 import unittest
 from dataclasses import dataclass
 from pathlib import Path
+from unittest.mock import patch
 
 from clipen.controller import (
     ControllerConfig,
@@ -217,6 +218,41 @@ class ControllerAppTests(unittest.TestCase):
         self.assertEqual(choose(None).status, 204)
         self.assertIsNone(selected_model(self.static_root, "claude"))
         self.assertEqual(selected_model(self.static_root, "codex"), "gpt-5.6-sol")
+
+    def test_the_keep_screen_on_setting_is_session_protected_and_saved(self) -> None:
+        from clipen import i18n
+
+        cookie = (self.connect().header("set-cookie") or "").split(";", 1)[0]
+        csrf = self.request("GET", "/api/status", {"cookie": cookie}).json()["session"]["csrf_token"]
+        headers = {
+            "cookie": cookie,
+            "origin": "http://localhost:4200",
+            "sec-fetch-site": "same-origin",
+            "content-type": "application/json",
+        }
+
+        def choose(value, *, token=csrf):
+            return asyncio.run(
+                asgi_request(
+                    self.app,
+                    "POST",
+                    "/api/system/commands/keep-screen-on",
+                    {**headers, "x-clipen-csrf": token},
+                    body=json.dumps({"keep_screen_on": value}).encode(),
+                )
+            )
+
+        with patch.object(i18n, "data_root", return_value=self.static_root):
+            self.assertEqual(self.request("GET", "/api/system/power").status, 401)
+            self.assertTrue(self.request("GET", "/api/system/power", {"cookie": cookie}).json()["keep_screen_on"])
+            self.assertEqual(choose(False, token="invalid").status, 403)
+            self.assertEqual(choose("no").status, 400)
+            self.assertEqual(choose(False).status, 204)
+            power = self.request("GET", "/api/system/power", {"cookie": cookie}).json()
+            self.assertFalse(power["keep_screen_on"])
+            self.assertIn("on_battery", power)
+            self.assertEqual(choose(True).status, 204)
+            self.assertTrue(self.request("GET", "/api/system/power", {"cookie": cookie}).json()["keep_screen_on"])
 
     def test_fixed_localhost_url_connects_each_browser_without_fragment_token(self) -> None:
         first = self.request(
