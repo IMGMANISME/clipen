@@ -42,7 +42,8 @@ except ImportError:  # Windows does not provide POSIX advisory file locks.
 _RUNTIME_SCHEMA = 1
 # Rough download sizes, so the person knows what setup costs before agreeing to it.
 _RUNTIME_DOWNLOAD_BYTES = 80_000_000
-_CHROMIUM_DOWNLOAD_BYTES = 150_000_000
+# Playwright's headless Chromium for macOS arm64 (build 1187) is an 86 MB download.
+_CHROMIUM_DOWNLOAD_BYTES = 86_000_000
 _PIP_VERSION = "26.2.1"
 _SETUPTOOLS_VERSION = "84.0.0"
 _WHEEL_VERSION = "0.48.0"
@@ -246,7 +247,7 @@ def _confirm_setup(
     download = (_RUNTIME_DOWNLOAD_BYTES if include_runtime else 0) + (DOWNLOAD_BYTES if asr_root is not None else 0)
     if include_ffmpeg:
         download += own_ffmpeg.DOWNLOAD_BYTES
-    if not _chrome_ready(Path.home()):
+    if not any(_browser_cache(Path.home()).glob("chromium_headless_shell-*/INSTALLATION_COMPLETE")):
         download += _CHROMIUM_DOWNLOAD_BYTES
     lines = [tr(f"需要下載約 {terminal.bold(_size(download))}", f"Downloads about {terminal.bold(_size(download))}")]
     if asr_root is not None:
@@ -343,25 +344,65 @@ def _install_hint(repo_root: Path) -> str:
     return "npx @clipen/clipen-cli install" if (repo_root / ".clipen-npm").is_file() else "./clipen install"
 
 
-def _chrome_ready(home: Path) -> bool:
-    """Free designs are drawn in Chrome; Google Chrome or Playwright's Chromium will do."""
+def _browser_cache(home: Path) -> Path:
+    """Where Playwright keeps the browsers it downloads."""
+    selected = os.environ.get("PLAYWRIGHT_BROWSERS_PATH")
+    return Path(selected) if selected and selected != "0" else home / "Library" / "Caches" / "ms-playwright"
+
+
+def _headless_shell(runtime: Path, home: Path) -> Path | None:
+    """The headless Chromium this runtime's Playwright launches, from the build it names in browsers.json."""
+    for listing in sorted(runtime.glob("lib/python*/site-packages/playwright/driver/package/browsers.json")):
+        try:
+            browsers = json.loads(listing.read_text(encoding="utf-8"))["browsers"]
+            revision = next(entry["revision"] for entry in browsers if entry["name"] == "chromium-headless-shell")
+        except (OSError, ValueError, KeyError, TypeError, StopIteration):
+            continue
+        return _browser_cache(home) / f"chromium_headless_shell-{revision}"
+    return None
+
+
+def _chrome_ready(runtime: Path, home: Path) -> bool:
+    """Free designs are drawn in Playwright's headless Chromium.
+
+    It is a plain program, so drawing a graphic shows nothing on screen. Google Chrome also draws
+    them, but each launch puts its icon in the Dock for a moment, which flickers on every graphic.
+    """
+    shell = _headless_shell(runtime, home)
+    return shell is not None and (shell / "INSTALLATION_COMPLETE").is_file()
+
+
+def _has_google_chrome(home: Path) -> bool:
     apps = [Path("/Applications/Google Chrome.app"), home / "Applications" / "Google Chrome.app"]
-    return any(app.exists() for app in apps) or any((home / "Library" / "Caches" / "ms-playwright").glob("chromium-*"))
+    return any(app.exists() for app in apps)
 
 
 def _ensure_chrome(runtime: Path, data_root: Path, home: Path, stdout: TextIO) -> None:
-    if _chrome_ready(home):
+    if _chrome_ready(runtime, home):
         return
     log_root = data_root / "logs"
     log_root.mkdir(mode=0o700, parents=True, exist_ok=True)
-    with (
-        Terminal(stdout).spinner(
-            tr("正在下載繪製畫面用的瀏覽器（Chromium）", "Downloading the browser used to draw graphics (Chromium)")
-        ) as spinner,
-        (log_root / "bootstrap-chromium.log").open("w", encoding="utf-8") as log,
-    ):
-        _run_logged((str(runtime_python(runtime)), "-m", "playwright", "install", "chromium"), cwd=runtime, log=log)
-        spinner.done(tr("瀏覽器就緒", "Browser ready"))
+    terminal = Terminal(stdout)
+    command = (str(runtime_python(runtime)), "-m", "playwright", "install", "chromium-headless-shell")
+    try:
+        with (
+            terminal.spinner(
+                tr("正在下載繪製畫面用的瀏覽器（Chromium）", "Downloading the browser used to draw graphics (Chromium)")
+            ) as spinner,
+            (log_root / "bootstrap-chromium.log").open("w", encoding="utf-8") as log,
+        ):
+            _run_logged(command, cwd=runtime, log=log)
+            spinner.done(tr("瀏覽器就緒", "Browser ready"))
+    except (BootstrapError, OSError, subprocess.TimeoutExpired):
+        if not _has_google_chrome(home):
+            raise
+        # Graphics are still drawn, in Google Chrome; the next start tries the download again.
+        terminal.warn(
+            tr(
+                "瀏覽器下載失敗，先用 Google Chrome 繪製畫面；下次啟動會再試一次。",
+                "The browser download failed; Google Chrome draws graphics for now, and the next start tries again.",
+            )
+        )
 
 
 def _ensure_ffmpeg(data_root: Path, environment: Mapping[str, str], stdout: TextIO) -> None:
