@@ -31,7 +31,7 @@ export function ProductionSection({ projectId, csrf, brief, sourceReady, viewSlo
   const [musicId, setMusicId] = useState('')
   const [homeChoice] = useState(() => storedTemplateChoice(projectId))
   const [skillId, setSkillId] = useState(homeChoice?.skillId ?? 'clipen-basic')
-  const [visualStyleId, setVisualStyleId] = useState(homeChoice?.visualStyleId ?? 'variety')
+  const [visualStyleId, setVisualStyleId] = useState(homeChoice?.visualStyleId ?? 'open')
   const [templateId, setTemplateId] = useState(homeChoice?.templateId ?? '')
   const [fontStyleId, setFontStyleId] = useState(homeChoice?.fontStyleId ?? 'default')
   const [targetMinutes, setTargetMinutes] = useState('10')
@@ -160,7 +160,7 @@ export function ProductionSection({ projectId, csrf, brief, sourceReady, viewSlo
 
   function reuseSettings() {
     if (!production) return
-    const style = production.skill.selected_visual_style_id ?? 'variety'
+    const style = production.skill.selected_visual_style_id ?? 'open'
     const owner = skills.find((s) => s.skill_id === production.skill.skill_id) ?? skills.find((s) => s.visual_styles?.some((v) => v.visual_style_id === style))
     if (!owner) { setError(t('目前影片的樣板已無法用於新製作，請選擇其他樣板。', "This film's template cannot be used for a new film. Choose another.")); return }
     setSkillId(owner.skill_id); setVisualStyleId(style)

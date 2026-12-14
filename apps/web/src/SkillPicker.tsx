@@ -24,7 +24,7 @@ export function SkillPicker({ skills, skillId, templateId, disabled, onChoose }:
     setBrowsing(false)
   }
   function chooseSkill(skill: ProductionSkill) {
-    onChoose({ skillId: skill.skill_id, templateId: '', visualStyleId: skill.selected_visual_style_id ?? 'variety',
+    onChoose({ skillId: skill.skill_id, templateId: '', visualStyleId: skill.selected_visual_style_id ?? 'open',
       fontStyleId: skill.selected_font_style_id ?? 'default', defaultDurationSeconds: skill.default_duration_seconds })
     setBrowsing(false)
   }

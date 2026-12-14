@@ -71,6 +71,7 @@
 ## 字幕的頁面
 
 - set_caption_design 寫一個字幕網頁：放一個 data-clipen-caption 元素，Clipen 會把每句字幕放進去，重點字包成 `<em>`；`<html>` 的 data-delivery 是 dialogue、punchline 或 quiet，可以為三種語氣設計不同樣子。
+- 深色圓角底框、短橫線、小色塊標籤是最常見、最像 App 介面的做法；先想這支片的畫面和風格適合什麼樣的字，不要直接套用。
 - 預設只畫開頭 entry_frames、結尾 exit_frames（各 0–60 格）和中間一張靜止畫面；需要全程動時設 throughout: true（輸出較慢）。
 - 一支片可以有好幾套字幕設計：apply_to_existing: false 不改既有字幕，replace_subtitles 每句可用 design_id 指定。換設計會套用到用它的所有字幕。
 

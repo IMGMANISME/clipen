@@ -908,6 +908,18 @@ class SkillProductionTests(unittest.TestCase):
         )
         self.assertEqual(unresolved["unresolved_item_ids"], ["agent-video-0002"])
 
+    def test_without_a_chosen_style_the_look_is_left_to_the_ai(self):
+        self.repository.cancel(self.project.project_id, self.run.run_id)
+        run, _ = self.repository.create_run(
+            self.project.project_id,
+            "open-style-request",
+            production={"skill_id": "travel-program", "intent": "沒有指定畫面風格"},
+        )
+        frozen = self.repository.production_session(self.project.project_id, run.run_id)["skill"]
+        self.assertEqual(frozen["selected_visual_style_id"], "open")
+        open_style = next(s for s in frozen["visual_styles"] if s["visual_style_id"] == "open")
+        self.assertEqual(open_style["overrides"], {})
+
     def test_visual_style_selection_is_frozen_and_request_replay_is_consistent(self):
         self.repository.cancel(self.project.project_id, self.run.run_id)
         run, _ = self.repository.create_run(

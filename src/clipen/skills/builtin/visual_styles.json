@@ -1,5 +1,11 @@
 [
   {
+    "visual_style_id": "open",
+    "name": "不指定",
+    "description": "沒有指定畫面風格，由 AI 依素材與需求決定。",
+    "overrides": {}
+  },
+  {
     "visual_style_id": "variety",
     "name": "活潑綜藝",
     "description": "粗體大字、斜切色帶與撞擊動態。",

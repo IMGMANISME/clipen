@@ -98,7 +98,7 @@ def _core():
         for t in templates
     }
     assets = {}
-    names = [s["preview_resource"] for s in styles]
+    names = [s["preview_resource"] for s in styles if "preview_resource" in s]
     for name in names:
         data = root.joinpath(name).read_bytes()
         assets[name] = {
@@ -250,7 +250,7 @@ def compose(chain, *, core=None, binding=None, assets=None, source="builtin"):
         "presets": core["presets"],
         # Only the travel genre offers the template gallery in the UI.
         "templates": core["templates"] if selected["skill_id"] == BUILTIN_SKILL else [],
-        "selected_visual_style_id": binding.get("visual_style_id", "variety"),
+        "selected_visual_style_id": binding.get("visual_style_id", "open"),
         "selected_font_style_id": binding.get("font_style_id", "default"),
     }
     if "template" in selected:
