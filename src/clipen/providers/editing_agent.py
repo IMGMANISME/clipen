@@ -241,38 +241,50 @@ _ENGLISH = (
 # Graphics made at the end of a long cutting context get the least attention; built side by side, each
 # designer spends its whole context on a few effects and the film's effects take a fraction of the time.
 _PHASES = {
+    "screen": """
+This run has several turns, each with a fresh context. This first turn screens the footage and plans
+the story; the next turn cuts from your plan in a fresh context without the stills you looked at, so
+write down everything it needs. Do not build a sequence, grade, place music or captions, or render.
+When intent.source_survey_required is true, use survey_source_media and follow next_offset until
+every source is screened. Read each sheet before picking favourites. Retry a failed page if needed
+and report sources that could not be read. Use closer samples and original sound or speech evidence
+for promising shots. Register each shot the film may use with register_source_range around its
+usable action, and make its description stand on its own: what happens and when (offsets inside the
+range), where faces, hands and the action sit in the frame, the camera move, the sound or speech, and
+any edge, motion or material an effect could work with. Identify where the footage can support
+visible effects or animation through motion, depth, framing, texture or sound.
+Use actual source ranges to compare two viable openings and ways of developing the film, then record
+the choice and its trade-off in record_story_plan.cut_comparison. Compare what each cut lets the
+viewer follow or feel; consider holding, shortening, replacing or dropping a stretch. A title or
+effect change alone does not make a different edit. If the brief or footage fixes the cut, record
+that concrete constraint. Then record_story_plan for the selected version only: sections in film
+order with their candidate_ids and treatment (the grounded place, people and action, and where the
+footage's movement, sound or composition suggests a design the cut should leave room for), moments
+with footage_integration naming the actual edge, motion or material in the sampled footage (compare
+both sides of the cut; choose a different source or timing if the geometry or motion does not support
+the idea; a product title or descriptive label can serve on its own), and genre and style (the
+visual direction for the graphics: type, colour and motion, plus signature choices when the person
+chose a template or reference). Screening and the cut share part of one tool budget: check budget
+in get_edit_status and record the plan before tool_calls reaches budget.turn_ends_at_tool_calls.
+Past that, Clipen refuses every tool except get_edit_status, read_story_plan and record_story_plan.
+End your turn with a short note once the plan is recorded.
+""",
     "cut": """
-This run has several turns, each with a fresh context. This first turn makes the cut: story
-plan, footage, sequence, reframes, grade, camera sound, and the music and captions the film
-uses, checked with validate_sequence. Do not render a preview: the final turn renders the
-finished film once. When intent.source_survey_required is true, use
-survey_source_media and follow next_offset until every source is screened. Read each
-sheet before picking favourites. Retry a failed page if needed and report sources
-that could not be read. Use closer samples and original sound or speech evidence for
-promising shots. Identify where the footage can support visible effects or animation
-through motion, depth, framing, texture or sound. Save these opportunities in the plan
-so the effects can be planned from actual source material.
-All turns share one tool budget and the later turns need most of
-it: check budget in get_edit_status and wrap the cut up so it ends before tool_calls
-reaches budget.turn_ends_at_tool_calls. Past that, Clipen refuses every tool except get_edit_status,
-read_story_plan and record_story_plan. Before assembling the first sequence, use actual source ranges to compare
-two viable openings and ways of developing the film, then record the choice and its
-trade-off in record_story_plan.cut_comparison. Compare what each cut lets the viewer
-follow or feel; consider holding, shortening, replacing or dropping a stretch.
-A title or effect change alone does not make a different edit. If the brief or footage
-fixes the cut, record that concrete constraint. Build only the selected version.
-Do not make graphics, component looks
-or designed transitions and do not call finish_edit: later turns plan and build every graphic
-on top of your cut. Before ending, record_story_plan with genre and style (the visual
-direction for the graphics: type, colour and motion, plus signature choices when the
-person chose a template or reference). In each section's treatment, record the
-grounded place, people and action, and where the footage's movement, sound, or
-composition suggests a design that the cut should leave room for.
-For scene-integrated effects, use each planned moment's footage_integration to name
-the actual edge, motion, or material in the sampled footage. Compare both sides
-of the cut and choose a different source or timing if the geometry or motion does
-not support the idea. A product title or descriptive label can serve on its own.
-End your turn with a short note of what is done and what the effects should build on.
+This run has several turns, each with a fresh context. The footage is screened and the story is
+planned: start with get_edit_status and read_story_plan, whose candidates carry what screening saw
+in each planned shot. This turn makes the cut from that plan: sequence, reframes, grade, camera
+sound, and the music and captions the film uses, checked with validate_sequence. Do not re-screen
+the footage: look again only to settle an exact in or out point, a reframe or a doubt the plan
+leaves open, with sample_source or inspect_cut on those shots. Build the selected version; when the
+footage proves a planned shot wrong, replace it and say why. Do not render a preview: the final turn
+renders the finished film once. All turns share one tool budget and the later turns need most of it:
+check budget in get_edit_status and wrap the cut up so it ends before tool_calls reaches
+budget.turn_ends_at_tool_calls. Past that, Clipen refuses every tool except get_edit_status,
+read_story_plan and record_story_plan. Do not make graphics, component looks or designed transitions
+and do not call finish_edit: later turns plan and build every graphic on top of your cut. Before
+ending, record_story_plan again with the plan as cut (keep cut_comparison, genre and style; update
+sections, treatments and moments where the cut changed them). End your turn with a short note of
+what is done and what the effects should build on.
 """,
     "plan": """
 This run has several turns, each with a fresh context. The first turn made the rough cut. In this
@@ -337,7 +349,7 @@ animation, title, transition); "component" and 元件 are tool terms, never word
 )
 
 # A new film's turns, in order.
-_NEW_FILM = ("cut", "plan", "design", "finish")
+_NEW_FILM = ("screen", "cut", "plan", "design", "finish")
 # How many designers build a new film's effects at the same time.
 DESIGNERS = 3
 
@@ -707,10 +719,10 @@ class BoundedEditingAgent:
         restarts = 0
         while phases:
             phase = phases[0]
-            if phase == "cut":
+            if phase == "screen":
                 self.repository.record_cut_turn_started(project_id, run_id)
             # All turns share one backstop: later turns get what the earlier ones left.
-            remaining = timeout_seconds if phase == "cut" else max(timeout_seconds - (time.monotonic() - started), 1)
+            remaining = timeout_seconds if phase == "screen" else max(timeout_seconds - (time.monotonic() - started), 1)
             self._slept = []
             if phase == "design":
                 self._design_together(project_id, run_id, remaining, cancel)
@@ -736,6 +748,10 @@ class BoundedEditingAgent:
                 if phase == "cut" and finished.state == "running":
                     self.repository.record_first_cut_turn(project_id, run_id)
                     self._show_first_cut(project_id, run_id)
+                    phases.pop(0)
+                    continue
+                if phase == "screen" and finished.state == "running" and self._screened(project_id, run_id):
+                    self.repository.record_run_event(project_id, run_id, "footage_screened", {})
                     phases.pop(0)
                     continue
                 if phase == "plan" and finished.state == "running" and self._planned(project_id, run_id):
@@ -874,6 +890,9 @@ class BoundedEditingAgent:
             {"stopped": [{"effects": list(t.effects), "error": self._error_code(e)} for t, e in failures]},
         )
 
+    def _screened(self, project_id, run_id):
+        return self.repository.run_event(project_id, run_id, "story_plan_recorded") is not None
+
     def _planned(self, project_id, run_id):
         return self.repository.run_event(project_id, run_id, "effect_plan_recorded") is not None
 
@@ -899,7 +918,7 @@ class BoundedEditingAgent:
             pass
 
     def _remaining_phases(self, project_id, run_id, phases):
-        """Where a new film's turns resume: cut, plan, designers, then the final turn."""
+        """Where a new film's turns resume: screening, cut, plan, designers, then the final turn."""
         if phases != _NEW_FILM:
             return phases
         event = getattr(self.repository, "run_event", lambda *args: None)
@@ -909,6 +928,8 @@ class BoundedEditingAgent:
             return ("design", "finish")
         if self.repository.first_cut_turn_completed(project_id, run_id):
             return ("plan", "design", "finish")
+        if event(project_id, run_id, "footage_screened") is not None:
+            return ("cut", "plan", "design", "finish")
         return _NEW_FILM
 
     def _run(

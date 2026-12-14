@@ -135,7 +135,11 @@ class ProductionToolsTests(unittest.TestCase):
             uncertainties=["尚未檢視完整動作"],
             moments=[{"moment": "抵達時推門進場", "idea": "門框變成轉場", "reason": "讓觀眾感覺跟著走進去"}],
         )
-        self.assertEqual(self.call("read_story_plan").payload["story_plan"]["authority"], "model_authored")
+        planned = self.call("read_story_plan").payload
+        self.assertEqual(planned["story_plan"]["authority"], "model_authored")
+        # The cut turn reads what screening wrote about each planned shot instead of looking again.
+        self.assertEqual([c["candidate_id"] for c in planned["candidates"]], [identifier])
+        self.assertIn("LLM 重新檢視的原片範圍", planned["candidates"][0]["evidence_summary"])
         self.call(
             "replace_sequence",
             clips=[

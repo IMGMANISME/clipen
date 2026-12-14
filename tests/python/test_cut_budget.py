@@ -1,4 +1,4 @@
-"""A new film's turns share one tool budget: the cut takes 2/5, the final turn always keeps 1/8."""
+"""A new film's turns share one tool budget: screening takes 1/4, the cut ends at 2/5, the final turn keeps 1/8."""
 
 import unittest
 
@@ -11,7 +11,7 @@ class CutBudgetTest(unittest.TestCase):
     def setUp(self):
         self.fixture = ProductionFixture()
         self.fixture.setUp()
-        # 16 calls: the cut stops at 6, the effect turns at 14, leaving 2 for the final turn.
+        # 16 calls: screening stops at 4, the cut at 6, the effect turns at 14, leaving 2 for the final turn.
         self.run, self.tools = self.fixture.create_tools(calls=16)
         self.repository = self.fixture.repository
         self.project_id = self.fixture.project.project_id
@@ -24,7 +24,16 @@ class CutBudgetTest(unittest.TestCase):
         for _ in range(count):
             self.tools.call("get_edit_status", {})
 
+    def test_screening_may_only_save_its_plan_after_its_share(self):
+        self.assertEqual(self.tools.call("get_edit_status", {}).payload["budget"]["turn_ends_at_tool_calls"], 4)
+        self.spend(3)
+        with self.assertRaises(ProjectError) as stopped:
+            self.tools.call("search_media", {})
+        self.assertEqual(stopped.exception.code, "screen_budget_reached")
+        self.tools.call("read_story_plan", {})
+
     def test_the_cut_turn_may_only_save_its_plan_after_its_share(self):
+        self.repository.record_run_event(self.project_id, self.run.run_id, "footage_screened", {})
         status = self.tools.call("get_edit_status", {}).payload
         self.assertEqual(status["budget"]["turn_ends_at_tool_calls"], 6)
         self.spend(5)

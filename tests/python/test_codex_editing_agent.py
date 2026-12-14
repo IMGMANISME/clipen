@@ -108,7 +108,7 @@ class CodexEditingAgentTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 agent.execute("p", "r", timeout_seconds=14401)
 
-    def test_a_new_film_is_cut_then_planned_in_a_fresh_turn(self):
+    def test_a_new_film_is_screened_cut_then_planned_in_fresh_turns(self):
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)
             projects = root / "projects"
@@ -118,9 +118,11 @@ class CodexEditingAgentTests(unittest.TestCase):
             running = SimpleNamespace(provider="codex", state="running", final_revision_id=None)
             finished = SimpleNamespace(provider="codex", state="succeeded", final_revision_id="editrev_" + "c" * 32)
             session = {"intent": {"target_duration_seconds": 60}}
-            states, outcomes, prompts, checkpoints = [], [], [], []
+            states, outcomes, prompts, checkpoints, recorded = [], [], [], [], {}
             repository = SimpleNamespace(
                 production_session=lambda *args: session,
+                record_run_event=lambda project, run, name, payload=None: recorded.__setitem__(name, payload or {}),
+                run_event=lambda project, run, name: recorded.get(name),
                 first_cut_turn_completed=lambda *args: bool(checkpoints),
                 record_cut_turn_started=lambda *args: None,
                 record_first_cut_turn=lambda *args: checkpoints.append(args),
@@ -138,6 +140,8 @@ class CodexEditingAgentTests(unittest.TestCase):
 
             def turn(command, workspace, events, diagnostics, timeout, cancel, prompt=None):
                 prompts.append(prompt)
+                if "screens the footage" in prompt:
+                    recorded["story_plan_recorded"] = {}
                 usage = {"input_tokens": 100, "cached_input_tokens": 50, "output_tokens": 10}
                 events.write_text(json.dumps({"type": "turn.completed", "usage": usage}) + "\n")
                 diagnostics.write_text("")
@@ -152,19 +156,24 @@ class CodexEditingAgentTests(unittest.TestCase):
                 ),
             ):
                 # get() is read once for the provider check, then after each turn.
-                states[:] = [running, running]
+                states[:] = [running, running, running]
                 agent.execute("prj_" + "a" * 32, "editrun_" + "b" * 32)
-                self.assertEqual(len(prompts), 2)
-                # The finished cut is rendered for the person right after the cut turn, before design.
-                self.assertEqual(shown, [(1, ("prj_" + "a" * 32, "editrun_" + "b" * 32))])
-                self.assertIn("This first turn makes the cut", prompts[0])
+                self.assertEqual(len(prompts), 3)
+                # Screening plans the story; the cut starts from that plan in a fresh context.
+                self.assertIn("This first turn screens the footage", prompts[0])
                 self.assertIn("record_story_plan.cut_comparison", prompts[0])
-                self.assertIn("plan the film's effects", prompts[1])
-                self.assertIn("Fix the cut and sound now where the shots show a", prompts[1])
-                self.assertIn("Do not build effects yourself and do not render", prompts[1])
-                self.assertIn("Do not render a preview", prompts[0])
+                self.assertIn("survey_source_media", prompts[0])
+                self.assertIn("footage_screened", recorded)
+                self.assertIn("read_story_plan", prompts[1])
+                self.assertIn("Do not re-screen", prompts[1])
+                self.assertIn("Do not render a preview", prompts[1])
+                # The finished cut is rendered for the person right after the cut turn, before design.
+                self.assertEqual(shown, [(2, ("prj_" + "a" * 32, "editrun_" + "b" * 32))])
+                self.assertIn("plan the film's effects", prompts[2])
+                self.assertIn("Fix the cut and sound now where the shots show a", prompts[2])
+                self.assertIn("Do not build effects yourself and do not render", prompts[2])
                 self.assertEqual(
-                    outcomes[-1]["usage"], {"input_tokens": 200, "cached_input_tokens": 100, "output_tokens": 20}
+                    outcomes[-1]["usage"], {"input_tokens": 300, "cached_input_tokens": 150, "output_tokens": 30}
                 )
                 # An interrupted planning turn resumes directly from the saved rough cut.
                 prompts.clear()
@@ -173,6 +182,13 @@ class CodexEditingAgentTests(unittest.TestCase):
                 self.assertEqual(len(prompts), 1)
                 self.assertIn("plan the film's effects", prompts[0])
                 self.assertEqual(len(checkpoints), 1)
+                # Interrupted after screening, a run resumes at the cut and does not screen again.
+                checkpoints.clear()
+                prompts.clear()
+                states[:] = [running, running]
+                agent.execute("prj_" + "a" * 32, "editrun_" + "b" * 32)
+                self.assertIn("This turn makes the cut from that plan", prompts[0])
+                self.assertEqual(len(prompts), 2)
                 # A revision changes the existing cut in one turn.
                 prompts.clear()
                 session["intent"]["latest_revision_request"] = {"request": "短一點"}
@@ -218,7 +234,9 @@ class CodexEditingAgentTests(unittest.TestCase):
             commands.append(command)
             failed = '{"type":"item.completed","item":{"type":"mcp_tool_call","error":"Transport closed"}}\n'
             text = '{"type":"turn.completed"}\n'
-            if "plan the film's effects" in prompt:
+            if "screens the footage" in prompt:
+                events["story_plan_recorded"] = {}
+            elif "plan the film's effects" in prompt:
                 if lose_plan_once and not lost:
                     lost.append(True)
                     text = failed + text
@@ -242,7 +260,7 @@ class CodexEditingAgentTests(unittest.TestCase):
             (root / "projects").mkdir()
             (root / "attempts").mkdir()
             events, prompts, commands = self._film_in_turns(root)
-        self.assertEqual(len(prompts), 6)
+        self.assertEqual(len(prompts), 7)
         designers = [p for p in prompts if "Your effects:" in p]
         # Effect a is already in the film; the other four are dealt out to three designers in film order.
         self.assertEqual(events["design_turns_started"], {"designers": [["b", "e"], ["c"], ["d"]]})
@@ -274,9 +292,9 @@ class CodexEditingAgentTests(unittest.TestCase):
             (root / "projects").mkdir()
             (root / "attempts").mkdir()
             events, prompts, _ = self._film_in_turns(root, lose_plan_once=True)
-        self.assertEqual(prompts[1], prompts[2])
+        self.assertEqual(prompts[2], prompts[3])
         self.assertEqual(events["turn_restarted"], {"phase": "plan", "restart": 1})
-        self.assertIn("Your effects:", prompts[3])
+        self.assertIn("Your effects:", prompts[4])
 
     def test_silent_attempt_stops_and_one_that_keeps_writing_runs_on(self):
         from clipen.providers import ProviderTimedOut, editing_agent

@@ -67,21 +67,25 @@ def _brief_item(item):
     return item
 
 
-# A new film's turns share one tool budget. The cut may spend 2/5 of it and the final turn always
-# keeps 1/8 to render and deliver; the effect plan and the designers use what lies between.
-# Past its share a turn may only read its state and save what it has.
+# A new film's turns share one tool budget. Screening the footage may spend 1/4 of it and the cut
+# ends at 2/5; the final turn always keeps 1/8 to render and deliver; the effect plan and the
+# designers use what lies between. Past its share a turn may only read its state and save what it has.
+_SCREEN_SHARE = (1, 4)
 _CUT_SHARE = (2, 5)
 _FINISH_SHARE = (1, 8)
 
 
 def budget_limit(stage: str, max_tool_calls: int) -> int:
-    """How many tool calls a new film may have used when its cut or effect turns must stop."""
+    """How many tool calls a new film may have used when its screening, cut or effect turns must stop."""
+    if stage == "screen":
+        return max_tool_calls * _SCREEN_SHARE[0] // _SCREEN_SHARE[1]
     if stage == "cut":
         return max_tool_calls * _CUT_SHARE[0] // _CUT_SHARE[1]
     return max_tool_calls - max_tool_calls * _FINISH_SHARE[0] // _FINISH_SHARE[1]
 
 
 _WRAP_UP_TOOLS = {
+    "screen": frozenset({"get_edit_status", "read_story_plan", "record_story_plan"}),
     "cut": frozenset({"get_edit_status", "read_story_plan", "record_story_plan"}),
     "effects": frozenset({"get_edit_status", "read_story_plan", "read_effect_plan", "record_effect_plan"}),
 }
@@ -200,6 +204,12 @@ class EditAgentTools(SkillTools, EvidenceTools, ProductionTools, EffectPlanTools
         run = self.repository.get(self.project_id, self.run_id)
         if run.tool_calls < budget_limit(stage, run.max_tool_calls):
             return
+        if stage == "screen":
+            raise ProjectError(
+                "screen_budget_reached",
+                "看素材的回合已用完它的工具預算：請用 record_story_plan 記下目前選好的鏡頭與故事，然後結束這一回合。",
+                status_code=409,
+            )
         if stage == "cut":
             raise ProjectError(
                 "cut_budget_reached",

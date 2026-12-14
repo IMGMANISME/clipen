@@ -251,6 +251,8 @@ class ProductionTools:
         if comparison is not None:
             plan["cut_comparison"] = comparison
         atomic_json(path, plan)
+        # Tells a new film's run that screening produced a plan the cut turn can start from.
+        self.repository.record_run_event(self.project_id, self.run_id, "story_plan_recorded", {})
         return ToolResult({"story_plan": plan})
 
     def _production_read_story_plan(self, args):
@@ -261,12 +263,28 @@ class ProductionTools:
             raise problem("敘事計畫超過上限。")
         from .program_story import read_episode
 
+        plan = json.loads(path.read_text()) if path.is_file() else None
         return ToolResult(
             {
-                "story_plan": json.loads(path.read_text()) if path.is_file() else None,
+                "story_plan": plan,
+                # What screening wrote about each planned shot, so the cut starts from words, not stills.
+                "candidates": self._planned_candidates(plan),
                 "episode": read_episode(self.repository.projects, self.project_id, self.run_id, self._timeline()),
             }
         )
+
+    def _planned_candidates(self, plan):
+        if not plan:
+            return []
+        groups = [*plan.get("sections", ()), *(plan.get("cut_comparison") or {}).get("options", ())]
+        identifiers = list(dict.fromkeys(i for group in groups for i in group.get("candidate_ids", ())))
+        candidates = []
+        for identifier in identifiers:
+            try:
+                candidates.append(self._candidate(identifier).to_provider())
+            except ProjectError:
+                continue
+        return candidates
 
     def _production_set_canvas(self, args):
         from .aspect import DEFAULT_ASPECT, SHORT_SIDES, canvas

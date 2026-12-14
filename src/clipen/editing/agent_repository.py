@@ -671,24 +671,26 @@ class EditAgentRepository:
             self._append_event(db, run_id, "cut_turn_started", {}, utc_now())
 
     def in_cut_turn(self, project_id: str, run_id: str) -> bool:
-        """True while the provider runs a new film's cut turn."""
-        return self.new_film_stage(project_id, run_id) == "cut"
+        """True while the provider screens the footage or cuts a new film."""
+        return self.new_film_stage(project_id, run_id) in {"screen", "cut"}
 
     def new_film_stage(self, project_id: str, run_id: str) -> str | None:
-        """Where a new film's turns are: "cut", "effects" (plan and designers) or "finish"; None for other runs."""
+        """Where a new film's turns are: "screen", "cut", "effects" (plan and designers) or "finish"; None for
+        other runs."""
         with self.projects.connect(project_id) as db:
             kinds = {
                 row[0]
                 for row in db.execute(
                     "SELECT DISTINCT event_type FROM edit_agent_events WHERE run_id=? "
-                    "AND event_type IN ('cut_turn_started','first_cut_turn_completed','design_turns_finished')",
+                    "AND event_type IN ('cut_turn_started','footage_screened','first_cut_turn_completed',"
+                    "'design_turns_finished')",
                     (run_id,),
                 )
             }
         if "cut_turn_started" not in kinds:
             return None
         if "first_cut_turn_completed" not in kinds:
-            return "cut"
+            return "cut" if "footage_screened" in kinds else "screen"
         return "finish" if "design_turns_finished" in kinds else "effects"
 
     def record_first_cut_turn(self, project_id: str, run_id: str) -> None:
