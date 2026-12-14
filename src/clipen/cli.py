@@ -12,6 +12,7 @@ from clipen.controller import LocalSessionAuthority
 from clipen.controller.server import ServerPaths, probe_antigravity, probe_claude, probe_codex, run_server
 from clipen.i18n import speaking, system_language, tr
 from clipen.provider_registry import PROVIDERS
+from clipen.providers.attempt_cleanup import sweep_now_and_then as sweep_attempts_now_and_then
 from clipen.terminal import Terminal
 from clipen.updates import start_update_check, update_notice
 from clipen.workspace import (
@@ -71,6 +72,7 @@ def _main(arguments: Sequence[str] | None) -> int:
             remember_workspace(instance_root, workspace)
             attempt_root = data_root / "provider-attempts"
             attempt_root.mkdir(mode=0o700, parents=True, exist_ok=True)
+            sweep_attempts_now_and_then(attempt_root)
             spinner.update(tr(f"正在連接 {descriptor.display_name}", f"Connecting to {descriptor.display_name}"))
             provider = probe(attempt_root)
             folder = str(workspace.root).replace(str(Path.home()), "~", 1)
