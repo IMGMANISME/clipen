@@ -425,23 +425,23 @@ def create_app(
                 {"error": {"code": "session_required", "message": tr("請從 Clipen Terminal 重新開啟工作台。")}},
                 status_code=401,
             )
-        from clipen.power import keep_screen_on, power_status, screen_kept_on
+        from clipen.power import power_status, screen_choice, screen_kept_on
 
         status = await run_in_threadpool(power_status)
         return JSONResponse(
-            {**status, "keep_screen_on": await run_in_threadpool(keep_screen_on), "screen_kept_on": screen_kept_on()}
+            {**status, "screen_awake": await run_in_threadpool(screen_choice), "screen_kept_on": screen_kept_on()}
         )
 
-    async def choose_keep_screen_on(request: Request) -> Response:
-        # Whether the screen stays on while Clipen works plugged in.
-        from clipen.power import save_keep_screen_on
+    async def choose_screen_awake(request: Request) -> Response:
+        # When the screen stays on while Clipen works: plugged in, always, or as the system decides.
+        from clipen.power import SCREEN_CHOICES, save_screen_choice
 
         try:
             payload = await read_json(request)
-            require_fields(payload, {"keep_screen_on"})
-            if not isinstance(payload["keep_screen_on"], bool):
+            require_fields(payload, {"screen_awake"})
+            if payload["screen_awake"] not in SCREEN_CHOICES:
                 raise ProjectError("setting_invalid", tr("設定值無效。", "Invalid setting."), status_code=400)
-            await run_in_threadpool(save_keep_screen_on, payload["keep_screen_on"])
+            await run_in_threadpool(save_screen_choice, payload["screen_awake"])
             return Response(status_code=204)
         except ProjectError as error:
             return await project_error_response(error)
@@ -1817,7 +1817,7 @@ def create_app(
             Route("/api/provider/model-selection", model_selection_status, methods=["GET"]),
             Route("/api/provider/commands/choose-model", choose_model, methods=["POST"]),
             Route("/api/system/power", power, methods=["GET"]),
-            Route("/api/system/commands/keep-screen-on", choose_keep_screen_on, methods=["POST"]),
+            Route("/api/system/commands/screen-awake", choose_screen_awake, methods=["POST"]),
             Route("/api/system/updates", updates, methods=["GET"]),
             Route(
                 "/api/system/commands/remove-asr",

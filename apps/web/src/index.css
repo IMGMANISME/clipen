@@ -2041,3 +2041,5 @@ button.version-label:hover { border-color: var(--line-strong); color: var(--text
 .rv-editing-skills { width: min(380px, calc(100vw - 48px)); padding: 6px 10px 10px; }
 .rv-editing-skills .editing-skills { margin: 0; }
 .skill-kind { display: inline-block; margin-right: 8px; padding: 1px 8px; border-radius: 999px; background: var(--surface-2, rgba(127,127,127,.12)); color: var(--text-2); font-size: 12px; font-weight: 600; }
+/* The screen choice in the status line while the AI works: small, beside the buttons. */
+.production-status-line .production-screen { flex: none; width: auto; max-width: 15em; padding: 4px 8px; font-size: 12px; }
