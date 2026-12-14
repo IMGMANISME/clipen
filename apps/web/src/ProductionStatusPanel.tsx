@@ -3,10 +3,13 @@ import { useEffect, useState } from 'react'
 import type { EditAgentStatus } from './api'
 import { deliveryHint, productionProblem } from './productionMessages'
 import { providerName, useProvider } from './providerContext'
+import { PowerNotice } from './PowerNotice'
 
 type Props = { status: EditAgentStatus; busy: boolean; onResume: () => void; onCancel: () => void; onEdit: () => void; onRefine?: () => void
   /** Go to 審片修改, where the AI can be watched while it edits. */
-  onWatch?: () => void }
+  onWatch?: () => void
+  /** With the session token, the screen choice can be changed while the AI works. */
+  csrf?: string }
 
 function elapsedLabel(started: string | null | undefined, now: number): string | null {
   const start = started ? new Date(started).getTime() : NaN
@@ -37,7 +40,7 @@ function pulse(signals: Array<string | null | undefined>, now: number): Pulse | 
 }
 
 /** One light line above the film, so the film keeps the screen: what the AI is doing, and what to do next. */
-export function ProductionStatusPanel({ status, busy, onResume, onCancel, onEdit, onRefine, onWatch }: Props) {
+export function ProductionStatusPanel({ status, busy, onResume, onCancel, onEdit, onRefine, onWatch, csrf }: Props) {
   const provider = useProvider()
   const [now, setNow] = useState(() => Date.now())
   const running = status.latest_run && ['queued', 'running'].includes(status.latest_run.state)
@@ -83,6 +86,7 @@ export function ProductionStatusPanel({ status, busy, onResume, onCancel, onEdit
     {/* Only the line is announced; the ticking clock beside it would interrupt every second. */}
     <p><span role="status">{line}</span>{beat ? <small>{beat.text}</small> : active && elapsed ? <small>{elapsed}</small> : null}
       {hint && <span className="production-status-hint">{hint}</span>}</p>
+    {active && csrf && <PowerNotice csrf={csrf} compact />}
     {active && onWatch && <button className="button primary production-watch" type="button" onClick={onWatch}>{t('看 AI 剪輯 →', 'Watch the AI edit →')}</button>}
     {canRefine && onRefine && <button className="button primary" type="button" disabled={busy} onClick={onRefine}>{mismatch ? t(`審片後用 ${provider.name} 修改`, `Review, then revise with ${provider.name}`) : t('審片並交給 AI 修改', 'Review and hand to the AI')}</button>}
     {canResume && <button className="button secondary" type="button" disabled={busy} onClick={onResume}>{t('繼續這份草稿', 'Continue this draft')}</button>}

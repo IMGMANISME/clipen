@@ -30,7 +30,7 @@ class AwakeTests(unittest.TestCase):
     def setUp(self):
         self.launched = []
         self.on_battery = False
-        self.screen = True
+        self.screen = "plugged_in"
 
     def awake(self):
         def launch(flags):
@@ -71,11 +71,31 @@ class AwakeTests(unittest.TestCase):
         with awake.held():
             self.settle(awake, [("-i", "-s")])
 
-    def test_the_screen_can_be_left_to_sleep(self):
-        self.screen = False
+    def test_the_screen_can_be_left_to_the_system_settings(self):
+        self.screen = "system"
         awake = self.awake()
         with awake.held():
             self.settle(awake, [("-i", "-s")])
+
+    def test_the_screen_can_stay_on_even_on_battery(self):
+        self.screen = "always"
+        self.on_battery = True
+        awake = self.awake()
+        with awake.held():
+            self.settle(awake, [("-d",), ("-i", "-s")])
+            self.on_battery = None
+            awake.recheck()
+            self.settle(awake, [("-d",), ("-i", "-s")])
+        self.settle(awake, [])
+
+    def test_changing_the_choice_during_the_work_takes_effect(self):
+        awake = self.awake()
+        with awake.held():
+            self.settle(awake, [("-d",), ("-i", "-s")])
+            self.screen = "system"
+            self.settle(awake, [("-i", "-s")])
+            self.screen = "plugged_in"
+            self.settle(awake, [("-d",), ("-i", "-s")])
 
     def test_pulling_the_cable_lets_the_screen_sleep_and_plugging_it_back_keeps_it_on(self):
         awake = self.awake()
@@ -126,14 +146,16 @@ class AwakeTests(unittest.TestCase):
 
 
 class ScreenSettingTests(unittest.TestCase):
-    def test_the_screen_stays_on_unless_turned_off(self):
+    def test_the_screen_stays_on_while_plugged_in_unless_chosen_otherwise(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
-            self.assertTrue(power.keep_screen_on(root))
-            power.save_keep_screen_on(False, root)
-            self.assertFalse(power.keep_screen_on(root))
-            power.save_keep_screen_on(True, root)
-            self.assertTrue(power.keep_screen_on(root))
+            self.assertEqual(power.screen_choice(root), "plugged_in")
+            for choice in ("always", "system", "plugged_in"):
+                power.save_screen_choice(choice, root)
+                self.assertEqual(power.screen_choice(root), choice)
+            with self.assertRaises(ValueError):
+                power.save_screen_choice("never", root)
+            self.assertEqual(power.screen_choice(root), "plugged_in")
 
     def test_the_setting_keeps_the_saved_language(self):
         from clipen import i18n
@@ -141,10 +163,10 @@ class ScreenSettingTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             i18n.save_language("en", root)
-            power.save_keep_screen_on(False, root)
+            power.save_screen_choice("system", root)
             self.assertEqual(i18n.saved_language(root), "en")
-            (root / "settings.json").write_text('{"keep_screen_on": "yes"}', encoding="utf-8")
-            self.assertTrue(power.keep_screen_on(root))
+            (root / "settings.json").write_text('{"screen_awake": "yes"}', encoding="utf-8")
+            self.assertEqual(power.screen_choice(root), "plugged_in")
 
 
 if __name__ == "__main__":

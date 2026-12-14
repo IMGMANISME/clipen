@@ -1,8 +1,8 @@
 """Power: whether the Mac runs on battery, and keeping it awake while Clipen works.
 
 On battery, closing the lid sleeps the Mac even while the AI works. While any long job runs (the AI
-editing, reading footage, rendering, exporting), the Mac is kept from sleeping; plugged in, the screen
-also stays on unless the person turned that off, so the work can be watched as it happens.
+editing, reading footage, rendering, exporting), the Mac is kept from sleeping. The screen follows the
+person's choice: on while plugged in (the default), always on, or left to the system's settings.
 """
 
 from __future__ import annotations
@@ -21,7 +21,9 @@ from clipen.i18n import read_settings, save_setting
 _SOURCE = re.compile(r"Now drawing from '([^']+)'")
 _PERCENT = re.compile(r"(\d{1,3})%")
 _CAFFEINATE = "/usr/bin/caffeinate"
-SCREEN_SETTING = "keep_screen_on"
+SCREEN_SETTING = "screen_awake"
+# When the screen stays on while Clipen works: plugged in only, also on battery, or never (the system decides).
+SCREEN_CHOICES = ("plugged_in", "always", "system")
 # How often a running job notices the power cable was plugged in or pulled out.
 _CHECK_SECONDS = 30
 
@@ -44,14 +46,16 @@ def power_status() -> dict:
     }
 
 
-def keep_screen_on(root: Path | None = None) -> bool:
-    """Whether the screen stays on while Clipen works plugged in; on unless turned off."""
+def screen_choice(root: Path | None = None) -> str:
+    """When the screen stays on while Clipen works, one of SCREEN_CHOICES; plugged in only by default."""
     value = read_settings(root).get(SCREEN_SETTING)
-    return value if isinstance(value, bool) else True
+    return value if value in SCREEN_CHOICES else "plugged_in"
 
 
-def save_keep_screen_on(value: bool, root: Path | None = None) -> None:
-    save_setting(SCREEN_SETTING, bool(value), root)
+def save_screen_choice(value: str, root: Path | None = None) -> None:
+    if value not in SCREEN_CHOICES:
+        raise ValueError(value)
+    save_setting(SCREEN_SETTING, value, root)
     _awake.recheck()
 
 
@@ -60,16 +64,16 @@ class Awake:
 
     `caffeinate -i -s` blocks idle sleep, and sleep with the lid closed on AC power (macOS still
     sleeps on battery): a real production once stalled for six hours when the lid closed a minute in.
-    Plugged in, `caffeinate -d` also keeps the screen from sleeping or starting the screen saver; it is
-    dropped when the cable is pulled, so the screen does not drain the battery. `-w` ends both with
-    Clipen's own process, even if Clipen is killed.
+    `caffeinate -d` also keeps the screen from sleeping or starting the screen saver, as the person
+    chose: by default only while plugged in, dropped when the cable is pulled so the screen does not
+    drain the battery. `-w` ends both with Clipen's own process, even if Clipen is killed.
     """
 
     def __init__(
         self,
         launch: Callable[[list[str]], subprocess.Popen | None] | None = None,
         status: Callable[[], dict] = power_status,
-        screen: Callable[[], bool] = keep_screen_on,
+        screen: Callable[[], str] = screen_choice,
         interval: float = _CHECK_SECONDS,
     ) -> None:
         self._launch = launch or _caffeinate
@@ -127,7 +131,10 @@ class Awake:
 
     def _wants_screen(self) -> bool:
         try:
-            return self._screen() and self._status().get("on_battery") is False
+            choice = self._screen()
+            if choice == "always":
+                return True
+            return choice == "plugged_in" and self._status().get("on_battery") is False
         except Exception:
             return False
 
@@ -164,7 +171,7 @@ _awake = Awake()
 
 
 def staying_awake():
-    """Hold the Mac awake (and, plugged in, its screen on) for the length of a `with` block."""
+    """Hold the Mac awake (and its screen on, as chosen) for the length of a `with` block."""
     return _awake.held()
 
 
