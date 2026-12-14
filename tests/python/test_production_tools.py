@@ -416,23 +416,58 @@ class ProductionToolsTests(unittest.TestCase):
         self.assertEqual(store.get(self.project.project_id, stuck["render_id"])["state"], "interrupted")
         self.assertEqual(store.get(self.project.project_id, other["render_id"])["state"], "queued")
 
+    def test_the_timeline_reads_as_rows_with_shared_grades_written_once(self):
+        from clipen.editing.agent_tools import _as_table
+
+        grade = {"contrast": 1.03, "saturation": 1.02}
+        shot = {
+            "kind": "media",
+            "item_id": "a",
+            "start_frame": 0,
+            "duration_frames": 30,
+            "source": {"version_id": "av_1", "stream_index": 0, "start_seconds": 1.0, "end_seconds": 2.0},
+            "effects": {"video.grade": grade, "video.reframe": {"x": 0.2, "y": 0.5}},
+        }
+        other = {**shot, "item_id": "b", "start_frame": 30, "effects": {"video.grade": dict(grade)}}
+        title = {"kind": "text", "item_id": "t", "start_frame": 5, "duration_frames": 20, "text": "片名"}
+        table = _as_table(
+            {
+                "duration_frames": 60,
+                "tracks": [
+                    {"track_id": "v", "kind": "video", "items": [shot, other]},
+                    {"track_id": "x", "kind": "title", "items": [title]},
+                ],
+            }
+        )
+        video, titles = table["tracks"]
+        rows = [dict(zip(video["columns"], row)) for row in video["rows"]]
+        self.assertEqual(table["grades"], {"g1": grade})
+        self.assertEqual([row["effects"]["video.grade"] for row in rows], ["g1", "g1"])
+        self.assertEqual(rows[0]["effects"]["video.reframe"], {"x": 0.2, "y": 0.5})
+        self.assertEqual((rows[1]["version_id"], rows[1]["start_seconds"], rows[1]["end_seconds"]), ("av_1", 1.0, 2.0))
+        self.assertEqual(video["item_kind"], "media")
+        self.assertEqual(dict(zip(titles["columns"], titles["rows"][0]))["text"], "片名")
+        self.assertEqual(table["duration_frames"], 60)
+
     def test_long_timelines_and_history_are_read_in_parts(self):
         full = self.call("inspect_sequence").payload
         self.assertIn("tracks", full["timeline"])
-        # Read in brief: the source range in seconds and effects by id.
-        shot = full["timeline"]["tracks"][0]["items"][0]
-        self.assertLessEqual({"version_id", "start_seconds", "end_seconds"}, set(shot["source"]))
-        self.assertNotIn("time_base", shot["source"])
+        # Read in brief, one row per item: the source range in seconds and effects by id.
+        track = full["timeline"]["tracks"][0]
+        shot = dict(zip(track["columns"], track["rows"][0]))
+        self.assertLessEqual({"item_id", "version_id", "start_seconds", "end_seconds", "effects"}, set(shot))
+        self.assertNotIn("time_base", track["columns"])
         self.assertIsInstance(shot["effects"], dict)
         video = self.call("inspect_sequence", track="video", from_seconds=0, to_seconds=1).payload
         self.assertEqual([t["kind"] for t in video["timeline"]["tracks"]], ["video"])
-        self.assertTrue(all(i["start_frame"] < 30 for i in video["timeline"]["tracks"][0]["items"]))
+        start = video["timeline"]["tracks"][0]["columns"].index("start_frame")
+        self.assertTrue(all(row[start] < 30 for row in video["timeline"]["tracks"][0]["rows"]))
         with patch.object(type(self.tools), "_SEQUENCE_CHARACTERS", 500):
             outline = self.call("inspect_sequence").payload
         self.assertNotIn("tracks", outline["timeline"])
         self.assertIn("read_in_parts", outline)
         self.assertEqual(
-            sum(t["item_count"] for t in outline["outline"]), sum(len(t["items"]) for t in full["timeline"]["tracks"])
+            sum(t["item_count"] for t in outline["outline"]), sum(len(t["rows"]) for t in full["timeline"]["tracks"])
         )
         for _ in range(5):
             self.call("list_editing_tools")

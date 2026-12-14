@@ -353,7 +353,9 @@ class EditingMcpServer:
 
     @staticmethod
     def _content(result: ToolResult) -> dict[str, object]:
-        content: list[dict[str, object]] = [{"type": "text", "text": json.dumps(result.payload, ensure_ascii=False)}]
+        # No spaces between JSON tokens: every tool result stays in the turn's context.
+        text = json.dumps(result.payload, ensure_ascii=False, separators=(",", ":"))
+        content: list[dict[str, object]] = [{"type": "text", "text": text}]
         for path in result.images:
             encoded = _bounded_image(path)
             if encoded is None:

@@ -67,6 +67,65 @@ def _brief_item(item):
     return item
 
 
+_ITEM_FIELDS = ("kind", "item_id", "start_frame", "duration_frames")
+
+
+def _as_table(timeline):
+    """The timeline as one row per item, the way the model reads it many times in a turn.
+
+    Field names are given once per track as columns instead of on every item, and a colour grade
+    shared by many shots is written once under grades and named by its id on each shot; a media
+    item's source range is spread into columns. Nothing is left out: every value of the brief items
+    is still there.
+    """
+    grades, named = {}, {}
+    tracks = []
+    for track in timeline["tracks"]:
+        items = track["items"]
+        kinds = {item.get("kind") for item in items}
+        # A media item's source range becomes its own columns (version_id, start_seconds, ...).
+        items = [
+            {**{k: v for k, v in item.items() if k != "source"}, **item["source"]}
+            if isinstance(item.get("source"), dict)
+            else item
+            for item in items
+        ]
+        extra = []
+        for item in items:
+            extra += [key for key in item if key not in _ITEM_FIELDS and key not in extra]
+        if "effects" in extra:
+            extra.append(extra.pop(extra.index("effects")))
+        columns = ["item_id", "start_frame", "duration_frames", *extra]
+        if len(kinds) > 1:
+            columns.insert(1, "kind")
+        rows = []
+        for item in items:
+            effects = item.get("effects")
+            grade = effects.get("video.grade") if isinstance(effects, dict) else None
+            if isinstance(grade, dict):
+                key = json.dumps(grade, sort_keys=True)
+                if key not in named:
+                    named[key] = f"g{len(named) + 1}"
+                    grades[named[key]] = grade
+                item = {**item, "effects": {**effects, "video.grade": named[key]}}
+            rows.append([item.get(column) for column in columns])
+        tracks.append(
+            {
+                "track_id": track["track_id"],
+                "kind": track["kind"],
+                **({"item_kind": next(iter(kinds))} if len(kinds) == 1 else {}),
+                "columns": columns,
+                "rows": rows,
+            }
+        )
+    table = {key: value for key, value in timeline.items() if key != "tracks"}
+    table["tracks"] = tracks
+    if grades:
+        table["grades"] = grades
+        table["grades_note"] = "A shot's video.grade names one of these grades; set_color_grade takes its values."
+    return table
+
+
 # A new film's turns share one tool budget. Screening the footage may spend 1/4 of it and the cut
 # ends at 2/5; the final turn always keeps 1/8 to render and deliver; the effect plan and the
 # designers use what lies between. Past its share a turn may only read its state and save what it has.
@@ -340,8 +399,9 @@ class EditAgentTools(SkillTools, EvidenceTools, ProductionTools, EffectPlanTools
                 if track_kind is None or track["kind"] == track_kind
             ]
             payload["window"] = {"track": track_kind, "from_frame": start, "to_frame": end}
-        if len(json.dumps(payload, ensure_ascii=False)) <= self._SEQUENCE_CHARACTERS:
-            return ToolResult(payload)
+        table = {**payload, "timeline": _as_table(timeline)}
+        if len(json.dumps(table, ensure_ascii=False)) <= self._SEQUENCE_CHARACTERS:
+            return ToolResult(table)
         # Too large for one read: return an outline and how to read it in parts.
         seconds = timeline["duration_frames"] / fps
         outline = [

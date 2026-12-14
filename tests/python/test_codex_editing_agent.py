@@ -61,7 +61,6 @@ class CodexEditingAgentTests(unittest.TestCase):
 
     def test_every_film_gets_the_same_backstop_and_explicit_timeout_wins(self):
         from clipen.providers.codex_editing import _PRODUCTION_PROMPT
-
         from clipen.skills.catalog import builtin_skills
 
         # The duration rule lives once, in the core Skill every turn reads.
