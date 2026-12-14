@@ -1122,9 +1122,10 @@ class ProductionToolsTests(unittest.TestCase):
         survey = self.call("survey_source_media")
         self.assertEqual(survey.payload["total"], 1)
         self.assertIsNone(survey.payload["next_offset"])
-        self.assertEqual(len(survey.payload["sources"][0]["offsets_seconds"]), 3)
+        # Without a source card yet, three frames come straight from the original.
+        self.assertEqual(survey.payload["sources"][0]["frames"], 3)
         with Image.open(survey.images[0]) as sheet:
-            self.assertEqual(sheet.size, (720, 160))
+            self.assertEqual(sheet.size, (960, 90))
         reviewed = self.call("review_cut", **review, whole_cut=whole_cut)
         self.assertEqual(reviewed.payload["assessment"]["whole_cut"], whole_cut)
         timing = reviewed.payload["assessment"]["graphics_timing"]

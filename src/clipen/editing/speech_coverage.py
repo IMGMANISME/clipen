@@ -15,9 +15,17 @@ def speech_coverage(tools):
         legacy = db.execute(
             "SELECT tr.source_span_json FROM current_preparation cp JOIN preparation_items pi ON pi.run_id=cp.run_id JOIN transcription_revisions tr ON tr.revision_id=pi.transcript_revision_id WHERE pi.status IN ('transcribed','no_speech') AND tr.status IN ('transcribed','needs_review','no_speech_detected')"
         ).fetchall()
-    spans = [json.loads(row["result_json"])["source"] for row in local] + [
-        json.loads(row["source_span_json"]) for row in legacy
-    ]
+    from .source_cards import recognised
+
+    spans = (
+        [json.loads(row["result_json"])["source"] for row in local]
+        + [json.loads(row["source_span_json"]) for row in legacy]
+        # Speech recognised in the background covers its whole source.
+        + [
+            {key: row[key] for key in ("version_id", "start_pts", "end_pts", "time_base")}
+            for row, _ in recognised(tools)
+        ]
+    )
     for span in spans:
         unit = Fraction(span["time_base"]["num"], span["time_base"]["den"])
         ranges.setdefault(span["version_id"], []).append((int(span["start_pts"]) * unit, int(span["end_pts"]) * unit))

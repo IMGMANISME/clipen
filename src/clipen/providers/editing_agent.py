@@ -159,9 +159,10 @@ the story; the next turn cuts from your plan in a fresh context without the stil
 write down everything it needs. Do not build a sequence, grade, place music or captions, or render.
 When intent.source_survey_required is true, use survey_source_media and follow next_offset until
 every source is screened. Read each sheet before picking favourites. Retry a failed page if needed
-and report sources that could not be read. Use closer samples and original sound or speech evidence
-for promising shots. Register each shot the film may use with register_source_range around its
-usable action, and make its description stand on its own: what happens and when (offsets inside the
+and report sources that could not be read. The pages already show where each picture changes, its
+sound and what is said; look closer with sample_source only where a shot you will register needs
+detail the page is too small to show, and transcribe only sources whose speech is not recognised
+yet. Register each shot the film may use with register_source_range around its usable action, and make its description stand on its own: what happens and when (offsets inside the
 range), where faces, hands and the action sit in the frame, the camera move, the sound or speech, and
 any edge, motion or material an effect could work with. Identify where the footage can support
 visible effects or animation through motion, depth, framing, texture or sound.

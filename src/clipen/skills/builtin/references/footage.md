@@ -24,6 +24,7 @@
 
 ## 口語
 
+- survey_source_media 與 search_source_dialogue 會列出背景轉好的口語草稿，可以直接用來選鏡；還沒轉好的素材，或要做字幕需要字詞時間時，再用 transcribe_source_range。
 - transcribe_source_range 取得語音證據，align_source_speech 對齊時間；一次跑一段，用 read_evidence_job 讀結果。
 - list_transcripts 列出已取得的句子；某段剪在句子中間時會標 partial_utterance，並給出完整句子的 complete_source_span，可以用 replace_clip_source 擴成完整句子。
 - search_source_dialogue 找不到只代表已取證的部分沒有命中，不代表素材沒有說話。

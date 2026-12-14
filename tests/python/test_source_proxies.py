@@ -5,8 +5,11 @@ import subprocess
 import unittest
 from pathlib import Path
 
+from PIL import Image
 from production_fixture import ProductionFixture
 
+from clipen.analysis.transcription import TranscriptionResult, TranscriptSegment
+from clipen.editing.source_cards import pick, read_card, read_speech, sound_summary
 from clipen.editing.source_proxies import SourceProxies, _codecs, proxy_for
 from clipen.media import MediaPreview
 
@@ -103,6 +106,84 @@ class SourceProxyTests(unittest.TestCase):
         # Without a copy the original is read as before.
         video.unlink()
         self.assertNotEqual(first_colour(), red)
+
+    def test_each_source_gets_a_card_and_its_speech_from_one_read_of_the_original(self):
+        subprocess.run(
+            ["ffmpeg", "-v", "error", "-y", "-f", "lavfi", "-i", "testsrc2=size=1280x720:rate=30:duration=10"]
+            + ["-f", "lavfi", "-i", "sine=frequency=440:duration=10", "-c:v", "libx264", "-preset", "ultrafast"]
+            + ["-pix_fmt", "yuv420p", "-c:a", "aac", str(self.source)],
+            check=True,
+        )
+        source, opened = self.source, []
+
+        class Media:
+            def open(self, *args):
+                opened.append(args)
+                return MediaPreview(os.open(source, os.O_RDONLY), source.stat().st_size, "video/mp4", (1,), (0,))
+
+        heard = []
+
+        class Recogniser:
+            def transcribe(self, audio, output, *, language, cancel):
+                heard.append(
+                    (audio.sample_rate, audio.channels, round(audio.frame_count / audio.sample_rate), language)
+                )
+                return TranscriptionResult(language, "大家好", (TranscriptSegment(16000, 48000, "大家好", None, ()),))
+
+            def close(self):
+                heard.append("closed")
+
+        self.tools.media = Media()
+        proxies = SourceProxies(self.fixture.projects, self.tools.media, lambda: (Recogniser, {}))
+        try:
+            proxies.prepare(self.project_id, "zh")
+        finally:
+            proxies.close()
+        # The stand-in and the sound for the card and the speech come from a single read of the original.
+        self.assertEqual(len(opened), 1)
+        self.assertEqual(heard, [(16000, 1, 10, "zh"), "closed"])
+        card = read_card(self.fixture.projects, self.project_id, self.fixture.version_id, 0)
+        self.assertEqual(len(card[0]["times"]), 3)
+        self.assertEqual(card[0]["sound"], {"audio": True})
+        with Image.open(card[1]) as strip:
+            self.assertEqual(strip.size, (480, 90))
+        self.assertEqual(
+            read_speech(self.fixture.projects, self.project_id, self.fixture.version_id, 0), [(1.0, 3.0, "大家好")]
+        )
+        cards = Path(self.fixture.projects.root) / self.project_id / "cards"
+        self.assertEqual(list(cards.glob("*.wav")), [])
+        # The AI reads the card: its frames, sound and speech, without looking at the original again.
+        survey = self.fixture.call(self.tools, "survey_source_media", {})
+        entry = survey.payload["sources"][0]
+        self.assertEqual(entry["frames"], 3)
+        self.assertEqual((entry["sound"], entry["speech"]), ("steady sound", ["1-3s 大家好"]))
+        self.assertEqual(len(opened), 1)
+        with Image.open(survey.images[0]) as page:
+            self.assertEqual(page.size, (960, 90))
+        found = self.fixture.call(self.tools, "search_source_dialogue", {"query": "大家", "include_drafts": True})
+        self.assertEqual([u["text"] for u in found.payload["utterances"]], ["大家好"])
+        self.assertEqual(found.payload["coverage"]["untranscribed_version_ids"], [])
+        # A second pass keeps what is made.
+        proxies = SourceProxies(self.fixture.projects, self.tools.media, lambda: (Recogniser, {}))
+        try:
+            proxies.prepare(self.project_id, "zh")
+        finally:
+            proxies.close()
+        self.assertEqual(len(opened), 1)
+
+    def test_cards_show_more_frames_for_longer_footage_where_the_picture_changes(self):
+        self.assertEqual(pick([], 0.1), [0.0])
+        self.assertEqual(len(pick([0.0] * 20, 10)), 3)
+        self.assertEqual(len(pick([0.0] * 480, 240)), 12)
+        # A cut at 6 s in a still 12 s shot: the frame just after it is shown.
+        changes = [0.0] * 24
+        changes[12] = 0.5
+        self.assertIn(6.5, pick(changes, 12))
+        # Only silence and loud stretches are worth words.
+        self.assertEqual(sound_summary([]), {"audio": False})
+        self.assertEqual(
+            sound_summary([-60.0] * 4 + [-30.0] * 4 + [-10.0] * 2), {"audio": True, "silent": [[0.0, 2.0]]}
+        )
 
     def test_only_the_encoder_differs_between_systems(self):
         mac, everywhere = _codecs("darwin"), _codecs("win32")

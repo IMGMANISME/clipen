@@ -546,7 +546,9 @@ class EditAgentCoordinator:
                 )
                 self._end_attempt_renders(key)
                 if self._on_run is not None:
-                    self._on_run(key[0])
+                    # Speech in the footage is recognised in the language the person works in.
+                    session = self.repository.production_session(*key) or {}
+                    self._on_run(key[0], session.get("intent", {}).get("language"))
                 adapter.execute(*key, cancel=cancel)
             except (ProjectError, ProviderCancelled):
                 pass

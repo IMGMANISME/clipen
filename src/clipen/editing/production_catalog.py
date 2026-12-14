@@ -63,7 +63,7 @@ EXTRA_TOOLS = (
     ),
     schema(
         "survey_source_media",
-        "Screen the entire video inventory in contact sheets before choosing first-cut shots. Each page shows early, middle and late frames per source, or the opening frame for very short takes. Follow next_offset; inspect promising footage more deeply. This is visual sampling, not continuous motion or speech analysis.",
+        "Screen the entire video inventory before choosing first-cut shots. Each page lays out many sources: frames where each picture changes (more for longer footage), the silent or very loud stretches of its sound, and what people say (a local speech-recognition draft, prepared in the background). Follow next_offset. Sources not prepared yet show three frames and no sound or speech.",
         {"offset": {"type": "integer", "minimum": 0, "maximum": 10000}},
         [],
     ),

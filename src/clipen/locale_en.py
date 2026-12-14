@@ -213,6 +213,7 @@ MESSAGES = {
     "請先逐鏡檢視目前預覽及文字，使用 review_cut 記錄判斷並修正未解決問題；validate_sequence 會列出缺少的取樣。": "Review the current preview and its text shot by shot, record your judgement with review_cut and fix what is open; validate_sequence lists the missing samples.",
     "首版請在 review_cut 的 whole_cut 記錄開場、中段（包括未列為重點的段落）與收尾的成片觀察。": "For the first cut, use review_cut's whole_cut to record observations from the rendered opening, development (including stretches outside the highlights), and ending.",
     "首版請先在 record_story_plan 的 cut_comparison 記錄有素材依據的剪法比較。": "For the first cut, record a footage-based comparison of editing options in record_story_plan's cut_comparison.",
+    "這段素材取不到畫面。": "No frame could be read from this footage.",
     "首版還有毛片未完成畫面取樣，請用 survey_source_media 補齊。": "Some video sources still lack visual samples for the first cut. Use survey_source_media to complete coverage.",
     "候選片段識別資訊無效。": "The candidate ID is not valid.",
     "找不到指定的候選片段。": "That candidate was not found.",

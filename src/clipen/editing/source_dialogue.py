@@ -169,6 +169,60 @@ def search_dialogue(tools, args):
                     ],
                 }
             )
+    from .source_cards import recognised
+
+    background = set()
+    for source, segments in recognised(tools) if hasattr(tools, "_source_rows") else ():
+        vid = source["version_id"]
+        if (version and vid != version) or vid in seen or vid not in sources:
+            continue
+        if source["stream_index"] != sources[vid]["stream_index"]:
+            continue
+        background.add(vid)
+        unit = Fraction(source["time_base"]["num"], source["time_base"]["den"])
+        origin = float(int(source["start_pts"]) * unit)
+        for n, (start, end, text) in enumerate(segments):
+            left, right = origin + start, origin + end
+            # A range the AI transcribed itself is more exact and already listed.
+            if any(
+                span["version_id"] == vid
+                and int(span["start_pts"]) * unit < right
+                and left < int(span["end_pts"]) * unit
+                for span in local_ranges
+            ):
+                continue
+            if query and query not in text.casefold():
+                continue
+            if not drafts:
+                unreviewed += 1
+                continue
+            results.append(
+                {
+                    "version_id": vid,
+                    "display_name": source["display_name"],
+                    "source_revision_id": "background",
+                    "segment_id": str(n),
+                    "text": text,
+                    "confidence": None,
+                    "verification": "asr_draft",
+                    "quality_flags": speech_flags(text),
+                    "start_offset_seconds": start,
+                    "duration_seconds": end - start,
+                    "source": {
+                        "version_id": vid,
+                        "stream_index": source["stream_index"],
+                        "start_pts": str(round(left / float(unit))),
+                        "end_pts": str(round(right / float(unit))),
+                        "time_base": source["time_base"],
+                    },
+                    "asr_start_seconds": left,
+                    "asr_end_seconds": right,
+                    "context": [
+                        {"segment_id": str(i), "text": s[2]}
+                        for i, s in enumerate(segments[max(0, n - 1) : n + 2], max(0, n - 1))
+                    ],
+                }
+            )
     results.sort(key=lambda r: (r["display_name"], r["version_id"], r["start_offset_seconds"]))
     offset = args.get("offset", 0)
     limit = args.get("limit", 12)
@@ -181,8 +235,10 @@ def search_dialogue(tools, args):
             "incomplete_omitted": incomplete,
             "coverage": {
                 "video_sources": len(sources),
-                "sources_with_transcripts": len(seen | {r["version_id"] for r in local_ranges}),
-                "untranscribed_version_ids": sorted(set(sources) - seen - {r["version_id"] for r in local_ranges}),
+                "sources_with_transcripts": len(seen | background | {r["version_id"] for r in local_ranges}),
+                "untranscribed_version_ids": sorted(
+                    set(sources) - seen - background - {r["version_id"] for r in local_ranges}
+                ),
                 "local_transcribed_ranges": local_ranges,
                 "limitations": "A source with transcripts may still have uncovered intervals; local ranges cover only their recorded source span.",
             },

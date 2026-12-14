@@ -1,6 +1,7 @@
-"""Bounded contact sheets and recorded visual coverage of the source inventory."""
+"""Pages of the source inventory for the AI to screen, and the record of which sources it has seen."""
 
 import json
+import math
 import secrets
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -8,14 +9,20 @@ from tempfile import TemporaryDirectory
 from PIL import Image, ImageDraw
 
 from clipen.domain import Rational, SourceSpan
+from clipen.i18n import english
 from clipen.media import MediaPreviewRepository
 from clipen.projects import ProjectError
 
 from .agent_models import ToolResult
 from .production_media import sample_frames
 from .production_preview import _event
+from .source_cards import TILE, describe_sound, read_card, read_speech
 
-PAGE_SIZE = 8
+PAGE_TILES = 48
+COLUMNS = 6
+_BACKGROUND = (18, 18, 20)
+_SPEECH_LINES = 12
+_SPEECH_TEXT = 80
 
 
 def video_sources(tools):
@@ -32,74 +39,131 @@ def missing_sources(tools):
     return [row for row in video_sources(tools) if (row["version_id"], row["stream_index"]) not in covered]
 
 
+def _speech_lines(segments):
+    lines = [f"{a:.0f}-{b:.0f}s {text[:_SPEECH_TEXT]}" for a, b, text in segments[:_SPEECH_LINES]]
+    if len(segments) > _SPEECH_LINES:
+        lines.append(f"+{len(segments) - _SPEECH_LINES} more lines: search_source_dialogue with this version_id")
+    return lines
+
+
+def _sampled(tools, media, source, folder):
+    """Frames straight from the original for a source whose card is not made yet."""
+    base = source["time_base"]
+    span = SourceSpan(
+        source["version_id"],
+        source["stream_index"],
+        source["start_pts"],
+        source["end_pts"],
+        Rational(base["num"], base["den"]),
+    )
+    duration = source["duration_seconds"]
+    # A very short stream can end before the requested late seek reaches a frame.
+    offsets = [0] if duration <= 0.25 else [duration * fraction for fraction in (0.05, 0.5, 0.9)]
+    frames = []
+    with TemporaryDirectory(dir=folder) as temporary:
+        paths, _ = sample_frames(
+            media,
+            tools.project_id,
+            span,
+            offsets,
+            Path(temporary),
+            tools._cancel_event(),
+            width=TILE[0],
+            measure_scene=False,
+        )
+        for offset, path in zip(offsets, paths):
+            with Image.open(path) as frame:
+                frame.thumbnail(TILE)
+                tile = Image.new("RGB", TILE, _BACKGROUND)
+                tile.paste(frame, ((TILE[0] - frame.width) // 2, (TILE[1] - frame.height) // 2))
+                frames.append((offset, tile))
+    return frames
+
+
 def survey(tools, offset):
+    """One page of footage: each source's frames where its picture changes, its sound and its speech.
+
+    Sources follow one another across the page, 48 frames at most, so short takes share a page with
+    long ones; a red edge marks where the next source starts.
+    """
     sources = video_sources(tools)
-    page = sources[offset : offset + PAGE_SIZE]
-    if not page:
+    if offset >= len(sources):
         return ToolResult({"sources": [], "total": len(sources), "next_offset": None})
-    width, height = 240, 136
-    row_height = height + 24
-    sheet = Image.new("RGB", (width * 3, row_height * len(page)), (18, 18, 20))
-    draw = ImageDraw.Draw(sheet)
+    projects = tools.repository.projects
+    language = "en" if english() else "zh"
+    page = []
+    used = 0
+    for row in range(offset, len(sources)):
+        source = sources[row]
+        card = read_card(projects, tools.project_id, source["version_id"], source["stream_index"])
+        count = len(card[0]["times"]) if card else (1 if source["duration_seconds"] <= 0.25 else 3)
+        if page and used + count > PAGE_TILES:
+            break
+        page.append((row, source, card))
+        used += count
     folder = tools._workdir("samples")
-    media = getattr(tools, "media", None) or MediaPreviewRepository(tools.repository.projects)
+    media = getattr(tools, "media", None) or MediaPreviewRepository(projects)
+    tiles = []
     covered = []
     results = []
-    for index, source in enumerate(page):
-        base = source["time_base"]
-        span = SourceSpan(
-            source["version_id"],
-            source["stream_index"],
-            source["start_pts"],
-            source["end_pts"],
-            Rational(base["num"], base["den"]),
-        )
-        duration = source["duration_seconds"]
-        # A very short stream can end before the requested late seek reaches a frame.
-        offsets = [0] if duration <= 0.25 else [duration * fraction for fraction in (0.05, 0.5, 0.9)]
-        y = index * row_height
-        label = offset + index + 1
+    for row, source, card in page:
         entry = {
-            "row": label,
-            "version_id": span.version_id,
-            "stream_index": span.stream_index,
+            "row": row + 1,
+            "version_id": source["version_id"],
+            "stream_index": source["stream_index"],
             "display_name": source["display_name"],
-            "duration_seconds": duration,
+            "duration_seconds": round(source["duration_seconds"], 2),
         }
-        draw.text((5, y + height + 4), f"{label}   {' / '.join(f'{t:.2f}s' for t in offsets)}", fill="white")
         try:
-            with TemporaryDirectory(dir=folder) as temporary:
-                paths, _ = sample_frames(
-                    media,
-                    tools.project_id,
-                    span,
-                    offsets,
-                    Path(temporary),
-                    tools._cancel_event(),
-                    width=width,
-                    measure_scene=False,
-                )
-                for column, path in enumerate(paths):
-                    with Image.open(path) as frame:
-                        frame.thumbnail((width, height))
-                        sheet.paste(
-                            frame, (column * width + (width - frame.width) // 2, y + (height - frame.height) // 2)
-                        )
+            if card is not None:
+                facts, strip = card
+                with Image.open(strip) as image:
+                    frames = [
+                        (t, image.crop((n * TILE[0], 0, (n + 1) * TILE[0], TILE[1])).convert("RGB"))
+                        for n, t in enumerate(facts["times"])
+                    ]
+                entry["sound"] = describe_sound(facts["sound"])
+                if facts["sound"].get("audio"):
+                    speech = read_speech(
+                        projects, tools.project_id, source["version_id"], source["stream_index"], language
+                    )
+                    entry["speech"] = (
+                        "not recognised yet" if speech is None else _speech_lines(speech) if speech else "nobody speaks"
+                    )
+            else:
+                frames = _sampled(tools, media, source, folder)
         except ProjectError as error:
             if error.code == "user_cancelled":
                 raise
             entry["error_code"] = error.code
             results.append(entry)
             continue
-        entry["offsets_seconds"] = offsets
+        entry["frames"] = len(frames)  # each labelled with its offset on the page
+        tiles += [(row + 1, t, image, n == 0) for n, (t, image) in enumerate(frames)]
         results.append(entry)
-        covered.append((span.version_id, span.stream_index))
+        covered.append((source["version_id"], source["stream_index"]))
+    sheet = Image.new("RGB", (TILE[0] * COLUMNS, TILE[1] * max(1, math.ceil(len(tiles) / COLUMNS))), _BACKGROUND)
+    draw = ImageDraw.Draw(sheet)
+    for n, (label, t, image, first) in enumerate(tiles):
+        x, y = (n % COLUMNS) * TILE[0], (n // COLUMNS) * TILE[1]
+        sheet.paste(image, (x, y))
+        text = f"#{label} {t:.1f}s"
+        draw.rectangle((x, y + TILE[1] - 12, x + 6 * len(text) + 4, y + TILE[1]), fill=(0, 0, 0))
+        draw.text((x + 2, y + TILE[1] - 12), text, fill=(250, 210, 80))
+        if first:
+            draw.line((x, y, x, y + TILE[1]), fill=(255, 80, 80), width=2)
     path = folder / f"survey-{secrets.token_hex(12)}.jpg"
-    sheet.save(path, quality=85)
+    sheet.save(path, quality=82)
     if covered:
         _event(tools, "source_survey", {"streams": covered})
     next_offset = offset + len(page)
     return ToolResult(
-        {"sources": results, "total": len(sources), "next_offset": next_offset if next_offset < len(sources) else None},
+        {
+            "sources": results,
+            "total": len(sources),
+            "next_offset": next_offset if next_offset < len(sources) else None,
+            "reading": "Frames are labelled #row offset; a red edge starts the next source. Speech is a local "
+            "speech-recognition draft and may mis-hear words.",
+        },
         (path,),
     )

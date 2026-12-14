@@ -433,7 +433,15 @@ async def _serve(
         if workspace is not None:
             annotations = AnnotationRepository(workspace.repository)
             media_previews = MediaPreviewRepository(workspace.repository)
-            proxies = SourceProxies(workspace.repository, media_previews)
+            speech_setup = (
+                ASRSetupManager(paths.attempt_root.parent, paths.asr_requirements)
+                if paths.asr_requirements is not None
+                else None
+            )
+            # Speech in the footage is recognised in the background when local recognition is installed.
+            proxies = SourceProxies(
+                workspace.repository, media_previews, speech_setup.runtime_binding if speech_setup else None
+            )
             edit_agent_repository = EditAgentRepository(workspace.repository)
             # Every schema-bound AI step uses the provider Clipen was started with.
             exec_adapter = exec_adapter_factory(provider.provider_id)
@@ -471,10 +479,7 @@ async def _serve(
                 analysis_runtime = ManagedAnalysisRuntime(
                     preparation_repository,
                     ArtifactStore(workspace.repository),
-                    ASRSetupManager(
-                        paths.attempt_root.parent,
-                        paths.asr_requirements,
-                    ),
+                    speech_setup,
                 )
         app = create_app(
             ControllerConfig(
