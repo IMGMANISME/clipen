@@ -100,7 +100,11 @@ class SkillTools:
             ]
             resource = next((f + resource for f in folders if f + resource in skill["resources"]), resource)
         if resource not in skill["resources"]:
-            raise ProjectError("skill_resource_not_found", "Skill 沒有這份資源。", status_code=404)
+            raise ProjectError(
+                "skill_resource_not_found",
+                "Skill 沒有這份資源；可讀的檔案列在 SKILL.md 讀取結果的 available_resources。",
+                status_code=404,
+            )
         content = skill["resources"][resource]
         # The default read must actually deliver the selected instructions,
         # even if the director has not discovered the nested resources yet.
@@ -130,7 +134,9 @@ class SkillTools:
                     skill, applied, full=self.repository.new_film_stage(self.project_id, self.run_id) is None
                 )
         else:
-            applied = []
+            # Every turn opens with SKILL.md, which lists the files; repeating the list on each later read
+            # was most of what those reads cost.
+            return ToolResult({"resource": resource, "content": content})
         return ToolResult(
             {
                 "skill": self._skill_summary(),

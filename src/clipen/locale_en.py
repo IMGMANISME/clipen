@@ -392,7 +392,9 @@ MESSAGES = {
     "找不到選定片段的音軌。": "The chosen shot has no audio track.",
     "每支影片最多保留 100 筆參考註記。": "A film can keep up to 100 notes.",
     # editing/skill_tools.py
-    "Skill 沒有這份資源。": "The template has no such resource.",
+    "Skill 沒有這份資源；可讀的檔案列在 SKILL.md 讀取結果的 available_resources。": (
+        "The template has no such resource; the files it has are listed in available_resources when reading SKILL.md."
+    ),
     "畫面效果設定格式不正確。": "The graphic settings are not in the right format.",
     "找不到這個畫面效果，影片可能已經更新，請重新讀取。": "That graphic was not found; the film may have changed. Reload it.",
     "畫面效果文字格式不正確。": "The graphic's text is not in the right format.",

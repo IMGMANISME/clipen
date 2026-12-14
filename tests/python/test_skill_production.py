@@ -231,10 +231,11 @@ class SkillProductionTests(unittest.TestCase):
         )
         frozen = self.repository.production_session(self.project.project_id, self.run.run_id)["skill"]
         with patch("clipen.skills.catalog.get_skill", side_effect=AssertionError("must use frozen package")):
-            self.assertEqual(
-                self.call("read_production_skill", resource="components/design.md").payload["content"],
-                frozen["resources"]["components/design.md"],
-            )
+            design = self.call("read_production_skill", resource="components/design.md").payload
+            self.assertEqual(design["content"], frozen["resources"]["components/design.md"])
+            # Only the opening SKILL.md read lists the files; later reads carry just the file.
+            self.assertFalse({"available_resources", "skill"} & set(design))
+            self.assertIn("components/design.md", self.call("read_production_skill").payload["available_resources"])
             # A Skill names its own files by their path inside it.
             self.assertEqual(
                 self.call("read_production_skill", resource="references/story.md").payload["content"],
