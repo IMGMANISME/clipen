@@ -86,7 +86,7 @@ class LanguageTest(unittest.TestCase):
     def test_an_english_session_asks_the_ai_to_write_english(self):
         from clipen.providers import editing_agent
 
-        for prompt in (editing_agent._PRODUCTION_PROMPT, editing_agent._PROMPT):
+        for prompt in (editing_agent._PRODUCTION_PROMPT, editing_agent._NEW_FILM_PROMPT):
             english = editing_agent._in_english(prompt)
             self.assertNotIn("Traditional Chinese", english)
             self.assertIn("The person reads English", english)

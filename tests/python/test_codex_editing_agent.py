@@ -5,7 +5,7 @@ from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import patch
 
-from clipen.providers.codex_editing import _PROMPT, CodexEditingAgent
+from clipen.providers.codex_editing import CodexEditingAgent
 
 
 class FakeRepository:
@@ -66,9 +66,8 @@ class CodexEditingAgentTests(unittest.TestCase):
         # The duration rule lives once, in the core Skill every turn reads.
         self.assertIn("intent.target_duration_seconds", builtin_skills()[0]["resources"]["SKILL.md"])
         self.assertIn('read_production_skill(resource="SKILL.md")', _PRODUCTION_PROMPT)
-        # The instructions are English, so the reply language is stated in both prompts.
-        for prompt in (_PRODUCTION_PROMPT, _PROMPT):
-            self.assertIn("in Traditional Chinese, whatever language these instructions use", prompt)
+        # The instructions are English, so the reply language is stated in the prompt.
+        self.assertIn("in Traditional Chinese, whatever language these instructions use", _PRODUCTION_PROMPT)
         self.assertNotIn("Make a 30-75 second", _PRODUCTION_PROMPT)
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)
@@ -498,14 +497,6 @@ class CodexEditingAgentTests(unittest.TestCase):
         # How to make a film is not repeated in the prompt: it lives once in the core Skill.
         self.assertLess(len(_NEW_FILM_PROMPT), 2000)
         self.assertIn('read_production_skill(resource="SKILL.md")', _NEW_FILM_PROMPT)
-
-    def test_prompt_gives_model_tool_choice_and_requires_observed_final_output(self):
-        self.assertIn("list_editing_tools", _PROMPT)
-        self.assertIn("Do not add decoration to satisfy a quota", _PROMPT)
-        self.assertIn("sample_source", _PROMPT)
-        self.assertIn("preview of the exact final revision", _PROMPT)
-        self.assertIn("Never claim to have heard a track", _PROMPT)
-        self.assertNotIn("Add one to three", _PROMPT)
 
     def test_command_is_ephemeral_and_registers_only_project_scoped_mcp(self):
         with tempfile.TemporaryDirectory() as temporary:

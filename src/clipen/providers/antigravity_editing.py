@@ -19,7 +19,7 @@ from .antigravity import (
 )
 from .codex import _decode_capture
 from .drafting import AntigravityReader
-from .editing_agent import _MAX_CAPTURE_BYTES, _PROMPT, BoundedEditingAgent, mcp_server_arguments
+from .editing_agent import _MAX_CAPTURE_BYTES, _PRODUCTION_PROMPT, BoundedEditingAgent, mcp_server_arguments
 from .model_selection import selected_model
 from .recovery import ProviderUsage
 
@@ -72,7 +72,7 @@ class AntigravityEditingAgent(BoundedEditingAgent):
                 "deny": list(_DENY_EXEC_TOOLS),
             }
         }
-        prompt = getattr(self, "_prompt", _PROMPT)
+        prompt = getattr(self, "_prompt", _PRODUCTION_PROMPT)
         return (
             str(self.binary),
             f"--print={prompt}",

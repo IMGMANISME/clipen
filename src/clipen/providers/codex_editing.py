@@ -18,7 +18,6 @@ from .editing_agent import (
     _MAX_CAPTURE_BYTES,
     _MCP_TOOLS,
     _PRODUCTION_PROMPT,
-    _PROMPT,
     BoundedEditingAgent,
     EditingResult,
     mcp_server_arguments,
@@ -27,7 +26,7 @@ from .editing_agent import (
 from .model_selection import selected_model
 from .recovery import ProviderUsage
 
-__all__ = ["CodexEditingAgent", "CodexEditingResult", "_MCP_TOOLS", "_PRODUCTION_PROMPT", "_PROMPT"]
+__all__ = ["CodexEditingAgent", "CodexEditingResult", "_MCP_TOOLS", "_PRODUCTION_PROMPT"]
 
 CodexEditingResult = EditingResult
 
