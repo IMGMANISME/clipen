@@ -31,7 +31,6 @@ RENAMED_SKILLS = {"travel-program": BUILTIN_SKILL}
 _CORE_PATHS = (
     "SKILL.md",
     "manifest.json",
-    "presets.json",
     "visual_styles.json",
     "font_styles.json",
     "font_sources.json",
@@ -113,7 +112,6 @@ def _core():
         "samples": samples,
         "visual_styles": styles,
         "font_styles": fonts,
-        "presets": json.loads(resources["presets.json"]),
         "templates": templates,
         "editing_skills": arsenal,
         "content_hash": _digest({"resources": resources, "assets": assets, "samples": samples}),
@@ -247,7 +245,6 @@ def compose(chain, *, core=None, binding=None, assets=None, source="builtin"):
         "samples": core["samples"],
         "visual_styles": core["visual_styles"],
         "font_styles": core["font_styles"],
-        "presets": core["presets"],
         # Only the travel genre offers the template gallery in the UI.
         "templates": core["templates"] if selected["skill_id"] == BUILTIN_SKILL else [],
         "selected_visual_style_id": binding.get("visual_style_id", "open"),

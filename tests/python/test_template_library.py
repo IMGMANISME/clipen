@@ -14,7 +14,7 @@ import test_skill_production as fixtures
 from clipen.editing import EditAgentTools
 from clipen.projects import ProjectError
 from clipen.skills import get_skill, list_skills
-from clipen.skills.visual_styles import font_presets, style_presets
+from clipen.skills.visual_styles import chosen_font_style, chosen_visual_style
 
 
 class TemplateLibraryTests(unittest.TestCase):
@@ -37,9 +37,9 @@ class TemplateLibraryTests(unittest.TestCase):
         palettes = set()
         for template in templates:
             with self.subTest(template=template["template_id"]):
-                _, presets = style_presets(skill, template["visual_style_id"])
-                _, presets = font_presets(skill, presets, template["font_style_id"])
-                palettes.add(json.dumps(presets["palette"], sort_keys=True))
+                look = chosen_visual_style(skill, template["visual_style_id"])["overrides"]
+                chosen_font_style(skill, template["font_style_id"])
+                palettes.add(json.dumps(look["palette"], sort_keys=True))
                 asset = skill["assets"][template["preview_resource"]]
                 encoded = base64.b64decode(asset["data"])
                 self.assertTrue(encoded.startswith(b"\x89PNG"))
@@ -56,7 +56,7 @@ class TemplateLibraryTests(unittest.TestCase):
                 self.assertAlmostEqual(float(result["format"]["duration"]), 8, delta=0.05)
                 self.assertEqual(template["sample_duration_seconds"], 8)
                 self.assertTrue(template["references"])
-                self.assertEqual(presets["appearance"]["identity"], template["template_id"])
+                self.assertEqual(look["appearance"]["identity"], template["template_id"])
                 self.assertEqual(
                     hashlib.sha256(path.read_bytes()).hexdigest(),
                     skill["samples"][template["sample_resource"]]["sha256"],
@@ -181,7 +181,7 @@ class TemplateLibraryTests(unittest.TestCase):
         skill = get_skill()
         old = {**skill, "visual_styles": [s for s in skill["visual_styles"] if s["visual_style_id"] == "variety"]}
         with self.assertRaises(ProjectError):
-            style_presets(old, "tpl-daily-vlog")
+            chosen_visual_style(old, "tpl-daily-vlog")
 
     def test_sample_endpoint_requires_auth_and_supports_range_requests(self):
         from test_project_api import request_app

@@ -76,7 +76,7 @@ class EditAgentRepository:
         from clipen.skills import get_skill
 
         skill = get_skill(production["skill_id"])
-        from clipen.skills.visual_styles import font_presets, style_presets
+        from clipen.skills.visual_styles import chosen_font_style, chosen_visual_style
 
         template = None
         template_supplied = "template_id" in production
@@ -125,9 +125,9 @@ class EditAgentRepository:
 
         selected_music = music_choice(self, project_id, production.get("music_asset_id"))
         supplied_style = "visual_style_id" in production
-        selected, _ = style_presets(skill, production.get("visual_style_id"))
+        selected = chosen_visual_style(skill, production.get("visual_style_id"))["visual_style_id"]
         skill["selected_visual_style_id"] = selected
-        selected_font, _ = font_presets(skill, {}, production.get("font_style_id"))
+        selected_font = chosen_font_style(skill, production.get("font_style_id"))["font_style_id"]
         skill["selected_font_style_id"] = selected_font
         production = {
             **({"template_id": template["template_id"]} if template_supplied else {}),

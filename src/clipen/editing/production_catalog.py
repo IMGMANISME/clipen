@@ -751,7 +751,7 @@ SKILL_TOOLS = (
     ),
     schema(
         "list_program_components",
-        "Read executable components, visual presets, exact tool parameters and limitations for the selected skill.",
+        "Read how graphics are made, the looks they share and the ones already in the film.",
     ),
     schema(
         "remove_program_component",
