@@ -287,26 +287,24 @@ sections, treatments and moments where the cut changed them). End your turn with
 what is done and what the effects should build on.
 """,
     "plan": """
-This run has several turns, each with a fresh context. The first turn made the rough cut. In this
-turn you settle the cut and plan the film's effects; several designers then build them at the same
+This run has several turns, each with a fresh context. The footage was screened and the cut is made
+and checked. In this turn you plan the film's effects; several designers then build them at the same
 time, each in a fresh context of its own, and a final turn renders and delivers the film.
-Start with get_edit_status, read_story_plan and inspect_sequence;
-check the opening and one stretch between highlights against the comparison or a
-specific alternative the shots suggest. Decide what the viewer gains from
-keeping that stretch, and whether shortening, replacing or removing it works better.
-If the cut comparison is missing, make it now. Fix the cut and sound now where the shots show a
-problem: designers cannot change them.
-Read components/design.md and the graphics guidance of the selected Skills; look at the
-shots. Set up what the graphics share now, the looks with set_component_look and the captions with
-set_caption_design when the film has them: designers use these and cannot change them.
+The cut is settled: do not review it again. This turn has no tools to look at the footage or change
+the cut; plan from words. Start with get_edit_status, read_story_plan (its sections, moments and
+footage_integration, and the candidates that say what screening saw in each shot) and
+inspect_sequence for where each shot sits. Read components/design.md and the graphics guidance of the
+selected Skills. Set up what the graphics share now, the looks with set_component_look and the captions
+with set_caption_design when the film has them: designers use these and cannot change them.
 Then call record_effect_plan with every effect the film gets, placed the way those Skills and the
 person's request ask. A designer sees only its own entries, the plan's direction, the story plan and
 the footage, so write each entry to stand on its own: the shot (item_id) and the moment in it, the
-real edge, motion or object there that the effect works with, the technique (name the editing Skill
-when one fits), any words it shows, and why it belongs there. When visual design leads the film,
-plan the strongest effects that interact with the footage. Put what every effect shares (type,
-colour, motion, which look to use) in direction. Do not build effects yourself and do not render.
-After record_effect_plan, end your turn.
+real edge, motion or object there that the effect works with (as screening described it), the
+technique (name the editing Skill when one fits), any words it shows, and why it belongs there. The
+designer looks at the shot and may change the technique when the picture does not support it. When
+visual design leads the film, plan the strongest effects that interact with the footage. Put what
+every effect shares (type, colour, motion, which look to use) in direction. Do not build effects
+yourself. After record_effect_plan, end your turn.
 """,
     "finish": """
 This run continues in a fresh context for its final turn. The film is cut and its effects were built

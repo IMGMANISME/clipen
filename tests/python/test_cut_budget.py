@@ -57,9 +57,9 @@ class CutBudgetTest(unittest.TestCase):
         self.repository.record_first_cut_turn(self.project_id, self.run.run_id)
         self.assertEqual(self.tools.call("get_edit_status", {}).payload["budget"]["turn_ends_at_tool_calls"], 14)
         for _ in range(7):
-            self.tools.call("search_media", {})
+            self.tools.call("list_program_components", {})
         with self.assertRaises(ProjectError) as stopped:
-            self.tools.call("search_media", {})
+            self.tools.call("list_program_components", {})
         self.assertEqual(stopped.exception.code, "effect_budget_reached")
         with self.assertRaises(ProjectError) as wrap_up:
             self.tools.call("read_effect_plan", {})
@@ -67,6 +67,18 @@ class CutBudgetTest(unittest.TestCase):
         self.repository.record_run_event(self.project_id, self.run.run_id, "design_turns_finished", {"stopped": []})
         status = self.tools.call("get_edit_status", {}).payload
         self.assertNotIn("turn_ends_at_tool_calls", status["budget"])
+
+    def test_the_effect_plan_turn_plans_from_words_without_cutting_or_looking_again(self):
+        self.repository.record_first_cut_turn(self.project_id, self.run.run_id)
+        for tool, arguments in (("search_media", {}), ("inspect_pacing", {})):
+            with self.assertRaises(ProjectError) as refused:
+                self.tools.call(tool, arguments)
+            self.assertEqual(refused.exception.code, "planner_tool_not_allowed")
+        self.tools.call("read_story_plan", {})
+        self.tools.call("list_program_components", {})
+        # Once the plan is recorded, the designers and the final turn are not held to it.
+        self.repository.record_run_event(self.project_id, self.run.run_id, "effect_plan_recorded", {"effects": []})
+        self.tools.call("search_media", {})
 
 
 if __name__ == "__main__":

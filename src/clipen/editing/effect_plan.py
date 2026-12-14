@@ -35,6 +35,28 @@ DESIGNER_TOOLS = frozenset(
         "read_mutation_receipt",
     }
 )
+# What the effect plan turn may use: read the cut and the plan as words, read the Skills, set up what
+# the graphics share and record the plan. The cut was checked in the cut turn; looking at the footage
+# again here cost a new film more stills than any other turn (test 16: 202), and the designers look
+# at their own shots anyway.
+PLANNER_TOOLS = frozenset(
+    {
+        "get_edit_status",
+        "list_editing_tools",
+        "inspect_sequence",
+        "read_story_plan",
+        "read_effect_plan",
+        "record_effect_plan",
+        "list_production_skills",
+        "read_production_skill",
+        "list_program_components",
+        "list_transcripts",
+        "get_font",
+        "set_component_look",
+        "set_caption_design",
+        "read_mutation_receipt",
+    }
+)
 # The changes a designer makes, each to one effect named by element_id.
 OWN_EFFECT_TOOLS = frozenset({"add_custom_component", "update_custom_component", "remove_program_component"})
 
@@ -91,6 +113,7 @@ class EffectPlanTools:
         """A designer works only on the effects it was given; everything else belongs to other turns."""
         mine = getattr(self, "assigned_effects", None)
         if mine is None:
+            self._guard_planner(name)
             return
         if name not in DESIGNER_TOOLS:
             raise ProjectError(
@@ -104,6 +127,20 @@ class EffectPlanTools:
                 "這一回合只做分到的畫面效果；用 read_effect_plan 看哪些是你的。",
                 status_code=409,
             )
+
+    def _guard_planner(self, name):
+        """The effect plan turn plans from the cut and the story plan; it does not cut or look again."""
+        if name in PLANNER_TOOLS or getattr(self, "_user_edit", False):
+            return
+        if self.repository.new_film_stage(self.project_id, self.run_id) != "effects":
+            return
+        if self.repository.run_event(self.project_id, self.run_id, "effect_plan_recorded") is not None:
+            return
+        raise ProjectError(
+            "planner_tool_not_allowed",
+            "這一回合只排畫面效果計畫：剪輯已經定好，鏡頭內容寫在 read_story_plan 裡；看畫面與製作效果由之後的回合負責。",
+            status_code=409,
+        )
 
     @contextmanager
     def _timeline_lock(self):

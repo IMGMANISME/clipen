@@ -886,6 +886,8 @@ class ProductionToolsTests(unittest.TestCase):
         self.assertNotIn("scene", cutting.payload["samples"][0]["frames"][0])
         self.assertIn("scene", cutting.payload)
         self.tools.repository.record_first_cut_turn(*ids)
+        # The designers sample after the effect plan is recorded; the plan turn itself does not look.
+        self.tools.repository.record_run_event(*ids, "effect_plan_recorded", {"effects": []})
         many = self.call(
             "sample_source",
             samples=[

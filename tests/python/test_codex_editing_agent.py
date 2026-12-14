@@ -170,8 +170,8 @@ class CodexEditingAgentTests(unittest.TestCase):
                 # The finished cut is rendered for the person right after the cut turn, before design.
                 self.assertEqual(shown, [(2, ("prj_" + "a" * 32, "editrun_" + "b" * 32))])
                 self.assertIn("plan the film's effects", prompts[2])
-                self.assertIn("Fix the cut and sound now where the shots show a", prompts[2])
-                self.assertIn("Do not build effects yourself and do not render", prompts[2])
+                self.assertIn("The cut is settled: do not review it again", prompts[2])
+                self.assertIn("Do not build effects", prompts[2])
                 self.assertEqual(
                     outcomes[-1]["usage"], {"input_tokens": 300, "cached_input_tokens": 150, "output_tokens": 30}
                 )
