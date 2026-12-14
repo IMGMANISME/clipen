@@ -177,10 +177,7 @@ with footage_integration naming the actual edge, motion or material in the sampl
 both sides of the cut; choose a different source or timing if the geometry or motion does not support
 the idea; a product title or descriptive label can serve on its own), and genre and style (the
 visual direction for the graphics: type, colour and motion, plus signature choices when the person
-chose a template or reference). When the film has music, read its sections with inspect_audio and
-record in music which part of the song carries the film and how the film's pace and high point follow
-the song's quiet stretches, build and loud parts, in the feel the person asked for or the song itself
-suggests. Screening and the cut share part of one tool budget: check budget
+chose a template or reference). Screening and the cut share part of one tool budget: check budget
 in get_edit_status and record the plan before tool_calls reaches budget.turn_ends_at_tool_calls.
 Past that, Clipen refuses every tool except get_edit_status, read_story_plan and record_story_plan.
 End your turn with a short note once the plan is recorded.
@@ -189,8 +186,7 @@ End your turn with a short note once the plan is recorded.
 This run has several turns, each with a fresh context. The footage is screened and the story is
 planned: start with get_edit_status and read_story_plan, whose candidates carry what screening saw
 in each planned shot. This turn makes the cut from that plan: sequence, reframes, grade, camera
-sound, and the music and captions the film uses (the part of the song the plan's music names, its
-loud parts under the film's high point), checked with validate_sequence. Do not re-screen
+sound, and the music and captions the film uses, checked with validate_sequence. Do not re-screen
 the footage: look again only to settle an exact in or out point, a reframe or a doubt the plan
 leaves open, with sample_source or inspect_cut on those shots. Build the selected version; when the
 footage proves a planned shot wrong, replace it and say why. Do not render a preview: the final turn
@@ -217,9 +213,7 @@ Then call record_effect_plan with every effect the film gets, placed the way tho
 person's request ask. A designer sees only its own entries, the plan's direction, the story plan and
 the footage, so write each entry to stand on its own: the shot (item_id) and the moment in it, the
 real edge, motion or object there that the effect works with (as screening described it), the
-technique (name the editing Skill when one fits), any words it shows, and why it belongs there. Let
-the effects keep to the music the story plan describes unless the person asked otherwise: calm where
-the song is quiet, the strongest where it is loudest, and nothing that fights its feel. The
+technique (name the editing Skill when one fits), any words it shows, and why it belongs there. The
 designer looks at the shot and may change the technique when the picture does not support it. When
 visual design leads the film, plan the strongest effects that interact with the footage. Put what
 every effect shares (type, colour, motion, which look to use) in direction. Do not build effects

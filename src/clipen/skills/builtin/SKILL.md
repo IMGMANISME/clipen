@@ -65,6 +65,8 @@ intent.aspect_ratio（16:9、9:16、1:1 或 4:5；沒有時是 16:9）是使用�
 
 - intent.music_choice.mode 是 user 時，只用它的 asset_id（list_audio_assets），不另外找歌或替換；來源標為使用者提供，不宣稱已確認公開授權。歌比片短時，用片段或重複，加上適當的淡入淡出。
 - 其他需要配樂的片，搜尋有授權的公開音樂、編排，並保留來源標示。
+- 有配樂的片，可以先用 inspect_audio 的 sections 看歌的起伏（references/footage.md「聲音」），在 record_story_plan 的 music 寫下用歌的哪一段、片子的節奏和高點怎麼跟著歌走，剪輯時照這個放歌。歌的感覺依使用者的需求和歌本身判斷。
+- 畫面效果跟著歌的感覺，是挑對手法，不是少做：歌安靜的段落可以用溫柔的效果，例如慢慢浮現的字、跟著光線亮起來的光、緩慢的揭景；最大聲的段落可以放全片最強的效果。
 - 字幕的外觀先用 set_caption_design 自己設計，再 replace_subtitles；沒有內建的字幕樣式。
 
 ## 如何開始與持續製作
