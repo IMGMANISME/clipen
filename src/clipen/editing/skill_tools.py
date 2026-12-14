@@ -949,7 +949,7 @@ class SkillTools:
             **({"cutouts": cutouts} if cutouts else {}),
             inspection_required="Use the frame sheet to compare the surrounding footage with the effect's entry, overlap and exit. The sheet steps through the whole effect. Ask these questions of this sheet and fix any that fails now; the final turn only sees the rendered film: "
             + EFFECT_CHECKLIST
-            + ". At a crossed cut, check the actual edge or movement that carries the two shots. Frames labelled design only cannot establish integration."
+            + ". Hold it to the look the template or the person's request asks for; without either, the look is your choice. At a crossed cut, check the actual edge or movement that carries the two shots. Frames labelled design only cannot establish integration."
             + (
                 " The last image shows each cutout on grey with a 0.2-step coordinate grid: check for missing limbs or clinging background blobs, and use cutout.include / cutout.exclude coordinates to fix them instead of shrinking the box through the subject."
                 if cutouts
