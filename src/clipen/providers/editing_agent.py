@@ -249,8 +249,7 @@ finished film once. When intent.source_survey_required is true, use
 survey_source_media and follow next_offset until every source is screened. Read each
 sheet before picking favourites. Retry a failed page if needed and report sources
 that could not be read. Use closer samples and original sound or speech evidence for
-promising shots. sample_source and inspect_cut each take several shots in one call: check shots
-and cut points together, not one frame per call. Identify where the footage can support visible effects or animation
+promising shots. Identify where the footage can support visible effects or animation
 through motion, depth, framing, texture or sound. Save these opportunities in the plan
 so the effects can be planned from actual source material.
 All turns share one tool budget and the later turns need most of

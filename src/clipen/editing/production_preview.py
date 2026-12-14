@@ -308,9 +308,13 @@ def render_preview(tools):
             "render": render,
             "revision_id": revision.revision_id,
             "reused": False,
-            "next": "inspect_preview with wait_seconds up to 30; do not call render_preview to poll",
+            "next": "inspect_preview waits for this render to finish; do not call render_preview to poll",
         }
     )
+
+
+# How long inspect_preview waits for a running render before reporting it unfinished.
+PREVIEW_WAIT_SECONDS = 300
 
 
 def frame_seek_seconds(offset, fps):
@@ -335,7 +339,9 @@ def inspect_preview(tools, args):
     entry = next((e for e in entries if e["render_id"] == args["render_id"]), None)
     if entry is None:
         raise ProjectError("preview_not_found", "預覽不屬於這次剪輯。", status_code=404)
-    deadline = time.monotonic() + args.get("wait_seconds", 0)
+    # Wait for the render here rather than have the AI ask again and again: every extra call re-reads its
+    # whole context. A 90 s film renders in a few minutes; tool calls may block for ten.
+    deadline = time.monotonic() + PREVIEW_WAIT_SECONDS
     while True:
         render = store.get(tools.project_id, args["render_id"])
         if render["state"] not in {"queued", "running", "cancelling"} or time.monotonic() >= deadline:

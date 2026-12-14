@@ -7,7 +7,6 @@ import re
 import shutil
 import subprocess
 import threading
-import time
 import unittest
 from dataclasses import replace
 from pathlib import Path
@@ -510,9 +509,7 @@ class ProductionToolsTests(unittest.TestCase):
         self.tools.preview_renderer = Failure()
         for count in (1, 2):
             started = self.call("render_preview").payload
-            result = self.call(
-                "inspect_preview", render_id=started["render"]["render_id"], offsets_seconds=[], wait_seconds=1
-            )
+            result = self.call("inspect_preview", render_id=started["render"]["render_id"], offsets_seconds=[])
             self.assertEqual(result.payload["render"]["state"], "failed")
             self.assertEqual(result.payload["budget"]["preview_renders"], count)
         with self.assertRaises(ProjectError) as error:
@@ -529,7 +526,7 @@ class ProductionToolsTests(unittest.TestCase):
 
         self.tools.preview_renderer = Rejects()
         started = self.call("render_preview").payload
-        self.call("inspect_preview", render_id=started["render"]["render_id"], offsets_seconds=[], wait_seconds=1)
+        self.call("inspect_preview", render_id=started["render"]["render_id"], offsets_seconds=[])
         with self.assertRaises(ProjectError) as error:
             self.call("render_preview")
         self.assertEqual(error.exception.code, "preview_failed_before")
@@ -569,9 +566,7 @@ class ProductionToolsTests(unittest.TestCase):
         started = self.call("render_preview").payload
         self.assertTrue(started_event.wait(1))
         self.call("cancel_preview", render_id=started["render"]["render_id"])
-        result = self.call(
-            "inspect_preview", render_id=started["render"]["render_id"], offsets_seconds=[], wait_seconds=1
-        )
+        result = self.call("inspect_preview", render_id=started["render"]["render_id"], offsets_seconds=[])
         self.assertEqual(result.payload["render"]["state"], "cancelled")
         self.assertEqual(self.tools._timeline(), original)
 
@@ -891,12 +886,12 @@ class ProductionToolsTests(unittest.TestCase):
             "sample_source",
             samples=[
                 {"candidate_id": self.candidate, "offsets_seconds": [0.5 * n for n in range(10)]},
-                *[{"candidate_id": self.candidate, "offsets_seconds": [1, 2, 3, 4, 5, 6]}] * 3,
+                {"candidate_id": self.candidate, "offsets_seconds": [1, 2, 3, 4, 5, 6]},
             ],
         )
-        # Eight from the first candidate, then six and six, then four more until the call's 24 frames are read.
-        self.assertEqual(len(many.images), 4)
-        self.assertEqual(sum(len(c["frames"]) for c in many.payload["samples"]), 24)
+        # Eight from the first candidate, then four more until the call's twelve frames are read.
+        self.assertEqual(len(many.images), 2)
+        self.assertEqual(sum(len(c["frames"]) for c in many.payload["samples"]), 12)
         self.assertEqual(
             many.payload["not_read"],
             [
@@ -971,16 +966,10 @@ class ProductionToolsTests(unittest.TestCase):
         reviewed_id = self.tools.repository.current_revision(self.project.project_id, self.run.run_id).revision_id
         started = self.call("render_preview").payload
         self.assertEqual(self.call("render_preview").payload["render"]["render_id"], started["render"]["render_id"])
-        deadline = time.monotonic() + 45
-        while time.monotonic() < deadline:
-            result = self.call(
-                "inspect_preview",
-                render_id=started["render"]["render_id"],
-                offsets_seconds=[1, 4.1, 31.98, 32.02],
-                wait_seconds=5,
-            )
-            if result.payload["render"]["state"] not in {"running", "queued"}:
-                break
+        # One call waits for the render to finish: the AI never has to ask again and again.
+        result = self.call(
+            "inspect_preview", render_id=started["render"]["render_id"], offsets_seconds=[1, 4.1, 31.98, 32.02]
+        )
         self.assertEqual(result.payload["render"]["state"], "succeeded", result.payload)
         self.assertEqual(len(result.images), 4)
         self.assertFalse(result.payload["stale"])
@@ -1094,17 +1083,6 @@ class ProductionToolsTests(unittest.TestCase):
         self.assertEqual(len(survey.payload["sources"][0]["offsets_seconds"]), 3)
         with Image.open(survey.images[0]) as sheet:
             self.assertEqual(sheet.size, (720, 160))
-        # A page holds 16 sources as two sheets of eight, so 135 sources take 9 calls instead of 17.
-        from clipen.editing import source_survey
-
-        many = source_survey.video_sources(self.tools) * 20
-        with patch.object(source_survey, "video_sources", return_value=many):
-            page = self.call("survey_source_media")
-        self.assertEqual((len(page.payload["sources"]), page.payload["next_offset"]), (16, 16))
-        self.assertEqual(len(page.images), 2)
-        for image in page.images:
-            with Image.open(image) as sheet:
-                self.assertEqual(sheet.size, (720, 160 * 8))
         reviewed = self.call("review_cut", **review, whole_cut=whole_cut)
         self.assertEqual(reviewed.payload["assessment"]["whole_cut"], whole_cut)
         timing = reviewed.payload["assessment"]["graphics_timing"]

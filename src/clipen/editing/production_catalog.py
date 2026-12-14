@@ -63,7 +63,7 @@ EXTRA_TOOLS = (
     ),
     schema(
         "survey_source_media",
-        "Screen the entire video inventory in contact sheets before choosing first-cut shots. Each page covers 16 sources in two sheets of eight rows, each row the early, middle and late frames of one source (or the opening frame of a very short take). Follow next_offset; inspect promising footage more deeply. This is visual sampling, not continuous motion or speech analysis.",
+        "Screen the entire video inventory in contact sheets before choosing first-cut shots. Each page shows early, middle and late frames per source, or the opening frame for very short takes. Follow next_offset; inspect promising footage more deeply. This is visual sampling, not continuous motion or speech analysis.",
         {"offset": {"type": "integer", "minimum": 0, "maximum": 10000}},
         [],
     ),
@@ -255,12 +255,12 @@ EXTRA_TOOLS = (
     ),
     schema(
         "sample_source",
-        "Choose exact sample offsets inside up to six candidates in one call (at most 8 per candidate, 24 in all; extra offsets are reported, not read). Check several shots or cut points in one call rather than one frame per call. Returns actual frames with source timestamps and a measured scene reading (main colors, calmest areas) for placing graphics; does not infer unseen motion.",
+        "Choose exact sample offsets inside up to three candidates in one call (at most 8 per candidate, 12 in all; extra offsets are reported, not read). Returns actual frames with source timestamps and a measured scene reading (main colors, calmest areas) for placing graphics; does not infer unseen motion.",
         {
             "samples": {
                 "type": "array",
                 "minItems": 1,
-                "maxItems": 6,
+                "maxItems": 3,
                 "items": {
                     "type": "object",
                     "properties": {
@@ -285,9 +285,9 @@ EXTRA_TOOLS = (
     ),
     schema(
         "inspect_cut",
-        "Inspect up to six current shots in one call: the cut into each (frames either side of it on one sheet), then its middle and end, with exact source ranges, speech repair spans and overlapping text. Omit render_id to inspect sources before decorating; provide render_id for rendered review. All shots and text must be covered before finish.",
+        "Inspect up to three current shots in one call: the cut into each (frames either side of it on one sheet), then its middle and end, with exact source ranges, speech repair spans and overlapping text. Omit render_id to inspect sources before decorating; provide render_id for rendered review. All shots and text must be covered before finish.",
         {
-            "item_ids": {"type": "array", "items": ID, "minItems": 1, "maxItems": 6, "uniqueItems": True},
+            "item_ids": {"type": "array", "items": ID, "minItems": 1, "maxItems": 3, "uniqueItems": True},
             "render_id": ID,
         },
         ["item_ids"],
@@ -591,12 +591,11 @@ EXTRA_TOOLS = (
     ),
     schema(
         "inspect_preview",
-        "Wait at most 30 seconds for a run-owned preview and inspect it. Give offsets_seconds for up to eight exact output timestamps, or coverage_page (from 0, following next_page) for contact sheets of every shot and text still that finish_edit requires; a whole film takes a few pages. Does not claim audio listening or full-motion review.",
+        "Inspect a run-owned preview, waiting up to five minutes for it to finish rendering. Give offsets_seconds for up to eight exact output timestamps, or coverage_page (from 0, following next_page) for contact sheets of every shot and text still that finish_edit requires; a whole film takes a few pages. Does not claim audio listening or full-motion review.",
         {
             "render_id": ID,
             "offsets_seconds": {"type": "array", "items": {"type": "number", "minimum": 0}, "maxItems": 8},
             "coverage_page": {"type": "integer", "minimum": 0},
-            "wait_seconds": {"type": "number", "minimum": 0, "maximum": 30},
         },
         ["render_id"],
     ),

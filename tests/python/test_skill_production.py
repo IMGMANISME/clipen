@@ -2137,9 +2137,7 @@ class SkillProductionTests(unittest.TestCase):
         self.assertEqual(self.tools._component_issues(), [])
         render = self.call("render_preview").payload["render"]
         offsets = [0.03, 0.90, 1.94, 2.9, 4.65, 5.98, 7.30, 7.90]
-        inspected = self.call(
-            "inspect_preview", render_id=render["render_id"], offsets_seconds=offsets, wait_seconds=15
-        )
+        inspected = self.call("inspect_preview", render_id=render["render_id"], offsets_seconds=offsets)
         self.assertEqual(inspected.payload["render"]["state"], "succeeded", inspected.payload)
         from PIL import Image
 
@@ -2158,9 +2156,7 @@ class SkillProductionTests(unittest.TestCase):
         self.assertTrue(validation["delivery_issues"])
         self.assertEqual(validation["render_issues"], [])
         render = self.call("render_preview").payload["render"]
-        inspected = self.call(
-            "inspect_preview", render_id=render["render_id"], offsets_seconds=[0.1, 0.6, 2.0], wait_seconds=15
-        )
+        inspected = self.call("inspect_preview", render_id=render["render_id"], offsets_seconds=[0.1, 0.6, 2.0])
         self.assertEqual(inspected.payload["render"]["state"], "succeeded", inspected.payload)
         from PIL import Image, ImageChops
 
@@ -2413,7 +2409,7 @@ class SkillProductionTests(unittest.TestCase):
                 ),
             )
         render = self.call("render_preview").payload["render"]
-        done = self.call("inspect_preview", render_id=render["render_id"], offsets_seconds=[0.6], wait_seconds=15)
+        done = self.call("inspect_preview", render_id=render["render_id"], offsets_seconds=[0.6])
         self.assertEqual(done.payload["render"]["state"], "succeeded", done.payload)
         mixed = self.call("inspect_mix", render_id=render["render_id"]).payload
         self.assertEqual(mixed["duck_basis"], "aligned_source_words")
