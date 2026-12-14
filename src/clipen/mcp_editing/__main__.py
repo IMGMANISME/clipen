@@ -22,6 +22,8 @@ def main() -> int:
     parser.add_argument("--language", default="zh-TW")
     # A designer of a new film's effects, given only these to make (comma-separated element ids).
     parser.add_argument("--effects")
+    # Which turn of a new film this server serves; it lists only that turn's tools.
+    parser.add_argument("--phase")
     arguments = parser.parse_args()
     # Tool messages read in the language of the person the AI works for.
     with speaking(arguments.language):
@@ -43,7 +45,9 @@ def _serve(arguments: argparse.Namespace) -> int:
         tools.transcriber_binding = setup.runtime_binding
         tools.asr_setup_manager = setup
     try:
-        return run_stdio(EditingMcpServer(tools))
+        from clipen.editing.turn_tools import PHASE_TOOLS
+
+        return run_stdio(EditingMcpServer(tools, PHASE_TOOLS.get(arguments.phase)))
     finally:
         tools.close_production()
         if setup:

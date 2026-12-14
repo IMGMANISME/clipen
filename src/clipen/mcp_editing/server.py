@@ -239,8 +239,10 @@ for _entry in _TOOLS:
 class EditingMcpServer:
     """Handle MCP JSON-RPC without exposing a shell, resources, or arbitrary files."""
 
-    def __init__(self, tools: EditAgentTools) -> None:
+    def __init__(self, tools: EditAgentTools, names: frozenset[str] | None = None) -> None:
         self.tools = tools
+        # A new film's turn sees only its own tools; None keeps every tool (revisions, tests).
+        self.names = _TOOL_NAMES if names is None else _TOOL_NAMES & names
 
     def start(self) -> None:
         self.tools.activate()
@@ -272,7 +274,7 @@ class EditingMcpServer:
         if method == "ping":
             return self._result(identifier, {})
         if method == "tools/list":
-            entries = deepcopy(list(_TOOLS))
+            entries = deepcopy([tool for tool in _TOOLS if tool["name"] in self.names])
             for entry in entries:
                 if entry["name"] in TIMELINE_MUTATIONS:
                     # Rebind instead of extending: tools may share one required
@@ -289,7 +291,7 @@ class EditingMcpServer:
     def _call_tool(self, identifier: object, params: object) -> dict[str, object]:
         if not isinstance(params, dict) or not isinstance(params.get("name"), str):
             return self._error(identifier, -32602, "Invalid params")
-        if params["name"] not in _TOOL_NAMES:
+        if params["name"] not in self.names:
             # Only listed tools reach Clipen, even if the model guesses another name.
             return self._error(identifier, -32602, "Unknown tool")
         arguments = params.get("arguments", {})

@@ -481,6 +481,24 @@ class CodexEditingAgentTests(unittest.TestCase):
                 agent.execute("prj_" + "a" * 32, "editrun_" + "b" * 32)
         self.assertEqual(slept, [(1000.05, 8200.0)])
 
+    def test_each_new_film_turn_carries_only_its_own_tools_and_new_film_rules(self):
+        from clipen.editing.turn_tools import PHASE_TOOLS
+        from clipen.mcp_editing.server import _TOOL_NAMES
+        from clipen.providers.editing_agent import _MCP_TOOLS, _NEW_FILM_PROMPT, _PRODUCTION_PROMPT, turn_tools
+
+        for phase, names in PHASE_TOOLS.items():
+            self.assertLessEqual(names, _TOOL_NAMES, phase)
+            self.assertEqual(set(turn_tools(phase)), names)
+        # The turns that only look or plan cannot edit or deliver; only finishing delivers.
+        self.assertNotIn("replace_sequence", PHASE_TOOLS["screen"] | PHASE_TOOLS["plan"])
+        self.assertEqual({p for p, names in PHASE_TOOLS.items() if "finish_edit" in names}, {"finish"})
+        self.assertEqual(turn_tools(None), list(_MCP_TOOLS))
+        # A new film has no review notes to answer, so its turns skip the revision rules.
+        self.assertIn("If intent.latest_revision_request exists", _PRODUCTION_PROMPT)
+        self.assertNotIn("If intent.latest_revision_request exists", _NEW_FILM_PROMPT)
+        self.assertLess(len(_NEW_FILM_PROMPT), len(_PRODUCTION_PROMPT) * 0.7)
+        self.assertIn("intent.target_duration_seconds", _NEW_FILM_PROMPT)
+
     def test_prompt_gives_model_tool_choice_and_requires_observed_final_output(self):
         self.assertIn("list_editing_tools", _PROMPT)
         self.assertIn("Do not add decoration to satisfy a quota", _PROMPT)

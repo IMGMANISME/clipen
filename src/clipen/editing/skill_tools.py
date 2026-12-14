@@ -124,7 +124,11 @@ class SkillTools:
                 )
             # Sessions frozen before Skills were chained read exactly what they were made with.
             if skill.get("skill_chain"):
-                content += self._editing_skills_text(skill, applied)
+                # A new film's turns read a cited Skill in full only when they use it: the designer that
+                # builds a technique reads it then, and every other turn needs only what each one does.
+                content += self._editing_skills_text(
+                    skill, applied, full=self.repository.new_film_stage(self.project_id, self.run_id) is None
+                )
         else:
             applied = []
         return ToolResult(
@@ -138,14 +142,28 @@ class SkillTools:
         )
 
     @staticmethod
-    def _editing_skills_text(skill, applied):
-        """The editing Skills the selected style Skills cite, in full, then the rest of the arsenal by name."""
+    def _editing_skills_text(skill, applied, *, full=True):
+        """The editing Skills the selected style Skills cite, in full (or by name when not full), then the
+        rest of the arsenal by name."""
         arsenal = {e["skill_id"]: e for e in skill.get("editing_arsenal") or []}
         cited = {}
         for selected in applied:
             for skill_id in selected.get("editing_skills", ()):
                 if skill_id in arsenal and skill["resources"].get(arsenal[skill_id]["resource"]):
                     cited.setdefault(skill_id, selected["skill_id"])
+
+        def listed(heading, entries):
+            if not entries:
+                return ""
+            return f"\n\n---\n\n{heading} (read one in full before using it):\n" + "".join(
+                f"\n- {e['skill_id']}（{e['name']}）: {e['description']} Resource: {e['resource']}" for e in entries
+            )
+
+        others = [e for e in arsenal.values() if e["skill_id"] not in cited]
+        if not full:
+            return listed("Editing Skills the selected Skills cite", [arsenal[i] for i in cited]) + listed(
+                "Other editing Skills in the arsenal", others
+            )
         text = "".join(
             "\n\n---\n\n"
             + f"Editing Skill cited by {by}: {skill_id} v{arsenal[skill_id]['version']}\n"
@@ -153,12 +171,7 @@ class SkillTools:
             + skill["resources"][arsenal[skill_id]["resource"]]
             for skill_id, by in cited.items()
         )
-        others = [e for e in arsenal.values() if e["skill_id"] not in cited]
-        if others:
-            text += "\n\n---\n\nOther editing Skills in the arsenal (read one in full before using it):\n" + "".join(
-                f"\n- {e['skill_id']}（{e['name']}）: {e['description']} Resource: {e['resource']}" for e in others
-            )
-        return text
+        return text + listed("Other editing Skills in the arsenal", others)
 
     def _production_list_program_components(self, args):
         """How graphics are made now, the looks they share, and the ones already in the film."""

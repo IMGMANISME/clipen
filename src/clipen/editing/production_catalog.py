@@ -39,7 +39,7 @@ RECT = {
     "block_size": {"type": "integer", "minimum": 4, "maximum": 96},
 }
 EXTRA_TOOLS = (
-    schema("list_editing_tools", "Discover executable tools, limits and explicitly unsupported capabilities."),
+    schema("list_editing_tools", "Read production limits and explicitly unsupported capabilities."),
     schema(
         "search_source_dialogue",
         "Search all current source transcripts before choosing clips. Empty query browses complete utterances. Includes adjacent speech for context; inspect actual footage before inferring events.",

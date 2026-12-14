@@ -59,6 +59,7 @@ class AntigravityEditingAgent(BoundedEditingAgent):
                             self.local_runtime,
                             getattr(self, "_language", "zh-TW"),
                             getattr(self, "_effects", ()),
+                            phase=getattr(self, "_phase", None),
                         )
                     ),
                 }

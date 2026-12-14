@@ -106,13 +106,12 @@ class ProductionTools:
     def _production_list_editing_tools(self, args):
         from dataclasses import asdict
 
-        from clipen.mcp_editing.server import _TOOLS
-
         from .production_limits import limits_for
 
+        # The tools themselves are not repeated here: the AI already has each one's description, and a
+        # copy would ride along with every later call of the turn.
         return ToolResult(
             {
-                "tools": [{"name": t["name"], "description": t["description"]} for t in _TOOLS],
                 "decision_owner": "LLM",
                 "execution_owner": "Clipen",
                 "limits": {

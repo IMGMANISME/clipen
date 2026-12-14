@@ -33,6 +33,19 @@ class FakeTools:
 
 
 class EditingMcpServerTests(unittest.TestCase):
+    def test_a_turn_server_lists_and_runs_only_its_own_tools(self):
+        tools = FakeTools()
+        server = EditingMcpServer(tools, {"get_edit_status", "inspect_sequence", "not_a_tool"})
+        response = server.handle({"jsonrpc": "2.0", "id": 1, "method": "tools/list", "params": {}})
+        self.assertEqual(
+            {tool["name"] for tool in response["result"]["tools"]}, {"get_edit_status", "inspect_sequence"}
+        )
+        refused = server.handle(
+            {"jsonrpc": "2.0", "id": 2, "method": "tools/call", "params": {"name": "finish_edit", "arguments": {}}}
+        )
+        self.assertEqual(refused["error"]["message"], "Unknown tool")
+        self.assertEqual(tools.calls, [])
+
     def test_lists_only_bounded_editing_tools(self):
         server = EditingMcpServer(FakeTools())
         response = server.handle({"jsonrpc": "2.0", "id": 1, "method": "tools/list", "params": {}})

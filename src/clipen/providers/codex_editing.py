@@ -22,6 +22,7 @@ from .editing_agent import (
     BoundedEditingAgent,
     EditingResult,
     mcp_server_arguments,
+    turn_tools,
 )
 from .model_selection import selected_model
 from .recovery import ProviderUsage
@@ -55,6 +56,7 @@ class CodexEditingAgent(BoundedEditingAgent):
             self.local_runtime,
             getattr(self, "_language", "zh-TW"),
             getattr(self, "_effects", ()),
+            phase=getattr(self, "_phase", None),
         )
         return (
             str(self.binary),
@@ -83,7 +85,7 @@ class CodexEditingAgent(BoundedEditingAgent):
             "-c",
             'mcp_servers.clipen.default_tools_approval_mode="approve"',
             "-c",
-            f"mcp_servers.clipen.enabled_tools={json.dumps(_MCP_TOOLS)}",
+            f"mcp_servers.clipen.enabled_tools={json.dumps(turn_tools(getattr(self, '_phase', None)))}",
             *model_config(self.binary, self.environment, model=selected_model(self.attempt_root, "codex")),
             "--cd",
             str(workspace),

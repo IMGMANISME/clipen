@@ -346,6 +346,24 @@ animation, title, transition); "component" and 元件 are tool terms, never word
     + "\n"
 )
 
+
+
+def _new_film_prompt(prompt):
+    """The production prompt without what only a revision of an existing film needs.
+
+    Every turn re-reads its prompt with each tool call; a new film has no review notes, hand edits or
+    revision request, so those rules (about 5 000 characters) are dropped. The music rule they
+    surround applies to new films too and stays.
+    """
+    start = prompt.index("If intent.latest_revision_request exists")
+    end = prompt.index("Local render/update actions do not require")
+    music = prompt.index("If intent.music_choice.mode is user")
+    music_end = prompt.index("if the song is shorter.") + len("if the song is shorter.")
+    return prompt[:start] + prompt[music:music_end] + "\n" + prompt[end:]
+
+
+_NEW_FILM_PROMPT = _new_film_prompt(_PRODUCTION_PROMPT)
+
 # A new film's turns, in order.
 _NEW_FILM = ("screen", "cut", "plan", "design", "finish")
 # How many designers build a new film's effects at the same time.
@@ -528,6 +546,14 @@ class EditingResult:
     event_types: tuple[str, ...]
 
 
+
+def turn_tools(phase):
+    """The Clipen tool names a turn may use: its own for a new film's turn, all of them otherwise."""
+    from clipen.editing.turn_tools import PHASE_TOOLS
+
+    names = PHASE_TOOLS.get(phase)
+    return list(_MCP_TOOLS) if names is None else [name for name in _MCP_TOOLS if name in names]
+
 def mcp_server_arguments(
     projects_root: Path,
     project_id: str,
@@ -535,6 +561,7 @@ def mcp_server_arguments(
     local_runtime: tuple[Path, Path] | None,
     language: str = "zh-TW",
     effects: tuple[str, ...] = (),
+    phase: str | None = None,
 ) -> list[str]:
     """Arguments that start the Clipen MCP server bound to one edit run, speaking the run's language."""
     args = [
@@ -553,6 +580,8 @@ def mcp_server_arguments(
         args += ["--language", language]
     if effects:
         args += ["--effects", ",".join(effects)]
+    if phase:
+        args += ["--phase", phase]
     return args
 
 
@@ -726,7 +755,8 @@ class BoundedEditingAgent:
                 self._design_together(project_id, run_id, remaining, cancel)
                 phases.pop(0)
                 continue
-            turn = self._turn(project_id, run_id, prompt + _PHASES.get(phase, ""), ())
+            base = _NEW_FILM_PROMPT if phase in _PHASES else prompt
+            turn = self._turn(project_id, run_id, base + _PHASES.get(phase, ""), (), phase)
             try:
                 self._attempt(turn, remaining, cancel)
                 finished = self.repository.get(project_id, run_id)
@@ -779,7 +809,7 @@ class BoundedEditingAgent:
                 raise
         raise AssertionError("an editing attempt always returns or raises")
 
-    def _turn(self, project_id, run_id, prompt, effects):
+    def _turn(self, project_id, run_id, prompt, effects, phase=None):
         """A provider attempt ready to start: its workspace, prompt and command."""
         if self._language == "en":
             prompt = _in_english(prompt)
@@ -788,11 +818,11 @@ class BoundedEditingAgent:
         workspace.mkdir(mode=0o700, exist_ok=False)
         turn = _Turn(project_id, run_id, attempt_id, workspace, prompt, tuple(effects))
         # Commands are built one at a time: a provider may read the prompt and effects while building one.
-        self._prompt, self._effects = prompt, tuple(effects)
+        self._prompt, self._effects, self._phase = prompt, tuple(effects), phase
         try:
             turn.command = self.command(project_id, run_id, workspace, turn.final_message)
         finally:
-            self._effects = ()
+            self._effects, self._phase = (), None
         return turn
 
     def _attempt(self, turn, remaining, cancel):
@@ -854,6 +884,7 @@ class BoundedEditingAgent:
                 run_id,
                 _DESIGNER_PROMPT + _assignment(plan.get("direction", ""), group),
                 [e["element_id"] for e in group],
+                "design",
             )
             for group in groups
         ]

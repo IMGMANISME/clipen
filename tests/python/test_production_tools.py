@@ -70,6 +70,7 @@ class ProductionToolsTests(unittest.TestCase):
         result = self.call("list_editing_tools")
         self.assertEqual(result.payload["decision_owner"], "LLM")
         self.assertIn("automatic_object_tracking", result.payload["unsupported"])
+        self.assertNotIn("tools", result.payload)
         self.assertNotIn(str(self.projects.root), json.dumps(result.payload))
         paged = self.call("search_media", query="", limit=1, offset=1)
         self.assertEqual(paged.payload["returned"], 0)

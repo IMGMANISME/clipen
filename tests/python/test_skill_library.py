@@ -519,6 +519,24 @@ class SkillCompositionTests(CustomSkillProductionTests):
         self.assertIn("behind-the-subject（字在主體後面）", content)
         self.assertIn("editing-skills/behind-the-subject/SKILL.md", session["skill"]["resources"])
 
+    def test_a_new_film_turn_names_the_cited_editing_skills_instead_of_repeating_them(self):
+        from clipen.skills.catalog import builtin_skills
+
+        core, _ = builtin_skills()
+        behind = core["resources"]["editing-skills/behind-the-subject/SKILL.md"]
+        run, _ = self.start("new-film", template_id="travel-vlog", skill_id="clipen-basic")
+        self.repository.record_cut_turn_started(self.project.project_id, run.run_id)
+        content = self.read(run)["content"]
+        # Every tool call re-reads this text, so a new film's turns get the cited Skills by name and read one
+        # whole only when they use it.
+        self.assertNotIn(behind, content)
+        cited = content[
+            content.index("Editing Skills the selected Skills cite") : content.index("Other editing Skills")
+        ]
+        self.assertIn("behind-the-subject（字在主體後面）", cited)
+        self.assertIn("editing-skills/behind-the-subject/SKILL.md", cited)
+        self.assertNotIn("behind-the-subject（", content[content.index("Other editing Skills") :])
+
     def test_editing_skill_examples_are_readable_and_carry_no_real_places(self):
         import re
 
