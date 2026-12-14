@@ -20,6 +20,11 @@ const usages: Array<{ value: MaterialUsage; label: string; help: string }> = [
   { value: 'exclude', label: t('不要使用', "Don't use"), help: t('排除這段素材', 'Leave this clip out') },
 ]
 
+// Lines the recogniser was not sure of; matches the server's review threshold.
+function unsure(confidence: string | null): boolean {
+  return confidence !== null && Number(confidence) < 0.65
+}
+
 function parsePeople(value: string): string[] {
   return [...new Set(value.split(/[,，、\n]/).map((item) => item.trim()).filter(Boolean))]
 }
@@ -275,7 +280,11 @@ export function MaterialAnnotationEditor({
                         onChange={(event) => updateTranscript(segment.ordinal, segment.text, event.target.value)}
                       />}
                   <div className="transcript-segment-actions">
-                    {!removed && <span className={corrected.has(segment.ordinal) ? 'corrected' : ''}>{corrected.has(segment.ordinal) ? t('已修正', 'Corrected') : t('原始辨識', 'As recognised')}</span>}
+                    {!removed && (corrected.has(segment.ordinal)
+                      ? <span className="corrected">{t('已修正', 'Corrected')}</span>
+                      : unsure(segment.confidence)
+                        ? <span className="unsure">{t('可能聽錯，請聽原音確認', 'May be misheard, check the sound')}</span>
+                        : <span>{t('原始辨識', 'As recognised')}</span>)}
                     <button
                       type="button"
                       className={`transcript-segment-remove ${removed ? 'restore' : ''}`}

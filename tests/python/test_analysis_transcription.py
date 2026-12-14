@@ -163,29 +163,22 @@ class TranscriptionAdapterTests(unittest.TestCase):
         output.touch(mode=0o600)
         self.assertTrue(adapter.transcribe(self.audio, output).no_speech_detected)
 
-    def test_transcript_wide_review_score_marks_result(self) -> None:
-        result = TranscriptionResult(
-            "zh",
-            "第一句\n第二句",
-            (
+    def test_one_unsure_line_marks_result_without_hiding_behind_the_average(self) -> None:
+        def result(*scores: str) -> TranscriptionResult:
+            segments = tuple(
                 TranscriptSegment(
-                    0,
-                    16_000,
-                    "第一句",
+                    index * 16_000,
+                    (index + 1) * 16_000,
+                    f"第{index}句",
                     None,
-                    (TranscriptWord(0, 16_000, "第一句", "0.64"),),
-                ),
-                TranscriptSegment(
-                    16_000,
-                    32_000,
-                    "第二句",
-                    None,
-                    (TranscriptWord(16_000, 32_000, "第二句", "0.64"),),
-                ),
-            ),
-        )
+                    (TranscriptWord(index * 16_000, (index + 1) * 16_000, f"第{index}句", score),),
+                )
+                for index, score in enumerate(scores)
+            )
+            return TranscriptionResult("zh", "\n".join(s.text for s in segments), segments)
 
-        self.assertTrue(result.needs_review)
+        self.assertTrue(result("0.95", "0.95", "0.95", "0.64").needs_review)
+        self.assertFalse(result("0.95", "0.7").needs_review)
 
     def test_zero_duration_word_is_dropped_without_losing_valid_segment(self) -> None:
         payload = self.valid_payload()

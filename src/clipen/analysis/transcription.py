@@ -32,6 +32,12 @@ _MAX_WORDS = 1_000_000
 _POLL_SECONDS = 0.05
 # A loaded model with nothing to do is let go after this long when another process waits for it.
 _IDLE_SECONDS = 10
+_UNSURE_BELOW = Decimal("0.65")
+
+
+def unsure(confidence: str | None) -> bool:
+    """Whether a recognised line may be misheard; a line without a confidence counts as unsure."""
+    return confidence is None or Decimal(confidence) < _UNSURE_BELOW
 
 
 class TranscriptionError(RuntimeError):
@@ -140,19 +146,12 @@ class TranscriptionResult:
     def needs_review(self) -> bool:
         if self.no_speech_detected:
             return False
-        probabilities = [
-            Decimal(word.probability)
-            for segment in self.segments
-            for word in segment.words
-            if word.probability is not None
-        ]
-        if not probabilities:
+        confidences = [segment.word_confidence for segment in self.segments]
+        if all(confidence is None for confidence in confidences):
             # Keep compatibility with older stored transcripts. Current Qwen3
             # results always carry a phrase-level confidence value.
             return any(segment.text.strip() == "[音訊不清楚]" for segment in self.segments)
-        mean = sum(probabilities) / len(probabilities)
-        low_ratio = sum(probability < Decimal("0.5") for probability in probabilities) / len(probabilities)
-        return mean < Decimal("0.65") or low_ratio > 0.3
+        return any(confidence is not None and unsure(confidence) for confidence in confidences)
 
     def to_storage(self) -> dict[str, object]:
         return {

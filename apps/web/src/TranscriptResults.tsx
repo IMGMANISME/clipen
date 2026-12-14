@@ -42,7 +42,7 @@ const issueCopy: Record<string, string> = {
   asr_model_unavailable: t('本機語音辨識模型暫時無法使用。', 'The local speech model is not available right now.'),
   asr_runtime_unavailable: t('本機語音辨識環境暫時無法使用。', 'Local speech recognition is not available right now.'),
   asr_runtime_unsupported: t('目前的語音辨識環境不受支援。', 'This speech recognition setup is not supported.'),
-  transcript_low_confidence: t('原始收音與有限的增強比對沒有得到穩定結果，或無法確認人聲是否屬於拍攝主體。這份逐字稿不會被當成可信口語，請搭配畫面與原音確認。', 'The original sound and a limited enhanced pass did not agree, or the voice may not be the person filmed. This transcript is not treated as reliable speech; check it against the picture and sound.'),
+  transcript_low_confidence: t('有些句子可能聽錯，或無法確認是不是拍攝主體在說話。標成「可能聽錯」的句子不會被當成可信口語，請搭配畫面與原音確認。', 'Some lines may be misheard, or the voice may not be the person filmed. Lines marked "May be misheard" are not treated as reliable speech; check them against the picture and sound.'),
   transcript_quality_unverified: t('這是舊版產生的逐字稿，品質尚未驗證，請先核對。', 'An older version made this transcript and its quality is not verified. Check it first.'),
   preparation_item_internal_error: t('處理這個項目時發生未預期的本機錯誤。', 'An unexpected local error happened on this one.'),
 }

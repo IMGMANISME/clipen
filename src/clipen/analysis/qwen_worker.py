@@ -20,6 +20,7 @@ _MAX_AUDIO_SECONDS = 5 * 60 + 1
 _WINDOW_SECONDS = 12
 _MAX_NEW_TOKENS = 128
 _REVIEW_SCORE = 0.64
+_UNSURE_FLOOR = 0.6
 _MAX_ENHANCED_RETRIES = 4
 _MODEL_FILES = {
     "chat_template.json",
@@ -323,11 +324,23 @@ def _accept_candidate(text: str, probabilities: list[float], *, ended: bool) -> 
     return score >= 0.68 and low_ratio < 0.32, score
 
 
+def _plausible(text: str, score: float, *, ended: bool) -> bool:
+    """A reading below the gate that still looks like real speech, kept but marked for review.
+
+    On real travel footage these were mostly short, sensible lines ("那太可惜了。");
+    lone fillers, decoder loops and the lower band, where fluent made-up
+    sentences sit, stay dropped.
+    """
+
+    return ended and score >= _UNSURE_FLOOR and len(_semantic(text)) >= 3 and not _looks_repetitive(text)
+
+
 def _candidate(runtime, convert, audio) -> dict[str, object]:
     text, probabilities, ended = _transcribe(runtime, audio)
     text = convert(text).strip()
     accepted, score = _accept_candidate(text, probabilities, ended=ended)
-    return {"text": text, "accepted": accepted, "score": score}
+    plausible = not accepted and _plausible(text, score, ended=ended)
+    return {"text": text, "accepted": accepted, "score": score, "plausible": plausible}
 
 
 def _should_retry(candidate: dict[str, object], quality: dict[str, float | bool]) -> bool:
@@ -340,9 +353,7 @@ def _should_retry(candidate: dict[str, object], quality: dict[str, float | bool]
 
 def _choose_candidate(original: dict[str, object], enhanced: dict[str, object] | None) -> tuple[str, float] | None:
     original_ok = bool(original["accepted"])
-    if enhanced is None:
-        return (str(original["text"]), float(original["score"])) if original_ok else None
-    enhanced_ok = bool(enhanced["accepted"])
+    enhanced_ok = enhanced is not None and bool(enhanced["accepted"])
     if original_ok and enhanced_ok:
         original_score = float(original["score"])
         enhanced_score = float(enhanced["score"])
@@ -357,6 +368,8 @@ def _choose_candidate(original: dict[str, object], enhanced: dict[str, object] |
     if enhanced_ok:
         # Speech recovered only after processing must remain visibly reviewable.
         return str(enhanced["text"]), min(float(enhanced["score"]), _REVIEW_SCORE)
+    if original.get("plausible"):
+        return str(original["text"]), min(float(original["score"]), _REVIEW_SCORE)
     return None
 
 
@@ -499,12 +512,11 @@ def _result(runtime, convert, audio: Path) -> dict[str, object]:
             )
         )
 
-    # One uncertain phrase makes the whole transcript unsafe for automatic
-    # downstream use. Cap every phrase so averaging cannot hide that fact.
-    transcript_needs_review = any(selection[3] for selection in selections)
+    # Only the phrase whose second reading disagreed is marked for review; the
+    # rest of the recording keeps its own confidence.
     segments: list[dict[str, object]] = []
-    for record, text, score, _needs_review in selections:
-        if transcript_needs_review:
+    for record, text, score, needs_review in selections:
+        if needs_review:
             score = min(score, _REVIEW_SCORE)
         start_sample = int(record["start"])
         end_sample = int(record["end"])

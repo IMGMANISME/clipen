@@ -7,6 +7,7 @@ import secrets
 from fractions import Fraction
 from pathlib import Path
 
+from clipen.analysis.transcription import unsure
 from clipen.domain import MediaClip, TrackKind
 from clipen.finishing.audio import open_asset, run_process
 from clipen.finishing.models import digest, encoded
@@ -382,7 +383,9 @@ def transcript_cues(projects, project_id, timeline, *, include_drafts=False):
                     # is not a cut-off utterance; clamp displayed timing only.
                     tolerance = 1 / fps
                     partial = left < start - tolerance or right > end + tolerance
-                    if needs_review:
+                    # Only the lines the recogniser was unsure of wait for review.
+                    draft = needs_review and unsure(seg["confidence"])
+                    if draft:
                         limitations.append(
                             {
                                 "item_id": clip.item_id,
@@ -430,10 +433,10 @@ def transcript_cues(projects, project_id, timeline, *, include_drafts=False):
                             "text": corrections.get(str(seg["ordinal"]), seg["text"]),
                             "segment_id": seg["segment_id"],
                             "source_revision_id": row["revision_id"],
-                            "verification": "asr_draft" if needs_review else "reviewed_source",
+                            "verification": "asr_draft" if draft else "reviewed_source",
                             "confidence": seg["confidence"],
                             "quality_flags": speech_flags(corrections.get(str(seg["ordinal"]), seg["text"]))
-                            if needs_review
+                            if draft
                             else [],
                             "source": complete_span,
                             "boundary_adjustment_seconds": float(max(start - left, 0) + max(right - end, 0)),

@@ -4,6 +4,8 @@ import json
 import math
 from fractions import Fraction
 
+from clipen.analysis.transcription import unsure
+
 from .agent_models import ToolResult
 from .production_media import source_rows
 
@@ -61,7 +63,8 @@ def search_dialogue(tools, args):
                 text = corrections.get(str(seg["ordinal"]), seg["text"])
                 if query and query not in text.casefold():
                     continue
-                if pending and not drafts:
+                draft = pending and unsure(seg["confidence"])
+                if draft and not drafts:
                     unreviewed += 1
                     continue
                 left = int(seg["start_pts"]) * asr_unit
@@ -85,8 +88,8 @@ def search_dialogue(tools, args):
                         "segment_id": seg["segment_id"],
                         "text": text,
                         "confidence": seg["confidence"],
-                        "verification": "asr_draft" if pending else "reviewed_source",
-                        "quality_flags": speech_flags(text) if pending else [],
+                        "verification": "asr_draft" if draft else "reviewed_source",
+                        "quality_flags": speech_flags(text) if draft else [],
                         "start_offset_seconds": float((start - int(source["start_pts"])) * unit),
                         "duration_seconds": float((end - start) * unit),
                         "source": {
@@ -181,7 +184,7 @@ def search_dialogue(tools, args):
         background.add(vid)
         unit = Fraction(source["time_base"]["num"], source["time_base"]["den"])
         origin = float(int(source["start_pts"]) * unit)
-        for n, (start, end, text) in enumerate(segments):
+        for n, (start, end, text, unsure_line) in enumerate(segments):
             left, right = origin + start, origin + end
             # A range the AI transcribed itself is more exact and already listed.
             if any(
@@ -205,7 +208,7 @@ def search_dialogue(tools, args):
                     "text": text,
                     "confidence": None,
                     "verification": "asr_draft",
-                    "quality_flags": speech_flags(text),
+                    "quality_flags": speech_flags(text) + (["may_be_misheard"] if unsure_line else []),
                     "start_offset_seconds": start,
                     "duration_seconds": end - start,
                     "source": {

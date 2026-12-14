@@ -1,6 +1,7 @@
 import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 from clipen.analysis import qwen_worker
 
@@ -67,6 +68,33 @@ class QwenWorkerTests(unittest.TestCase):
         self.assertFalse(qwen_worker._selection_needs_review(original, matching, weak))
         self.assertFalse(qwen_worker._selection_needs_review(original, None, clean))
 
+    def test_only_the_disagreeing_window_is_marked_for_review(self) -> None:
+        class Samples(list):
+            shape = (20 * 16_000,)
+
+        # The first window is clean; the weak second window's enhanced reading disagrees.
+        readings = iter(
+            [
+                {"text": "今天去淺草", "accepted": True, "score": 0.93},
+                {"text": "我們去玩尼莫", "accepted": True, "score": 0.9},
+                {"text": "我們去吃檸檬", "accepted": True, "score": 0.9},
+            ]
+        )
+        clean = {"needs_enhancement": False, "active_ratio": 0.5}
+        weak = {"needs_enhancement": True, "active_ratio": 0.5}
+        with (
+            patch.object(qwen_worker, "_read_audio", return_value=Samples()),
+            patch.object(qwen_worker, "_window_ranges", return_value=[(0, 160_000), (160_000, 320_000)]),
+            patch.object(qwen_worker, "_has_audible_activity", return_value=True),
+            patch.object(qwen_worker, "_audio_quality", side_effect=[clean, weak]),
+            patch.object(qwen_worker, "_candidate", side_effect=lambda *_: next(readings)),
+            patch.object(qwen_worker, "_enhance_for_speech", return_value=Samples()),
+        ):
+            result = qwen_worker._result(None, str, Path("/unused.wav"))
+
+        scores = [segment["words"][0]["probability"] for segment in result["segments"]]
+        self.assertEqual(scores, ["0.93", "0.64"])
+
     def test_labelled_pocket3_foreground_speech_is_retained(self) -> None:
         # 0018: 點一個酪梨吐司、水波蛋吐司，黑咖啡跟拿鐵。
         accepted_0018 = qwen_worker._accept_candidate(
@@ -105,6 +133,18 @@ class QwenWorkerTests(unittest.TestCase):
 
         self.assertFalse(accepted)
         self.assertLess(score, 0.68)
+
+    def test_sensible_line_just_below_the_gate_is_kept_for_review(self) -> None:
+        # Real travel-footage readings at 0.60-0.67 were mostly short sensible lines.
+        kept = {"text": "那太可惜了。", "accepted": False, "score": 0.6, "plausible": True}
+        self.assertTrue(qwen_worker._plausible("那太可惜了。", 0.6, ended=True))
+        self.assertEqual(qwen_worker._choose_candidate(kept, None), ("那太可惜了。", 0.6))
+        self.assertEqual(qwen_worker._choose_candidate({**kept, "score": 0.67}, None), ("那太可惜了。", 0.64))
+        # Fillers, loops, unfinished output and the band where fluent made-up sentences sit stay dropped.
+        self.assertFalse(qwen_worker._plausible("嗯。", 0.66, ended=True))
+        self.assertFalse(qwen_worker._plausible("再來一次！" * 6, 0.66, ended=True))
+        self.assertFalse(qwen_worker._plausible("那太可惜了。", 0.66, ended=False))
+        self.assertFalse(qwen_worker._plausible("在日式烤肉餐廳裡，海陸山川的菜餚。", 0.573, ended=True))
 
     def test_unfinished_or_repetitive_generation_is_rejected(self) -> None:
         self.assertFalse(qwen_worker._accept_candidate("準備" * 20, [0.99] * 40, ended=True)[0])

@@ -641,6 +641,7 @@ input:focus, textarea:focus { border-color: var(--line-strong); box-shadow: 0 0 
 .transcript-segments.editable li { grid-template-columns: 72px minmax(0, 1fr) 82px; align-items: start; }
 .transcript-segments.editable textarea { min-width: 0; font-size: 12px; }
 .transcript-segments.editable .corrected { color: var(--text-2); font-weight: 740; }
+.transcript-segments.editable .unsure { color: var(--warning); font-weight: 740; }
 .transcript-segments.editable li.is-removed { border-bottom-color: var(--accent); }
 .transcript-segment-removed { box-sizing: border-box; min-height: 58px; padding: 10px 12px; border: 1px dashed var(--line); border-radius: 8px; background: var(--surface-1); }
 .transcript-segment-removed strong,

@@ -61,7 +61,10 @@ def read_card(projects, project_id, version_id, stream_index):
 
 
 def read_speech(projects, project_id, version_id, stream_index, language=None):
-    """[(start, end, text)] recognised in one stream's sound, [] when nobody speaks, None when not done."""
+    """[(start, end, text, unsure)] recognised in one stream's sound, [] when nobody speaks, None when not done.
+
+    unsure marks a line the recogniser may have misheard.
+    """
     found = sorted(folder(projects, project_id).glob(name(version_id, stream_index) + ".speech-*.json"))
     if language is not None:
         found = [p for p in found if p.name.endswith(f".speech-{language}.json")]
@@ -69,7 +72,10 @@ def read_speech(projects, project_id, version_id, stream_index, language=None):
         if not _safe(path):
             continue
         try:
-            return [(float(a), float(b), str(t)) for a, b, t in json.loads(path.read_text())["segments"]]
+            return [
+                (float(line[0]), float(line[1]), str(line[2]), bool(line[3]) if len(line) > 3 else False)
+                for line in json.loads(path.read_text())["segments"]
+            ]
         except (OSError, ValueError, KeyError, TypeError):
             continue
     return None
@@ -260,8 +266,9 @@ def build_card(proxy, seconds, wav, destination, cancel):
 
 
 def transcribe(adapter, wav, destination, language, cancel):
-    """Recognise one source's speech, a few minutes at a time, and keep it as [(start, end, text)]."""
+    """Recognise one source's speech, a few minutes at a time, and keep it as [(start, end, text, unsure)]."""
     from clipen.analysis.audio import inspect_normalized_audio
+    from clipen.analysis.transcription import unsure
 
     from .production_media import atomic_json
 
@@ -295,6 +302,7 @@ def transcribe(adapter, wav, destination, language, cancel):
                             round(offset + segment.start_sample / rate, 2),
                             round(offset + segment.end_sample / rate, 2),
                             text,
+                            unsure(segment.word_confidence),
                         ]
                     )
     atomic_json(destination.with_name(destination.name + f".speech-{language}.json"), {"segments": segments})
@@ -337,7 +345,7 @@ def wav_output(stream_index, output):
 
 
 def recognised(tools):
-    """Each video source whose speech was recognised in the background: (source row, [(start, end, text)])."""
+    """Each video source whose speech was recognised in the background: (source row, [(start, end, text, unsure)])."""
     from clipen.i18n import english
 
     projects = tools.repository.projects

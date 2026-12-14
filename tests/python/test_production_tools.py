@@ -1216,6 +1216,7 @@ class ProductionTranscriptTests(unittest.TestCase):
         self.assertEqual(transcript_cues(f.projects, f.timeline.project_id, muted), ([], []))
         f.db.execute("UPDATE preparation_items SET review_required=1")
         f.db.execute("UPDATE transcript_annotations SET confirmed=0")
+        f.db.execute("UPDATE transcript_segments SET confidence='0.64'")
         cues, limits = transcript_cues(f.projects, f.timeline.project_id, f.timeline)
         self.assertFalse(cues)
         self.assertEqual(limits[0]["reason"], "transcript_needs_review")

@@ -447,6 +447,10 @@ class ProgrammeTranscriptTests(unittest.TestCase):
             f.db.execute("UPDATE transcription_revisions SET status='needs_review'")
             f.db.execute("UPDATE preparation_items SET review_required=1")
             f.db.execute("UPDATE transcript_annotations SET confirmed=0")
+            # A confident line in a recording with some unsure lines stays usable.
+            sure = transcript_cues(f.projects, f.timeline.project_id, f.timeline)[0]
+            self.assertEqual(sure[0]["verification"], "reviewed_source")
+            f.db.execute("UPDATE transcript_segments SET confidence='0.64'")
             self.assertFalse(transcript_cues(f.projects, f.timeline.project_id, f.timeline)[0])
             cues, _ = transcript_cues(f.projects, f.timeline.project_id, f.timeline, include_drafts=True)
             self.assertEqual(len(cues), 8)
@@ -615,6 +619,8 @@ class AutonomousProgrammeTests(unittest.TestCase):
                 self.assertEqual(result["utterances"][0]["source"]["start_pts"], "135000")
                 f.db.execute("UPDATE transcription_revisions SET status='needs_review'")
                 f.db.execute("UPDATE transcript_annotations SET confirmed=0")
+                self.assertEqual(search_dialogue(tools, {}).payload["unreviewed_omitted"], 0)
+                f.db.execute("UPDATE transcript_segments SET confidence='0.64'")
                 self.assertEqual(search_dialogue(tools, {}).payload["unreviewed_omitted"], 1)
                 draft = search_dialogue(tools, {"include_drafts": True}).payload["utterances"][0]
                 self.assertEqual(draft["verification"], "asr_draft")

@@ -8,7 +8,7 @@ from pathlib import Path
 from PIL import Image
 from production_fixture import ProductionFixture
 
-from clipen.analysis.transcription import TranscriptionResult, TranscriptSegment
+from clipen.analysis.transcription import TranscriptionResult, TranscriptSegment, TranscriptWord
 from clipen.editing.source_cards import describe_sound, per_second, pick, read_card, read_speech, reference_level
 from clipen.editing.source_proxies import SourceProxies, _codecs, proxy_for
 from clipen.media import MediaPreview
@@ -128,7 +128,18 @@ class SourceProxyTests(unittest.TestCase):
                 heard.append(
                     (audio.sample_rate, audio.channels, round(audio.frame_count / audio.sample_rate), language)
                 )
-                return TranscriptionResult(language, "大家好", (TranscriptSegment(16000, 48000, "大家好", None, ()),))
+                return TranscriptionResult(
+                    language,
+                    "大家好\n應該吧",
+                    (
+                        TranscriptSegment(
+                            16000, 48000, "大家好", None, (TranscriptWord(16000, 48000, "大家好", "0.93"),)
+                        ),
+                        TranscriptSegment(
+                            48000, 64000, "應該吧", None, (TranscriptWord(48000, 64000, "應該吧", "0.64"),)
+                        ),
+                    ),
+                )
 
             def close(self):
                 heard.append("closed")
@@ -148,7 +159,8 @@ class SourceProxyTests(unittest.TestCase):
         with Image.open(card[1]) as strip:
             self.assertEqual(strip.size, (480, 90))
         self.assertEqual(
-            read_speech(self.fixture.projects, self.project_id, self.fixture.version_id, 0), [(1.0, 3.0, "大家好")]
+            read_speech(self.fixture.projects, self.project_id, self.fixture.version_id, 0),
+            [(1.0, 3.0, "大家好", False), (3.0, 4.0, "應該吧", True)],
         )
         cards = Path(self.fixture.projects.root) / self.project_id / "cards"
         self.assertEqual(list(cards.glob("*.wav")), [])
@@ -156,7 +168,7 @@ class SourceProxyTests(unittest.TestCase):
         survey = self.fixture.call(self.tools, "survey_source_media", {})
         entry = survey.payload["sources"][0]
         self.assertEqual(entry["frames"], 3)
-        self.assertEqual((entry["sound"], entry["speech"]), ("ordinary", ["1-3s 大家好"]))
+        self.assertEqual((entry["sound"], entry["speech"]), ("ordinary", ["1-3s 大家好", "3-4s 應該吧 (unsure)"]))
         self.assertEqual(len(opened), 1)
         with Image.open(survey.images[0]) as page:
             self.assertEqual(page.size, (960, 90))

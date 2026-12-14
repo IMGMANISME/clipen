@@ -40,7 +40,10 @@ def missing_sources(tools):
 
 
 def _speech_lines(segments):
-    lines = [f"{a:.0f}-{b:.0f}s {text[:_SPEECH_TEXT]}" for a, b, text in segments[:_SPEECH_LINES]]
+    lines = [
+        f"{a:.0f}-{b:.0f}s {text[:_SPEECH_TEXT]}" + (" (unsure)" if unsure else "")
+        for a, b, text, unsure in segments[:_SPEECH_LINES]
+    ]
     if len(segments) > _SPEECH_LINES:
         lines.append(f"+{len(segments) - _SPEECH_LINES} more lines: search_source_dialogue with this version_id")
     return lines
@@ -166,7 +169,7 @@ def survey(tools, offset):
             "total": len(sources),
             "next_offset": next_offset if next_offset < len(sources) else None,
             "reading": "Frames are labelled #row offset; a red edge starts the next source. Speech is a local "
-            "speech-recognition draft and may mis-hear words.",
+            "speech-recognition draft and may mis-hear words; lines marked (unsure) most likely.",
         },
         (path,),
     )
