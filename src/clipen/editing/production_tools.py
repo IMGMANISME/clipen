@@ -239,14 +239,15 @@ class ProductionTools:
             for identifier in section["candidate_ids"]:
                 self._candidate(identifier)
         path = self._workdir("analysis") / "story-plan.json"
-        comparison = args.get("cut_comparison")
-        if comparison is None and path.is_file() and not path.is_symlink():
-            comparison = json.loads(path.read_text()).get("cut_comparison")
+        earlier = json.loads(path.read_text()) if path.is_file() and not path.is_symlink() else {}
+        comparison = args.get("cut_comparison", earlier.get("cut_comparison"))
         if comparison is not None:
             for option in comparison.get("options", ()):
                 for identifier in option["candidate_ids"]:
                     self._candidate(identifier)
-        plan = {"authority": "model_authored", "user_intent": self._context_value().brief, **args}
+        # How the film follows its song stays when a later turn records the plan without it.
+        music = {"music": earlier["music"]} if "music" in earlier and "music" not in args else {}
+        plan = {"authority": "model_authored", "user_intent": self._context_value().brief, **music, **args}
         if comparison is not None:
             plan["cut_comparison"] = comparison
         atomic_json(path, plan)

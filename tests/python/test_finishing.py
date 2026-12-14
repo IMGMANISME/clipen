@@ -182,6 +182,42 @@ class FinishingAudioTests(unittest.TestCase):
         self.assertGreater(len(beats), 50)
         self.assertEqual(offbeats, [])
 
+    def test_a_song_is_measured_into_its_quiet_and_loud_stretches(self):
+        import math
+        import os
+        import tempfile
+        import wave
+
+        from clipen.finishing.audio import measure_audio
+
+        # A quiet intro with one short loud hit, a loud chorus, then a quiet ending.
+        def level(second):
+            if 12 <= second < 14 or 20 <= second < 50:
+                return 20000
+            return 2500
+
+        frames = array("h", (int(level(i // 8000) * math.sin(i * 0.2)) for i in range(60 * 8000)))
+        with tempfile.TemporaryDirectory() as folder:
+            path = os.path.join(folder, "song.wav")
+            with wave.open(path, "wb") as song:
+                song.setnchannels(1)
+                song.setsampwidth(2)
+                song.setframerate(8000)
+                song.writeframes(frames.tobytes())
+            fd = os.open(path, os.O_RDONLY)
+            try:
+                sections = measure_audio(fd, 0, threading.Event())["sections"]
+            finally:
+                os.close(fd)
+        # The two-second hit does not make a section of its own; the chorus is the loudest part.
+        self.assertEqual(len(sections), 3)
+        quiet, chorus, ending = sections
+        self.assertAlmostEqual(chorus["start"], 20, delta=3)
+        self.assertAlmostEqual(chorus["end"], 50, delta=3)
+        self.assertLess(chorus["below_loud_db"], 1.5)
+        self.assertGreater(quiet["below_loud_db"], 10)
+        self.assertGreater(ending["below_loud_db"], 10)
+
     def test_subprocess_can_cancel_without_waiting_for_stdout(self):
         import sys
 

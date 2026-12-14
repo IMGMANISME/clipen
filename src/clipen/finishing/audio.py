@@ -146,15 +146,80 @@ def measure_audio(fd, stream_index, cancel):
     rms = math.sqrt(sum(v * v for v in samples) / max(1, len(samples))) / 32768
     if rms < 0.0001:
         raise ValueError("silent audio")
-    beats, offbeats, bpm = detect_pulse(samples)
+    energy = _energy(samples)
+    beats, offbeats, bpm = _pulse(energy)
     return {
         "rms_db": round(20 * math.log10(rms), 2),
         "peak_db": round(20 * math.log10(max(abs(v) for v in samples) / 32768), 2),
         "beats_seconds": beats,
         "offbeats_seconds": offbeats,
         "bpm": bpm,
+        "sections": song_sections(energy),
         "analyzed_seconds": len(samples) / 8000,
     }
+
+
+_HOP = 160  # 20 ms at 8 kHz, 50 observations per second
+_STEP_DB = 3  # a section is a stretch whose loudness stays within one step below the song's loud parts
+_SHORTEST_SECTION = 8
+
+
+def _energy(samples):
+    return [math.sqrt(sum(v * v for v in samples[i : i + _HOP]) / _HOP) for i in range(0, len(samples) - _HOP, _HOP)]
+
+
+def song_sections(energy):
+    """The song's stretches of steady loudness, as [{start, end, below_loud_db}].
+
+    Where it is quiet, where it builds, where the loud chorus sits: the shape of the song, measured
+    from its loudness. below_loud_db is how far a stretch sits below the song's loud parts (0 is the
+    loudest). It says nothing about the mood; that is the song's and the person's.
+    """
+    per_second = 8000 // _HOP
+    seconds = len(energy) // per_second
+    if seconds < _SHORTEST_SECTION:
+        return []
+    level = []
+    for second in range(seconds):
+        frames = energy[second * per_second : (second + 1) * per_second]
+        power = math.sqrt(sum(value * value for value in frames) / len(frames)) / 32768
+        level.append(20 * math.log10(max(power, 1e-9)))
+    # Smoothed over about four seconds, so a drum hit or a breath does not start a section.
+    smooth = [sum(level[max(0, k - 2) : k + 3]) / len(level[max(0, k - 2) : k + 3]) for k in range(seconds)]
+    loud = sorted(smooth)[int(seconds * 0.8)]
+    steps = [min(4, int(max(0.0, loud - value) // _STEP_DB)) for value in smooth]
+    runs = _runs(steps)
+    while len(runs) > 1:
+        index = min(range(len(runs)), key=lambda i: runs[i][1] - runs[i][0])
+        if runs[index][1] - runs[index][0] >= _SHORTEST_SECTION:
+            break
+        # A short stretch joins the longer of its neighbours.
+        before = runs[index - 1] if index > 0 else None
+        after = runs[index + 1] if index + 1 < len(runs) else None
+        into = (
+            before if after is None or (before is not None and before[1] - before[0] >= after[1] - after[0]) else after
+        )
+        for second in range(runs[index][0], runs[index][1]):
+            steps[second] = into[2]
+        runs = _runs(steps)
+    return [
+        {
+            "start": start,
+            "end": end,
+            "below_loud_db": round(max(0.0, loud - sum(smooth[start:end]) / (end - start)), 1),
+        }
+        for start, end, _ in runs
+    ]
+
+
+def _runs(steps):
+    runs = []
+    for second, step in enumerate(steps):
+        if runs and runs[-1][2] == step:
+            runs[-1][1] = second + 1
+        else:
+            runs.append([second, second + 1, step])
+    return runs
 
 
 def detect_beats(samples):
@@ -170,8 +235,11 @@ def detect_pulse(samples):
     editors cut on either level. Off-beats are reported only where an onset was heard, so a
     film can cut on the faster level without anyone inventing timestamps.
     """
-    hop = 160  # 20 ms, 50 observations per second
-    energy = [math.sqrt(sum(v * v for v in samples[i : i + hop]) / hop) for i in range(0, len(samples) - hop, hop)]
+    return _pulse(_energy(samples))
+
+
+def _pulse(energy):
+    hop = _HOP
     onsets = [max(0.0, energy[i] - energy[i - 1]) for i in range(1, len(energy))]
     if not onsets or max(onsets) < 30:
         return [], [], None

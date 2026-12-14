@@ -56,7 +56,7 @@ class AgentAudioStore:
 
     def measure_whole(self, asset_id, cancel):
         """Measure again a track stored when only its first 90 seconds were analysed, or before
-        off-beats were measured."""
+        off-beats or the song's sections were measured."""
         from clipen.finishing.audio import ANALYZED_SECONDS_LIMIT, measure_audio
 
         records = self.records()
@@ -65,7 +65,7 @@ class AgentAudioStore:
             return
         asset = record["asset"]
         whole = asset.get("analyzed_seconds", 0) >= min(asset["duration_seconds"], ANALYZED_SECONDS_LIMIT) - 1
-        if whole and "offbeats_seconds" in asset:
+        if whole and "offbeats_seconds" in asset and "sections" in asset:
             return
         fd, _ = open_asset(self.context(asset_id), asset_id)
         try:

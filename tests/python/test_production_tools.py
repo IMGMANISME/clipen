@@ -963,6 +963,11 @@ class ProductionToolsTests(unittest.TestCase):
         store.manifest.write_text(json.dumps(records))
         remeasured = self.call("inspect_audio", asset_id=asset["asset_id"]).payload["asset"]
         self.assertIn("offbeats_seconds", remeasured)
+        # A track measured before the song's sections existed is measured again too.
+        records = store.records()
+        records[0]["asset"].pop("sections")
+        store.manifest.write_text(json.dumps(records))
+        self.assertIn("sections", self.call("inspect_audio", asset_id=asset["asset_id"]).payload["asset"])
         self.call(
             "set_mosaic",
             item_id="agent-video-0001",

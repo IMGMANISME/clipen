@@ -117,6 +117,10 @@ EXTRA_TOOLS = (
                 },
             },
             "uncertainties": {"type": "array", "items": TEXT, "maxItems": 30},
+            "music": {
+                **TEXT,
+                "description": "When the film has music: which part of the song carries it (song seconds, from inspect_audio sections) and how the film's sections, pace and high point follow the song's quiet stretches, build and loud parts, in the feel the person asked for.",
+            },
             "moments": {
                 "type": "array",
                 "maxItems": 12,
@@ -566,7 +570,7 @@ EXTRA_TOOLS = (
     ),
     schema(
         "inspect_audio",
-        "Read measured loudness, peaks, BPM, beats_seconds, offbeats_seconds (hits heard halfway between beats; a song often measures at half its felt tempo, so both are cut points) and source/license metadata. This is analysis, not listening.",
+        "Read measured loudness, peaks, BPM, beats_seconds, offbeats_seconds (hits heard halfway between beats; a song often measures at half its felt tempo, so both are cut points), sections (the song's stretches of steady loudness in song seconds; below_loud_db 0 is its loudest part) and source/license metadata. This is analysis, not listening.",
         {"asset_id": ID},
     ),
     schema(
