@@ -24,6 +24,7 @@ from clipen.editing.agent import AgentRun, EditAgentRepository
 from clipen.editing.production_catalog import AGENT_NAMES
 from clipen.power import staying_awake
 from clipen.providers import drafting, liveness
+from clipen.providers.attempt_cleanup import sweep_now_and_then
 from clipen.providers.model_selection import model_lock
 from clipen.providers.recovery import ProviderUsage
 
@@ -534,6 +535,7 @@ class BoundedEditingAgent:
             self._prompt = prompt + _PHASES.get(phase, "")
             if self._language == "en":
                 self._prompt = _in_english(self._prompt)
+            sweep_now_and_then(self.attempt_root)
             attempt_id = "agent-" + uuid.uuid4().hex
             workspace = self.attempt_root / attempt_id
             workspace.mkdir(mode=0o700, exist_ok=False)
