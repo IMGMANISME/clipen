@@ -31,7 +31,7 @@ Clipen works on people's own footage. In issues, PRs, screenshots, and test fixt
 
 ## Setup
 
-You need an Apple silicon Mac, Python 3.10+, Node.js 20.12+, and FFmpeg (`brew install ffmpeg`).
+You need an Apple silicon Mac, Python 3.10+, Node.js 20.19+ or 22.12+ (required by the web build tools), and FFmpeg (`brew install ffmpeg`).
 
 ```bash
 git clone https://github.com/IMGMANISME/clipen.git

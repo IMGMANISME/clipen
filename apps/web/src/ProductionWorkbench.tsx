@@ -294,7 +294,7 @@ export function ProductionWorkbench({ visible, toolSlot, onStop, onAddFootage, p
       <p>{t(`${notes.length ? `${notes.length} 筆注記${instruction.trim() ? '和你的說明' : ''}` : '你的說明'}會交給 ${provider.name}，從現在的影片繼續改。現在這版會留在修改紀錄裡，隨時可以回來。`,
         `${notes.length ? `Your ${notes.length} ${plural(notes.length, 'note', 'notes')}${instruction.trim() ? ' and your words' : ''}` : 'Your words'} go to ${provider.name}, who carries on from the current film. This version stays in History; you can come back to it any time.`)}</p>
       {switching && <p className="rv-note">{t(`這支片原本由 ${providerName(runProvider)} 製作，這次改由 ${provider.name} 接手。`, `${providerName(runProvider)} made this film; ${provider.name} takes over this time.`)}</p>}
-      <PowerNotice />
+      <PowerNotice csrf={csrf} />
       <label className="consent-check"><input type="checkbox" checked={consent} onChange={(e) => setConsent(e.target.checked)} />{t(`同意使用 ${provider.name} 的額度`, `I agree to use my ${provider.name} usage`)}</label>
       <div className="rv-row rv-dialog-actions"><button type="button" className="button ghost" onClick={() => setConfirming(false)}>{t('取消', 'Cancel')}</button>
         <button type="button" className="button primary" disabled={!consent || busy} onClick={send}>{t('開始修改', 'Start')}</button></div>

@@ -403,19 +403,19 @@ class CodexEditingAgentTests(unittest.TestCase):
 
     def test_the_mac_stays_awake_only_while_an_attempt_runs(self):
         import sys
+        from contextlib import contextmanager
 
-        from clipen.providers import editing_agent
+        held = []
 
-        with patch.object(editing_agent.sys, "platform", "linux"):
-            self.assertIsNone(editing_agent.keep_awake(1))
-        with (
-            patch.object(editing_agent.sys, "platform", "darwin"),
-            patch.object(editing_agent.os, "access", return_value=True),
-            patch.object(editing_agent.subprocess, "Popen") as popen,
-        ):
-            editing_agent.keep_awake(4321)
-        self.assertEqual(popen.call_args.args[0], ["/usr/bin/caffeinate", "-i", "-s", "-w", "4321"])
-        # The assertion is released when the attempt ends, whatever the outcome.
+        @contextmanager
+        def staying_awake():
+            held.append("held")
+            try:
+                yield
+            finally:
+                held.append("released")
+
+        # The Mac is held awake while the attempt runs, and let go when it ends, whatever the outcome.
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)
             projects = root / "projects"
@@ -431,16 +431,12 @@ class CodexEditingAgentTests(unittest.TestCase):
                 python="/usr/bin/python3",
                 environment={"PATH": "/usr/bin", "HOME": str(root)},
             )
-            awake = SimpleNamespace(terminated=False)
-            awake.terminate = lambda: setattr(awake, "terminated", True)
-            awake.wait = lambda timeout=None: 0
-            with patch("clipen.providers.editing_agent.keep_awake", return_value=awake) as keep:
+            with patch("clipen.providers.editing_agent.staying_awake", staying_awake):
                 code = agent._run(
                     (sys.executable, "-c", "print(1)"), root, root / "events.jsonl", root / "diagnostics.log", 30, None
                 )
             self.assertEqual(code, 0)
-            keep.assert_called_once()
-            self.assertTrue(awake.terminated)
+            self.assertEqual(held, ["held", "released"])
 
     def test_a_sleeping_mac_is_recorded_instead_of_blamed_on_the_ai(self):
         import itertools

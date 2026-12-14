@@ -192,7 +192,7 @@ export function ProductionSection({ projectId, csrf, brief, sourceReady, viewSlo
       <p>{t('以下保留上次讀取的資料；這不代表 AI 已停止。正在自動重新連線。', 'Showing what was last read; this does not mean the AI stopped. Reconnecting automatically.')}</p>
       <button type="button" className="button secondary" onClick={() => setRefreshKey((value) => value + 1)}>{t('立即重試連線', 'Reconnect now')}</button>
     </div>}
-    {status?.production && (view === 'overview' || (view === 'edit' && (!timeline || timeline.duration_frames <= 0)) || active || ['failed', 'interrupted'].includes(run?.state ?? '')) && <ProductionStatusPanel status={status} busy={busy}
+    {status?.production && (view === 'overview' || (view === 'edit' && (!timeline || timeline.duration_frames <= 0)) || active || ['failed', 'interrupted'].includes(run?.state ?? '')) && <ProductionStatusPanel status={status} busy={busy} csrf={csrf}
       onWatch={view !== 'edit' ? () => setView('edit') : undefined} onRefine={view !== 'edit' && timeline && timeline.duration_frames > 0 ? () => setView('edit') : undefined} onResume={() => void resume()} onCancel={() => void cancel()}
       onEdit={() => {
         setBriefOpen(true); setView('new')
@@ -284,7 +284,7 @@ export function ProductionSection({ projectId, csrf, brief, sourceReady, viewSlo
       {!active && <div className="production-start">
         <h3 className="production-step"><span>5</span>{t('開始製作', 'Start')}</h3>
         <p>{production ? t('會另外做一支新影片，目前這支會保留。', 'This makes a separate new film; the current one is kept. ') : ''}{durationValid ? t(`片長約 ${clock(targetDuration)}；越長，需要的時間和 AI 額度越多。`, `About ${clock(targetDuration)} long; longer films take more time and AI usage.`) : ''}</p>
-        <PowerNotice />
+        <PowerNotice csrf={csrf} />
         <label className="consent-check"><input type="checkbox" checked={consent} onChange={(event) => setConsent(event.target.checked)} />
           <span>{t(`同意使用 ${provider.name} 的額度製作，需要時會下載語音模型和有授權的配樂。影片和聲音都留在你的電腦上。`,
           `I agree to use my ${provider.name} usage for this. Clipen downloads a speech model and licensed music when needed; your video and sound stay on your computer.`)}</span></label>

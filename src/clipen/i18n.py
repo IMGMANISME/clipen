@@ -48,33 +48,38 @@ def data_root() -> Path:
     return Path(xdg_data) / "clipen" if xdg_data else Path.home() / ".local" / "share" / "clipen"
 
 
-def saved_language(root: Path | None = None) -> str | None:
-    """The language saved with ``clipen language``; None means follow the system."""
+def read_settings(root: Path | None = None) -> dict:
+    """What settings.json holds; empty when it is missing or unreadable."""
     try:
         value = json.loads((root or data_root()).joinpath(_SETTINGS).read_text(encoding="utf-8"))
     except (OSError, ValueError):
-        return None
-    return normalize(value.get("language")) if isinstance(value, dict) else None
+        return {}
+    return value if isinstance(value, dict) else {}
+
+
+def save_setting(key: str, value: object, root: Path | None = None) -> None:
+    """Save one setting, or remove it when value is None; the others are kept."""
+    folder = root or data_root()
+    settings = read_settings(folder)
+    if value is None:
+        settings.pop(key, None)
+    else:
+        settings[key] = value
+    folder.mkdir(mode=0o700, parents=True, exist_ok=True)
+    path = folder / _SETTINGS
+    staging = path.with_name(path.name + ".tmp")
+    staging.write_text(json.dumps(settings, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+    os.replace(staging, path)
+
+
+def saved_language(root: Path | None = None) -> str | None:
+    """The language saved with ``clipen language``; None means follow the system."""
+    return normalize(read_settings(root).get("language"))
 
 
 def save_language(language: str | None, root: Path | None = None) -> None:
     """Save a language, or None to follow the system again."""
-    folder = root or data_root()
-    path = folder / _SETTINGS
-    try:
-        settings = json.loads(path.read_text(encoding="utf-8"))
-    except (OSError, ValueError):
-        settings = {}
-    if not isinstance(settings, dict):
-        settings = {}
-    if language is None:
-        settings.pop("language", None)
-    else:
-        settings["language"] = language
-    folder.mkdir(mode=0o700, parents=True, exist_ok=True)
-    staging = path.with_name(path.name + ".tmp")
-    staging.write_text(json.dumps(settings, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
-    os.replace(staging, path)
+    save_setting("language", language, root)
 
 
 def _mac_language() -> str | None:

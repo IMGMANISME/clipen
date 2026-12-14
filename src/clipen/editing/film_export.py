@@ -17,6 +17,7 @@ from datetime import datetime
 from pathlib import Path
 
 from clipen.domain import MediaClip, TrackKind
+from clipen.power import awake
 from clipen.projects import ProjectError
 
 from .aspect import aspect_of, canvas
@@ -183,7 +184,7 @@ def start(repository, project_id, run_id, short_side, quality) -> dict:
             for suffix in (".music.wav", ".camera.wav", ".mix.wav", ".mix.json"):
                 staging.with_suffix(suffix).unlink(missing_ok=True)
 
-    threading.Thread(target=worker, name="clipen-film-export", daemon=True).start()
+    threading.Thread(target=awake(worker), name="clipen-film-export", daemon=True).start()
     return status(project_id, run_id)
 
 

@@ -10,8 +10,8 @@ Clipen 是由 terminal 啟動、在本機桌面瀏覽器操作的 AI 剪輯工�
 安裝可管理多個剪輯專案；Clipen 程式 repo 與使用者的剪輯專案是不同概念。
 
 使用者提供毛片、可選的參考作品與剪輯需求。Clipen 整理素材後，在明確同意下由
-AI 依製作 Skill 剪出節目；使用者以審片注記要求修改，最後可交付直接成片或
-DaVinci Resolve 可編輯工程。
+AI 依製作 Skill 剪出節目；使用者以審片注記要求修改，最後交付直接成片（MP4）。
+DaVinci Resolve 可編輯工程的後端與 API 保留，但工作台入口目前暫時隱藏（見 §7）。
 
 產品介面以桌面為目標。手機版不在開發與驗收範圍；窄視窗只提供基本容錯，不建立
 手機專用版面或操作承諾。
@@ -73,7 +73,7 @@ flowchart TD
     K -->|繼續修改| J
     K -->|接受| L{交付方式}
     L --> M[直接成片]
-    L --> N[Resolve 可編輯工程]
+    L -.-> N["Resolve 可編輯工程（入口暫時隱藏）"]
 ```
 
 開啟 UI、儲存草稿、選擇目錄與建立素材清單都不代表已呼叫 AI 或開始剪輯。
@@ -86,7 +86,7 @@ flowchart LR
     C <--> D[SQLite + Artifact Store]
     C --> M[Media / ASR Workers]
     C --> P[Provider Adapter]
-    P --> A[Codex / Claude / Gemini / Local LLM]
+    P --> A[Codex / Claude Code / Antigravity]
     C --> E[Editing / Export Workers]
     S[Verified System Skills] --> C
 ```
@@ -118,7 +118,7 @@ provider prompt 與開發資訊不進入首頁。
 工作台主流程只有兩步：
 
 1. 素材
-2. AI 節目製作（製作、審片、修改、輸出與匯出到 Resolve）
+2. AI 節目製作（製作、審片、修改與輸出成片；Resolve 匯出入口暫時隱藏）
 
 側欄的「進階工具」放逐字稿與片段補充；它們的結果交給 AI 節目製作參考。
 完成階段可回看；未開放階段顯示缺少條件。每頁原則上只有一個主要下一步。
@@ -128,8 +128,8 @@ provider prompt 與開發資訊不進入首頁。
 - **素材**：作品名稱、毛片、參考作品、需求、長度、比例、用途與素材摘要。大量
   檔名預設收合，問題與可用素材分開呈現。
 - **AI 節目製作**：處理中顯示可理解的工作階段；完成後以播放器、時間點／段落
-  定位與審片注記交給 AI 做下一輪 revision。同一版本可輸出成片或匯出到 Resolve，
-  並說明無法保留為可編輯元素的部分。
+  定位與審片注記交給 AI 做下一輪 revision。同一版本可輸出成片。Resolve 工程匯出
+  目前在工作台隱藏；重新開放時須說明無法保留為可編輯元素的部分。
 - **進階工具**：逐字稿與片段補充，顯示真正的處理階段、已完成成果與需處理問題；
   不以 terminal log 充當進度，也不顯示沒有依據的精確 ETA。
 
@@ -381,6 +381,9 @@ Clipen 有兩類 Skill：AI 製作流程使用的製作 Skill（可由使用者�
 或未驗證 Fusion script。來源時間保存 stream time base、原始 PTS、音畫起始偏移與
 代理檔映射，時間軸使用整數 frame 與有理數 fps，不反覆用浮點秒數換算。
 
+目前工作台只開放直接成片；Resolve 工程的後端與 API 保留，入口暫時隱藏（見 §7），
+以下是它重新開放時須遵守的契約。
+
 同一 accepted revision 支援直接成片與 Resolve 工程。可編輯工程須讓影片、音訊、
 中文文字、插圖與已驗證效果保持獨立可編輯；不支援者在開始剪輯前說明，不能靜默
 壓平。工程包須能在換路徑或離開本機快取後開啟，且不覆蓋使用者既有 Resolve 工程。
@@ -474,8 +477,9 @@ PATH 最前面，不寫進 shell profile；使用者自己裝的 ffmpeg 不受�
 `clipen uninstall` 會一併移除。
 
 一般使用者不執行 `pip install`、`npm install` 或前端 build。React／TypeScript 原始碼
-由 Vite 建置；production assets 隨 repo／runtime 交付並有 hash manifest。CI 重新建置
-並確認 committed dist 與 source 一致。核心 ASR runtime 與固定語音模型在第一次設定
+由 Vite 建置；`apps/web/dist` 不進 git，npm 打包時由 `prepack` 建置並隨套件交付，
+從原始碼執行時由 bootstrap 在 dist 缺少或過期時建置。CI 執行 web 的 `npm ci`、lint、
+test 與 build，確認原始碼可以建置，但不比對已發行的 dist。核心 ASR runtime 與固定語音模型在第一次設定
 時一併下載；其他可選本機模型才延後下載。任何大型下載都要事前顯示大小、授權、
 位置與刪除方式。
 
@@ -520,11 +524,16 @@ Repo 首頁只說明產品、目前真實能力、安裝與回報方式，不放
 - macOS Apple Silicon
 - 桌面 Chrome 與 Safari
 - Codex provider
-- DaVinci Resolve
+- DaVinci Resolve（後端保留；工作台入口目前暫時隱藏）
 - 華語口播／教學短片
 - 基礎字幕、字卡、插圖、音訊與可映射效果
 
-Intel Mac、Linux、Claude、Gemini、Local LLM 與更多剪輯類型保留相同契約，但不與
+首版之後已加入的 provider：
+
+- Antigravity（`agy` CLI）：1.1.6 以真實 CLI 完成整片製作與修改，並驗證額度查詢與模型切換。
+- Claude Code：已實作並可使用，尚未記錄與 Codex 同等範圍的端到端驗證。
+
+Intel Mac、Linux、Gemini、Local LLM 與更多剪輯類型保留相同契約，但尚未實作，也不與
 首版一起承諾。手機與 Windows 不在首版範圍。
 
 ## 15. 實作前必須完成的 isolated spikes

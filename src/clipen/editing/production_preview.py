@@ -13,6 +13,7 @@ from pathlib import Path
 from clipen.finishing.audio import run_process
 from clipen.finishing.renderer import verify_output
 from clipen.media import MediaPreviewRepository
+from clipen.power import awake
 from clipen.projects import ProjectError
 from clipen.projects.storage import utc_now
 from clipen.rendering import FfmpegPreviewRenderer, PreviewRenderRepository
@@ -300,7 +301,7 @@ def render_preview(tools):
                 for suffix in (".music.wav", ".camera.wav", ".mix.wav", ".mix.json"):
                     staging.with_suffix(suffix).unlink(missing_ok=True)
 
-    thread = threading.Thread(target=worker, name="clipen-agent-preview", daemon=True)
+    thread = threading.Thread(target=awake(worker), name="clipen-agent-preview", daemon=True)
     tools._preview_jobs[render["render_id"]] = (cancel, thread)
     thread.start()
     return ToolResult(

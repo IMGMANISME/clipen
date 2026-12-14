@@ -34,9 +34,9 @@ clipen claude                   # 或 clipen codex / clipen antigravity
 
 ### 🎬 剪輯樣板
 
-樣板決定故事怎麼說、節奏、字幕與畫面設計；你寫下的需求永遠優先。內建九種：旅遊 vlog、美食探店、日常 vlog、產品評測、活動紀錄、短影音精華、產品開箱、旅遊精華與產品 demo。
+樣板決定故事怎麼說、節奏、字幕與畫面設計；你寫下的需求永遠優先。內建十種：旅遊 vlog、美食探店、日常 vlog、產品評測、活動紀錄、短影音精華、產品開箱、旅遊精華、產品 demo 與人物與體驗旅遊節目。
 
-<img src=".github/assets/templates.jpg" alt="Clipen 內建的九種剪輯樣板" />
+<img src=".github/assets/templates.jpg" alt="Clipen 內建的剪輯樣板" />
 
 ### 📝 審片注記
 
@@ -74,7 +74,8 @@ clipen claude                   # 或 clipen codex / clipen antigravity
 npx @clipen/clipen-cli
 ```
 
-- **全部放在一個資料夾**：`~/Library/Application Support/Clipen`，包括執行環境、語音辨識模型（約 3 GB）、繪製畫面用的瀏覽器，以及 Mac 上沒有時才下載的 ffmpeg
+- **全部放在一個資料夾**：`~/Library/Application Support/Clipen`，包括執行環境、語音辨識模型、繪製畫面用的瀏覽器，以及 Mac 上沒有時才下載的 ffmpeg
+- **第一次下載量**：約 2.85 GB（語音辨識約 2.77 GB、執行環境約 80 MB）；沒有 Chrome 時另加 Chromium 約 150 MB，沒有 ffmpeg 時另加約 57 MB，最多約 3.1 GB。請預留至少 4 GB 可用空間。安裝前會先顯示估算總量，依網路速度大約 5–15 分鐘
 - **不動你電腦上的其他程式**：不安裝、不升級、不修改你已經有的任何工具，也不需要 sudo
 - **指令路徑設定**：在 `~/.zshrc`（macOS bash 則為 `~/.bash_profile`）加入管理的 PATH 區塊，讓你能直接輸入 `clipen`
 - **一行移除**：`clipen uninstall` 會刪掉上面這些，連同管理的 PATH 設定區塊；作品、毛片與匯出檔會保留
@@ -88,6 +89,19 @@ npx @clipen/clipen-cli
 | `clipen language en`／`zh-TW`／`auto` | 指定 Clipen 的語言（Terminal、網頁與 AI 寫的字），`auto` 跟著系統；網頁右上角也能切換 |
 
 作品存在資料夾裡的 `.clipen` 子目錄，毛片留在原本的位置。
+
+## 第一次剪片前
+
+- **素材格式**：影片支援 MP4、MOV、M4V、MKV、WebM、AVI、MTS／M2TS、MXF、BRAW 與 R3D；同一資料夾裡的音訊與圖片也能使用
+- **AI 用量**：每次製作與修改都使用你的 Claude Code、Codex 或 Antigravity 額度，用量隨素材長度與修改次數而定；Clipen 本身不另外收費
+- **保持 Terminal 開著**：關掉工作台所在的 Terminal，工作台與進行中的 AI 製作都會停止；已儲存的版本會保留在作品裡
+
+## 常見問題
+
+- **AI 未連接**：先在 Terminal 用該 AI 工具本身完成登入，再重新執行 `clipen claude`／`clipen codex`／`clipen antigravity`
+- **4200 連接埠被占用**：Clipen 會自動改用可用的連接埠，開啟 Terminal 顯示的網址即可
+- **找不到 `clipen` 指令**：安裝後請開新的 Terminal，讓 PATH 設定生效
+- **從原始碼執行**：建立操作介面需要 Node.js 20.19 或 22.12 以上
 
 ## 回饋
 

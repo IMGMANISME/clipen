@@ -595,7 +595,10 @@ export type ProviderAccount = {
     resets_at?: number | null; kind?: string | null; observed_at?: number | null } | null
 }
 
-export type PowerStatus = { on_battery: boolean | null; percent: number | null }
+/** When the screen stays on while Clipen works: only while plugged in, always, or as the system decides. */
+export type ScreenAwake = 'plugged_in' | 'always' | 'system'
+/** screen_awake: the setting; screen_kept_on: whether Clipen is keeping the screen on right now. */
+export type PowerStatus = { on_battery: boolean | null; percent: number | null; screen_awake: ScreenAwake; screen_kept_on: boolean }
 
 type Pair = { zh: string; en: string }
 export type ReleaseNotes = { version: string; published_at: string | null; summary: Pair; changes: { zh: string[]; en: string[] }; media: Array<{ src: string; poster: string | null; alt: Pair; caption: Pair | null }>; url: string }
@@ -607,6 +610,10 @@ export async function getUpdateStatus(): Promise<UpdateStatus> {
 
 export async function getPowerStatus(): Promise<PowerStatus> {
   return request<PowerStatus>('/api/system/power')
+}
+
+export async function setScreenAwake(csrf: string, screenAwake: ScreenAwake): Promise<void> {
+  await command('/api/system/commands/screen-awake', csrf, { screen_awake: screenAwake })
 }
 
 export async function getProviderAccount(): Promise<ProviderAccount> {

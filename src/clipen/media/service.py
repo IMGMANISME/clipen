@@ -141,7 +141,10 @@ class InventoryCoordinator:
             try:
                 if job is None:
                     return
-                self._execute(job)
+                from clipen.power import staying_awake
+
+                with staying_awake():
+                    self._execute(job)
             finally:
                 self._queue.task_done()
 

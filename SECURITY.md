@@ -6,7 +6,7 @@ Clipen is released on npm as `@clipen/clipen-cli`. Security fixes go into the la
 
 | Version | Supported |
 | --- | --- |
-| Latest 1.0.x | :white_check_mark: |
+| Latest 1.1.x | :white_check_mark: |
 | Older releases | :x: Run `clipen update` |
 
 ## Reporting a vulnerability

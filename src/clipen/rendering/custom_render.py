@@ -278,11 +278,13 @@ def fail(code, detail=""):
 
 
 def _browser(playwright):
+    # Playwright's own headless Chromium first: it is a plain program, so nothing shows on screen.
+    # Google Chrome also draws, but each launch puts its icon in the Dock for a moment.
     errors = []
-    for options in ({"channel": "chrome"}, {}):
+    for options in ({}, {"channel": "chrome"}):
         try:
             return playwright.chromium.launch(headless=True, args=["--disable-gpu", "--no-first-run"], **options)
-        except Exception as error:  # Chrome may be missing; try the bundled build next.
+        except Exception as error:  # Not downloaded yet; try Google Chrome next.
             errors.append(str(error).splitlines()[0])
     fail("custom_component_renderer_missing", " / ".join(errors))
 

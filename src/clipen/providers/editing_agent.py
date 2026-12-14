@@ -22,7 +22,9 @@ from typing import Mapping
 
 from clipen.editing.agent import AgentRun, EditAgentRepository
 from clipen.editing.production_catalog import AGENT_NAMES
+from clipen.power import staying_awake
 from clipen.providers import drafting, liveness
+from clipen.providers.attempt_cleanup import sweep_now_and_then
 from clipen.providers.model_selection import model_lock
 from clipen.providers.recovery import ProviderUsage
 
@@ -482,33 +484,10 @@ def mcp_server_arguments(
     return args
 
 
-_CAFFEINATE = "/usr/bin/caffeinate"
 _SLEEP_GAP_SECONDS = 60
 # Tool calls block for at most 10 minutes, so twice that with no output means the AI is stuck.
 _STALL_SECONDS = 1200
 _wall = time.time  # wall clock keeps running while the Mac sleeps
-
-
-def keep_awake(pid: int) -> subprocess.Popen[bytes] | None:
-    """Keep the Mac awake while an AI attempt runs.
-
-    A real production stalled for six hours when the lid closed a minute in,
-    and the provider login expired before it woke. `-i` blocks idle sleep;
-    `-s` also blocks sleep with the lid closed while on AC power (macOS still
-    sleeps on battery). `-w` drops the assertion when the attempt exits, even
-    if Clipen itself is killed.
-    """
-    if sys.platform != "darwin" or not os.access(_CAFFEINATE, os.X_OK):
-        return None
-    try:
-        return subprocess.Popen(
-            [_CAFFEINATE, "-i", "-s", "-w", str(pid)],
-            stdin=subprocess.DEVNULL,
-            stdout=subprocess.DEVNULL,
-            stderr=subprocess.DEVNULL,
-        )
-    except OSError:
-        return None
 
 
 @dataclass
@@ -710,6 +689,7 @@ class BoundedEditingAgent:
         """A provider attempt ready to start: its workspace, prompt and command."""
         if self._language == "en":
             prompt = _in_english(prompt)
+        sweep_now_and_then(self.attempt_root)
         attempt_id = "agent-" + uuid.uuid4().hex
         workspace = self.attempt_root / attempt_id
         workspace.mkdir(mode=0o700, exist_ok=False)
@@ -885,13 +865,13 @@ class BoundedEditingAgent:
                     stderr=stderr,
                     start_new_session=os.name == "posix",
                 )
-                awake = keep_awake(process.pid)
-                # The loop wakes every 50 ms; a long jump in wall-clock time means the
-                # whole Mac was asleep (a closed lid on battery), not that the AI was slow.
-                last = _wall()
-                # Any new output, including thinking between tool calls, counts as work.
-                written, heard = 0, time.monotonic()
-                try:
+                # The Mac stays awake (and, plugged in, its screen on) while the attempt runs.
+                with staying_awake():
+                    # The loop wakes every 50 ms; a long jump in wall-clock time means the
+                    # whole Mac was asleep (a closed lid on battery), not that the AI was slow.
+                    last = _wall()
+                    # Any new output, including thinking between tool calls, counts as work.
+                    written, heard = 0, time.monotonic()
                     while process.poll() is None:
                         now = _wall()
                         if now - last >= _SLEEP_GAP_SECONDS:
@@ -914,13 +894,6 @@ class BoundedEditingAgent:
                             raise ProviderProtocolError(f"{name} editing output exceeded its bound")
                         time.sleep(0.05)
                     return process.returncode
-                finally:
-                    if awake is not None:
-                        awake.terminate()
-                        try:
-                            awake.wait(timeout=2)
-                        except subprocess.TimeoutExpired:
-                            awake.kill()
 
     @staticmethod
     def _terminate(process: subprocess.Popen[bytes]) -> None:
