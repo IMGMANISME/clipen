@@ -249,6 +249,10 @@ class CodexEditingAgentTests(unittest.TestCase):
         self.assertEqual(len(designers), 3)
         self.assertIn("- b on shot clip at 1s: behind-the-subject. b", designers[0])
         self.assertNotIn("- c on", designers[0])
+        # A designer starts from the plan's direction and its graphics guidance, not the whole production brief.
+        self.assertIn("Shared direction: 暖白字", designers[0])
+        self.assertNotIn("incremental revision", designers[0])
+        self.assertIn("on-screen text in Traditional Chinese", designers[0])
         # Each designer's Clipen tools know which effects are its own.
         self.assertEqual(sum("--effects" in " ".join(c) and "b,e" in " ".join(c) for c in commands), 1)
         self.assertIn("coverage_page 0", prompts[-1])

@@ -15,7 +15,9 @@ from .agent_models import ToolResult
 from .production_media import sample_frames
 from .production_preview import _event
 
-PAGE_SIZE = 8
+# Sources per page, shown as sheets of SHEET_ROWS: fewer calls without shrinking any frame.
+PAGE_SIZE = 16
+SHEET_ROWS = 8
 
 
 def video_sources(tools):
@@ -39,8 +41,10 @@ def survey(tools, offset):
         return ToolResult({"sources": [], "total": len(sources), "next_offset": None})
     width, height = 240, 136
     row_height = height + 24
-    sheet = Image.new("RGB", (width * 3, row_height * len(page)), (18, 18, 20))
-    draw = ImageDraw.Draw(sheet)
+    sheets = [
+        Image.new("RGB", (width * 3, row_height * len(page[n : n + SHEET_ROWS])), (18, 18, 20))
+        for n in range(0, len(page), SHEET_ROWS)
+    ]
     folder = tools._workdir("samples")
     media = getattr(tools, "media", None) or MediaPreviewRepository(tools.repository.projects)
     covered = []
@@ -57,7 +61,9 @@ def survey(tools, offset):
         duration = source["duration_seconds"]
         # A very short stream can end before the requested late seek reaches a frame.
         offsets = [0] if duration <= 0.25 else [duration * fraction for fraction in (0.05, 0.5, 0.9)]
-        y = index * row_height
+        sheet = sheets[index // SHEET_ROWS]
+        draw = ImageDraw.Draw(sheet)
+        y = index % SHEET_ROWS * row_height
         label = offset + index + 1
         entry = {
             "row": label,
@@ -94,12 +100,14 @@ def survey(tools, offset):
         entry["offsets_seconds"] = offsets
         results.append(entry)
         covered.append((span.version_id, span.stream_index))
-    path = folder / f"survey-{secrets.token_hex(12)}.jpg"
-    sheet.save(path, quality=85)
+    paths = []
+    for sheet in sheets:
+        paths.append(folder / f"survey-{secrets.token_hex(12)}.jpg")
+        sheet.save(paths[-1], quality=85)
     if covered:
         _event(tools, "source_survey", {"streams": covered})
     next_offset = offset + len(page)
     return ToolResult(
         {"sources": results, "total": len(sources), "next_offset": next_offset if next_offset < len(sources) else None},
-        (path,),
+        tuple(paths),
     )

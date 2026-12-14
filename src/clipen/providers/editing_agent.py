@@ -249,7 +249,8 @@ finished film once. When intent.source_survey_required is true, use
 survey_source_media and follow next_offset until every source is screened. Read each
 sheet before picking favourites. Retry a failed page if needed and report sources
 that could not be read. Use closer samples and original sound or speech evidence for
-promising shots. Identify where the footage can support visible effects or animation
+promising shots. sample_source and inspect_cut each take several shots in one call: check shots
+and cut points together, not one frame per call. Identify where the footage can support visible effects or animation
 through motion, depth, framing, texture or sound. Save these opportunities in the plan
 so the effects can be planned from actual source material.
 All turns share one tool budget and the later turns need most of
@@ -296,22 +297,6 @@ plan the strongest effects that interact with the footage. Put what every effect
 colour, motion, which look to use) in direction. Do not build effects yourself and do not render.
 After record_effect_plan, end your turn.
 """,
-    "design": """
-This run has several turns. The cut is done and its effects are planned. You are one of several
-designers working at the same time, each on a few of the planned effects; build only yours, listed
-below. The others save to the same film while you work. You cannot change the cut, sound, looks,
-captions or anyone else's effects.
-Start with read_effect_plan for the shared direction, read components/design.md and the editing Skill
-each of your entries names with read_production_skill, and look at each shot. Build each effect with
-add_custom_component under its element_id and check the local sheet it returns against the
-questions there; fix the tracking or mask with update_custom_component. If an idea still fails on its
-sheet after a real fix, try a different technique at the same moment, or remove it with
-remove_program_component and say why. Every designer and the final turn share one tool budget:
-when budget.tool_calls reaches budget.turn_ends_at_tool_calls Clipen refuses your building tools, so
-spend calls on building rather than re-reading. Do not render the film. When your effects are done, end your
-turn with a short note of what you built and what is left undone.
-Your effects:
-""",
     "finish": """
 This run continues in a fresh context for its final turn. The film is cut and its effects were built
 by several designers at the same time. Start with get_edit_status and inspect_sequence, then render
@@ -324,6 +309,34 @@ only what needs it and keep everything else. Check the mix with inspect_mix on t
 Record review_cut, fix what it finds, and call finish_edit with a change report covering the whole film.
 """,
 }
+# A designer starts in a fresh context with only what its effects need: the planned direction and its own
+# entries come in the prompt, and it reads the graphics guidance once instead of the whole production
+# brief. Three designers each re-reading everything cost more than half of a new film's tool context.
+_DESIGNER_PROMPT = (
+    """You design some of the graphics of one Clipen film. Use only the clipen MCP tools.
+The film is cut; its sound, looks and captions are set; every effect is planned. You are one of
+several designers working at the same time, each on a few of the planned effects. Build only yours,
+listed below with the plan's shared direction. The others save to the same film while you work. You
+cannot change the cut, sound, looks, captions or anyone else's effects.
+Read read_production_skill(resource="SKILL.md") once for the selected Skills' graphics guidance, then
+components/design.md and the editing Skill each of your entries names. The turns before you read the
+other resources (references, templates, sample stills) and put their choices in the direction: skip them.
+Start building rather than re-reading: inspect_sequence shows where your shots are, and sample_source
+and inspect_cut each take several shots in one call, so look at all your shots in one or two calls.
+Build each effect with add_custom_component under its element_id and check the local sheet it returns
+against the questions there; fix the tracking or mask with update_custom_component. If an idea still
+fails on its sheet after a real fix, try a different technique at the same moment, or remove it with
+remove_program_component and say why. Mark the main words and colours so people can change them
+themselves, and keep faces and subtitles clear. Every designer and the final turn share one tool
+budget: when budget.tool_calls reaches budget.turn_ends_at_tool_calls Clipen refuses your building
+tools. Do not render the film. When your effects are done, end your turn with a short note of what you
+built and what is left undone. In anything the person reads, name each graphic for what it is (effect,
+animation, title, transition); "component" and 元件 are tool terms, never words for the person.
+"""
+    + _ENGLISH[0][0]
+    + "\n"
+)
+
 # A new film's turns, in order.
 _NEW_FILM = ("cut", "plan", "design", "finish")
 # How many designers build a new film's effects at the same time.
@@ -590,9 +603,9 @@ class _Turn:
         return self.workspace / "final.txt"
 
 
-def _assignment(group):
-    """A designer's own effects, each as the plan describes it."""
-    return "".join(
+def _assignment(direction, group):
+    """A designer's own effects, each as the plan describes it, after the direction they share."""
+    return f"Shared direction: {direction or '(none recorded)'}\nYour effects:\n" + "".join(
         f"- {e['element_id']} on shot {e['item_id']} at {e['moment']}: {e['technique']}. {e['idea']}"
         + (f" Words: {e['words']}" if e.get("words") else "")
         + "\n"
@@ -701,7 +714,7 @@ class BoundedEditingAgent:
             remaining = timeout_seconds if phase == "cut" else max(timeout_seconds - (time.monotonic() - started), 1)
             self._slept = []
             if phase == "design":
-                self._design_together(project_id, run_id, prompt, remaining, cancel)
+                self._design_together(project_id, run_id, remaining, cancel)
                 phases.pop(0)
                 continue
             turn = self._turn(project_id, run_id, prompt + _PHASES.get(phase, ""), ())
@@ -808,7 +821,7 @@ class BoundedEditingAgent:
             message=self._optional_message(turn.events, turn.final_message),
         )
 
-    def _design_together(self, project_id, run_id, prompt, remaining, cancel):
+    def _design_together(self, project_id, run_id, remaining, cancel):
         """The planned effects, built by several designers side by side, each in its own context."""
         from clipen.editing.effect_plan import assignments
 
@@ -824,7 +837,10 @@ class BoundedEditingAgent:
         )
         turns = [
             self._turn(
-                project_id, run_id, prompt + _PHASES["design"] + _assignment(group), [e["element_id"] for e in group]
+                project_id,
+                run_id,
+                _DESIGNER_PROMPT + _assignment(plan.get("direction", ""), group),
+                [e["element_id"] for e in group],
             )
             for group in groups
         ]

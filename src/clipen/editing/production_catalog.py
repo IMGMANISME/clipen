@@ -63,7 +63,7 @@ EXTRA_TOOLS = (
     ),
     schema(
         "survey_source_media",
-        "Screen the entire video inventory in contact sheets before choosing first-cut shots. Each page shows early, middle and late frames per source, or the opening frame for very short takes. Follow next_offset; inspect promising footage more deeply. This is visual sampling, not continuous motion or speech analysis.",
+        "Screen the entire video inventory in contact sheets before choosing first-cut shots. Each page covers 16 sources in two sheets of eight rows, each row the early, middle and late frames of one source (or the opening frame of a very short take). Follow next_offset; inspect promising footage more deeply. This is visual sampling, not continuous motion or speech analysis.",
         {"offset": {"type": "integer", "minimum": 0, "maximum": 10000}},
         [],
     ),
@@ -255,12 +255,12 @@ EXTRA_TOOLS = (
     ),
     schema(
         "sample_source",
-        "Choose exact sample offsets inside up to three candidates in one call (at most 8 per candidate, 12 in all; extra offsets are reported, not read). Returns actual frames with source timestamps and a measured scene reading (main colors, calmest areas) for placing graphics; does not infer unseen motion.",
+        "Choose exact sample offsets inside up to six candidates in one call (at most 8 per candidate, 24 in all; extra offsets are reported, not read). Check several shots or cut points in one call rather than one frame per call. Returns actual frames with source timestamps and a measured scene reading (main colors, calmest areas) for placing graphics; does not infer unseen motion.",
         {
             "samples": {
                 "type": "array",
                 "minItems": 1,
-                "maxItems": 3,
+                "maxItems": 6,
                 "items": {
                     "type": "object",
                     "properties": {
@@ -285,9 +285,9 @@ EXTRA_TOOLS = (
     ),
     schema(
         "inspect_cut",
-        "Inspect up to three current shots in one call: the cut into each (frames either side of it on one sheet), then its middle and end, with exact source ranges, speech repair spans and overlapping text. Omit render_id to inspect sources before decorating; provide render_id for rendered review. All shots and text must be covered before finish.",
+        "Inspect up to six current shots in one call: the cut into each (frames either side of it on one sheet), then its middle and end, with exact source ranges, speech repair spans and overlapping text. Omit render_id to inspect sources before decorating; provide render_id for rendered review. All shots and text must be covered before finish.",
         {
-            "item_ids": {"type": "array", "items": ID, "minItems": 1, "maxItems": 3, "uniqueItems": True},
+            "item_ids": {"type": "array", "items": ID, "minItems": 1, "maxItems": 6, "uniqueItems": True},
             "render_id": ID,
         },
         ["item_ids"],

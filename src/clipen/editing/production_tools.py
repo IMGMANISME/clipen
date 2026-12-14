@@ -16,7 +16,7 @@ from .refinement_references import without_notes
 
 # One sample_source call reads at most this many frames per candidate and in all.
 SAMPLE_PER_CANDIDATE = 8
-SAMPLE_TOTAL = 12
+SAMPLE_TOTAL = 24
 
 
 def problem(message):

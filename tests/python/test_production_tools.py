@@ -891,12 +891,12 @@ class ProductionToolsTests(unittest.TestCase):
             "sample_source",
             samples=[
                 {"candidate_id": self.candidate, "offsets_seconds": [0.5 * n for n in range(10)]},
-                {"candidate_id": self.candidate, "offsets_seconds": [1, 2, 3, 4, 5, 6]},
+                *[{"candidate_id": self.candidate, "offsets_seconds": [1, 2, 3, 4, 5, 6]}] * 3,
             ],
         )
-        # Eight from the first candidate, then four more until the call's twelve frames are read.
-        self.assertEqual(len(many.images), 2)
-        self.assertEqual(sum(len(c["frames"]) for c in many.payload["samples"]), 12)
+        # Eight from the first candidate, then six and six, then four more until the call's 24 frames are read.
+        self.assertEqual(len(many.images), 4)
+        self.assertEqual(sum(len(c["frames"]) for c in many.payload["samples"]), 24)
         self.assertEqual(
             many.payload["not_read"],
             [
@@ -1094,6 +1094,17 @@ class ProductionToolsTests(unittest.TestCase):
         self.assertEqual(len(survey.payload["sources"][0]["offsets_seconds"]), 3)
         with Image.open(survey.images[0]) as sheet:
             self.assertEqual(sheet.size, (720, 160))
+        # A page holds 16 sources as two sheets of eight, so 135 sources take 9 calls instead of 17.
+        from clipen.editing import source_survey
+
+        many = source_survey.video_sources(self.tools) * 20
+        with patch.object(source_survey, "video_sources", return_value=many):
+            page = self.call("survey_source_media")
+        self.assertEqual((len(page.payload["sources"]), page.payload["next_offset"]), (16, 16))
+        self.assertEqual(len(page.images), 2)
+        for image in page.images:
+            with Image.open(image) as sheet:
+                self.assertEqual(sheet.size, (720, 160 * 8))
         reviewed = self.call("review_cut", **review, whole_cut=whole_cut)
         self.assertEqual(reviewed.payload["assessment"]["whole_cut"], whole_cut)
         timing = reviewed.payload["assessment"]["graphics_timing"]
