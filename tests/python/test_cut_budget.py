@@ -1,4 +1,4 @@
-"""A new film's cut turn stops at half the shared tool budget so the design turn keeps the rest."""
+"""A new film's turns share one tool budget: the cut takes 2/5, the final turn always keeps 1/8."""
 
 import unittest
 
@@ -11,20 +11,27 @@ class CutBudgetTest(unittest.TestCase):
     def setUp(self):
         self.fixture = ProductionFixture()
         self.fixture.setUp()
-        self.run, self.tools = self.fixture.create_tools(calls=6)
+        # 16 calls: the cut stops at 6, the effect turns at 14, leaving 2 for the final turn.
+        self.run, self.tools = self.fixture.create_tools(calls=16)
         self.repository = self.fixture.repository
-        self.repository.record_cut_turn_started(self.fixture.project.project_id, self.run.run_id)
+        self.project_id = self.fixture.project.project_id
+        self.repository.record_cut_turn_started(self.project_id, self.run.run_id)
 
     def tearDown(self):
         self.fixture.tearDown()
 
-    def test_the_cut_turn_may_only_save_its_plan_after_half_the_budget(self):
-        for _ in range(3):
+    def spend(self, count):
+        for _ in range(count):
             self.tools.call("get_edit_status", {})
+
+    def test_the_cut_turn_may_only_save_its_plan_after_its_share(self):
+        status = self.tools.call("get_edit_status", {}).payload
+        self.assertEqual(status["budget"]["turn_ends_at_tool_calls"], 6)
+        self.spend(5)
         with self.assertRaises(ProjectError) as stopped:
             self.tools.call("search_media", {})
         self.assertEqual(stopped.exception.code, "cut_budget_reached")
-        self.assertEqual(self.repository.get(self.fixture.project.project_id, self.run.run_id).tool_calls, 3)
+        self.assertEqual(self.repository.get(self.project_id, self.run.run_id).tool_calls, 6)
         self.tools.call("get_edit_status", {})
 
     def test_a_single_turn_run_is_not_split(self):
@@ -34,12 +41,23 @@ class CutBudgetTest(unittest.TestCase):
         _, tools = fixture.create_tools(calls=6)
         for _ in range(4):
             tools.call("search_media", {})
+        self.assertNotIn("turn_ends_at_tool_calls", tools.call("get_edit_status", {}).payload["budget"])
 
-    def test_the_design_turn_uses_the_rest(self):
-        for _ in range(3):
-            self.tools.call("get_edit_status", {})
-        self.repository.record_first_cut_turn(self.fixture.project.project_id, self.run.run_id)
-        self.tools.call("search_media", {})
+    def test_the_effect_turns_leave_the_final_turn_its_share(self):
+        self.spend(6)
+        self.repository.record_first_cut_turn(self.project_id, self.run.run_id)
+        self.assertEqual(self.tools.call("get_edit_status", {}).payload["budget"]["turn_ends_at_tool_calls"], 14)
+        for _ in range(7):
+            self.tools.call("search_media", {})
+        with self.assertRaises(ProjectError) as stopped:
+            self.tools.call("search_media", {})
+        self.assertEqual(stopped.exception.code, "effect_budget_reached")
+        with self.assertRaises(ProjectError) as wrap_up:
+            self.tools.call("read_effect_plan", {})
+        self.assertEqual(wrap_up.exception.code, "effect_plan_missing")  # let through, just nothing planned here
+        self.repository.record_run_event(self.project_id, self.run.run_id, "design_turns_finished", {"stopped": []})
+        status = self.tools.call("get_edit_status", {}).payload
+        self.assertNotIn("turn_ends_at_tool_calls", status["budget"])
 
 
 if __name__ == "__main__":

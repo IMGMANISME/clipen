@@ -252,9 +252,9 @@ that could not be read. Use closer samples and original sound or speech evidence
 promising shots. Identify where the footage can support visible effects or animation
 through motion, depth, framing, texture or sound. Save these opportunities in the plan
 so the effects can be planned from actual source material.
-All turns share one tool budget and the later turns need at least
-half of it: check budget in get_edit_status and wrap the cut up so it ends before tool_calls
-reaches half of max_tool_calls. Past half, Clipen refuses every tool except get_edit_status,
+All turns share one tool budget and the later turns need most of
+it: check budget in get_edit_status and wrap the cut up so it ends before tool_calls
+reaches budget.turn_ends_at_tool_calls. Past that, Clipen refuses every tool except get_edit_status,
 read_story_plan and record_story_plan. Before assembling the first sequence, use actual source ranges to compare
 two viable openings and ways of developing the film, then record the choice and its
 trade-off in record_story_plan.cut_comparison. Compare what each cut lets the viewer
@@ -306,7 +306,9 @@ each of your entries names with read_production_skill, and look at each shot. Bu
 add_custom_component under its element_id and check the local sheet it returns against the
 questions there; fix the tracking or mask with update_custom_component. If an idea still fails on its
 sheet after a real fix, try a different technique at the same moment, or remove it with
-remove_program_component and say why. Do not render the film. When your effects are done, end your
+remove_program_component and say why. Every designer and the final turn share one tool budget:
+when budget.tool_calls reaches budget.turn_ends_at_tool_calls Clipen refuses your building tools, so
+spend calls on building rather than re-reading. Do not render the film. When your effects are done, end your
 turn with a short note of what you built and what is left undone.
 Your effects:
 """,

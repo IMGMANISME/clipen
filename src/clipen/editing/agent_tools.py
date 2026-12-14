@@ -67,8 +67,24 @@ def _brief_item(item):
     return item
 
 
-# Past half the budget a new film's cut turn may only read its state and save its plan.
-_CUT_WRAP_UP_TOOLS = frozenset({"get_edit_status", "read_story_plan", "record_story_plan"})
+# A new film's turns share one tool budget. The cut may spend 2/5 of it and the final turn always
+# keeps 1/8 to render and deliver; the effect plan and the designers use what lies between.
+# Past its share a turn may only read its state and save what it has.
+_CUT_SHARE = (2, 5)
+_FINISH_SHARE = (1, 8)
+
+
+def budget_limit(stage: str, max_tool_calls: int) -> int:
+    """How many tool calls a new film may have used when its cut or effect turns must stop."""
+    if stage == "cut":
+        return max_tool_calls * _CUT_SHARE[0] // _CUT_SHARE[1]
+    return max_tool_calls - max_tool_calls * _FINISH_SHARE[0] // _FINISH_SHARE[1]
+
+
+_WRAP_UP_TOOLS = {
+    "cut": frozenset({"get_edit_status", "read_story_plan", "record_story_plan"}),
+    "effects": frozenset({"get_edit_status", "read_story_plan", "read_effect_plan", "record_effect_plan"}),
+}
 
 
 class EditAgentTools(SkillTools, EvidenceTools, ProductionTools, EffectPlanTools):
@@ -142,7 +158,7 @@ class EditAgentTools(SkillTools, EvidenceTools, ProductionTools, EffectPlanTools
             raise ProjectError("revision_conflict", "作品版本已更新，請先讀取目前版本。", status_code=409)
         try:
             if not getattr(self, "_user_edit", False):
-                self._guard_cut_budget(name)
+                self._guard_budget(name)
                 self.repository.consume_tool_call(self.project_id, self.run_id, name)
             result = handler(arguments)
         except Exception as error:
@@ -172,22 +188,37 @@ class EditAgentTools(SkillTools, EvidenceTools, ProductionTools, EffectPlanTools
                 utc_now(),
             )
         return ToolResult(
-            {**result.payload, "budget": self.repository.get(self.project_id, self.run_id).to_public()["budget"]},
+            {**result.payload, "budget": self._budget(self.repository.get(self.project_id, self.run_id))},
             result.images,
         )
 
-    def _guard_cut_budget(self, name: str) -> None:
-        """A new film's cut turn may spend half the shared budget; the design turn keeps the rest."""
-        if name in _CUT_WRAP_UP_TOOLS:
+    def _guard_budget(self, name: str) -> None:
+        """A new film's cut and effect turns stop at their share so the final turn can always deliver."""
+        stage = self.repository.new_film_stage(self.project_id, self.run_id)
+        if stage not in _WRAP_UP_TOOLS or name in _WRAP_UP_TOOLS[stage]:
             return
         run = self.repository.get(self.project_id, self.run_id)
-        if run.tool_calls * 2 < run.max_tool_calls or not self.repository.in_cut_turn(self.project_id, self.run_id):
+        if run.tool_calls < budget_limit(stage, run.max_tool_calls):
             return
+        if stage == "cut":
+            raise ProjectError(
+                "cut_budget_reached",
+                "剪輯回合已用完它的工具預算：請用 record_story_plan 記下目前的剪輯與留給設計的機會，然後結束這一回合。",
+                status_code=409,
+            )
         raise ProjectError(
-            "cut_budget_reached",
-            "剪輯回合已用掉一半工具預算：請用 record_story_plan 記下目前的剪輯與留給設計的機會，然後結束這一回合。",
+            "effect_budget_reached",
+            "畫面效果的工具預算已用完，剩下的留給最後一回合輸出：請結束這一回合，說明做好與沒做的效果。",
             status_code=409,
         )
+
+    def _budget(self, run) -> dict:
+        """The run's budget; a new film's cut and effect turns also see where their own share ends."""
+        budget = run.to_public()["budget"]
+        stage = self.repository.new_film_stage(self.project_id, self.run_id)
+        if stage in _WRAP_UP_TOOLS:
+            budget["turn_ends_at_tool_calls"] = budget_limit(stage, run.max_tool_calls)
+        return budget
 
     def _context_value(self) -> SourceContext:
         return SourceContext(self._session_value()["intent"]["brief"])
@@ -199,7 +230,8 @@ class EditAgentTools(SkillTools, EvidenceTools, ProductionTools, EffectPlanTools
         session = self._session_value()
         return ToolResult(
             {
-                **self.repository.get(self.project_id, self.run_id).to_public(),
+                **(run := self.repository.get(self.project_id, self.run_id)).to_public(),
+                "budget": self._budget(run),
                 "mode": "skill_production",
                 "intent": without_notes(session["intent"]),
                 "skill": self._skill_summary(),
