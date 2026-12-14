@@ -299,7 +299,7 @@ class ASRSetupManager:
             return None
         runtime_python, snapshot = self._read_release()
         return (
-            lambda: Qwen3ASRAdapter(runtime_python, snapshot),
+            lambda **options: Qwen3ASRAdapter(runtime_python, snapshot, **options),
             {
                 "id": snapshot.model_id,
                 "revision": snapshot.revision,

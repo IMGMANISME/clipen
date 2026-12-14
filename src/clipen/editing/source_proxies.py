@@ -279,7 +279,8 @@ class SourceProxies:
         binding = self.speech() if self.speech is not None else None
         cards = source_cards.folder(self.projects, project_id)
         try:
-            adapter = binding[0]() if binding is not None else None
+            # Gives the speech model over to the AI between pieces of audio whenever the AI waits for it.
+            adapter = binding[0](background=True) if binding is not None else None
         except Exception:
             adapter = None
         try:

@@ -16,7 +16,7 @@ from clipen.projects import ProjectError
 from .agent_models import ToolResult
 from .production_media import sample_frames
 from .production_preview import _event
-from .source_cards import TILE, describe_sound, read_card, read_speech
+from .source_cards import TILE, describe_sound, read_card, read_speech, reference_level
 
 PAGE_TILES = 48
 COLUMNS = 6
@@ -91,11 +91,14 @@ def survey(tools, offset):
         return ToolResult({"sources": [], "total": len(sources), "next_offset": None})
     projects = tools.repository.projects
     language = "en" if english() else "zh"
+    cards = [read_card(projects, tools.project_id, s["version_id"], s["stream_index"]) for s in sources]
+    # Loud and quiet are told against all of this footage, the same on every page.
+    reference = reference_level([card[0] for card in cards if card is not None])
     page = []
     used = 0
     for row in range(offset, len(sources)):
         source = sources[row]
-        card = read_card(projects, tools.project_id, source["version_id"], source["stream_index"])
+        card = cards[row]
         count = len(card[0]["times"]) if card else (1 if source["duration_seconds"] <= 0.25 else 3)
         if page and used + count > PAGE_TILES:
             break
@@ -122,8 +125,8 @@ def survey(tools, offset):
                         (t, image.crop((n * TILE[0], 0, (n + 1) * TILE[0], TILE[1])).convert("RGB"))
                         for n, t in enumerate(facts["times"])
                     ]
-                entry["sound"] = describe_sound(facts["sound"])
-                if facts["sound"].get("audio"):
+                entry["sound"] = describe_sound(facts["levels"], reference)
+                if facts["levels"] is not None:
                     speech = read_speech(
                         projects, tools.project_id, source["version_id"], source["stream_index"], language
                     )

@@ -19,6 +19,7 @@ from decimal import ROUND_CEILING, ROUND_FLOOR, Decimal, InvalidOperation
 from pathlib import Path
 
 from .audio import PreparedAudio
+from .model_turn import ModelTurn
 from .resources import local_analysis_slot
 
 _MODEL_ID = re.compile(r"[a-z][a-z0-9_.-]{0,127}\Z")
@@ -29,6 +30,8 @@ _MAX_RESULT_BYTES = 32 * 1024 * 1024
 _MAX_SEGMENTS = 100_000
 _MAX_WORDS = 1_000_000
 _POLL_SECONDS = 0.05
+# A loaded model with nothing to do is let go after this long when another process waits for it.
+_IDLE_SECONDS = 10
 
 
 class TranscriptionError(RuntimeError):
@@ -238,6 +241,7 @@ class _PersistentASRWorkerAdapter:
         worker: Path,
         readiness_key: str,
         worker_arguments: tuple[str, ...] = (),
+        background: bool = False,
     ) -> None:
         executable = Path(python_executable)
         executable_path = Path(os.path.abspath(executable))
@@ -272,6 +276,9 @@ class _PersistentASRWorkerAdapter:
         self._process: subprocess.Popen[bytes] | None = None
         self._responses: queue.Queue[bytes | None] = queue.Queue()
         self._stderr_file = None
+        # Background work (the footage's speech) gives way to the AI's requests.
+        self._turn = ModelTurn(Path(model.path).parent / ".model-turn", background=background)
+        self._idle: threading.Timer | None = None
 
     def probe(self) -> str:
         model_path = self._verify_model()
@@ -322,20 +329,32 @@ class _PersistentASRWorkerAdapter:
                 ).encode("utf-8")
                 + b"\n"
             )
-            with self._worker_lock, local_analysis_slot(cancel, lambda: TranscriptionError("cancelled")):
-                process = self._ensure_server(model_path, cancel)
-                try:
-                    assert process.stdin is not None
-                    process.stdin.write(request)
-                    process.stdin.flush()
-                except (BrokenPipeError, OSError) as error:
+            with self._worker_lock:
+                # The model turn comes before the in-process slot: a holder waiting for the slot
+                # while another waits for its turn would otherwise wait on each other.
+                if self._process is None or self._process.poll() is not None:
                     self._stop_server()
-                    raise TranscriptionError("asr_runtime_unavailable") from error
-                response = self._wait_for_response(process, cancel, output_path)
-                if response.get("type") != "result" or response.get("ok") is not True:
-                    code = response.get("code")
-                    self._stop_server()
-                    raise TranscriptionError(code if code in {"asr_failed", "asr_request_invalid"} else "asr_failed")
+                    self._turn.acquire(cancel, lambda: TranscriptionError("cancelled"))
+                with local_analysis_slot(cancel, lambda: TranscriptionError("cancelled")):
+                    process = self._ensure_server(model_path, cancel)
+                    try:
+                        assert process.stdin is not None
+                        process.stdin.write(request)
+                        process.stdin.flush()
+                    except (BrokenPipeError, OSError) as error:
+                        self._stop_server()
+                        raise TranscriptionError("asr_runtime_unavailable") from error
+                    response = self._wait_for_response(process, cancel, output_path)
+                    if response.get("type") != "result" or response.get("ok") is not True:
+                        code = response.get("code")
+                        self._stop_server()
+                        raise TranscriptionError(
+                            code if code in {"asr_failed", "asr_request_invalid"} else "asr_failed"
+                        )
+                    if self._turn.background and self._turn.ai_waiting():
+                        self._stop_server()
+                    else:
+                        self._arm_idle()
             return _parse_result(output_path, audio.frame_count, audio.sample_rate)
         except Exception:
             output_path.unlink(missing_ok=True)
@@ -349,6 +368,7 @@ class _PersistentASRWorkerAdapter:
         if self._process is not None and self._process.poll() is None:
             return self._process
         self._stop_server()
+        self._turn.acquire(cancel, lambda: TranscriptionError("cancelled"))
         environment = self._environment()
         responses: queue.Queue[bytes | None] = queue.Queue()
         self._responses = responses
@@ -453,7 +473,30 @@ class _PersistentASRWorkerAdapter:
                 raise TranscriptionError("asr_runtime_unsupported")
             return value
 
+    def _arm_idle(self) -> None:
+        if self._idle is not None:
+            self._idle.cancel()
+        self._idle = threading.Timer(_IDLE_SECONDS, self._let_go_if_idle)
+        self._idle.daemon = True
+        self._idle.start()
+
+    def _let_go_if_idle(self) -> None:
+        if not self._worker_lock.acquire(blocking=False):
+            return  # busy; the request re-arms the timer when it ends
+        try:
+            if self._process is None:
+                return
+            if self._turn.waiting():
+                self._stop_server()
+            else:
+                self._arm_idle()
+        finally:
+            self._worker_lock.release()
+
     def _stop_server(self) -> None:
+        if self._idle is not None:
+            self._idle.cancel()
+            self._idle = None
         process = self._process
         self._process = None
         if process is not None:
@@ -467,6 +510,7 @@ class _PersistentASRWorkerAdapter:
             if process.stdout is not None:
                 process.stdout.close()
         self._close_stderr()
+        self._turn.release()
 
     def _close_stderr(self) -> None:
         if self._stderr_file is not None:
@@ -563,6 +607,7 @@ class Qwen3ASRAdapter(_PersistentASRWorkerAdapter):
         model: LocalModelSnapshot,
         *,
         timeout_seconds: float = 6 * 60 * 60,
+        background: bool = False,
     ) -> None:
         super().__init__(
             python_executable,
@@ -570,6 +615,7 @@ class Qwen3ASRAdapter(_PersistentASRWorkerAdapter):
             timeout_seconds=timeout_seconds,
             worker=Path(__file__).with_name("qwen_worker.py"),
             readiness_key="qwen3_asr_runtime",
+            background=background,
         )
 
 

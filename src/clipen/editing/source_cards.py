@@ -20,9 +20,15 @@ STEP = 0.5  # seconds between the frames compared for change
 _SMALL = (32, 18)  # size the frames are compared at
 TILE = (160, 90)
 _CHANGE = 0.04  # mean grey difference that counts as the picture changing
-_QUIET, _LOUD = -45.0, -18.0  # dBFS per half second
-_RUN = 1.5  # shortest quiet or loud stretch worth naming, in seconds
-_SPEECH_CHUNK = 5 * 60  # seconds of audio given to the recogniser at once
+# Loudness is told against the footage's own usual level: action cameras record quietly, phones loudly.
+_LOUDER = 12  # dB above the usual level that counts as loud: on test footage, about 4% of the seconds (cheers, shows)
+_LOUD_RUN = 1  # seconds
+_QUIETER = 20  # dB below the usual level that counts as near silent ...
+_SILENT = -50  # ... and never louder than this dBFS
+_QUIET_RUN = 3  # seconds
+# Seconds of audio given to the recogniser at once: about 20 s of work, the longest the AI waits
+# for the model when it asks for speech while the footage is being transcribed.
+_SPEECH_CHUNK = 3 * 60
 
 
 def folder(projects, project_id):
@@ -45,7 +51,11 @@ def read_card(projects, project_id, version_id, stream_index):
         return None
     try:
         facts = json.loads(about.read_text())
-        return {"times": [float(t) for t in facts["times"]], "sound": facts["sound"]}, strip
+        levels = facts["levels"]
+        return {
+            "times": [float(t) for t in facts["times"]],
+            "levels": None if levels is None else [int(db) for db in levels],
+        }, strip
     except (OSError, ValueError, KeyError, TypeError):
         return None
 
@@ -86,32 +96,51 @@ def pick(changes, seconds):
     return [i * STEP for i in sorted(chosen)]
 
 
-def sound_summary(levels):
-    """Only what stands out: silent and very loud stretches. Ordinary sound needs no words."""
-    if not levels:
-        return {"audio": False}
-    stretches = {"silent": [], "loud": []}
-    for label, test in (("silent", lambda db: db < _QUIET), ("loud", lambda db: db >= _LOUD)):
+def per_second(half_seconds):
+    """Half-second loudness (dBFS) as whole seconds, averaging the sound power."""
+    seconds = []
+    for i in range(0, len(half_seconds), 2):
+        pair = half_seconds[i : i + 2]
+        power = sum(10 ** (db / 10) for db in pair) / len(pair)
+        seconds.append(round(10 * math.log10(power)) if power > 0 else -120)
+    return seconds
+
+
+def reference_level(cards):
+    """The footage's usual loudness: the median second across every source that has sound."""
+    found = sorted(db for card in cards if card["levels"] for db in card["levels"])
+    return found[len(found) // 2] if found else -30
+
+
+def _stretches(levels, test, shortest):
+    found = []
+    start = None
+    for i, db in enumerate([*levels, None]):
+        if db is not None and test(db):
+            start = i if start is None else start
+            continue
+        if start is not None:
+            if found and start - found[-1][1] <= 1:
+                found[-1][1] = i  # a one-second dip does not split a stretch
+            else:
+                found.append([start, i])
         start = None
-        for i, db in enumerate([*levels, None]):
-            if db is not None and test(db):
-                start = i if start is None else start
-                continue
-            if start is not None and (i - start) * STEP >= _RUN:
-                stretches[label].append([start * STEP, i * STEP])
-            start = None
-    return {"audio": True, **{k: v[:6] for k, v in stretches.items() if v}}
+    return [stretch for stretch in found if stretch[1] - stretch[0] >= shortest]
 
 
-def describe_sound(sound):
-    if not sound.get("audio"):
+def describe_sound(levels, reference):
+    """Only what stands out against the rest of the footage: much louder and near-silent stretches."""
+    if levels is None:
         return "no sound track"
-    parts = [
-        f"{label} " + ", ".join(f"{a:.0f}-{b:.0f}s" for a, b in sound[label])
-        for label in ("silent", "loud")
-        if sound.get(label)
-    ]
-    return "; ".join(parts) or "steady sound"
+    parts = []
+    for label, test, shortest in (
+        ("loud", lambda db: db >= reference + _LOUDER, _LOUD_RUN),
+        ("near silent", lambda db: db <= min(reference - _QUIETER, _SILENT), _QUIET_RUN),
+    ):
+        found = _stretches(levels, test, shortest)
+        if found:
+            parts.append(f"{label} " + ", ".join(f"{a}-{b}s" for a, b in found[:6]))
+    return "; ".join(parts) or "ordinary"
 
 
 def _changes(proxy, cancel):
@@ -226,8 +255,8 @@ def build_card(proxy, seconds, wav, destination, cancel):
     partial = destination.with_name(destination.name + ".part.jpg")
     strip.save(partial, quality=82)
     os.replace(partial, destination.with_suffix(".jpg"))
-    sound = sound_summary(levels(wav, cancel) if wav is not None else [])
-    atomic_json(destination.with_suffix(".json"), {"times": [t for t, _ in tiles], "sound": sound})
+    loudness = per_second(levels(wav, cancel)) if wav is not None else None
+    atomic_json(destination.with_suffix(".json"), {"times": [t for t, _ in tiles], "levels": loudness})
 
 
 def transcribe(adapter, wav, destination, language, cancel):

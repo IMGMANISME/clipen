@@ -9,7 +9,7 @@ from PIL import Image
 from production_fixture import ProductionFixture
 
 from clipen.analysis.transcription import TranscriptionResult, TranscriptSegment
-from clipen.editing.source_cards import pick, read_card, read_speech, sound_summary
+from clipen.editing.source_cards import describe_sound, per_second, pick, read_card, read_speech, reference_level
 from clipen.editing.source_proxies import SourceProxies, _codecs, proxy_for
 from clipen.media import MediaPreview
 
@@ -134,7 +134,7 @@ class SourceProxyTests(unittest.TestCase):
                 heard.append("closed")
 
         self.tools.media = Media()
-        proxies = SourceProxies(self.fixture.projects, self.tools.media, lambda: (Recogniser, {}))
+        proxies = SourceProxies(self.fixture.projects, self.tools.media, lambda: (lambda **options: Recogniser(), {}))
         try:
             proxies.prepare(self.project_id, "zh")
         finally:
@@ -144,7 +144,7 @@ class SourceProxyTests(unittest.TestCase):
         self.assertEqual(heard, [(16000, 1, 10, "zh"), "closed"])
         card = read_card(self.fixture.projects, self.project_id, self.fixture.version_id, 0)
         self.assertEqual(len(card[0]["times"]), 3)
-        self.assertEqual(card[0]["sound"], {"audio": True})
+        self.assertIn(len(card[0]["levels"]), (10, 11))  # the sound track may run a moment past the picture
         with Image.open(card[1]) as strip:
             self.assertEqual(strip.size, (480, 90))
         self.assertEqual(
@@ -156,7 +156,7 @@ class SourceProxyTests(unittest.TestCase):
         survey = self.fixture.call(self.tools, "survey_source_media", {})
         entry = survey.payload["sources"][0]
         self.assertEqual(entry["frames"], 3)
-        self.assertEqual((entry["sound"], entry["speech"]), ("steady sound", ["1-3s 大家好"]))
+        self.assertEqual((entry["sound"], entry["speech"]), ("ordinary", ["1-3s 大家好"]))
         self.assertEqual(len(opened), 1)
         with Image.open(survey.images[0]) as page:
             self.assertEqual(page.size, (960, 90))
@@ -164,7 +164,7 @@ class SourceProxyTests(unittest.TestCase):
         self.assertEqual([u["text"] for u in found.payload["utterances"]], ["大家好"])
         self.assertEqual(found.payload["coverage"]["untranscribed_version_ids"], [])
         # A second pass keeps what is made.
-        proxies = SourceProxies(self.fixture.projects, self.tools.media, lambda: (Recogniser, {}))
+        proxies = SourceProxies(self.fixture.projects, self.tools.media, lambda: (lambda **options: Recogniser(), {}))
         try:
             proxies.prepare(self.project_id, "zh")
         finally:
@@ -179,11 +179,15 @@ class SourceProxyTests(unittest.TestCase):
         changes = [0.0] * 24
         changes[12] = 0.5
         self.assertIn(6.5, pick(changes, 12))
-        # Only silence and loud stretches are worth words.
-        self.assertEqual(sound_summary([]), {"audio": False})
-        self.assertEqual(
-            sound_summary([-60.0] * 4 + [-30.0] * 4 + [-10.0] * 2), {"audio": True, "silent": [[0.0, 2.0]]}
-        )
+        # Only what stands out against the footage's usual level is worth words.
+        self.assertEqual(per_second([-20.0, -20.0, -60.0]), [-20, -60])
+        self.assertEqual(reference_level([{"levels": [-40, -30, -35]}, {"levels": None}]), -35)
+        self.assertEqual(describe_sound(None, -35), "no sound track")
+        self.assertEqual(describe_sound([-35] * 10, -35), "ordinary")
+        # A shout 12 dB over the usual level, with a one-second dip inside, is one loud stretch;
+        # three near-silent seconds are named, a single quiet second is not.
+        levels = [-35, -23, -40, -22, -60, -35, -35, -70, -70, -70]
+        self.assertEqual(describe_sound(levels, -35), "loud 1-4s; near silent 7-10s")
 
     def test_only_the_encoder_differs_between_systems(self):
         mac, everywhere = _codecs("darwin"), _codecs("win32")
