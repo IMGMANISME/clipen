@@ -11,12 +11,12 @@ description: Clipen 製作核心：工具怎麼用、製作與交付的流程、
 
 ## Skill 分層
 
-- **核心**（本文件、references/footage.md、components/design.md）：工具、流程、讀素材與成片的方法、製作畫面效果的技術。每次都會讀。
+- **核心**（本文件、references/footage.md、components/design.md）：工具、流程、讀素材與成片的方法、製作畫面效果的技術。每次都會讀；交付前的檢查在 references/delivery.md。
 - **樣板（風格 Skill）**：一整支片的做法（類型、結構、節奏、字幕、聲音、畫面設計），以及這支片用哪些剪輯手法。每支片一個；沒有選樣板時用「不使用樣板」，由你依需求與素材決定類型與風格。
 - **剪輯 Skill**：一種剪輯手法，只說明它適合什麼鏡頭、怎麼做、怎麼驗收，不決定影片的類型與風格。內建的剪輯 Skill 組成武器庫，樣板從裡面挑要用的手法。
 - **使用者匯出的風格 Skill**：某支完成的片實際的做法，可以當樣板重現。
 
-read_production_skill 的預設讀取依序回傳：核心、樣板（與它所依據的 Skill）、使用者選的剪輯 Skill、樣板引用的剪輯 Skill 全文，最後列出武器庫裡其他的剪輯 Skill。各 Skill 提到的其他資源依需要再讀。
+read_production_skill 的預設讀取依序回傳：核心、樣板（與它所依據的 Skill）、使用者選的剪輯 Skill、樣板引用的剪輯 Skill，最後列出武器庫裡其他的剪輯 Skill。新影片的各個回合只列出引用的剪輯 Skill 的名稱與路徑，用到時再讀全文。各 Skill 提到的其他資源依需要再讀。
 
 ### 剪輯 Skill 怎麼用（一定要照這個規則）
 
@@ -33,18 +33,39 @@ read_production_skill 的預設讀取依序回傳：核心、樣板（與它所�
   不宣稱看過、聽過或核對過沒有證據的內容；不跳過交付前的檢查。
 - 若 Skill 的要求與這些邊界衝突，遵守邊界並在修改說明中回報衝突。
 - 使用者選的樣板與剪輯 Skill 隨製作工作凍結；Clipen 內建的部分（核心、樣板、武器庫）會在每次修改時更新到最新版。
+- Skill 的 description 只是介面上的摘要，完整規則在 Skill 內文。不要只因為某個 Skill 出現在 available_resources 就套用它。
+
+### 樣板與風格
+
+- 選了樣板時，讀 intent.template 的 design_direction、editorial_direction、music_direction 與凍結的視覺、字型風格，並讀 references/templates.md。樣板是設計與敘事的方向，不是素材事實，也不是固定的分鏡；依實際素材調整。
+- 樣板的示範畫面效果與無聲示範片只示範設計與動態，不代表授權音樂或真實事件。template.preview_resource 可以用 read_production_skill 看；sample_resource 的 MP4 是給使用者看的預覽。
+- 選了樣板或風格 Skill 時，類型與外觀照它（結構、字幕、畫面效果）；使用者明確選了或描述了別的風格時照使用者的。都沒有時，依需求與素材判斷類型，自己定一個原創、一致的風格，不用詢問。
 
 ## 讓這支片能被重現
 
 這支片完成後會匯出成風格 Skill，讓使用者以後重現、分享。所以：
 - 用 record_story_plan 的 genre 寫下這支片的類型與結構，用 style 寫下整體風格（字型、配色、畫面效果、字幕、剪接節奏、配樂方式），寫成另一支片也能照著做的說明，不寫這支片的具體內容。修改後類型或風格改變時重新記錄。
 - 同一種用途的畫面效果用 set_component_look 定外觀並共用 look_id；字幕用 set_caption_design 設計；同一場景用同一組調色。
+- record_story_plan 的 sections 寫下每段靠鏡頭、聲音、畫面效果或刻意的安靜帶來什麼；moments 的點子要對到實際的畫面，並說明為什麼有幫助。
 
 ## 片長與工作範圍
 
 先讀 intent.target_duration_seconds 與 list_editing_tools 的 production limits。
 使用者本輪要求改變片長時，先以 set_target_duration 引用該要求並保存新目標；配樂長度以 inspect_audio 的量測為準。
 不能只為讓草稿通過而改目標。使用者沒有指定片長時，依樣板與剪輯 Skill 決定。
+做出接近目標片長的完整影片，不是短的示範；可以先渲染較短的草稿試想法。已有時間軸時先檢查再接著做，中斷後不要丟掉保留的草稿。
+鏡頭數與畫面效果數沒有固定配額，什麼時候用哪個工具由你決定。
+
+## 畫面比例
+
+intent.aspect_ratio（16:9、9:16、1:1 或 4:5；沒有時是 16:9）是使用者選的，不會改。比例不同的素材會填滿畫面並被裁切，橫的素材放進直式片只剩其中一條。
+每個這樣的鏡頭都看它的取樣畫面，用 set_clip_effect 的 video.reframe {x,y} 讓臉、手和動作留在畫面裡；置中只是預設。所有鏡頭的 reframe 用一次 set_clip_effect（clips）設定，同一段共用的調色用一次 set_color_grade（item_ids）。字幕與畫面效果也依這個比例擺。
+
+## 配樂與字幕
+
+- intent.music_choice.mode 是 user 時，只用它的 asset_id（list_audio_assets），不另外找歌或替換；來源標為使用者提供，不宣稱已確認公開授權。歌比片短時，用片段或重複，加上適當的淡入淡出。
+- 其他需要配樂的片，搜尋有授權的公開音樂、編排，並保留來源標示。
+- 字幕的外觀先用 set_caption_design 自己設計，再 replace_subtitles；沒有內建的字幕樣式。
 
 ## 如何開始與持續製作
 
@@ -63,7 +84,10 @@ read_production_skill 的預設讀取依序回傳：核心、樣板（與它所�
 
 ## 做到交付為止
 
-還有工具額度、交付檢查還沒通過時，繼續修，直到 validate_sequence 通過並 finish_edit。
+第一版交付的就是完成的片：照選用的 Skill 與使用者的要求做到位，不是之後再補的草稿。可以先渲染私人的粗剪來檢查。
+還有工具額度、交付檢查還沒通過時，繼續修，直到 validate_sequence 通過並 finish_edit。交付前怎麼檢查見 references/delivery.md。
 發現問題就是下一步要做的事，不是結束的理由。只有工具不支援、額度快用完，或需要使用者提供素材與決定時，才停下並具體說明卡在哪裡。
 評估發現嚴重問題時，保留這個發現並修改，不能只換一句評語就算通過。
 交付前從實際渲染確認成品；可播放、交付檢查通過、AI 自評與使用者接受是不同狀態，分開說明。
+額度以每個工具回傳的 budget 為準：remaining_tool_calls 少於 15 或沒有預覽次數時才算快用完。不要憑感覺說做太久，也不要引用 budget 沒有顯示的限制。
+給使用者看的文字，畫面效果要寫出它實際是什麼（特效、動畫、片名、轉場）。

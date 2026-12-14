@@ -62,7 +62,11 @@ class CodexEditingAgentTests(unittest.TestCase):
     def test_every_film_gets_the_same_backstop_and_explicit_timeout_wins(self):
         from clipen.providers.codex_editing import _PRODUCTION_PROMPT
 
-        self.assertIn("intent.target_duration_seconds", _PRODUCTION_PROMPT)
+        from clipen.skills.catalog import builtin_skills
+
+        # The duration rule lives once, in the core Skill every turn reads.
+        self.assertIn("intent.target_duration_seconds", builtin_skills()[0]["resources"]["SKILL.md"])
+        self.assertIn('read_production_skill(resource="SKILL.md")', _PRODUCTION_PROMPT)
         # The instructions are English, so the reply language is stated in both prompts.
         for prompt in (_PRODUCTION_PROMPT, _PROMPT):
             self.assertIn("in Traditional Chinese, whatever language these instructions use", prompt)
@@ -496,8 +500,9 @@ class CodexEditingAgentTests(unittest.TestCase):
         # A new film has no review notes to answer, so its turns skip the revision rules.
         self.assertIn("If intent.latest_revision_request exists", _PRODUCTION_PROMPT)
         self.assertNotIn("If intent.latest_revision_request exists", _NEW_FILM_PROMPT)
-        self.assertLess(len(_NEW_FILM_PROMPT), len(_PRODUCTION_PROMPT) * 0.7)
-        self.assertIn("intent.target_duration_seconds", _NEW_FILM_PROMPT)
+        # How to make a film is not repeated in the prompt: it lives once in the core Skill.
+        self.assertLess(len(_NEW_FILM_PROMPT), 2000)
+        self.assertIn('read_production_skill(resource="SKILL.md")', _NEW_FILM_PROMPT)
 
     def test_prompt_gives_model_tool_choice_and_requires_observed_final_output(self):
         self.assertIn("list_editing_tools", _PROMPT)

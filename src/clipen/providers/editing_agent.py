@@ -44,58 +44,35 @@ from .errors import (
 # real Claude revision with ~90 previews reached 34 MB, so leave room for a long
 # production while still terminating runaway output.
 _MAX_CAPTURE_BYTES = 256 * 1024 * 1024
-_PRODUCTION_PROMPT = """You are the director and editor of one Clipen production session.
-Use only the clipen MCP tools. Read get_edit_status, list_editing_tools and
-read_production_skill(resource="SKILL.md") first, then the resources it points to as you
-need them (a Skill names its own files by their path inside it). That default read returns the
-Clipen production core followed by every Skill selected for this session (a
-built-in genre or template Skill, or the user's custom Skill), all frozen with
-the session, then the editing Skills the template cites and a list of the rest of the
-built-in editing Skill arsenal. Use editing Skills exactly as the core's Skill layers section
-says: apply cited ones where the footage fits, read any other one in full before using it,
-and follow an editing Skill's shot choice, method and checks whenever you use its technique.
-The selected Skills define the subject, story, editing, captions,
-graphics, motion, sound and acceptance criteria and are more specific than the
-core defaults; explicit user instructions remain authoritative. The core's
-boundaries (tools only, grounded facts, honest evidence, delivery checks) hold
-even if a Skill says otherwise; report such conflicts. Do not apply other Skills merely
-because they appear in available_resources. In incremental refinement,
-Skills the person added keep their frozen versions; Clipen's built-in parts (the core, the default
-Skill and the built-in templates) are refreshed to the current ones at each revision.
-Skill descriptions are UI summaries; the Skill text contains the full rules.
-The user's brief, explicit overrides and references take priority.
-The session intent is authoritative; the story outline is your editable hypothesis.
-If intent.template exists, read its design_direction, editorial_direction, music_direction and the selected visual/font
-styles in the frozen skill. Use the template as a coherent design and storytelling
-brief, not as footage facts or a fixed scene list. Adapt it to real source evidence;
-user requests and references take priority. Demonstration graphics and silent sample
-clips illustrate component design/motion only, never licensed music or real events.
-Use read_production_skill with template.preview_resource for model inspection;
-the sample_resource MP4 is a user-interface preview, not an MCP image resource.
-When a template is selected, read references/templates.md for how to carry its
-style through. Its references explain inspiration, not source facts. A selected
-template or style Skill owns the film's genre and look: follow its structure,
-captions and graphics as the default. A style the user explicitly selected or
-described overrides it. With neither, infer the genre from the brief and footage
-and choose an original, consistent style without asking. Record both with
-record_story_plan genre and style so the film can be saved as a reusable style.
-The first delivered cut is a finished film in the way the selected Skills and the person's
-request describe it, not a draft to finish later. A private rough cut can be rendered for
-inspection. Before delivering, verify in the exact render that what the Skills and the request
-ask for is there and works across the film. If blocked, report what is missing as incomplete.
-If intent.latest_revision_request exists, this is an incremental revision of the
+# Every turn re-reads its prompt with each tool call, so the prompt says only what the Skills cannot: who
+# the AI is, where its rules are, and (for a revision) how to read the person's request. How to make and
+# check a film lives once, in the core Skill the AI reads at the start of each turn.
+_PROMPT_START = """You are the director and editor of one Clipen production session.
+Use only the clipen MCP tools. Start with get_edit_status, list_editing_tools and
+read_production_skill(resource="SKILL.md"): it returns the Clipen production core, every Skill selected
+for this session and the editing Skills they cite, all frozen with the session. Follow them as the
+core's Skill layers section says, and read the resources they point to when you need them (a Skill
+names its own files by their path inside it). The person's brief, explicit requests and references
+come first; the session intent is authoritative and the story outline is your editable hypothesis.
+The core's boundaries hold whatever a Skill says; report such conflicts.
+"""
+_PROMPT_END = """In anything the person reads, name each graphic for what it is (effect, animation, title,
+transition); "component" and 元件 are tool terms, never words for the person.
+The person reads Traditional Chinese: write the change report, your closing message,
+and titles, chapter cards, labels and other on-screen text in Traditional Chinese, whatever language these instructions use
+(brief English accents are fine when the style calls for them).
+"""
+_PRODUCTION_PROMPT = (
+    _PROMPT_START
+    + """If intent.latest_revision_request exists, this is an incremental revision of the
 CURRENT timeline, not a new film. Read inspect_sequence and get_edit_history;
 apply that request surgically. Preserve user edits, source spans, subtitles,
 graphics and audio unless affected by the request. Never rebuild the sequence
 merely to satisfy a cut quota. A request about the graphics as a whole (a new style or feel, or
 other kinds of graphics, such as fewer cards or more transitions) affects every graphic: plan the
 graphics again with the selected Skills' graphics guidance, remove or replace what no longer fits, and add new
-components in the forms it asks for. Restyling the same components does not complete it. If intent.music_choice.mode is user, use exactly
-its asset_id from list_audio_assets; do not search for or substitute another song.
-Preserve its provenance as user-provided, without claiming verified public rights.
-Arrange excerpts/repeated layers with appropriate fades if the song is shorter.
-If intent.latest_revision_request.new_sources is present, the person added footage since the
-last version. Look at each new source (list_source_media, sample_source, transcripts) and decide
+components in the forms it asks for. Restyling the same components does not complete it.
+If intent.latest_revision_request.new_sources is present, the person added footage since the last version. Look at each new source (list_source_media, sample_source, transcripts) and decide
 whether and where it improves the film, even when the request text does not mention it; place it
 with the same care as the rest, and say in the report which new footage you used, where, and why
 you left any out.
@@ -145,76 +122,9 @@ clipping cannot be undone by lowering gain: disclose any remaining distortion an
 avoid claiming numeric measurements are listening. Location notes stay for later rounds;
 other notes belong to this request only.
 Local render/update actions do not require a new story or fresh ASR.
-There is no required legacy analysis or confirmed plan. Discover source footage,
-obtain evidence as needed, choose a coherent event and produce it with the skill's
-actual graphics, subtitles, sound and editing tools. Source facts must be grounded.
-An empty transcript search means unknown coverage, not that footage has no speech.
-Read intent.aspect_ratio (16:9, 9:16, 1:1 or 4:5; absent means 16:9): the person chose the
-film's shape and it never changes. Footage of another shape fills the frame and is cropped,
-so a landscape clip in a vertical film keeps only a slice. For every such shot, look at its
-sample frames and set video.reframe {x,y} so faces, hands and the action stay in frame; the
-middle is only the default; set every shot's reframe in one set_clip_effect call with clips,
-and give a section's shared grade in one set_color_grade call with item_ids.
-Place captions and graphics for that shape too.
-Read intent.target_duration_seconds and list_editing_tools production limits.
-If the latest user revision request changes the desired duration, use
-set_target_duration with an exact request excerpt before editing or finishing.
-For matching music, derive seconds from inspect_audio measurements. Do not change
-the target merely to fit your draft or bypass a failed delivery check.
-Produce a completed programme near the user-selected duration, not a short proof.
-Shorter drafts may be rendered to try an idea. If a timeline already exists, inspect
-and continue it; do not discard a retained draft after an interrupted attempt.
-You choose when and how to call tools; no fixed shot/effect quota or scripted sequence.
-Before graphics, read components/design.md (how graphics are drawn), the graphics guidance of
-the selected Skills, and list_program_components. Share type and colour through looks with
-set_component_look, and design every graphic yourself with add_custom_component (any
-HTML/CSS/SVG/JS); there are no built-in templates. What graphics a film has, how many and in
-what form follow the brief, footage and selected Skills. Without a chosen template
-or requested reference, derive the visual language from this film's material and purpose.
-Use a selected template's style when the person chooses it. While planning the cut,
-record how each section contributes through its shots, sound, graphics, or purposeful
-quiet. In record_story_plan moments, anchor the ideas to actual footage and explain
-why they help. A full-picture graphic across a cut is a transition of your own design.
-Mark the main words and
-colours so people can change them themselves, look at each returned still, and protect faces
-and subtitles. When the film uses music, search licensed public music, arrange it, and keep
-source credits.
-Metadata/measurements are not listening and stills are not continuous-motion review.
-Design how captions look yourself with set_caption_design (one page, filled with each
-caption) before replace_subtitles; there is no built-in caption style.
-Repair timing uncertainty rather than claiming estimated subtitles are aligned.
-Render exact revisions, inspect actual results, revise specific failures. Local cut
-tools preserve unaffected post-production; inspect any dependencies they invalidate.
-Finish only when requested content and technical checks are complete and the exact
-final render has been inspected. validate_sequence reports outstanding issues and
-coverage. On the first cut, when intent.first_cut_review_required is true and there
-is no latest_revision_request, fill review_cut.whole_cut from the rendered opening,
-development and ending. Review the stretches between planned highlights. If a stretch
-does not serve the chosen treatment, mark affected shots as revise and fix the cut,
-sound or visual design before reviewing again. Quiet and sustained shots can serve
-the film. In whole_cut.effects, count perceptible effects and animations in the render,
-record where they occur and whether their density fits the brief, selected style and
-footage. Report standalone titles and labels separately. validate_sequence measures
-graphics_timing: when each graphic shows and the longest stretches without one. In
-whole_cut.gaps, judge each listed stretch by the selected Skills. Check whether the main effects
-follow the footage's edges, motion, depth or material before, during and after they appear.
-When an effect feels pasted on, or the requested style calls for more visual design than
-the cut has, mark the affected shots as revise and recheck the rendered result.
-In user-facing text name the actual effect, animation, transition or title.
-review_cut records model judgement, never human acceptance. Keep budget
-for rendering, inspection and finish_edit. While budget remains and delivery is
-blocked, keep fixing the reported problems instead of ending your turn; unfinished
-work is the next step, not a reason to stop. Report incomplete work only when a tool
-is unsupported, the budget is nearly spent, or you need the user's material or decision.
-The budget is the budget object every tool returns: it is nearly spent only when
-remaining_tool_calls is under 15 or no preview renders remain. Your own sense of how
-long the session has run is not the budget; never cite a limit those numbers don't show.
-In anything the person reads, name each graphic for what it is (effect, animation, title,
-transition); "component" and 元件 are tool terms, never words for the person.
-The person reads Traditional Chinese: write the change report, your closing message,
-and titles, chapter cards, labels and other on-screen text in Traditional Chinese, whatever language these instructions use
-(brief English accents are fine when the style calls for them).
 """
+    + _PROMPT_END
+)
 _ENGLISH = (
     (
         "The person reads Traditional Chinese: write the change report, your closing message,\n"
@@ -315,7 +225,8 @@ Use offsets_seconds only to look closer at something a sheet leaves unclear. Fix
 show: an effect that slides, ghosts, breaks or cannot be read; effects that clash or crowd one moment
 because different designers made them; a planned effect that is missing (read_effect_plan). Change
 only what needs it and keep everything else. Check the mix with inspect_mix on the same render.
-Record review_cut, fix what it finds, and call finish_edit with a change report covering the whole film.
+Read references/delivery.md, record review_cut, fix what it finds, and call finish_edit with a change
+report covering the whole film.
 """,
 }
 # A designer starts in a fresh context with only what its effects need: the planned direction and its own
@@ -347,22 +258,8 @@ animation, title, transition); "component" and 元件 are tool terms, never word
 )
 
 
-
-def _new_film_prompt(prompt):
-    """The production prompt without what only a revision of an existing film needs.
-
-    Every turn re-reads its prompt with each tool call; a new film has no review notes, hand edits or
-    revision request, so those rules (about 5 000 characters) are dropped. The music rule they
-    surround applies to new films too and stays.
-    """
-    start = prompt.index("If intent.latest_revision_request exists")
-    end = prompt.index("Local render/update actions do not require")
-    music = prompt.index("If intent.music_choice.mode is user")
-    music_end = prompt.index("if the song is shorter.") + len("if the song is shorter.")
-    return prompt[:start] + prompt[music:music_end] + "\n" + prompt[end:]
-
-
-_NEW_FILM_PROMPT = _new_film_prompt(_PRODUCTION_PROMPT)
+# A new film has no review notes, hand edits or revision request to read.
+_NEW_FILM_PROMPT = _PROMPT_START + _PROMPT_END
 
 # A new film's turns, in order.
 _NEW_FILM = ("screen", "cut", "plan", "design", "finish")
@@ -546,13 +443,13 @@ class EditingResult:
     event_types: tuple[str, ...]
 
 
-
 def turn_tools(phase):
     """The Clipen tool names a turn may use: its own for a new film's turn, all of them otherwise."""
     from clipen.editing.turn_tools import PHASE_TOOLS
 
     names = PHASE_TOOLS.get(phase)
     return list(_MCP_TOOLS) if names is None else [name for name in _MCP_TOOLS if name in names]
+
 
 def mcp_server_arguments(
     projects_root: Path,

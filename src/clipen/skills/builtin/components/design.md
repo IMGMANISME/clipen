@@ -7,9 +7,9 @@
 ## 頁面與時間
 
 - 頁面就是整個畫面（window.clipen.width × height，16:9 是 1920×1080、9:16 是 1080×1920）。只製作畫面效果本身，其餘透明。尺寸用 vw／vh 或依 window.clipen 計算。
-- 時間由 Clipen 控制：CSS 動畫與 Web Animations 會逐格精準播放；用程式畫時定義 `window.clipenFrame = (frame, seconds) => {...}`。requestAnimationFrame、計時器與真實時鐘不會前進。第 0 格是畫面效果出現的第一格，window.clipen 也提供 fps 與 durationFrames。
+- 時間由 Clipen 控制：CSS 動畫與 Web Animations 會逐格精準播放；用程式畫時定義 `window.clipenFrame = (frame, seconds) => {...}`（可以是 async），在裡面畫出那一格。requestAnimationFrame、計時器與真實時鐘不會前進。第 0 格是畫面效果出現的第一格，window.clipen 也提供 fps 與 durationFrames。
 - 緩動用 CSS 的 cubic-bezier 或 Web Animations 的 easing 設定；同一個頁面可以有多段動畫，用 animation-delay 錯開。
-- 一個畫面效果就是一次出現，最多 20 秒，好讓使用者能在時間軸上單獨移動、修改或刪除。畫面效果可以跨過剪接點，但要在影片結束前結束。
+- 一個畫面效果就是一次出現，最多 20 秒，好讓使用者能在時間軸上單獨移動、修改或刪除。畫面效果可以跨過剪接點，但要在影片結束前結束；滿版蓋過剪接點的畫面效果就是你自己設計的轉場（set_transition 只有淡入淡出）。
 - 沒有網路：圖片與圖形內嵌（data: URL、inline SVG），或使用下面的定格畫面。
 - 頁面是另外畫成透明圖片、再疊到影片上的：頁面碰不到底下的影片。`mix-blend-mode`、`backdrop-filter` 只會跟頁面裡自己的內容（包括定格）作用，不能把底下的影片變黑白、變模糊或調色；底下沒有頁面內容的地方，混合模式等於一般疊色。要改變影片本身的樣子，用定格當材料，在定格上套 `filter`。
 - CSS 3D 翻轉時，不要在 `transform-style: preserve-3d` 的元素上設 `opacity` 或 `filter`：它會被壓平，翻過 90° 後看到的是左右相反的正面，背面不會出現。要淡出就淡它外層的元素。

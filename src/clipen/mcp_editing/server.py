@@ -220,19 +220,18 @@ _TOOL_NAMES = frozenset(entry["name"] for entry in _TOOLS)
 
 # The same optional compare-and-swap guard applies to every independent tool.
 # Tools strip it before domain argument validation; actual revision writes also
-# check inside the SQLite transaction.
+# check inside the SQLite transaction. The core Skill explains both fields once, so
+# the tools that take them do not each repeat it.
 for _entry in _TOOLS:
     if _entry["name"] in TIMELINE_MUTATIONS:
         _entry["inputSchema"]["properties"]["expected_revision_id"] = {
             "type": "string",
             "pattern": "^editrev_[0-9a-f]{32}$",
-            "description": "Current revision guard. A stale value fails without overwriting newer edits.",
         }
         _entry["inputSchema"]["properties"]["mutation_id"] = {
             "type": "string",
             "minLength": 1,
             "maxLength": 160,
-            "description": "Unique operation key; reuse with identical arguments only when retrying the same operation.",
         }
 
 

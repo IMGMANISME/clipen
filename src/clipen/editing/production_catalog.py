@@ -635,25 +635,18 @@ CAPTION_DESIGN_HELP = (
     "on the film unless apply_to_existing is false; each design gets a design_id, and replace_subtitles rows may pick one per caption "
     "with design_id, so a film may use several. Render and watch them."
 )
+# How pages are drawn, timed, checked and made editable lives in the core Skill's components/design.md, which
+# every turn that makes graphics reads; the tool keeps only its contract, so the text is not carried twice.
 CUSTOM_COMPONENT_HELP = (
-    "Design an in-picture graphic freely as one self-contained web page: any HTML, CSS, SVG, Canvas or JavaScript, any layout, "
-    "typeface, colour, shape or motion. Every graphic in the film is made this way; there are no built-in components. "
-    "One graphic is one appearance, at most 20 seconds: make each title, place, fact or reaction its own graphic on the shot where it "
-    "appears, never several appearances in one page timed by its animation, so a person can move, edit or delete each on the timeline. "
-    "The page is the whole picture (window.clipen.width x window.clipen.height pixels in the film's shape, e.g. 1920x1080 for 16:9, 1080x1920 for 9:16); draw only the graphic and leave "
-    "the rest transparent, so the footage shows through. Clipen sets the time: CSS animations and the Web Animations API play by "
-    "themselves, frame-accurately; for script-driven drawing define window.clipenFrame = (frame, seconds) => {...} (may be async) "
-    "and draw that exact frame there. requestAnimationFrame loops, timers and real clocks do not advance. Frame 0 is the first frame "
-    "of the graphic; window.clipen also gives fps and durationFrames. The page has no network: inline everything (data: URLs, inline SVG). "
-    "Type: use any typeface by its name: every font installed on this Mac, the fonts Clipen carries, and any open font from "
-    "Google Fonts once you fetch it with get_font (then font-family: '<its name>'). Looks are optional: graphics of one kind may share a look "
-    "made with set_component_look (pass look_id; Clipen gives its fonts and colours as var(--look-font-<key>) and var(--look-<key>), and every "
-    "graphic using it follows its changes), or a page may set its own type and colour. A graphic may run across a cut: a full-picture design "
-    "that covers the cut is a transition of your own design (set_transition only offers dips). Only technical checks apply: the page must load, run without "
-    "errors, draw each frame within 10 seconds, draw something, and stay under 2 MB. The result returns two images: a still of the graphic at rest over the footage, and a sheet of frames from entry to exit (labelled by frame number), so you can judge the motion; look at both and fix what does not read. "
-    'Mark what people may change themselves: put each main wording as plain text in an element with data-clipen-text="key" '
-    '(optional data-clipen-label="主標"), and declare main colours as :root custom properties named --clipen-<name> (e.g. --clipen-主色) used via var(). '
-    "Their changes are applied before your scripts run; split text into letters on DOMContentLoaded or later, from the element's current text."
+    "Design one in-picture graphic as a self-contained web page (any HTML, CSS, SVG, Canvas or JavaScript); there are no "
+    "built-in components. How to draw, time, check and mark a page is in components/design.md. One graphic is one appearance "
+    "of at most 20 seconds. The page is the whole picture (window.clipen.width x window.clipen.height); draw only the graphic "
+    "and leave the rest transparent. Clipen sets the time: CSS animations and Web Animations play frame-accurately; for "
+    "script-driven drawing define window.clipenFrame = (frame, seconds) => {...} (may be async); requestAnimationFrame, timers "
+    "and clocks do not advance. No network: inline everything. Any installed, carried or get_font typeface; look_id is optional. "
+    "The page must load, run without errors, draw each frame within 10 seconds, draw something and stay under 2 MB. The result "
+    "returns a still over the footage and a sheet of frames from entry to exit: look at both. Mark main words with "
+    'data-clipen-text="key" and main colours as :root --clipen-<name> properties.'
 )
 CUSTOM_COMPONENT_FIELDS = {
     "element_id": ID,
@@ -677,24 +670,11 @@ CUSTOM_COMPONENT_FIELDS = {
     "stills": {
         "type": "array",
         "maxItems": 6,
-        "description": "Frames of the film the page uses as pictures. Each still is one frame of a shot "
-        "(item_id, offset_frames into it) exactly as the film shows it: framing, push-ins, speed, grade and mosaic applied, "
-        "so laid full-frame over that moment it matches the picture underneath. "
-        "The page loads it as https://clipen.local/stills/<key>.jpg in <img> or CSS url(). "
-        "With cutout, only the object inside box (fractions of the frame: x0, y0, x1, y1) is kept, as a transparent "
-        "frame-sized picture at https://clipen.local/stills/<key>.png; the result reports the model's score and the "
-        "object's bbox and adds a grey check image with a 0.2-step coordinate grid. Always frame the whole object "
-        "(including outstretched arms and bags) in box: if background blobs cling inside the box, read their [x, y] "
-        "from the grid and pass them in cutout.exclude rather than shrinking box through a limb; if a part is missing, "
-        "pass a point on it in cutout.include. Cutouts need the local model (prepare_local_cutout). "
-        "With follow_frames, Clipen also follows the object through that many frames of the shot from offset_frames "
-        "(each frame cut out with the box the object had in the frame before, about a second per frame), so a graphic can "
-        'stay with it while it moves, with no frame-by-frame code: <img data-clipen-follow="<key>"> shows the object as it '
-        "is in each frame (put it after the text in the page, full-frame, and the text is behind the object); any element "
-        'with data-clipen-pin="<key>" is moved onto the object each frame at data-clipen-anchor (center, top, bottom, '
-        "left, right or e.g. top-left; its own top-left corner goes there, so centre it with a transform), smoothed, with "
-        "--follow-x/y/w/h set in pixels. Both hide while the object is not there. For anything else, "
-        "window.clipen.follow[<key>] gives first (the graphic's frame showing frame 0), count and bboxes. "
+        "description": "Frames of the film the page uses as pictures, exactly as the film shows them (item_id, "
+        "offset_frames): https://clipen.local/stills/<key>.jpg. With cutout, the object inside box as a transparent "
+        "<key>.png (refine with include/exclude points read from the returned grid; needs prepare_local_cutout); with "
+        "follow_frames, followed through the shot for data-clipen-follow, data-clipen-pin and window.clipen.follow. "
+        "How to use them: components/design.md. "
         "Replaces the graphic's stills when given; [] removes them.",
         "items": {
             "type": "object",

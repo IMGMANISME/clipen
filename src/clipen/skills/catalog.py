@@ -39,6 +39,7 @@ _CORE_PATHS = (
     "references/font-chenyu-OFL.txt",
     "references/font-iansui-OFL.txt",
     "references/footage.md",
+    "references/delivery.md",
     "components/design.md",
 )
 
