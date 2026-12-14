@@ -479,3 +479,57 @@ class CustomComponentToolTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class FrameCacheSweepTest(unittest.TestCase):
+    def setUp(self):
+        self.temp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.temp.cleanup)
+        self.root = Path(self.temp.name)
+        environment = patch.dict(os.environ, {"CLIPEN_CUSTOM_COMPONENT_CACHE": self.temp.name})
+        environment.start()
+        self.addCleanup(environment.stop)
+        self.now = time.time()
+
+    def folder(self, key, size, unused_for):
+        folder = self.root / key
+        folder.mkdir()
+        (folder / "f00000.png").write_bytes(b"x" * size)
+        used = self.now - unused_for
+        os.utime(folder, (used, used))
+        return folder
+
+    def test_least_recently_used_frames_go_until_the_cache_fits(self):
+        old = self.folder("old", 600, unused_for=3 * 3600)
+        older = self.folder("older", 600, unused_for=5 * 3600)
+        recent = self.folder("recent", 600, unused_for=2 * 3600)
+        with patch.object(custom_components, "CACHE_LIMIT_BYTES", 1300):
+            freed = custom_components.sweep_cache(self.now)
+        self.assertEqual(freed, 600)
+        self.assertFalse(older.exists())
+        self.assertTrue(old.exists())
+        self.assertTrue(recent.exists())
+
+    def test_frames_used_within_the_hour_are_kept_even_over_the_limit(self):
+        busy = self.folder("busy", 600, unused_for=60)
+        with patch.object(custom_components, "CACHE_LIMIT_BYTES", 100):
+            self.assertEqual(custom_components.sweep_cache(self.now), 0)
+        self.assertTrue(busy.exists())
+
+    def test_frames_being_drawn_are_kept(self):
+        drawing = self.folder("drawing", 600, unused_for=5 * 3600)
+        with patch.object(custom_components, "CACHE_LIMIT_BYTES", 100), custom_components._lock("drawing"):
+            custom_components.sweep_cache(self.now)
+        self.assertTrue(drawing.exists())
+
+    def test_long_unused_frames_go_even_under_the_limit(self):
+        stale = self.folder("stale", 10, unused_for=custom_components.CACHE_UNUSED_SECONDS + 60)
+        fresh = self.folder("fresh", 10, unused_for=2 * 3600)
+        custom_components.sweep_cache(self.now)
+        self.assertFalse(stale.exists())
+        self.assertTrue(fresh.exists())
+
+    def test_using_frames_marks_them_recently_used(self):
+        folder = self.folder("used", 10, unused_for=5 * 3600)
+        custom_components._use(folder)
+        self.assertLess(time.time() - folder.stat().st_mtime, 60)

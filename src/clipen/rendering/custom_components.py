@@ -324,6 +324,95 @@ def _lock(key):
         return _locks.setdefault(key, threading.Lock())
 
 
+# Drawn frames are kept so the preview and exports do not draw them again, but every new look, wording
+# or timing adds a folder; without a limit the cache grew past 12 GB in a week of editing.
+CACHE_LIMIT_BYTES = 4 * 1024**3
+# A folder nothing has used for this long goes even when the cache is under its limit.
+CACHE_UNUSED_SECONDS = 30 * 24 * 3600
+# A folder used this recently is never removed: a preview or an export may still be reading its frames.
+CACHE_IN_USE_SECONDS = 3600
+CACHE_SWEEP_INTERVAL_SECONDS = 3600
+_sweep_guard = threading.Lock()
+_last_sweep = [None]
+
+
+def _use(folder):
+    """Marks a cache folder as just used, so a sweep keeps it longest."""
+    try:
+        os.utime(folder)
+    except OSError:
+        pass
+
+
+def _folder_size(folder):
+    total = 0
+    try:
+        with os.scandir(folder) as entries:
+            for entry in entries:
+                try:
+                    total += entry.stat(follow_symlinks=False).st_size
+                except OSError:
+                    pass
+    except OSError:
+        pass
+    return total
+
+
+def sweep_cache(now=None):
+    """Removes cached frames nothing has used for a long time, then the least recently used ones until
+    the cache fits its limit. Folders in use, or used within the last hour, are kept. Returns the bytes freed."""
+    import shutil
+
+    now = time.time() if now is None else now
+    root = cache_root()
+    folders = []
+    try:
+        with os.scandir(root) as entries:
+            for entry in entries:
+                try:
+                    if entry.is_dir(follow_symlinks=False):
+                        folders.append(
+                            (entry.stat(follow_symlinks=False).st_mtime, entry.name, _folder_size(entry.path))
+                        )
+                except OSError:
+                    pass
+    except OSError:
+        return 0
+    folders.sort()
+    total = sum(size for _, _, size in folders)
+    freed = 0
+    for used, key, size in folders:
+        if total <= CACHE_LIMIT_BYTES and now - used < CACHE_UNUSED_SECONDS:
+            break
+        if now - used < CACHE_IN_USE_SECONDS:
+            break
+        with _guard:
+            lock = _locks.get(key)
+        if lock is not None and lock.locked():
+            continue
+        folder = root / key
+        try:
+            # Another Clipen may have started using it since the listing.
+            if now - folder.stat().st_mtime < CACHE_IN_USE_SECONDS:
+                continue
+        except OSError:
+            continue
+        shutil.rmtree(folder, ignore_errors=True)
+        total -= size
+        freed += size
+    return freed
+
+
+def _sweep_now_and_then():
+    """Sweeps the cache in the background at most once an hour, so drawing frames never waits for it."""
+    now = time.monotonic()
+    with _sweep_guard:
+        if _last_sweep[0] is not None and now - _last_sweep[0] < CACHE_SWEEP_INTERVAL_SECONDS:
+            return
+        _last_sweep[0] = now
+    threading.Thread(target=sweep_cache, name="clipen-frame-cache-sweep", daemon=True).start()
+
+
 class CustomRenderError(TitleRenderError):
     def __init__(self, code, detail=""):
         super().__init__(code)
@@ -337,7 +426,9 @@ def frames(timeline, item, profile, wanted, cancel=None):
     key = _key(profile, timeline, duration)
     folder = cache_root() / key
     paths = {n: folder / f"f{n:05d}.png" for n in wanted}
+    _sweep_now_and_then()
     with _lock(key):
+        _use(folder)
         missing = [n for n, path in paths.items() if not path.is_file()]
         if missing:
             folder.mkdir(parents=True, exist_ok=True)
@@ -368,7 +459,9 @@ def fields(timeline, item, profile):
     key = _key(plain, timeline, item.duration_frames)
     folder = cache_root() / key
     path = folder / "fields.json"
+    _sweep_now_and_then()
     with _lock(key):
+        _use(folder)
         if not path.is_file():
             folder.mkdir(parents=True, exist_ok=True)
             _run(
@@ -651,12 +744,14 @@ def draw_captions(timeline, captions, cancel=None, progress=None):
     captions is a list of (item, design, profile); frames already drawn are kept."""
     from concurrent.futures import ThreadPoolExecutor
 
+    _sweep_now_and_then()
     pages = {}
     for item, design, profile in captions:
         page = caption_profile(design, item.text, profile.get("emphasis", ()), profile.get("delivery", "dialogue"))
         duration = item.duration_frames
         key = _key(page, timeline, duration)
         folder = cache_root() / key
+        _use(folder)
         wanted = {caption_frame(design, duration, n) for n in range(duration)}
         missing = sorted(n for n in wanted if not (folder / f"f{n:05d}.png").is_file())
         if missing and key not in pages:
