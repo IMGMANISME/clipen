@@ -118,8 +118,9 @@ class EditAgentRepository:
 
         # The shape is chosen with the film; a template suggests one (short-form is vertical).
         aspect = checked(production.get("aspect_ratio", (template or {}).get("aspect_ratio", DEFAULT_ASPECT)))
-        target = production.get("target_duration_seconds", skill.get("default_duration_seconds", 60))
-        if isinstance(target, bool) or not isinstance(target, int) or not 30 <= target <= 1200:
+        # No length from the person or the template leaves the film's length to the Skill's default range.
+        target = production.get("target_duration_seconds", skill.get("default_duration_seconds"))
+        if target is not None and (isinstance(target, bool) or not isinstance(target, int) or not 30 <= target <= 1200):
             raise ProjectError("production_input_invalid", "預計片長必須為 30 到 1200 秒。", status_code=422)
         from .workbench import music_choice
 
@@ -250,7 +251,7 @@ class EditAgentRepository:
                                 "allow_local_model_downloads": True,
                                 "visual_style_id": selected,
                                 "font_style_id": selected_font,
-                                "target_duration_seconds": target,
+                                **({"target_duration_seconds": target} if target is not None else {}),
                                 "aspect_ratio": aspect,
                                 "music_choice": selected_music,
                                 # The AI writes in the language of the person who asked; a Chinese brief stays

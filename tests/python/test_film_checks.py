@@ -63,11 +63,11 @@ class FilmCheckTests(unittest.TestCase):
             )
         self.assertEqual(missing.exception.code, "story_plan_incomplete")
         with self.assertRaises(ProjectError) as long:
-            self.f.call("record_story_plan", **self.plan(), sections=[section(60), section(60)])
+            self.f.call("record_story_plan", **self.plan(), sections=[section(60), section(60), section(60)])
         self.assertEqual(long.exception.code, "story_plan_duration")
         # A reason given for departing from the default is accepted, and later checks report it as declared.
         reason = [{"default": "duration", "reason": "這次要完整收錄兩段表演"}]
-        self.f.call("record_story_plan", **self.plan(deviations=reason), sections=[section(60), section(60)])
+        self.f.call("record_story_plan", **self.plan(deviations=reason), sections=[section(60), section(60), section(60)])
         checks = self.f.call("validate_sequence").payload["film_checks"]
         self.assertEqual([f["check"] for f in checks["declared"]], ["duration"])
         self.assertNotIn("duration", [f["check"] for f in checks["fix_first"]])

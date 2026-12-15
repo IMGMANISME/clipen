@@ -1469,8 +1469,8 @@ class SkillProductionTests(unittest.TestCase):
                 )
         finally:
             long.close_production()
-        # Prior frozen sessions remain short even after the API gains long form.
-        self.assertEqual(limits_for(self.tools).duration_seconds, 75)
+        # The fixture film set no length: its cap follows the Skill's 16:9 default range (60–120 s), not long form.
+        self.assertEqual(limits_for(self.tools).duration_seconds, 132)
         for value in (True, 0, 1201, 600.5):
             with self.assertRaises(ProjectError):
                 self.repository.create_run(
