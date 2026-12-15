@@ -1,6 +1,6 @@
 {
   "skill_id": "clipen-product-review",
-  "version": "1.4.0",
+  "version": "1.5.0",
   "name": "產品評測",
   "template_id": "product-review",
   "visual_style_id": "tpl-product-review",
@@ -11,5 +11,8 @@
     "counter-verdict-card",
     "chapter-timeline-bar",
     "color-splash-focus"
-  ]
+  ],
+  "duration_seconds": {
+    "16:9": [90, 180]
+  }
 }

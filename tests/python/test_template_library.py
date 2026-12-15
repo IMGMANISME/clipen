@@ -347,6 +347,47 @@ class TemplateLibraryTests(unittest.TestCase):
         food = next(t for t in builtin_skills()[0]["templates"] if t["template_id"] == "food-review")
         self.assertEqual(food["category"], "生活")
 
+    def test_the_second_six_templates_carry_measurable_taste_and_their_own_length(self):
+        from clipen.editing.film_checks import duration_range, standards
+        from clipen.skills.catalog import builtin_skills
+
+        core = builtin_skills()[0]["manifest"]["film_checks"]
+        cases = {
+            # template: (16:9 default, words each must carry)
+            "product-demo": ((60.0, 120.0), ("## 設計畫面（不用特效）", "結果清楚、對焦的畫面至少停 2 秒")),
+            "product-review": ((90.0, 180.0), ("## 設計畫面（不用特效）", "結論大字整支片一次")),
+            "travel-program": ((120.0, 240.0), ("## 說話與反應", "引言卡整支片最多 3 次")),
+            "event-recap": ((60.0, 120.0), ("結尾不要收進黑邊", "致詞、誓詞只留關鍵句時")),
+            "shorts-highlight": ((60.0, 120.0), ("照核心的直式預設（45–60 秒）", "整支片最多 6 個")),
+            "travel-highlight": ((60.0, 120.0), ("結尾不要收進黑邊", "地點標示整支片最多 4 個")),
+        }
+        for template, (wide, words) in cases.items():
+            with self.subTest(template=template):
+                run, _ = self.repo.create_run(
+                    self.project,
+                    f"taste-{template}",
+                    production={"skill_id": "clipen-basic", "intent": "剪一支", "template_id": template},
+                )
+                standard = standards(self.repo.production_session(self.project, run.run_id)["skill"])
+                self.assertEqual(duration_range(standard, {"aspect_ratio": "16:9"}), wide)
+                # Vertical keeps the core default; no other measured floor moves.
+                self.assertEqual(duration_range(standard, {"aspect_ratio": "9:16"}), (45.0, 60.0))
+                self.assertEqual(
+                    {k: v for k, v in standard.items() if k != "duration_seconds"},
+                    {k: v for k, v in core.items() if k != "duration_seconds"},
+                )
+                tools = EditAgentTools(self.repo, self.project, run.run_id)
+                tools.activate()
+                try:
+                    content = tools.call("read_production_skill", {"resource": "SKILL.md"}).payload["content"]
+                finally:
+                    tools.close_production()
+                    self.repo.cancel(self.project, run.run_id)
+                for section in ("## Hero moment", "## 字的預算", "## 調色", "不整支重看", *words):
+                    self.assertIn(section, content)
+                # The old whole-film look is gone from every acceptance list.
+                self.assertNotIn("靜音看一遍", content)
+
     def test_every_template_offers_its_own_default_request_in_both_languages(self):
         from clipen.i18n import speaking
         from clipen.skills.catalog import list_skills
@@ -364,6 +405,11 @@ class TemplateLibraryTests(unittest.TestCase):
         self.assertTrue(chinese["food-review"].startswith("用素材剪出一支探店影片"))
         self.assertTrue(english["food-review"].startswith("Cut the footage into a food spot video"))
         self.assertEqual(set(english), set(chinese))
+        # Speech needs captions at an event; information films still carry music.
+        self.assertIn("加上字幕和配樂", chinese["event-recap"])
+        for template in ("product-unboxing", "product-review", "product-demo"):
+            self.assertTrue(chinese[template].endswith("加上字幕和配樂。"))
+            self.assertTrue(english[template].endswith("with captions and music."))
 
     def test_refinement_and_replay_keep_the_frozen_template_skill_after_catalog_changes(self):
         options = {"skill_id": "travel-program", "intent": "做一集日常研究", "template_id": "food-review"}

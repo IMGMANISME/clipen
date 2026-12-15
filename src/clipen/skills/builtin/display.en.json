@@ -36,7 +36,7 @@
     "product-unboxing": {
       "name": "Unboxing", "category": "Products",
       "description": "From the box and what is inside to first impressions, so viewers know what they would get.",
-      "default_brief": "Cut the footage into an unboxing video: the box, what is inside and the product itself in the order they were opened, clearly explained, with captions.",
+      "default_brief": "Cut the footage into an unboxing video: the box, what is inside and the product itself in the order they were opened, clearly explained, with captions and music.",
       "editorial_direction": "In unboxing order: box, accessories, the product, first use. Specs and prices only from the footage or from you.",
       "design_direction": "A slanted colour-block title to open, specs as black tags beside the product, a starburst reaction only for real surprise.",
       "music_direction": "Clean electronic beats, turned down while unboxing and explaining.",
@@ -72,7 +72,7 @@
     "product-demo": {
       "name": "Product demo", "category": "Products",
       "description": "Show step by step how to use a product so viewers can follow and learn.",
-      "default_brief": "Cut the footage into a product demo: show step by step how to use it so viewers understand and can follow along, with captions.",
+      "default_brief": "Cut the footage into a product demo: show step by step how to use it so viewers understand and can follow along, with captions and music.",
       "editorial_direction": "One step at a time in the order you use it; each step says what to do, then shows a clear close-up.",
       "design_direction": "Dark interface-panel titles, keycap “STEP” labels, straight arrows pointing at buttons and screens.",
       "music_direction": "Quiet electronic beats, clearly lower while explaining.",
@@ -81,7 +81,7 @@
     "product-review": {
       "name": "Product review", "category": "Products",
       "description": "What it is like after real use: pros, cons, and who it suits.",
-      "default_brief": "Cut the footage into a product review: what using it was really like, split into pros, cons and who it suits, with captions.",
+      "default_brief": "Cut the footage into a product review: what using it was really like, split into pros, cons and who it suits, with captions and music.",
       "editorial_direction": "Say what was tested and how, then the pros and the cons, then who it suits. Judgements come only from what the speaker actually experienced in the footage.",
       "design_direction": "Highlighter titles, a tick for each pro and a cross for each con, the verdict as a stamp.",
       "music_direction": "Steady beats, lower while explaining and comparing.",
@@ -90,7 +90,7 @@
     "event-recap": {
       "name": "Event recap", "category": "Events",
       "description": "The highlights of a wedding, party or exhibition, keeping the feel of being there.",
-      "default_brief": "Cut the footage into an event recap: keep the important moments, people's faces and the feel of the day, with music.",
+      "default_brief": "Cut the footage into an event recap: keep the important moments, people's faces and the feel of the day, with captions and music.",
       "editorial_direction": "Follow the event: the opening, the main moments, people's reactions and the close. Keep the key lines of speeches or vows whole.",
       "design_direction": "A gold calligraphic title with fine lines, small time and place labels, names with a thin underline, all fading in elegantly.",
       "music_direction": "Warm piano or strings that stop or drop well down during speeches.",

@@ -1,6 +1,6 @@
 {
   "skill_id": "clipen-travel-program",
-  "version": "1.6.0",
+  "version": "1.7.0",
   "name": "人物與體驗旅遊節目",
   "template_id": "travel-program",
   "visual_style_id": "tpl-travel-program",
@@ -13,5 +13,8 @@
     "chapter-timeline-bar",
     "letterbox-cinema",
     "chat-bubble-pop"
-  ]
+  ],
+  "duration_seconds": {
+    "16:9": [120, 240]
+  }
 }
