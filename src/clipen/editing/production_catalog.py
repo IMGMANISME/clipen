@@ -119,12 +119,12 @@ EXTRA_TOOLS = (
             "uncertainties": {"type": "array", "items": TEXT, "maxItems": 30},
             "music": {
                 **TEXT,
-                "description": "When the film has music: which part of the song carries it (song seconds, from inspect_audio sections) and how the film's sections, pace and high point follow the song's quiet stretches, build and loud parts, in the feel the person asked for.",
+                "description": "When the film has music: which part of the song carries it (song seconds, from inspect_audio sections) and how the film uses it.",
             },
             "moments": {
                 "type": "array",
                 "maxItems": 12,
-                "description": "The few moments worth real design effort (a change of place, an emotional turn, a music hit, a reaction, a funny or surprising beat), each with an idea found in the footage around it and the reason it exists. Leave empty only when the user asked for no graphic design.",
+                "description": "Moments the film's design builds on, each with its idea and the reason it exists. Leave empty only when the user asked for no graphic design.",
                 "items": {
                     "type": "object",
                     "properties": {
@@ -363,7 +363,7 @@ EXTRA_TOOLS = (
                     "effects": {
                         **TEXT,
                         "pattern": r"\S",
-                        "description": "Count perceptible effects and animations separately from standalone titles and labels. Give rendered timestamps, distribution and how the effects integrate with the footage. Explain when the intended treatment calls for restraint.",
+                        "description": "Count perceptible effects and animations separately from standalone titles and labels. Give rendered timestamps, distribution and how the effects integrate with the footage.",
                     },
                     "gaps": {
                         **TEXT,
@@ -906,8 +906,8 @@ EXTRA_TOOLS += (
     schema(
         "record_effect_plan",
         "Planning turn of a new film: every effect the film gets, one entry each. Several designers then build "
-        "them at the same time, each from its entry alone, so say in each what a designer needs: the moment, the "
-        "real thing in the shot it works with, the technique and why it belongs there.",
+        "them at the same time, each from its entry alone, so say in each what a designer needs: the moment, what "
+        "in the shot it works with, the technique and why it belongs there.",
         {
             "direction": TEXT,
             "effects": {

@@ -71,9 +71,7 @@ CURRENT timeline, not a new film. Read inspect_sequence and get_edit_history;
 apply that request surgically. Preserve user edits, source spans, subtitles,
 graphics and audio unless affected by the request. Never rebuild the sequence
 merely to satisfy a cut quota. A request about the graphics as a whole (a new style or feel, or
-other kinds of graphics, such as fewer cards or more transitions) affects every graphic: plan the
-graphics again with the selected Skills' graphics guidance, remove or replace what no longer fits, and add new
-components in the forms it asks for. Restyling the same components does not complete it.
+other kinds of graphics) affects every graphic, not only the ones a note points at.
 If intent.latest_revision_request.new_sources is present, the person added footage since the last version. Look at each new source (list_source_media, sample_source, transcripts) and decide
 whether and where it improves the film, even when the request text does not mention it; place it
 with the same care as the rest, and say in the report which new footage you used, where, and why
@@ -99,11 +97,8 @@ id in editing_skills_removed, take out what that Skill brought in. These count a
 intent.latest_revision_request.hand_edits lists graphics the person changed by hand since your last
 version (changed: position, timing, lane, words, colours, look; before/after values; moved says which
 way it went on the picture). Their hand-set values are the person's choice: keep them, do not move a
-graphic back. Re-check each one as a design in its new state, even when the request text does not
-mention it: entrance and exit motion should come from and leave toward the side that suits the new
-place (for example slide in from the nearer edge), inner alignment and anchoring should match where
-it now sits, and it must stay clear of faces, captions, other graphics and the safe margins at its new
-place and time. Fix the design around what they set, and say in the report what you adjusted for each.
+graphic back. Re-check each one as a design in its new place and time, even when the request text
+does not mention it, fix the design around what they set, and say in the report what you adjusted for each.
 intent.latest_revision_request.known_places are places the person named in earlier rounds and
 you already handled: facts about those shots to keep true (keep their place labels), not requests
 to act on again, and not notes to report on.
