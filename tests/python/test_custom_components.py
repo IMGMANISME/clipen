@@ -371,6 +371,27 @@ class CustomComponentToolTests(unittest.TestCase):
     def element(self, element_id="free"):
         return next(i for t in self.f.tools._timeline().tracks for i in t.items if i.item_id == element_id)
 
+    def test_a_graphic_the_ai_saw_on_its_own_sheet_is_not_marked_unseen_in_a_revision(self):
+        from clipen.editing.review_coverage import ai_review_coverage
+
+        project, run = self.f.project.project_id, self.f.run.run_id
+        self.f.repository.record_run_event(project, run, "refinement_requested", {"base_revision_id": None})
+        self.f.call(
+            "add_custom_component",
+            look_id="base",
+            **{"name": "手繪標題"},
+            element_id="free",
+            item_id="agent-video-0001",
+            start_offset_frames=6,
+            duration_frames=30,
+            html=SLIDE,
+            summary="自由設計標題",
+        )
+        revision = self.f.repository.current_revision(project, run)
+        with self.f.projects.connect(project) as db:
+            marked = ai_review_coverage(db, run, revision.timeline, revision.revision_id)
+        self.assertNotIn("free", marked["unreviewed_item_ids"])
+
     def test_a_live_page_shows_unsaved_changes_without_starting_chrome(self):
         from clipen.editing.visual_preview import live_page
         from clipen.projects import ProjectError

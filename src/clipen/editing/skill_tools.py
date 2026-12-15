@@ -1115,7 +1115,15 @@ class SkillTools:
             )
         if cutouts:
             images += (self._cutout_sheet(item, stills),)
+        from .editorial_review import text_fingerprints
         from .film_checks import visibility_of
+
+        # The AI has now seen this graphic as it stands: the workbench need not mark it unseen.
+        seen = text_fingerprints(self._timeline()).get(item.item_id)
+        if seen is not None:
+            self.repository.record_run_event(
+                self.project_id, self.run_id, "graphic_sheet_seen", {"item_id": item.item_id, "fingerprint": seen}
+            )
 
         # The sheet is small; the share of the picture it changes says what the eye may miss there.
         visible = visibility_of(self, item)
