@@ -80,6 +80,7 @@ class EffectPlanTools:
                 raise ProjectError(
                     "component_identity_conflict", "畫面效果計畫的 element_id 已經是剪輯裡的其他項目。", status_code=409
                 )
+        self._check_plan_gaps(effects)
         # Kept in film order, so sharing them out gives each designer some of every part.
         effects = sorted(effects, key=lambda e: order[e["item_id"]])
         plan = {"direction": args.get("direction", ""), "effects": effects}
@@ -91,6 +92,37 @@ class EffectPlanTools:
                 "time, each from its entry in this plan; a final turn renders the film and delivers it.",
             }
         )
+
+    def _check_plan_gaps(self, effects):
+        """Before designers start, name the stretches the plan leaves without a designed moment, once."""
+        import json
+
+        from .film_checks import declared, designed_moments, standards
+
+        standard = standards(self._skill_value())
+        if standard is None or self.repository.run_event(self.project_id, self.run_id, "effect_plan_gaps_shown"):
+            return
+        timeline = self._timeline()
+        fps = timeline.frame_rate.numerator / timeline.frame_rate.denominator
+        shots = {i.item_id: (i.start_frame / fps, (i.start_frame + i.duration_frames) / fps) for i in self._video().items}
+        path = self._workdir("analysis") / "story-plan.json"
+        plan = json.loads(path.read_text()) if path.is_file() and not path.is_symlink() else None
+        if "gap" in declared(plan):
+            return
+        spans = sorted(designed_moments(timeline, standard) + [shots[e["item_id"]] for e in effects])
+        film, longest, covered, gaps = timeline.duration_frames / fps, float(standard.get("max_gap_seconds", 8)), 0.0, []
+        for start, end in spans + [(film, film)]:
+            if start - covered > longest:
+                gaps.append(f"{covered:.1f}–{start:.1f} 秒")
+            covered = max(covered, end)
+        if gaps:
+            self.repository.record_run_event(self.project_id, self.run_id, "effect_plan_gaps_shown", {"gaps": gaps})
+            raise ProjectError(
+                "effect_plan_gaps",
+                f"這份計畫在 {'、'.join(gaps)} 超過 {longest:g} 秒沒有設計過的視覺時刻。"
+                "依 Skill 在這些段落補上適合的畫面效果後重新記錄；若刻意留白，照原樣再記錄一次即可。",
+                status_code=422,
+            )
 
     def _production_read_effect_plan(self, args):
         plan = self.repository.run_event(self.project_id, self.run_id, "effect_plan_recorded")

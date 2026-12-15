@@ -1,0 +1,442 @@
+"""Measured checks on a new film, against the standards its Skill declares.
+
+The Skill owns the numbers (core manifest `film_checks`): how long a film of this shape runs when the
+person did not say, how long the film may go without a designed visual moment, and so on. This module
+only measures the timeline and the rendered film against them and lists what falls outside, most
+harmful first, so a final turn can fix a few named places instead of re-watching the whole film.
+A deviation the story plan declares with a reason is reported as declared, not as a problem.
+"""
+
+from __future__ import annotations
+
+import json
+import re
+import shutil
+import subprocess
+import tempfile
+from pathlib import Path
+
+from clipen.domain import MediaClip, TrackKind
+
+# Which kinds of finding hurt a first cut most; fixes go in this order.
+_ORDER = ("duration", "opening", "ending", "gap", "black", "long_shot")
+# Motion the cut itself adds that a viewer reads as a designed moment.
+_DESIGNED_MOTION = {"video.punch_in", "video.speed_ramp"}
+# A built-in transition marks a moment this long around its cut.
+_TRANSITION_SECONDS = 0.5
+FIX_AT_MOST = 3
+# What the cut turn answers for; graphics, opening and ending design come after it.
+_CUT_CHECKS = {"duration", "long_shot"}
+
+
+def standards(skill: dict) -> dict | None:
+    """The Skill's numbers, or None for a film frozen before Skills declared them."""
+    value = skill.get("film_checks")
+    return value if isinstance(value, dict) else None
+
+
+def duration_range(standard: dict | None, intent: dict) -> tuple[float, float] | None:
+    """Seconds the film should run: the person's own target when they set one, else the Skill's default."""
+    target = intent.get("target_duration_seconds")
+    if isinstance(target, int) and not isinstance(target, bool):
+        return round(target * 0.9, 1), round(target * 1.1, 1)
+    if not standard:
+        return None
+    table = standard.get("duration_seconds") or {}
+    pair = table.get(intent.get("aspect_ratio", "16:9")) or table.get("16:9")
+    return (float(pair[0]), float(pair[1])) if pair else None
+
+
+def declared(plan: dict | None) -> dict[str, str]:
+    """Defaults the story plan says this film departs from, with the reason given."""
+    return {
+        d["default"]: d["reason"]
+        for d in (plan or {}).get("deviations", ())
+        if isinstance(d, dict) and d.get("default") and d.get("reason")
+    }
+
+
+def _floor(standard: dict | None) -> dict:
+    """The least a moment must show to count; 0 everywhere when the Skill sets no floor."""
+    return (standard or {}).get("visible") or {}
+
+
+def _is_graphic_track(track) -> bool:
+    return track.track_id == "program-components" or track.track_id.startswith("program-components-")
+
+
+def designed_moments(timeline, standard: dict | None = None, faint=frozenset()) -> list[tuple[float, float]]:
+    """(start, end) seconds of every designed visual moment a viewer can see: graphics, built-in transitions,
+    a punch-in that jumps closer within the same take, and speed ramps.
+
+    The Skill's `visible` floor drops what plays too briefly or too subtly to be noticed, and faint names
+    graphics a look at the picture found nearly invisible, so hidden graphics cannot fill a gap."""
+    fps = timeline.frame_rate.numerator / timeline.frame_rate.denominator
+    floor = _floor(standard)
+    shortest = float(floor.get("min_seconds", 0))
+    spans = []
+    for track in timeline.tracks:
+        if _is_graphic_track(track):
+            spans += [
+                (i.start_frame / fps, (i.start_frame + i.duration_frames) / fps)
+                for i in track.items
+                if i.item_id not in faint and i.duration_frames / fps >= shortest
+            ]
+        if track.kind is not TrackKind.VIDEO:
+            continue
+        previous = None
+        for n, item in enumerate(track.items):
+            if not isinstance(item, MediaClip):
+                continue
+            start, end = item.start_frame / fps, (item.start_frame + item.duration_frames) / fps
+            for effect in item.effects:
+                p = effect.parameters
+                if effect.effect_id == "video.transition" and n > 0 and p.get("kind") != "none":
+                    seconds = float(p.get("duration_frames", _TRANSITION_SECONDS * fps)) / fps
+                    if seconds >= float(floor.get("min_transition_seconds", 0)):
+                        spans.append((start - seconds / 2, start + seconds / 2))
+                elif effect.effect_id == "video.punch_in":
+                    # A tighter framing reads as a move only as a jump from the same take; on a new shot it is
+                    # just how that shot is framed.
+                    same_take = previous is not None and previous.source.span.version_id == item.source.span.version_id
+                    if same_take and float(p.get("scale", 1.08)) >= float(floor.get("min_punch_scale", 1.0)):
+                        spans.append((start, min(end, start + 1.0)))
+                elif effect.effect_id == "video.speed_ramp":
+                    rate = float(p.get("rate", 1.25))
+                    if abs(rate - 1) >= float(floor.get("min_ramp_change", 0)) or rate <= 1 / (
+                        1 + float(floor.get("min_ramp_change", 0))
+                    ):
+                        spans.append((start, end))
+            previous = item
+    return sorted(spans)
+
+
+def graphic_visibility(timeline, styles: dict, footage_at, graphic_frames, standard: dict | None) -> dict[str, dict]:
+    """How much of the picture each graphic actually changes, looked at a few frames into it.
+
+    footage_at(shot, offset_frames) is the path of the film's own frame there; graphic_frames(item, profile,
+    frames) maps each frame of the graphic to its drawn page (transparent where the footage shows). A graphic
+    counts as faint when, at every frame looked at, under min_changed_ratio of the picture visibly changes."""
+    from PIL import Image, ImageChops
+
+    floor = _floor(standard)
+    least = float(floor.get("min_changed_ratio", 0))
+    if not least:
+        return {}
+    fps = timeline.frame_rate.numerator / timeline.frame_rate.denominator
+    shots = [i for t in timeline.tracks if t.track_id == "video-main" for i in t.items]
+    result = {}
+    for track in timeline.tracks:
+        if not _is_graphic_track(track):
+            continue
+        for item in track.items:
+            profile = styles.get(item.style_id, {})
+            if profile.get("component_id") != "custom" or not profile.get("html"):
+                continue
+            # Past an entrance and before an exit: where a graphic should be fully on screen.
+            wanted = sorted({item.duration_frames // 3, item.duration_frames // 2, (2 * item.duration_frames) // 3})
+            try:
+                drawn = graphic_frames(item, profile, wanted)
+            except Exception:  # noqa: BLE001 - a graphic that will not draw is the design checks' to report
+                continue
+            changed = []
+            for n in wanted:
+                at = item.start_frame + n
+                shot = next((s for s in shots if s.start_frame <= at < s.start_frame + s.duration_frames), None)
+                if shot is None:
+                    continue
+                with Image.open(footage_at(shot, at - shot.start_frame)) as image:
+                    under = image.convert("RGBA").resize((360, round(360 * timeline.height / timeline.width)))
+                with Image.open(drawn[n]) as image:
+                    page = image.convert("RGBA")
+                dx, dy = (0, 0) if profile.get("stills") else (profile.get("x") or 0, profile.get("y") or 0)
+                over = Image.new("RGBA", under.size, (0, 0, 0, 0))
+                over.paste(page.resize(under.size), (round(dx * under.width), round(dy * under.height)))
+                shown = Image.alpha_composite(under, over)
+                diff = ImageChops.difference(shown.convert("RGB"), under.convert("RGB")).convert("L")
+                hits = sum(diff.point(lambda v: 255 if v > 40 else 0).histogram()[255:])
+                changed.append(hits / (under.width * under.height))
+            if not changed:
+                continue
+            result[item.item_id] = {
+                "name": item.text,
+                "start_seconds": round(item.start_frame / fps, 2),
+                "changed_ratio": round(max(changed), 4),
+                "faint": max(changed) < least,
+            }
+    return result
+
+
+def timeline_findings(
+    timeline, standard: dict | None, intent: dict, plan: dict | None, seen: dict[str, dict] | None = None
+) -> list[dict]:
+    """What the cut itself shows against the Skill's standards: length, opening, ending, gaps, long shots.
+
+    seen is graphic_visibility's result when the film has been looked at; graphics found faint do not count
+    as moments, and each place they leave empty names them so the fix starts there."""
+    if not standard:
+        return []
+    fps = timeline.frame_rate.numerator / timeline.frame_rate.denominator
+    film = timeline.duration_frames / fps
+    found = []
+    bounds = duration_range(standard, intent)
+    if bounds and not bounds[0] <= film <= bounds[1]:
+        found.append(
+            {
+                "check": "duration",
+                "seconds": round(film, 2),
+                "range_seconds": list(bounds),
+                "message": f"片長 {film:.1f} 秒，這支片的範圍是 {bounds[0]:g}–{bounds[1]:g} 秒。",
+            }
+        )
+    seen = seen or {}
+    faint = {k: v for k, v in seen.items() if v["faint"]}
+    moments = designed_moments(timeline, standard, frozenset(faint))
+
+    def hidden_in(a, b):
+        found_ = []
+        for track in timeline.tracks:
+            if not _is_graphic_track(track):
+                continue
+            for i in track.items:
+                start, end = i.start_frame / fps, (i.start_frame + i.duration_frames) / fps
+                if i.item_id in faint and start < b and end > a:
+                    found_.append(
+                        {"item_id": i.item_id, "name": i.text, "changed_ratio": faint[i.item_id]["changed_ratio"]}
+                    )
+        return found_
+
+    def with_hidden(finding):
+        hidden = hidden_in(*finding["range_seconds"])
+        if not hidden:
+            return finding
+        names = "、".join(f"「{h['name']}」（只改變畫面 {h['changed_ratio']:.1%}）" for h in hidden)
+        return {
+            **finding,
+            "faint_graphics": hidden,
+            "message": finding["message"] + f"這段的 {names} 幾乎看不見，不算數。",
+        }
+
+    opening = float(standard.get("opening_seconds", 3))
+    if not any(start < opening for start, _ in moments):
+        found.append(
+            {
+                "check": "opening",
+                "range_seconds": [0, opening],
+                "message": f"前 {opening:g} 秒沒有設計過的畫面，觀眾看不出這支片在講什麼。",
+            }
+        )
+    ending = float(standard.get("ending_seconds", 3))
+    if not any(end > film - ending for _, end in moments):
+        found.append(
+            {
+                "check": "ending",
+                "range_seconds": [round(max(0.0, film - ending), 2), round(film, 2)],
+                "message": f"最後 {ending:g} 秒沒有設計過的收尾畫面。",
+            }
+        )
+    longest = float(standard.get("max_gap_seconds", 8))
+    covered = 0.0
+    for start, end in moments + [(film, film)]:
+        if start - covered > longest:
+            found.append(
+                {
+                    "check": "gap",
+                    "range_seconds": [round(covered, 2), round(start, 2)],
+                    "seconds": round(start - covered, 2),
+                    "message": f"{covered:.1f}–{start:.1f} 秒有 {start - covered:.1f} 秒沒有設計過的視覺時刻。",
+                }
+            )
+        covered = max(covered, end)
+    found = [with_hidden(f) if f["check"] in {"opening", "ending", "gap"} else f for f in found]
+    limit = float(standard.get("max_shot_seconds", 6))
+    speech = [
+        (i.start_frame / fps, (i.start_frame + i.duration_frames) / fps)
+        for t in timeline.tracks
+        if t.track_id == "agent-subtitles"
+        for i in t.items
+    ]
+    for track in timeline.tracks:
+        if track.track_id != "video-main":
+            continue
+        for item in track.items:
+            start, end = item.start_frame / fps, (item.start_frame + item.duration_frames) / fps
+            if end - start > limit and not any(a < end and b > start for a, b in speech):
+                found.append(
+                    {
+                        "check": "long_shot",
+                        "item_id": item.item_id,
+                        "range_seconds": [round(start, 2), round(end, 2)],
+                        "seconds": round(end - start, 2),
+                        "message": f"{start:.1f} 秒的鏡頭停了 {end - start:.1f} 秒，沒有對話也沒有設計過的變化。",
+                    }
+                )
+    return _with_declared(found, plan)
+
+
+def render_findings(path: Path, standard: dict | None, film_seconds: float, plan: dict | None) -> list[dict]:
+    """What only the rendered film shows: stretches of black, and an ending that sinks into the dark."""
+    if not standard:
+        return []
+    ffmpeg = shutil.which("ffmpeg")
+    if ffmpeg is None or not path.is_file():
+        return []
+    shortest = float(standard.get("black_min_seconds", 0.3))
+    run = subprocess.run(
+        [
+            ffmpeg,
+            "-hide_banner",
+            "-nostats",
+            "-i",
+            str(path),
+            "-an",
+            "-vf",
+            f"blackdetect=d={shortest}:pix_th=0.10,fps=4,signalstats,metadata=print:key=lavfi.signalstats.YAVG",
+            "-f",
+            "null",
+            "-",
+        ],
+        capture_output=True,
+        text=True,
+        timeout=300,
+        check=False,
+    )
+    log = run.stdout + run.stderr
+    found = []
+    for start, end in re.findall(r"black_start:([\d.]+) black_end:([\d.]+)", log):
+        start, end = float(start), float(end)
+        found.append(
+            {
+                "check": "black",
+                "range_seconds": [round(start, 2), round(end, 2)],
+                "seconds": round(end - start, 2),
+                "message": f"{start:.1f}–{end:.1f} 秒是黑畫面。",
+            }
+        )
+    brightness = [float(v) for v in re.findall(r"lavfi\.signalstats\.YAVG=([\d.]+)", log)]
+    ending = float(standard.get("ending_seconds", 3))
+    tail = brightness[-max(1, int(ending * 4)) :]
+    if brightness and tail:
+        middle = sorted(brightness)[len(brightness) // 2]
+        ratio = (sum(tail) / len(tail)) / middle if middle else 1.0
+        if ratio < float(standard.get("dark_ending_ratio", 0.5)):
+            found.append(
+                {
+                    "check": "ending",
+                    "range_seconds": [round(max(0.0, film_seconds - ending), 2), round(film_seconds, 2)],
+                    "brightness_ratio": round(ratio, 2),
+                    "message": f"結尾暗到全片中間亮度的 {ratio:.0%}，收尾沉進黑暗裡，不像落點。",
+                }
+            )
+    return _with_declared(found, plan)
+
+
+def _with_declared(found, plan):
+    reasons = declared(plan)
+    return [{**f, "declared": reasons[f["check"]]} if f["check"] in reasons else f for f in found]
+
+
+def summary(findings: list[dict], standard: dict | None) -> dict:
+    """Findings in the order to fix them; the first few are what the final turn fixes."""
+    open_ = sorted(
+        (f for f in findings if "declared" not in f), key=lambda f: (_ORDER.index(f["check"]), -f.get("seconds", 0))
+    )
+    return {
+        "standards": standard,
+        "findings": open_,
+        "declared": [f for f in findings if "declared" in f],
+        "fix_first": open_[:FIX_AT_MOST],
+        "note": "Measured only. Fix fix_first in order, looking only at those ranges; list what you leave in not_done.",
+    }
+
+
+def film_check_summary(tools) -> dict | None:
+    """Every finding for the current revision of a new film, or None when the Skill declares no standards."""
+    session = tools._session_value()
+    standard = standards(tools._skill_value())
+    if standard is None:
+        return None
+    timeline = tools._timeline()
+    path = tools._workdir("analysis") / "story-plan.json"
+    plan = json.loads(path.read_text()) if path.is_file() and not path.is_symlink() else None
+    intent = session["intent"]
+    film = timeline.duration_frames * timeline.frame_rate.denominator / timeline.frame_rate.numerator
+    rendered = _current_render(tools)
+    # Looking at the graphics costs a draw of each; it waits for the render the final turn makes anyway.
+    seen = _cached_visibility(tools, timeline, standard) if rendered is not None else None
+    findings = timeline_findings(timeline, standard, intent, plan, seen)
+    if rendered is not None:
+        findings += _cached_render_findings(tools, rendered, standard, film, plan)
+    if tools.repository.new_film_stage(tools.project_id, tools.run_id) in {"screen", "cut"}:
+        # The graphics come in later turns: while cutting, only length and held shots are the cut's to fix.
+        findings = [f for f in findings if f["check"] in _CUT_CHECKS]
+    result = summary(findings, standard)
+    result["rendered"] = rendered is not None
+    if seen:
+        result["faint_graphics"] = [{"item_id": k, **v} for k, v in seen.items() if v["faint"]]
+    return result
+
+
+def _cached_visibility(tools, timeline, standard):
+    """graphic_visibility for the current revision, kept so asking again costs nothing."""
+    import threading
+
+    from clipen.media.preview import MediaPreviewRepository
+    from clipen.rendering import custom_components
+
+    from .production_media import atomic_json, load_text_styles, still_frame
+
+    revision = tools.repository.current_revision(tools.project_id, tools.run_id).revision_id
+    cache = tools._workdir("analysis") / f"film-visibility-{revision}.json"
+    if cache.is_file() and not cache.is_symlink():
+        return json.loads(cache.read_text())
+    media = getattr(tools, "media", None) or MediaPreviewRepository(tools.repository.projects)
+    cancel = getattr(tools, "_cancel_event", None)
+    cancel = cancel() if cancel else threading.Event()
+    with tempfile.TemporaryDirectory() as temporary:
+        folder = Path(temporary)
+        seen = graphic_visibility(
+            timeline,
+            load_text_styles(tools.repository.projects, tools.project_id),
+            lambda shot, offset: folder
+            / still_frame(media, tools.project_id, shot, timeline, offset, cancel, folder=folder),
+            lambda item, profile, wanted: custom_components.frames(timeline, item, profile, wanted),
+            standard,
+        )
+    atomic_json(cache, seen)
+    return seen
+
+
+def _current_render(tools):
+    from clipen.rendering import PreviewRenderRepository
+
+    from .production_preview import render_recipe_id
+
+    revision = tools.repository.current_revision(tools.project_id, tools.run_id).revision_id
+    store = PreviewRenderRepository(tools.repository.projects)
+    with tools.repository.projects.connect(tools.project_id) as db:
+        rows = db.execute(
+            "SELECT payload_json FROM edit_agent_events WHERE run_id=? AND event_type='production_preview' ORDER BY sequence DESC",
+            (tools.run_id,),
+        ).fetchall()
+    for row in rows:
+        entry = json.loads(row["payload_json"])
+        if entry["revision_id"] != revision or entry.get("recipe_id") != render_recipe_id():
+            continue
+        saved = store.get(tools.project_id, entry["render_id"])
+        if saved["state"] == "succeeded":
+            return entry["render_id"], store.output_path(tools.project_id, entry["render_id"], prepare=False)
+    return None
+
+
+def _cached_render_findings(tools, rendered, standard, film, plan):
+    render_id, path = rendered
+    cache = tools._workdir("analysis") / f"film-checks-{render_id}.json"
+    if cache.is_file() and not cache.is_symlink():
+        raw = json.loads(cache.read_text())
+    else:
+        raw = [{k: v for k, v in f.items() if k != "declared"} for f in render_findings(path, standard, film, None)]
+        from .production_media import atomic_json
+
+        atomic_json(cache, raw)
+    return _with_declared(raw, plan)

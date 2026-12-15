@@ -47,7 +47,7 @@ export function ComponentInspector({ edit, settings, editing, fps, busy, disable
       {!edit.saved.look && <option value="">{t('不使用外觀（頁面自己定字型與顏色）', 'No look (the page sets its own type and colour)')}</option>}
       {editing.looks?.map((look) => <option key={look.look_id} value={look.look_id}>{look.name}</option>)}</select></label>}
     <p className="rv-hint">{(settings.fields?.texts.length ?? 0) + (settings.fields?.colors.length ?? 0) > 0
-      ? t('這是 AI 自由設計的畫面效果。想改版面或動畫，在下方寫給 AI 修改。', 'The AI designed this graphic freely. To change its layout or animation, tell the AI below.')
+      ? t('這是 AI 自由設計的畫面效果。想改版面或動態，在下方寫給 AI 修改。', 'The AI designed this graphic freely. To change its layout or animation, tell the AI below.')
       : t('這是 AI 自由設計的畫面效果，沒有標出可以直接改的文字或顏色。想改它，在下方寫給 AI 修改。', 'The AI designed this graphic freely and marked no text or colours to edit directly. To change it, tell the AI below.')}</p>
     <div className="rv-pair">
       <Field label={t('出現', 'Starts')} value={edit.at / fps} format={(value) => clock(value, true)} parse={parseClock} disabled={disabled || busy}

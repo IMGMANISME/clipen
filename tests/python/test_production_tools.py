@@ -8,6 +8,7 @@ import shutil
 import subprocess
 import threading
 import unittest
+from contextlib import contextmanager
 from dataclasses import replace
 from pathlib import Path
 from unittest.mock import patch
@@ -58,9 +59,15 @@ class ProductionToolsTests(unittest.TestCase):
     def call(self, name, **args):
         return self.fixture.call(self.tools, name, args)
 
+    @contextmanager
     def without_delivery_issues(self):
-        # Production delivery checks (graphics, subtitles, mix) are covered elsewhere; these tests reach the finish gates behind them.
-        return patch.object(EditAgentTools, "_production_validate_sequence", return_value=ToolResult({"issues": []}))
+        # Production delivery checks (graphics, subtitles, mix) and a new film's measured film checks are covered
+        # elsewhere; these tests reach the shot-by-shot review gate behind them, which revisions still use.
+        with (
+            patch.object(EditAgentTools, "_production_validate_sequence", return_value=ToolResult({"issues": []})),
+            patch("clipen.editing.film_checks.film_check_summary", return_value=None),
+        ):
+            yield
 
     def test_catalog_capabilities_and_every_tool_is_registered_with_provider(self):
         names = {t["name"] for t in _TOOLS}
@@ -132,7 +139,16 @@ class ProductionToolsTests(unittest.TestCase):
         self.call(
             "record_story_plan",
             intent="讓事件順序更清楚",
-            sections=[{"purpose": "從抵達到探索", "candidate_ids": [identifier], "treatment": "使用原音帶出現場感"}],
+            sections=[
+                {
+                    "purpose": "從抵達到探索",
+                    "candidate_ids": [identifier],
+                    "treatment": "使用原音帶出現場感",
+                    "seconds": 60,
+                    "visual_moment": "推門時門框變成轉場",
+                }
+            ],
+            ending="回頭看門口的定格",
             uncertainties=["尚未檢視完整動作"],
             moments=[{"moment": "抵達時推門進場", "idea": "門框變成轉場", "reason": "讓觀眾感覺跟著走進去"}],
         )
@@ -297,7 +313,10 @@ class ProductionToolsTests(unittest.TestCase):
         self.call(
             "record_story_plan",
             intent="讓幾個時刻被記得",
-            sections=[{"purpose": "抵達", "candidate_ids": [identifier], "treatment": "原音"}],
+            sections=[
+                {"purpose": "抵達", "candidate_ids": [identifier], "treatment": "原音", "seconds": 60, "visual_moment": "塔外接塔內"}
+            ],
+            ending="她轉頭的定格",
             uncertainties=[],
             cut_comparison={"constraint": "這個測試只提供一段抵達素材和指定起點"},
             moments=[
@@ -1095,7 +1114,16 @@ class ProductionToolsTests(unittest.TestCase):
         self.assertIn("cut_comparison", str(error.exception))
         plan = {
             "intent": "用測試圖案檢查剪點",
-            "sections": [{"purpose": "檢查連續畫面", "candidate_ids": [self.candidate], "treatment": "比較開場"}],
+            "sections": [
+                {
+                    "purpose": "檢查連續畫面",
+                    "candidate_ids": [self.candidate],
+                    "treatment": "比較開場",
+                    "seconds": 60,
+                    "visual_moment": "圖案全貌的片名",
+                }
+            ],
+            "ending": "回到圖案全貌",
             "uncertainties": [],
             "moments": [],
         }

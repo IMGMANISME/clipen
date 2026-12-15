@@ -11,7 +11,7 @@ export function ComponentLooks({ looks, fonts, disabled, onSave }: Props) {
   const [saving, setSaving] = useState('')
   if (!looks.length) return <p className="rv-looks-empty">{t('AI 還沒有替畫面效果定外觀。較早做的畫面效果沒有外觀；請 AI 重新設計後，就能在這裡統一換字型和配色。', 'The AI has not set looks for the graphics yet. Older graphics have none; once the AI redesigns them, you can change their fonts and colours together here.')}</p>
   return <div className="rv-looks">
-    <p className="rv-looks-intro">{t('同一類畫面效果共用一套字型和配色。改這裡，用這套外觀的畫面效果會一起換；版面和動畫不變。', 'Graphics of one kind share fonts and colours. Change them here and every graphic with this look follows; layout and animation stay.')}</p>
+    <p className="rv-looks-intro">{t('同一類畫面效果共用一套字型和配色。改這裡，用這套外觀的畫面效果會一起換；版面和動態不變。', 'Graphics of one kind share fonts and colours. Change them here and every graphic with this look follows; layout and animation stay.')}</p>
     {looks.map((look) => {
       const draft = drafts[look.look_id] ?? { fonts: {}, colors: {} }
       const dirty = Object.keys(draft.fonts).length + Object.keys(draft.colors).length > 0

@@ -105,7 +105,7 @@ export function AiDrawing({ projectId, csrf, runId, timeline, drafting, saved, u
     {/* The page waits for the picture it is drawn on. */}
     <div className="rv-ai-drawing-page" style={{ width, height, transform: `translate(-50%, -50%) scale(${scale})`, visibility: still ? 'visible' : 'hidden' }}>
       {[pages.shown, pages.next].filter(Boolean).map((src) => <iframe key={src} ref={(element) => { frames.current[src] = element }} src={src}
-        title={t('AI 正在製作的特效或動畫', 'The graphic the AI is drawing')} sandbox="allow-scripts" referrerPolicy="no-referrer" tabIndex={-1}
+        title={t('AI 正在製作的畫面效果', 'The graphic the AI is drawing')} sandbox="allow-scripts" referrerPolicy="no-referrer" tabIndex={-1}
         style={{ width, height, left: x * width, top: y * height, opacity: src === pages.shown ? 1 : 0 }} />)}
     </div>
   </div>

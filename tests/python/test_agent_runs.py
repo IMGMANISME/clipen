@@ -163,6 +163,8 @@ class AgentRunTests(unittest.TestCase):
         with (
             patch("clipen.editing.production_preview.finish_review_status", return_value=reviewed),
             patch.object(EditAgentTools, "_production_validate_sequence", return_value=valid),
+            # This reaches the change-report gate; a new film's measured checks have tests of their own.
+            patch("clipen.editing.film_checks.film_check_summary", return_value=None),
         ):
             # Every production run must say what it changed before it can finish.
             with self.assertRaises(ProjectError) as unreported:

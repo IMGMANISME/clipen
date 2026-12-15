@@ -591,7 +591,29 @@ class EditAgentTools(SkillTools, EvidenceTools, ProductionTools, EffectPlanTools
         from .production_preview import finish_review_status
 
         review = finish_review_status(self)
-        if not review["reviewed_revision"]:
+        new_film = not self._session_value()["intent"].get("latest_revision_request")
+        checks = None
+        if new_film:
+            from .film_checks import film_check_summary
+
+            checks = film_check_summary(self)
+        if checks is not None:
+            # A new film is not re-watched shot by shot: the measured findings name what to fix. Once they
+            # have been put to the AI, what it leaves goes in not_done rather than blocking delivery.
+            if not checks["rendered"]:
+                raise ProjectError(
+                    "film_checks_need_render",
+                    "請先用 render_preview 輸出目前版本，validate_sequence 才量得到黑畫面與結尾亮度。",
+                    status_code=409,
+                )
+            if checks["fix_first"] and not self._film_checks_shown(checks):
+                raise ProjectError(
+                    "film_checks_open",
+                    "程式量到這些地方不符合這支片的標準，請依序修正最多三件（只看那幾段），修不了的寫進 not_done："
+                    + "；".join(f["message"] for f in checks["fix_first"]),
+                    status_code=409,
+                )
+        elif not review["reviewed_revision"]:
             raise ProjectError(
                 "agent_preview_review_required",
                 "請先逐鏡檢視目前預覽及文字，使用 review_cut 記錄判斷並修正未解決問題；validate_sequence 會列出缺少的取樣。",
@@ -633,6 +655,15 @@ class EditAgentTools(SkillTools, EvidenceTools, ProductionTools, EffectPlanTools
                 "export": exported,
             }
         )
+
+    def _film_checks_shown(self, checks) -> bool:
+        """Whether finish_edit already put the measured findings to the AI once; the second time it may deliver."""
+        if self.repository.run_event(self.project_id, self.run_id, "film_checks_shown") is not None:
+            return True
+        self.repository.record_run_event(
+            self.project_id, self.run_id, "film_checks_shown", {"findings": checks["fix_first"]}
+        )
+        return False
 
     def _challenged(self) -> bool:
         """Whether finish_edit already asked, during this request, to finish what the report left undone."""

@@ -65,7 +65,7 @@ test('a draft held back by delivery checks says which one, in plain words, only 
   assert.match(deliveryHint({ revision_id: 'r', valid: false, issues: [{ code: 'production_music_required' }] }, fps), /影片還沒有配樂/)
   const transition = { revision_id: 'r', valid: false, issues: [{ code: 'production_transition_required' }] }
   assert.match(deliveryHint(transition, fps), /找不到跨過剪點的轉場/)
-  assert.match(deliveryRequest(transition, fps), /用自訂動畫把前一鏡的畫面帶到下一鏡/)
+  assert.match(deliveryRequest(transition, fps), /用自訂的畫面效果把前一鏡的畫面帶到下一鏡/)
   assert.equal(deliveryHint({ revision_id: 'r', valid: false, issues: [{ code: 'mix_review_required' }] }, fps), null)
   assert.equal(deliveryRequest({ revision_id: 'r', valid: false, issues: [{ code: 'mix_review_required' }] }, fps), null)
   assert.equal(deliveryHint(null, fps), null)

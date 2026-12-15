@@ -64,8 +64,8 @@ const PLAIN: Record<string, [string, string, string, string]> = {
   production_music_required: ['影片還沒有配樂', 'the film has no music yet', '加上配樂', 'add music'],
   user_music_mismatch: ['配樂不是你指定的那首', 'the music is not the track you chose', '改用我指定的配樂', 'use the music I chose'],
   production_duration_below_target: ['影片比你要的長度短', 'the film is shorter than you asked for', '把影片補到我要的長度', 'bring the film up to the length I asked for'],
-  program_graphics_missing: ['影片還沒有片名、地名或其他畫面設計', 'the film has no graphics such as titles or place names yet', '依畫面加上適合的字卡、特效或動畫', 'add a title, effect or animation that fits the footage'],
-  production_transition_required: ['找不到跨過剪點的轉場', 'no transition carries one shot into the next', '在適合的剪點加入轉場，或用自訂動畫把前一鏡的畫面帶到下一鏡', 'add a transition at a suitable cut or use a custom graphic that carries the outgoing image into the next shot'],
+  program_graphics_missing: ['影片還沒有片名、地名或其他畫面設計', 'the film has no graphics such as titles or place names yet', '依畫面加上適合的文字、圖像或特效', 'add words, a picture or an effect that fits the footage'],
+  production_transition_required: ['找不到跨過剪點的轉場', 'no transition carries one shot into the next', '在適合的剪點加入轉場，或用自訂的畫面效果把前一鏡的畫面帶到下一鏡', 'add a transition at a suitable cut or use a custom graphic that carries the outgoing image into the next shot'],
 }
 type Blocker = { what: string; fix: string }
 /** The one check that held a draft back, said plainly; null when no check is one a person would recognise. */

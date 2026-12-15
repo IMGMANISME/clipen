@@ -39,8 +39,19 @@ class ProductionLimits:
     delivery_min_seconds: int = 30
 
 
+def effective_target(tools):
+    """The person's target length, or when they left it empty, the top of the Skill's default range."""
+    from .film_checks import duration_range, standards
+
+    intent = tools._session_value()["intent"]
+    if "target_duration_seconds" in intent:
+        return intent["target_duration_seconds"]
+    bounds = duration_range(standards(tools._skill_value()), intent)
+    return round(bounds[1]) if bounds else 60
+
+
 def limits_for(tools):
-    target = tools._session_value()["intent"].get("target_duration_seconds", 60)
+    target = effective_target(tools)
     return (
         ProductionLimits(max(75, round(target * 1.1)), 180, 960, 128, 1024, round(target * 0.9))
         if target > 75
@@ -65,6 +76,14 @@ def production_limit_issues(tools, timeline, *, complete=False):
         ("effects", "效果數", stats.effect_count, 0, limits.effects),
     )
     issues = []
+    if complete:
+        from .film_checks import duration_range, standards
+
+        intent = tools._session_value()["intent"]
+        skill_range = None if "target_duration_seconds" in intent else duration_range(standards(tools._skill_value()), intent)
+        if skill_range:
+            # Left to the Skill, length is judged by film_checks against its range, with room to declare a reason.
+            bounds = bounds[1:]
     for field, label, actual, minimum, maximum in bounds:
         if minimum <= actual <= maximum:
             continue

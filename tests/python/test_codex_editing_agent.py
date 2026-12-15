@@ -275,7 +275,9 @@ class CodexEditingAgentTests(unittest.TestCase):
         self.assertIn("on-screen text in Traditional Chinese", designers[0])
         # Each designer's Clipen tools know which effects are its own.
         self.assertEqual(sum("--effects" in " ".join(c) and "b,e" in " ".join(c) for c in commands), 1)
-        self.assertIn("coverage_page 0", prompts[-1])
+        # The final turn fixes what the film checks measure instead of re-watching every shot.
+        self.assertIn("fix_first", prompts[-1])
+        self.assertNotIn("coverage_page", prompts[-1])
         self.assertNotIn("reviewer", prompts[-1])
         self.assertEqual(events["design_turns_finished"], {"stopped": []})
 

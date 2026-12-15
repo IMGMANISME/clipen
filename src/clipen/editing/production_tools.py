@@ -106,7 +106,7 @@ class ProductionTools:
     def _production_list_editing_tools(self, args):
         from dataclasses import asdict
 
-        from .production_limits import limits_for
+        from .production_limits import effective_target, limits_for
 
         # The tools themselves are not repeated here: the AI already has each one's description, and a
         # copy would ride along with every later call of the turn.
@@ -116,7 +116,8 @@ class ProductionTools:
                 "execution_owner": "Clipen",
                 "limits": {
                     "production": asdict(limits_for(self)),
-                    "target_duration_seconds": self._session_value()["intent"].get("target_duration_seconds", 60),
+                    "target_duration_seconds": effective_target(self),
+                    "target_set_by_person": "target_duration_seconds" in self._session_value()["intent"],
                     "max_tool_calls": self.repository.get(self.project_id, self.run_id).max_tool_calls,
                     "max_preview_renders": self.repository.get(self.project_id, self.run_id).max_preview_renders,
                     "preview_scope": "SDR production within session limits; technical validation is not aesthetic approval",
@@ -245,6 +246,7 @@ class ProductionTools:
             for option in comparison.get("options", ()):
                 for identifier in option["candidate_ids"]:
                     self._candidate(identifier)
+        self._check_new_film_plan(args)
         # How the film follows its song stays when a later turn records the plan without it.
         music = {"music": earlier["music"]} if "music" in earlier and "music" not in args else {}
         plan = {"authority": "model_authored", "user_intent": self._context_value().brief, **music, **args}
@@ -254,6 +256,33 @@ class ProductionTools:
         # Tells a new film's run that screening produced a plan the cut turn can start from.
         self.repository.record_run_event(self.project_id, self.run_id, "story_plan_recorded", {})
         return ToolResult({"story_plan": plan})
+
+    def _check_new_film_plan(self, args):
+        """A new film's plan says, before anything is cut, how long it runs and what each part shows."""
+        from .film_checks import declared, duration_range, standards
+
+        intent = self._session_value()["intent"]
+        standard = standards(self._skill_value())
+        if standard is None or intent.get("latest_revision_request"):
+            return
+        missing = [n + 1 for n, s in enumerate(args["sections"]) if "seconds" not in s or not s.get("visual_moment")]
+        if missing or not args.get("ending"):
+            raise ProjectError(
+                "story_plan_incomplete",
+                "新影片的計畫要在剪之前寫好：每一段的預估秒數（seconds）和設計過的視覺時刻（visual_moment），"
+                "以及結尾畫面（ending）。"
+                + (f"缺少的段落：第 {'、'.join(map(str, missing))} 段。" if missing else "缺少 ending。"),
+                status_code=422,
+            )
+        bounds = duration_range(standard, intent)
+        total = sum(s["seconds"] for s in args["sections"])
+        if bounds and not bounds[0] <= total <= bounds[1] and "duration" not in declared(args):
+            raise ProjectError(
+                "story_plan_duration",
+                f"各段預估加起來 {total:g} 秒，這支片的範圍是 {bounds[0]:g}–{bounds[1]:g} 秒。"
+                "請刪掉或縮短最弱的段落；真的需要更長或更短時，在 deviations 寫下 duration 和理由。",
+                status_code=422,
+            )
 
     def _production_read_story_plan(self, args):
         path = self._workdir("analysis") / "story-plan.json"
@@ -1135,6 +1164,12 @@ class ProductionTools:
             "render_review": finish_review_status(self),
             "aesthetic_review": "not performed",
         }
+        if not self._session_value()["intent"].get("latest_revision_request"):
+            from .film_checks import film_check_summary
+
+            checks = film_check_summary(self)
+            if checks is not None:
+                validation["film_checks"] = checks
         from .production_preview import _event
 
         _event(

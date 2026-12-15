@@ -369,7 +369,7 @@ export function ReviewNotes({ visible, projectId, csrf, runId, data, video, disa
       <div className="rv-note-actions"><button type="button" className="rv-text-button" disabled={disabled || busy || Boolean(draft)} onClick={() => edit(item)}>{t('修改', 'Edit')}</button>
         <button type="button" className="rv-text-button" disabled={disabled || busy} onClick={() => void mutate({ delete_id: item.reference_id })}>{t('刪除', 'Delete')}</button></div>
     </li>)}</ol>
-      : <div className="rv-empty"><p>{t('看到要改的地方，按 ', 'See something to change? Press ')}<kbd>M</kbd>{t(' 記一筆。', ' to add a note.')}</p><p>{t('想移動畫面上的畫面效果，在影片上雙擊它就會停下來讓你直接拖；在時間線上點畫面效果可以編輯，拖曳它可以改時間或換軌，拉兩端可以改長度。下次交給 AI 修改時，AI 會依你移動後的位置重新檢查它的動畫方向與排版。', 'To move a graphic, double-click it on the film: it stops there so you can drag it. Click a graphic on the timeline to edit it; drag it to change its time or lane, pull an end to change its length. Next time you hand the film to the AI, it re-checks the motion and layout of graphics you moved.')}</p></div>}
+      : <div className="rv-empty"><p>{t('看到要改的地方，按 ', 'See something to change? Press ')}<kbd>M</kbd>{t(' 記一筆。', ' to add a note.')}</p><p>{t('想移動畫面上的畫面效果，在影片上雙擊它就會停下來讓你直接拖；在時間線上點畫面效果可以編輯，拖曳它可以改時間或換軌，拉兩端可以改長度。下次交給 AI 修改時，AI 會依你移動後的位置重新檢查它的動態方向與排版。', 'To move a graphic, double-click it on the film: it stops there so you can drag it. Click a graphic on the timeline to edit it; drag it to change its time or lane, pull an end to change its length. Next time you hand the film to the AI, it re-checks the motion and layout of graphics you moved.')}</p></div>}
   </>
 
   // A note being written or a graphic being edited needs the panel, even when it is folded away.
@@ -383,7 +383,7 @@ export function ReviewNotes({ visible, projectId, csrf, runId, data, video, disa
       {ai && <div className="rv-ai-overlay">
         <span className="rv-ai-badge"><span className="rv-pulse" aria-hidden="true" />{t('AI 正在剪輯', 'AI is editing')}</span>
         {onStopAi && <button type="button" className="rv-ai-stop" onClick={onStopAi}><span aria-hidden="true">■</span>{t('停止 AI', 'Stop the AI')}</button>}
-        {live ? <Typing key={live.call_id} text={live.name ? t(`正在畫「${live.name}」`, `Drawing “${live.name}”`) : t('正在製作特效或動畫', 'Drawing a graphic')} />
+        {live ? <Typing key={live.call_id} text={live.name ? t(`正在畫「${live.name}」`, `Drawing “${live.name}”`) : t('正在製作畫面效果', 'Drawing a graphic')} />
           : ai.summary && <Typing key={ai.step} text={ai.summary} />}
       </div>}
       {ai && live && <AiDrawing key={live.call_id} over projectId={projectId} csrf={csrf} runId={runId} timeline={ai.timeline ?? timeline} drafting={live} upto={live.length ?? 0} />}

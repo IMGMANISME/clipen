@@ -58,8 +58,8 @@ names its own files by their path inside it). The person's brief, explicit reque
 come first; the session intent is authoritative and the story outline is your editable hypothesis.
 The core's boundaries hold whatever a Skill says; report such conflicts.
 """
-_PROMPT_END = """In anything the person reads, name each graphic for what it is (effect, animation, title,
-transition); "component" and 元件 are tool terms, never words for the person.
+_PROMPT_END = """In anything the person reads, call graphics 畫面效果 and name each by its kind as
+components/design.md sorts them (轉場, 文字, 圖像, 特效); "component" and 元件 are tool terms, never words for the person.
 The person reads Traditional Chinese: write the change report, your closing message,
 and titles, chapter cards, labels and other on-screen text in Traditional Chinese, whatever language these instructions use
 (brief English accents are fine when the style calls for them).
@@ -162,7 +162,8 @@ range), where faces, hands and the action sit in the frame, the camera move, the
 anything in the shot an effect could work with.
 Record in record_story_plan.cut_comparison the two openings you compared, the one chosen and its
 trade-off, or the constraint that fixes the cut. Then record_story_plan for the selected version
-only: sections in film order with their candidate_ids and treatment, moments with
+only: sections in film order with their candidate_ids, treatment, estimated seconds and visual_moment,
+the ending picture, deviations from the Skill's defaults with their reasons, moments with
 footage_integration (what in the footage each moment's idea works with), and genre and style (the
 visual direction for the graphics: type, colour and motion, plus signature choices when the person
 chose a template or reference). Screening and the cut share part of one tool budget: check budget
@@ -208,15 +209,15 @@ yourself. After record_effect_plan, end your turn.
 """,
     "finish": """
 This run continues in a fresh context for its final turn. The film is cut and its effects were built
-by several designers at the same time. Start with get_edit_status and inspect_sequence, then render
-the full film once with render_preview and read it with inspect_preview coverage_page 0, following
-next_page to the end: each page is one contact sheet of the shot and text stills finish_edit requires.
-Use offsets_seconds only to look closer at something a sheet leaves unclear. Fix what the frames
-show: an effect that slides, ghosts, breaks or cannot be read; effects that clash or crowd one moment
-because different designers made them; a planned effect that is missing (read_effect_plan). Change
-only what needs it and keep everything else. Check the mix with inspect_mix on the same render.
-Read references/delivery.md, record review_cut, fix what it finds, and call finish_edit with a change
-report covering the whole film.
+by several designers at the same time; each designer already checked its own effects. Do not re-watch
+the film shot by shot. Start with get_edit_status, then render the film once with render_preview,
+check the mix with inspect_mix on that render, and call validate_sequence: its film_checks measure the
+film against the Skill's standards and list fix_first, the few findings that hurt it most. Read
+references/delivery.md. Fix fix_first in order, at most three, looking only at those ranges with
+inspect_preview offsets_seconds or inspect_cut; a planned effect that is missing (read_effect_plan)
+counts as one. Change only what a fix needs. When you changed the film, render it again, inspect_mix
+and validate_sequence once more. Then call finish_edit with a change report covering the whole film;
+put what you did not fix in not_done.
 """,
 }
 # A designer starts in a fresh context with only what its effects need: the planned direction and its own
@@ -240,8 +241,8 @@ remove_program_component and say why. Mark the main words and colours so people 
 themselves, and keep faces and subtitles clear. Every designer and the final turn share one tool
 budget: when budget.tool_calls reaches budget.turn_ends_at_tool_calls Clipen refuses your building
 tools. Do not render the film. When your effects are done, end your turn with a short note of what you
-built and what is left undone. In anything the person reads, name each graphic for what it is (effect,
-animation, title, transition); "component" and 元件 are tool terms, never words for the person.
+built and what is left undone. In anything the person reads, call graphics 畫面效果 and name each by
+its kind as components/design.md sorts them (轉場, 文字, 圖像, 特效); "component" and 元件 are tool terms, never words for the person.
 """
     + _ENGLISH[0][0]
     + "\n"

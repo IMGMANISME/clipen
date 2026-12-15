@@ -16,7 +16,7 @@ from clipen.domain import EditTimeline, TrackKind
 from .editorial_review import text_fingerprints
 
 
-def ai_review_coverage(db, run_id: str, timeline: EditTimeline, revision_id: str) -> dict:
+def ai_review_coverage(db, run_id: str, timeline: EditTimeline, revision_id: str) -> dict | None:
     fps = timeline.frame_rate.numerator / timeline.frame_rate.denominator
     texts = [
         (item.item_id, item.start_frame, item.start_frame + item.duration_frames)
@@ -26,6 +26,7 @@ def ai_review_coverage(db, run_id: str, timeline: EditTimeline, revision_id: str
     ]
     prints = text_fingerprints(timeline)
     seen: set[str] = set()
+    reviewed = False
     for row in db.execute(
         "SELECT event_type,payload_json FROM edit_agent_events WHERE run_id=? "
         "AND event_type IN ('production_review','editorial_review') ORDER BY sequence",
@@ -34,6 +35,7 @@ def ai_review_coverage(db, run_id: str, timeline: EditTimeline, revision_id: str
         payload = json.loads(row["payload_json"])
         if payload.get("revision_id") != revision_id:
             continue
+        reviewed = True
         if row["event_type"] == "production_review":
             frames = [float(offset) * fps for offset in payload.get("offsets_seconds", [])]
             seen |= {item_id for item_id, start, end in texts if any(start <= frame < end for frame in frames)}
@@ -41,6 +43,9 @@ def ai_review_coverage(db, run_id: str, timeline: EditTimeline, revision_id: str
             seen |= {check["item_id"] for check in payload.get("text_checks", []) if "item_id" in check}
             carried = set(payload.get("carried_texts", []))
             seen |= {item_id for item_id, print_ in prints.items() if print_ in carried}
+    if not reviewed:
+        # A new film is checked by measurement, not shot by shot: there is no AI look to report on.
+        return None
     return {
         "revision_id": revision_id,
         "total": len(texts),

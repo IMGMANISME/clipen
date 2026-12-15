@@ -111,12 +111,37 @@ EXTRA_TOOLS = (
                         "purpose": TEXT,
                         "candidate_ids": {"type": "array", "items": ID, "maxItems": 30},
                         "treatment": TEXT,
+                        "seconds": {
+                            "type": "number",
+                            "minimum": 0.5,
+                            "maximum": 600,
+                            "description": "Estimated length of this section in the film. A new film needs it on every section.",
+                        },
+                        "visual_moment": {
+                            **TEXT,
+                            "description": "The designed visual moment(s) this section gets and where. A new film needs it on every section.",
+                        },
                     },
                     "required": ["purpose", "candidate_ids", "treatment"],
                     "additionalProperties": False,
                 },
             },
             "uncertainties": {"type": "array", "items": TEXT, "maxItems": 30},
+            "ending": {**TEXT, "description": "The picture the film ends on and why it stays with the viewer. A new film needs it."},
+            "deviations": {
+                "type": "array",
+                "maxItems": 10,
+                "description": "Defaults of the Skill this film departs from on purpose (film_checks names: duration, opening, ending, gap, black, long_shot), each with its reason.",
+                "items": {
+                    "type": "object",
+                    "properties": {
+                        "default": {"type": "string", "enum": ["duration", "opening", "ending", "gap", "black", "long_shot"]},
+                        "reason": TEXT,
+                    },
+                    "required": ["default", "reason"],
+                    "additionalProperties": False,
+                },
+            },
             "music": {
                 **TEXT,
                 "description": "When the film has music: which part of the song carries it (song seconds, from inspect_audio sections) and how the film uses it.",
@@ -363,7 +388,7 @@ EXTRA_TOOLS = (
                     "effects": {
                         **TEXT,
                         "pattern": r"\S",
-                        "description": "Count perceptible effects and animations separately from standalone titles and labels. Give rendered timestamps, distribution and how the effects integrate with the footage.",
+                        "description": "Count the graphics a viewer can make out at normal speed by kind as components/design.md sorts them (轉場, 文字, 圖像, 特效). Give rendered timestamps, distribution and how they work with the footage.",
                     },
                     "gaps": {
                         **TEXT,

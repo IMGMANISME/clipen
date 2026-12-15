@@ -113,7 +113,16 @@ class ProgramEditingTests(unittest.TestCase):
             self.tools._production_record_story_plan(
                 {
                     "intent": "自訂",
-                    "sections": [{"purpose": "體驗", "candidate_ids": [self.candidate], "treatment": "觀察來源"}],
+                    "sections": [
+                        {
+                            "purpose": "體驗",
+                            "candidate_ids": [self.candidate],
+                            "treatment": "觀察來源",
+                            "seconds": 60,
+                            "visual_moment": "開頭片名",
+                        }
+                    ],
+                    "ending": "收在體驗的成果",
                     "uncertainties": [],
                 }
             ).payload["story_plan"]["authority"],

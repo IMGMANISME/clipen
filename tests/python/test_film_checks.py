@@ -1,0 +1,201 @@
+"""A new film is measured against its Skill's standards, planned before it is cut, and fixed in a few named places."""
+
+import shutil
+import subprocess
+import tempfile
+import unittest
+from pathlib import Path
+from unittest.mock import patch
+
+import test_skill_production as fixtures
+
+from clipen.editing import EditAgentTools
+from clipen.editing.agent_models import ToolResult
+from clipen.editing.film_checks import (
+    designed_moments,
+    duration_range,
+    graphic_visibility,
+    render_findings,
+    standards,
+    timeline_findings,
+)
+from clipen.projects import ProjectError
+
+
+def section(seconds, moment="片頭字"):
+    return {"purpose": "抵達", "candidate_ids": [], "treatment": "原音", "seconds": seconds, "visual_moment": moment}
+
+
+class FilmCheckTests(unittest.TestCase):
+    def setUp(self):
+        self.f = fixtures.SkillProductionTests()
+        self.f.setUp()
+        self.f.cut()
+
+    def tearDown(self):
+        self.f.tearDown()
+
+    def plan(self, **extra):
+        return {"intent": "東京", "uncertainties": [], "moments": [], "ending": "回頭的定格", **extra}
+
+    def test_the_core_skill_declares_the_numbers_and_a_persons_own_length_wins(self):
+        standard = standards(self.f.tools._skill_value())
+        self.assertEqual(standard["max_gap_seconds"], 8)
+        self.assertEqual(duration_range(standard, {"aspect_ratio": "9:16"}), (45.0, 60.0))
+        self.assertEqual(
+            duration_range(standard, {"aspect_ratio": "9:16", "target_duration_seconds": 90}), (81.0, 99.0)
+        )
+        # A film frozen before Skills declared numbers is measured by nothing.
+        self.assertIsNone(standards({}))
+
+    def test_validate_sequence_lists_what_to_fix_first_in_order_of_harm(self):
+        checks = self.f.call("validate_sequence").payload["film_checks"]
+        # The fixture cut runs 8 s against a 60 s target and has no graphics yet.
+        self.assertEqual([f["check"] for f in checks["fix_first"]], ["duration", "opening", "ending"])
+        self.assertFalse(checks["rendered"])
+
+    def test_a_new_film_plans_length_and_each_sections_moment_before_it_is_cut(self):
+        with self.assertRaises(ProjectError) as missing:
+            self.f.call(
+                "record_story_plan",
+                **self.plan(),
+                sections=[{"purpose": "抵達", "candidate_ids": [], "treatment": "原音"}],
+            )
+        self.assertEqual(missing.exception.code, "story_plan_incomplete")
+        with self.assertRaises(ProjectError) as long:
+            self.f.call("record_story_plan", **self.plan(), sections=[section(60), section(60)])
+        self.assertEqual(long.exception.code, "story_plan_duration")
+        # A reason given for departing from the default is accepted, and later checks report it as declared.
+        reason = [{"default": "duration", "reason": "這次要完整收錄兩段表演"}]
+        self.f.call("record_story_plan", **self.plan(deviations=reason), sections=[section(60), section(60)])
+        checks = self.f.call("validate_sequence").payload["film_checks"]
+        self.assertEqual([f["check"] for f in checks["declared"]], ["duration"])
+        self.assertNotIn("duration", [f["check"] for f in checks["fix_first"]])
+
+    def test_finish_waits_for_a_render_then_puts_the_findings_to_the_ai_once(self):
+        valid = patch.object(EditAgentTools, "_production_validate_sequence", return_value=ToolResult({"issues": []}))
+        found = {
+            "rendered": False,
+            "fix_first": [{"check": "gap", "message": "4.0–20.0 秒有 16.0 秒沒有設計過的視覺時刻。"}],
+        }
+        with valid, patch("clipen.editing.film_checks.film_check_summary", return_value=found):
+            with self.assertRaises(ProjectError) as unrendered:
+                self.f.call("finish_edit", summary="完成")
+            self.assertEqual(unrendered.exception.code, "film_checks_need_render")
+            found["rendered"] = True
+            with self.assertRaises(ProjectError) as named:
+                self.f.call("finish_edit", summary="完成")
+            self.assertEqual(named.exception.code, "film_checks_open")
+            self.assertIn("16.0 秒", str(named.exception))
+            # The second time the findings no longer block; the change report gate comes next.
+            with self.assertRaises(ProjectError) as next_gate:
+                self.f.call("finish_edit", summary="完成")
+            self.assertEqual(next_gate.exception.code, "change_report_invalid")
+
+    def test_the_effect_plan_names_long_stretches_without_a_moment_once(self):
+        shots = [i.item_id for i in self.f.tools._video().items]
+        tight = {**standards(self.f.tools._skill_value()), "max_gap_seconds": 2}
+        entry = {"element_id": "title", "item_id": shots[0], "moment": "開頭", "technique": "字卡", "idea": "片名"}
+        with patch("clipen.editing.film_checks.standards", return_value=tight):
+            with self.assertRaises(ProjectError) as gaps:
+                self.f.call("record_effect_plan", effects=[entry])
+            self.assertEqual(gaps.exception.code, "effect_plan_gaps")
+            self.assertIn("4.0–8.0 秒", str(gaps.exception))
+            # Recording the same plan again keeps the quiet stretch on purpose.
+            self.assertEqual(self.f.call("record_effect_plan", effects=[entry]).payload["recorded"], 1)
+
+
+class VisibilityTests(unittest.TestCase):
+    """A graphic only fills a gap when a viewer can see it; a nearly invisible one is named, not counted."""
+
+    def setUp(self):
+        from PIL import Image
+
+        self.folder = tempfile.TemporaryDirectory()
+        root = Path(self.folder.name)
+        self.footage = root / "footage.png"
+        Image.new("RGB", (90, 160), (90, 110, 130)).save(self.footage)
+        self.faint = root / "faint.png"
+        Image.new("RGBA", (90, 160), (255, 255, 255, 6)).save(self.faint)
+        self.bold = root / "bold.png"
+        bold = Image.new("RGBA", (90, 160), (0, 0, 0, 0))
+        bold.paste((255, 255, 255, 255), (10, 60, 80, 90))
+        bold.save(self.bold)
+
+    def tearDown(self):
+        self.folder.cleanup()
+
+    def timeline(self):
+        from dataclasses import replace
+
+        from clipen.domain import TextClip, Track, TrackKind
+
+        f = fixtures.SkillProductionTests()
+        f.setUp()
+        f.cut()
+        timeline = f.tools._timeline()
+        f.tearDown()
+        fps = timeline.frame_rate.numerator / timeline.frame_rate.denominator
+        graphics = Track(
+            "program-components",
+            TrackKind.TITLE,
+            (
+                TextClip("glint", 0, round(2 * fps), "反光", "style-glint"),
+                TextClip("title", round(5 * fps), round(2 * fps), "片名", "style-title"),
+            ),
+        )
+        return replace(timeline, tracks=timeline.tracks + (graphics,))
+
+    def test_a_faint_graphic_is_measured_and_does_not_fill_a_gap(self):
+        timeline = self.timeline()
+        styles = {
+            "style-glint": {"component_id": "custom", "html": "<p></p>"},
+            "style-title": {"component_id": "custom", "html": "<p></p>"},
+        }
+        drawn = {"glint": self.faint, "title": self.bold}
+        standard = {**standards(compose_core()), "max_gap_seconds": 3}
+        seen = graphic_visibility(
+            timeline,
+            styles,
+            lambda shot, offset: self.footage,
+            lambda item, profile, wanted: {n: drawn[item.item_id] for n in wanted},
+            standard,
+        )
+        self.assertTrue(seen["glint"]["faint"])
+        self.assertFalse(seen["title"]["faint"])
+        self.assertEqual(len(designed_moments(timeline, standard, frozenset({"glint"}))), 1)
+        found = timeline_findings(timeline, standard, {"aspect_ratio": "16:9"}, None, seen)
+        opening = next(f for f in found if f["check"] == "opening")
+        self.assertEqual([g["item_id"] for g in opening["faint_graphics"]], ["glint"])
+        self.assertIn("幾乎看不見", opening["message"])
+
+
+@unittest.skipUnless(shutil.which("ffmpeg"), "needs ffmpeg")
+class RenderFindingTests(unittest.TestCase):
+    def test_black_frames_and_an_ending_that_sinks_into_the_dark_are_found(self):
+        standard = {**standards(compose_core()), "ending_seconds": 2}
+        with tempfile.TemporaryDirectory() as folder:
+            film = Path(folder) / "film.mp4"
+            parts = [("white", 5), ("black", 1), ("0x303030", 2)]
+            command = ["ffmpeg", "-loglevel", "error"]
+            for colour, seconds in parts:
+                command += ["-f", "lavfi", "-i", f"color=c={colour}:s=64x64:d={seconds}:r=10"]
+            command += ["-filter_complex", "concat=n=3:v=1:a=0", str(film)]
+            subprocess.run(command, check=True)
+            found = render_findings(film, standard, 8.0, None)
+        kinds = [f["check"] for f in found]
+        self.assertIn("black", kinds)
+        black = next(f for f in found if f["check"] == "black")
+        self.assertAlmostEqual(black["range_seconds"][0], 5.0, delta=0.2)
+        self.assertIn("ending", kinds)
+
+
+def compose_core():
+    from clipen.skills.catalog import BUILTIN_SKILL, _builtin_skills, _core, compose
+
+    core = _core()
+    return compose([_builtin_skills(core)[BUILTIN_SKILL]], core=core)
+
+
+if __name__ == "__main__":
+    unittest.main()

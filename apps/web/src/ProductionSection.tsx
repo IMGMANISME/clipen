@@ -34,11 +34,13 @@ export function ProductionSection({ projectId, csrf, brief, sourceReady, viewSlo
   const [visualStyleId, setVisualStyleId] = useState(homeChoice?.visualStyleId ?? 'open')
   const [templateId, setTemplateId] = useState(homeChoice?.templateId ?? '')
   const [fontStyleId, setFontStyleId] = useState(homeChoice?.fontStyleId ?? 'default')
-  const [targetMinutes, setTargetMinutes] = useState('10')
+  // Empty leaves the length to the template's default for this shape; a number is the person's own target.
+  const [targetMinutes, setTargetMinutes] = useState('')
   // The film's shape: the template suggests it, the person decides, and it stays for every revision.
   const [aspect, setAspect] = useState<AspectRatio>(homeChoice?.aspectRatio ?? '16:9')
   const targetDuration = Math.round(Number(targetMinutes) * 60)
-  const durationValid = targetMinutes.trim() !== '' && Number.isFinite(targetDuration) && targetDuration >= 30 && targetDuration <= 1200
+  const autoDuration = targetMinutes.trim() === ''
+  const durationValid = autoDuration || (Number.isFinite(targetDuration) && targetDuration >= 30 && targetDuration <= 1200)
   const [intent, setIntent] = usePromptDraft(projectId, 'production', brief || t('用素材剪出一支有清楚故事的影片：保留最值得看的瞬間與真實的對話，加上字幕、配樂、適合的轉場、片頭與跟著畫面節奏的動態設計。',
     'Cut the footage into a film with a clear story: keep the moments most worth watching and the real conversations, with captions, music, fitting transitions, an opening title and motion design that moves with the picture.'))
   const [status, setStatus] = useState<EditAgentStatus | null>(null)
@@ -104,7 +106,7 @@ export function ProductionSection({ projectId, csrf, brief, sourceReady, viewSlo
     askToNotify()
     setBusy(true); setError(null)
     try {
-      await startProduction(csrf, projectId, skillId, intent, visualStyleId, fontStyleId, targetDuration, musicId || undefined, templateId || undefined, aspect)
+      await startProduction(csrf, projectId, skillId, intent, visualStyleId, fontStyleId, autoDuration ? undefined : targetDuration, musicId || undefined, templateId || undefined, aspect)
       forgetTemplateChoice(projectId)
       setStatus(await getEditAgent(projectId)); setBriefOpen(false); setView('overview')
     } catch (caught) {
@@ -166,7 +168,7 @@ export function ProductionSection({ projectId, csrf, brief, sourceReady, viewSlo
     setSkillId(owner.skill_id); setVisualStyleId(style)
     setTemplateId(owner.templates?.find((t) => t.visual_style_id === style)?.template_id ?? '')
     setFontStyleId(production.skill.selected_font_style_id ?? 'default')
-    setTargetMinutes(String(Number(((production.intent.target_duration_seconds ?? 60) / 60).toFixed(3))))
+    setTargetMinutes(production.intent.target_duration_seconds ? String(Number((production.intent.target_duration_seconds / 60).toFixed(3))) : '')
     setAspect(production.intent.aspect_ratio ?? '16:9')
     setIntent(production.intent.brief); setMusicId(production.intent.music_choice?.asset_id ?? '')
   }
@@ -207,7 +209,7 @@ export function ProductionSection({ projectId, csrf, brief, sourceReady, viewSlo
             : finished && preview === finished ? t(`完成的版本${finished.version ? `（${finished.version.label}）` : ''}`, `finished version${finished.version ? ` (${finished.version.label})` : ''}`)
               : preview.stale || showingPreviousPreview ? t('先前的版本', 'an earlier version') : t('目前的預覽', 'the current preview')}</strong>
             {shownVersion && <small>{when(shownVersion.created_at)}</small>}</span>
-          <span className="film-version-why">{viewingDraft && draft?.first_cut ? (active ? t('還沒加特效。AI 正在設計特效，做完會換成完成的影片。', 'No effects yet. The AI is designing them now; the finished film replaces this when it is done.') : t('這是還沒加特效的初剪。', 'This is the first cut, before any effects.'))
+          <span className="film-version-why">{viewingDraft && draft?.first_cut ? (active ? t('還沒加畫面效果。AI 正在設計畫面效果，做完會換成完成的影片。', 'No effects yet. The AI is designing them now; the finished film replaces this when it is done.') : t('這是還沒加畫面效果的初剪。', 'This is the first cut, before any effects.'))
             : viewingDraft ? (active ? t('AI 還在製作，畫面可能只改了一部分。', 'The AI is still at work; the picture may be only partly changed.') : t('AI 沒做完這一輪的檢查，畫面可能只改了一部分。', 'The AI did not finish checking this round; the picture may be only partly changed.'))
             : draft ? (active ? t('AI 製作中，有一份新的草稿。', 'The AI is at work and there is a newer draft.') : t('有一份比這版新、但還沒做完的草稿。', 'There is a newer draft that is not finished.'))
             : showingPreviousPreview ? (latestPreview && ['queued', 'running'].includes(latestPreview.state) ? t('預覽正在更新。', 'The preview is updating.') : t('最新一次預覽沒有更新成功。', 'The latest preview update did not finish.'))
@@ -227,7 +229,7 @@ export function ProductionSection({ projectId, csrf, brief, sourceReady, viewSlo
       </> : <p>{preview && ['queued', 'running'].includes(preview.state) ? t('正在合成預覽…', 'Rendering a preview…') : preview?.state === 'failed' ? t('這次預覽沒有更新成功，草稿仍保留。', 'This preview failed to render; the draft is kept.') : t('AI 尚未產生可觀看預覽。', 'The AI has not made a preview to watch yet.')}</p>}
       <details className="production-film-info"><summary>{t('影片資訊與配樂來源', 'Film details and music credits')}</summary>
         <p>{production.skill.name} · {production.skill.version}</p>
-        {filmInfo && <p>{t(`${filmInfo.duration_seconds.toFixed(1)} 秒 · ${filmInfo.caption_count} 段字幕 · ${filmInfo.component_count} 項特效、動畫與字卡`, `${filmInfo.duration_seconds.toFixed(1)} s · ${filmInfo.caption_count} ${plural(filmInfo.caption_count, 'caption', 'captions')} · ${filmInfo.component_count} ${plural(filmInfo.component_count, 'graphic', 'graphics')}`)}</p>}
+        {filmInfo && <p>{t(`${filmInfo.duration_seconds.toFixed(1)} 秒 · ${filmInfo.caption_count} 段字幕 · ${filmInfo.component_count} 個畫面效果`, `${filmInfo.duration_seconds.toFixed(1)} s · ${filmInfo.caption_count} ${plural(filmInfo.caption_count, 'caption', 'captions')} · ${filmInfo.component_count} ${plural(filmInfo.component_count, 'graphic', 'graphics')}`)}</p>}
         {filmInfo && <p>{filmInfo.summary}</p>}
       {filmInfo?.music.map((music, index) => <div className="finishing-music-credit" key={`${music.name}-${index}`}>
         <strong>{music.role === 'music' ? t('配樂', 'Music') : t('聲音素材', 'Sound')}{t('：', ': ')}{music.name}</strong>
@@ -274,16 +276,16 @@ export function ProductionSection({ projectId, csrf, brief, sourceReady, viewSlo
       <h3 className="production-step"><span>4</span>{t('片長與配樂', 'Length and music')}</h3>
       <label htmlFor="production-duration">{t('片長（分鐘）', 'Length (minutes)')}</label>
       <input id="production-duration" type="number" min={0.5} max={20} step="any" inputMode="decimal"
-        value={active ? Number(production?.intent.target_duration_seconds ?? 60) / 60 : targetMinutes}
+        value={active ? (production?.intent.target_duration_seconds ? production.intent.target_duration_seconds / 60 : '') : targetMinutes} placeholder={t('自動', 'Auto')}
         disabled={active || busy} aria-describedby="production-duration-hint" aria-invalid={!active && !durationValid}
         onChange={(event) => setTargetMinutes(event.target.value)} />
       <p id="production-duration-hint" className={!active && !durationValid ? 'production-hint is-error' : 'production-hint'} role={!active && !durationValid ? 'alert' : undefined}>
-        {!active && !durationValid ? t('請輸入 0.5–20 分鐘。', 'Enter 0.5 to 20 minutes.') : t('0.5–20 分鐘，可以有小數，例如 1.5。', '0.5 to 20 minutes; decimals are fine, like 1.5.')}</p>
+        {!active && !durationValid ? t('請輸入 0.5–20 分鐘，或留空。', 'Enter 0.5 to 20 minutes, or leave it empty.') : t('留空就依影片類型和畫面比例決定（直式短影音約 45–60 秒）；也可以填 0.5–20 分鐘，例如 1.5。', 'Leave it empty to fit the kind of film and its shape (about 45–60 s for a vertical short), or enter 0.5 to 20 minutes, like 1.5.')}</p>
       <ProductionMusicPicker projectId={projectId} csrf={csrf} value={musicId} onChange={setMusicId} disabled={active || busy} />
       {!sourceReady && <p className="inline-message" role="status">{t('讀不到毛片資料夾。回到「素材」確認磁碟有接上，再開始製作。', 'The footage folder cannot be read. Check the drive is connected on the Footage page, then start.')}</p>}
       {!active && <div className="production-start">
         <h3 className="production-step"><span>5</span>{t('開始製作', 'Start')}</h3>
-        <p>{production ? t('會另外做一支新影片，目前這支會保留。', 'This makes a separate new film; the current one is kept. ') : ''}{durationValid ? t(`片長約 ${clock(targetDuration)}；越長，需要的時間和 AI 額度越多。`, `About ${clock(targetDuration)} long; longer films take more time and AI usage.`) : ''}</p>
+        <p>{production ? t('會另外做一支新影片，目前這支會保留。', 'This makes a separate new film; the current one is kept. ') : ''}{durationValid && !autoDuration ? t(`片長約 ${clock(targetDuration)}；越長，需要的時間和 AI 額度越多。`, `About ${clock(targetDuration)} long; longer films take more time and AI usage.`) : ''}</p>
         <PowerNotice csrf={csrf} />
         <label className="consent-check"><input type="checkbox" checked={consent} onChange={(event) => setConsent(event.target.checked)} />
           <span>{t(`同意使用 ${provider.name} 的額度製作，需要時會下載語音模型和有授權的配樂。影片和聲音都留在你的電腦上。`,

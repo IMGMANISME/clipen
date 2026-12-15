@@ -159,6 +159,7 @@ MESSAGES = {
     "目前已有 AI 製作工作。": "An AI production is already running.",
     "只能接續因 AI 逾時、額度不足、登入過期、提早結束或 Clipen 關閉而停止的工作。": "Only a production that stopped on a timeout, a usage limit, an expired sign-in, an early stop or Clipen closing can be continued.",
     "這份工作不支援接續製作。": "This production cannot be continued.",
+    "請先用 render_preview 輸出目前版本，validate_sequence 才量得到黑畫面與結尾亮度。": "Render the current version with render_preview first, so validate_sequence can measure black frames and how bright the ending is.",
     "這份工作的操作或預覽次數已用完。": "This production has used up its operations or renders.",
     "AI 剪輯工作並未執行。": "The AI editing job is not running.",
     "這次 AI 剪輯已達工具呼叫上限。": "This AI edit reached its tool call limit.",

@@ -5,11 +5,19 @@
 - 量測不是聆聽，靜止畫面也不是連續觀看。
 - review_cut 記錄的是 AI 的判斷，不是使用者接受。留額度給渲染、檢查與 finish_edit。
 
-## 第一版的整片檢查
+## 第一版：照量測修三件事
 
-intent.first_cut_review_required 為 true、而且沒有 latest_revision_request 時，依成片的開頭、發展與結尾填寫 review_cut.whole_cut：
+新影片的最後一回合不逐鏡重看整支片：每位設計師已經檢查過自己的效果。
+render_preview 輸出一次、inspect_mix 之後，validate_sequence 的 film_checks 會照核心 Skill 的標準量這支片，fix_first 依影響大小排好要先修的幾件。
+依序修 fix_first，最多三件，只看那幾段（inspect_preview 的 offsets_seconds 或 inspect_cut），修不了的寫進 not_done：
 
-- 也看計畫中亮點之間的那幾段。某段不符合選定的做法時，把受影響的鏡頭標為 revise，修好剪輯、聲音或畫面設計再檢查。安靜、停留較久的鏡頭也可以是好的。
-- whole_cut.effects：數成片裡看得出來的特效與動畫，記下出現在哪裡、密度是否符合需求、選用的風格與素材；獨立的片名與標籤另外列。
-- whole_cut.gaps：validate_sequence 的 graphics_timing 量出每個畫面效果出現的時間，以及最長的空白；依選用的 Skill 判斷每一段空白。
-- 看主要特效在出現前、出現時、出現後是否跟著畫面的邊緣、動作、深度或材質。特效像貼上去的，或要求的風格需要比目前更多的畫面設計時，把受影響的鏡頭標為 revise，再檢查渲染結果。
+- **duration（太長或太短）**：整段刪掉最弱的段落（remove_item），不要每段平均修短。
+- **opening（開頭沒有設計）**：在前 3 秒放片名或地點，配這支片最強的畫面之一。
+- **ending（沒有收尾畫面，或結尾暗下去）**：在最後 3 秒放片尾字、回扣片頭或定格；結尾很暗時，換一個亮一點的收尾鏡頭，或拿掉淡出。
+- **gap（太久沒有設計過的視覺時刻）**：在那一段加一個適合它的畫面效果，或推近、變速、內建轉場；照 components/guide.md 挑做法。
+  訊息點名「幾乎看不見」的畫面效果時，先修它：讓它真的看得見（字放大、加對比、停久一點，光或反光換成有形狀的東西），做不到就刪掉換一個；不要在旁邊再疊一個同樣淡的。
+- **black（黑畫面）**：找出是空隙、轉場還是素材造成的，補上或刪掉。
+- **long_shot（鏡頭停太久）**：剪短，或在停留的地方加推近、文字或特效。
+
+read_effect_plan 裡沒做出來的效果也算一件。改過片子就再輸出一次、inspect_mix、validate_sequence，然後 finish_edit。
+計畫的 deviations 寫過理由的項目不會列進 fix_first。
