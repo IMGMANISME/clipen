@@ -19,7 +19,7 @@ from pathlib import Path
 from clipen.domain import MediaClip, TrackKind
 
 # Which kinds of finding hurt a first cut most; fixes go in this order.
-_ORDER = ("duration", "opening", "ending", "gap", "black", "long_shot")
+_ORDER = ("duration", "opening", "ending", "invisible", "gap", "black", "long_shot")
 # Motion the cut itself adds that a viewer reads as a designed moment.
 _DESIGNED_MOTION = {"video.punch_in", "video.speed_ramp"}
 # A built-in transition marks a moment this long around its cut.
@@ -249,6 +249,21 @@ def timeline_findings(
             )
         covered = max(covered, end)
     found = [with_hidden(f) if f["check"] in {"opening", "ending", "gap"} else f for f in found]
+    # A graphic that changes next to nothing on screen is broken wherever it sits: fix it or remove it.
+    named = {g["item_id"] for f in found for g in f.get("faint_graphics", ())}
+    nothing = float(_floor(standard).get("invisible_ratio", 0))
+    for item_id, info in seen.items():
+        if item_id in named or info["changed_ratio"] >= nothing:
+            continue
+        found.append(
+            {
+                "check": "invisible",
+                "item_id": item_id,
+                "range_seconds": [info["start_seconds"], info["start_seconds"]],
+                "message": f"{info['start_seconds']:.1f} 秒的「{info['name']}」幾乎沒有改變畫面"
+                f"（{info['changed_ratio']:.1%}），觀眾看不到；修到看得見，做不到就刪掉。",
+            }
+        )
     limit = float(standard.get("max_shot_seconds", 6))
     speech = [
         (i.start_frame / fps, (i.start_frame + i.duration_frames) / fps)

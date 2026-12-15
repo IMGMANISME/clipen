@@ -67,7 +67,9 @@ class FilmCheckTests(unittest.TestCase):
         self.assertEqual(long.exception.code, "story_plan_duration")
         # A reason given for departing from the default is accepted, and later checks report it as declared.
         reason = [{"default": "duration", "reason": "這次要完整收錄兩段表演"}]
-        self.f.call("record_story_plan", **self.plan(deviations=reason), sections=[section(60), section(60), section(60)])
+        self.f.call(
+            "record_story_plan", **self.plan(deviations=reason), sections=[section(60), section(60), section(60)]
+        )
         checks = self.f.call("validate_sequence").payload["film_checks"]
         self.assertEqual([f["check"] for f in checks["declared"]], ["duration"])
         self.assertNotIn("duration", [f["check"] for f in checks["fix_first"]])
@@ -168,6 +170,12 @@ class VisibilityTests(unittest.TestCase):
         opening = next(f for f in found if f["check"] == "opening")
         self.assertEqual([g["item_id"] for g in opening["faint_graphics"]], ["glint"])
         self.assertIn("幾乎看不見", opening["message"])
+        # Where other moments already cover the film, a graphic that changes nothing is still to be fixed or removed.
+        loose = {**standard, "opening_seconds": 6, "max_gap_seconds": 100}
+        found = timeline_findings(timeline, loose, {"aspect_ratio": "16:9"}, None, seen)
+        self.assertEqual(
+            [(f["check"], f.get("item_id")) for f in found if f["check"] != "duration"], [("invisible", "glint")]
+        )
 
 
 @unittest.skipUnless(shutil.which("ffmpeg"), "needs ffmpeg")

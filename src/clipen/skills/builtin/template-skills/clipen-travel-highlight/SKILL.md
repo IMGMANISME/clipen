@@ -7,7 +7,7 @@ description: 旅遊精華樣板：把整趟旅程剪成跟著音樂走的精華�
 
 觀眾想在幾分鐘內感受這趟旅程最美、最有記憶點的瞬間。這不是流水帳，是一支跟著音樂走的短片。
 
-片長依使用者需求與素材決定；沒有指定時控制在 3 分鐘內。
+片長依使用者需求決定；沒有指定時照核心的預設（橫式 60–120 秒，直式 45–60 秒）。
 
 ## 結構
 
@@ -63,6 +63,14 @@ description: 旅遊精華樣板：把整趟旅程剪成跟著音樂走的精華�
   - 換日或情緒轉換處可穿插 0.5–0.8 秒的「膠捲過場漏光（`film-reel-cut`）」當作呼吸換氣點。
 
 除了上述 12 種本樣板直接附上的完整剪輯 Skill 外，武器庫裡還有其他內建手法可依素材隨時透過 `read_production_skill` 讀取並搭配使用（例如：`route-map-trace` 行程路線動畫、`spotlight-magnifier` 放大鏡局部聚焦、`color-splash-focus` 留色去彩聚焦、`paper-tear-wipe` 紙張撕裂轉場、`photo-shutter` 快門拍立得定格、`split-collage` 多格分割拼貼、`kinetic-type-card` 鏤空節奏字卡、`surface-track-text` 實景平面 3D 字、`handwritten-scribble` 手繪筆刷圈選、`chat-bubble-pop` 對話氣泡、`chapter-timeline-bar` 章節進度導覽條等）。請主動看素材挑最契合的手法，不要只做純硬切。
+
+## 調色
+
+這是本樣板的色調：電影感，柔和、略低飽和，暗部偏冷、亮部偏暖，不是原片直出。剪好之後、做畫面效果之前調好。
+
+- 先修正過暗、過藍、過灰的鏡頭，讓相鄰鏡頭的亮度和色溫接近。
+- 再用 set_color_grade 的 item_ids 一段一次套色調。起點：contrast 1.05、saturation 0.92、highlights -0.15、shadows 0.05、temperature 0.05、grain 0.08、vignette 0.15；夜景 temperature 改成 -0.05，shadows 不拉高。
+- 膚色保持自然；套完看一格，像濾鏡就收回一半。高潮與結尾不要沉進暗色。
 
 ## 聲音
 
