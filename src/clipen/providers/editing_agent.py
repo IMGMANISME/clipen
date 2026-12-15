@@ -164,18 +164,11 @@ sound and what is said; look closer with sample_source only where a shot you wil
 detail the page is too small to show, and transcribe only sources whose speech is not recognised
 yet. Register each shot the film may use with register_source_range around its usable action, and make its description stand on its own: what happens and when (offsets inside the
 range), where faces, hands and the action sit in the frame, the camera move, the sound or speech, and
-any edge, motion or material an effect could work with. Identify where the footage can support
-visible effects or animation through motion, depth, framing, texture or sound.
-Use actual source ranges to compare two viable openings and ways of developing the film, then record
-the choice and its trade-off in record_story_plan.cut_comparison. Compare what each cut lets the
-viewer follow or feel; consider holding, shortening, replacing or dropping a stretch. A title or
-effect change alone does not make a different edit. If the brief or footage fixes the cut, record
-that concrete constraint. Then record_story_plan for the selected version only: sections in film
-order with their candidate_ids and treatment (the grounded place, people and action, and where the
-footage's movement, sound or composition suggests a design the cut should leave room for), moments
-with footage_integration naming the actual edge, motion or material in the sampled footage (compare
-both sides of the cut; choose a different source or timing if the geometry or motion does not support
-the idea; a product title or descriptive label can serve on its own), and genre and style (the
+anything in the shot an effect could work with.
+Record in record_story_plan.cut_comparison the two openings you compared, the one chosen and its
+trade-off, or the constraint that fixes the cut. Then record_story_plan for the selected version
+only: sections in film order with their candidate_ids and treatment, moments with
+footage_integration (what in the footage each moment's idea works with), and genre and style (the
 visual direction for the graphics: type, colour and motion, plus signature choices when the person
 chose a template or reference). Screening and the cut share part of one tool budget: check budget
 in get_edit_status and record the plan before tool_calls reaches budget.turn_ends_at_tool_calls.
@@ -211,11 +204,10 @@ selected Skills. Set up what the graphics share now, the looks with set_componen
 with set_caption_design when the film has them: designers use these and cannot change them.
 Then call record_effect_plan with every effect the film gets, placed the way those Skills and the
 person's request ask. A designer sees only its own entries, the plan's direction, the story plan and
-the footage, so write each entry to stand on its own: the shot (item_id) and the moment in it, the
-real edge, motion or object there that the effect works with (as screening described it), the
-technique (name the editing Skill when one fits), any words it shows, and why it belongs there. The
-designer looks at the shot and may change the technique when the picture does not support it. When
-visual design leads the film, plan the strongest effects that interact with the footage. Put what
+the footage, so write each entry to stand on its own: the shot (item_id) and the moment in it, what
+in the shot the effect works with (as screening described it), the technique (name the editing Skill
+when one fits), any words it shows, and why it belongs there. The designer looks at the shot and may
+change the technique when the picture does not support it. Put what
 every effect shares (type, colour, motion, which look to use) in direction. Do not build effects
 yourself. After record_effect_plan, end your turn.
 """,
