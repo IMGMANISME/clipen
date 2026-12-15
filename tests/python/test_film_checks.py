@@ -17,6 +17,7 @@ from clipen.editing.film_checks import (
     graphic_visibility,
     render_findings,
     standards,
+    summary,
     timeline_findings,
 )
 from clipen.projects import ProjectError
@@ -176,6 +177,68 @@ class VisibilityTests(unittest.TestCase):
         self.assertEqual(
             [(f["check"], f.get("item_id")) for f in found if f["check"] != "duration"], [("invisible", "glint")]
         )
+
+    def test_effects_must_change_more_of_the_picture_than_text(self):
+        from PIL import Image
+
+        small = Path(self.folder.name) / "small.png"
+        page = Image.new("RGBA", (90, 160), (0, 0, 0, 0))
+        page.paste((255, 255, 255, 255), (10, 60, 22, 72))  # about 1% of the picture
+        page.save(small)
+        timeline = self.timeline()
+        # The first by its name's kind word, as older films only have; the second by the category it was made with.
+        styles = {
+            "style-glint": {"component_id": "custom", "html": "<p></p>"},
+            "style-title": {"component_id": "custom", "html": "<p></p>", "category": "text"},
+        }
+        seen = graphic_visibility(
+            replace_names(timeline, {"glint": "特效｜窗光"}),
+            styles,
+            lambda shot, offset: self.footage,
+            lambda item, profile, wanted: {n: small for n in wanted},
+            standards(compose_core()),
+        )
+        self.assertEqual((seen["glint"]["kind"], seen["glint"]["faint"]), ("effect", True))
+        self.assertEqual((seen["title"]["kind"], seen["title"]["faint"]), ("text", False))
+
+    def test_a_graphic_sheet_says_whether_delivery_will_count_it(self):
+        from clipen.editing.film_checks import visibility_of
+
+        f = fixtures.SkillProductionTests()
+        f.setUp()
+        self.addCleanup(f.tearDown)
+        f.cut()
+        item = type("Item", (), {"item_id": "glow"})()
+        measured = {"glow": {"name": "特效｜窗光", "kind": "effect", "start_seconds": 1.0, "changed_ratio": 0.013, "faint": True}}
+        with patch("clipen.editing.film_checks._measured", return_value=measured):
+            seen = visibility_of(f.tools, item)
+        self.assertEqual((seen["counts"], seen["needs"]), (False, 0.02))
+        self.assertIn("1.3%", seen["note"])
+        self.assertIn("不算數", seen["note"])
+
+    def test_invisible_graphics_are_cleanup_outside_the_three_fixes(self):
+        gaps = [{"check": "gap", "seconds": 10 - n, "message": f"gap {n}"} for n in range(4)]
+        hidden = [{"check": "invisible", "item_id": f"g{n}", "message": f"hidden {n}"} for n in range(4)]
+        fix_first = summary(gaps + hidden, {})["fix_first"]
+        self.assertEqual([f["check"] for f in fix_first], ["invisible"] * 4 + ["gap"] * 3)
+
+
+def replace_names(timeline, names):
+    from dataclasses import replace
+
+    return replace(
+        timeline,
+        tracks=tuple(
+            replace(
+                t,
+                items=tuple(
+                    replace(i, text=names.get(i.item_id, getattr(i, "text", ""))) if i.item_id in names else i
+                    for i in t.items
+                ),
+            )
+            for t in timeline.tracks
+        ),
+    )
 
 
 @unittest.skipUnless(shutil.which("ffmpeg"), "needs ffmpeg")

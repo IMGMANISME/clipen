@@ -404,6 +404,38 @@ class ProductionWorkbenchTests(unittest.TestCase):
         with self.assertRaises(ProjectError):
             self.repository.request_refinement(self.project, self.run, "refine-two", before.revision_id, "不同修改")
 
+    def test_a_revision_renders_the_film_twice_at_most_then_can_only_deliver(self):
+        from clipen.editing import EditAgentTools
+
+        before = self.repository.current_revision(self.project, self.run)
+        self.stop()
+        run, _ = self.repository.request_refinement(self.project, self.run, "refine-renders", before.revision_id, "字小一點")
+        self.assertEqual(run.max_preview_renders, 2)
+        with self.repository.projects.connect(self.project) as db:
+            db.execute("UPDATE edit_agent_runs SET preview_renders=2 WHERE run_id=?", (self.run,))
+            db.commit()
+        tools = EditAgentTools(self.repository, self.project, self.run)
+        tools.activate()
+        try:
+            with self.assertRaises(ProjectError) as refused:
+                tools.call(
+                    "set_fade",
+                    {
+                        "item_id": "agent-video-0001",
+                        "fade_in_frames": 6,
+                        "fade_out_frames": 0,
+                        "summary": "再微調",
+                        "expected_revision_id": before.revision_id,
+                        "mutation_id": "one-more-touch",
+                    },
+                )
+            self.assertEqual(refused.exception.code, "revision_renders_spent")
+            # Reading and delivering stay open: the film is handed over as last rendered.
+            tools.call("inspect_sequence", {})
+            tools._guard_budget("finish_edit")
+        finally:
+            tools.close_production()
+
     def test_the_next_ai_round_is_told_which_graphics_the_person_moved_by_hand(self):
         place(
             self.f.tools,

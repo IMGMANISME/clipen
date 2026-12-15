@@ -335,6 +335,7 @@ MESSAGES = {
     "after 必須是整數。": "after must be a whole number.",
     "AI 現在沒有在製作畫面效果。": "The AI is not drawing a graphic right now.",
     "另一支預覽正在輸出。": "Another preview is rendering.",
+    "這次修改的整支預覽次數已用完，片子停在最後輸出的版本：不能再改，請用 finish_edit 交片，沒做好的寫進 not_done。": "This revision has used its film renders, so the film stays as last rendered and cannot change further: deliver it with finish_edit and list what is not done in not_done.",
     "已達本次預覽上限，請使用已完成的版本或回報尚未完成的檢視。": "This production reached its render limit. Use a finished version or report the review that is not done.",
     "這個版本上次輸出時 FFmpeg 失敗，原樣重試會再失敗。請修改剪輯（例如換掉或簡化失敗位置附近鏡頭的效果）產生新版本後再輸出，或在回報中說明。": "FFmpeg failed on this version last time, and the same render will fail again. Change the edit (for example, swap or simplify the effects on shots near where it failed) to make a new version first, or explain it in your report.",
     "指定時間沒有可解碼畫面。": "There is no decodable frame at that time.",

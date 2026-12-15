@@ -413,6 +413,25 @@ class ProductionToolsTests(unittest.TestCase):
             set(status["carried_shots"]) | set(status["missing_shots"]), set(coverage_targets(second.timeline))
         )
 
+    def test_a_revision_looks_again_only_at_what_changed_since_the_version_the_person_watched(self):
+        from clipen.editing.editorial_review import carried_reviews
+        from clipen.editing.production_preview import _event, render_recipe_id
+
+        watched = self.fixture.repository.current_revision(self.project.project_id, self.run.run_id)
+        clips = list(self.tools._video().items)
+        # The person watched this version, delivered on measured checks with no shot-by-shot review, and asked for a change.
+        _event(self.tools, "refinement_requested", {"base_revision_id": watched.revision_id, "instruction": "改第二鏡"})
+        self.call(
+            "trim_clip",
+            item_id=clips[1].item_id,
+            start_offset_frames=0,
+            duration_frames=clips[1].duration_frames - 6,
+            summary="縮短第二鏡",
+        )
+        revised = self.fixture.repository.current_revision(self.project.project_id, self.run.run_id)
+        carried, _ = carried_reviews(self.tools, revised, render_recipe_id())
+        self.assertEqual(set(carried), {c.item_id for c in clips} - {clips[1].item_id})
+
     def test_previews_left_running_by_an_ended_attempt_are_cleared(self):
         from clipen.rendering import PreviewRenderRepository
 

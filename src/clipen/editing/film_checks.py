@@ -111,18 +111,33 @@ def designed_moments(timeline, standard: dict | None = None, faint=frozenset()) 
     return sorted(spans)
 
 
+# A graphic's kind as the AI named it, for films made before graphics carried their category.
+_NAMED_KINDS = {"轉場": "transition", "文字": "text", "圖像": "picture", "特效": "effect"}
+
+
+def graphic_kind(profile: dict, name: str) -> str:
+    """transition, text, picture or effect: the category the graphic was made with, else its name's kind word."""
+    if profile.get("category") in _NAMED_KINDS.values():
+        return profile["category"]
+    return next((kind for word, kind in _NAMED_KINDS.items() if (name or "").startswith(word)), "effect")
+
+
 def graphic_visibility(timeline, styles: dict, footage_at, graphic_frames, standard: dict | None) -> dict[str, dict]:
     """How much of the picture each graphic actually changes, looked at a few frames into it.
 
     footage_at(shot, offset_frames) is the path of the film's own frame there; graphic_frames(item, profile,
     frames) maps each frame of the graphic to its drawn page (transparent where the footage shows). A graphic
-    counts as faint when, at every frame looked at, under min_changed_ratio of the picture visibly changes."""
+    counts as faint when, at every frame looked at, under its kind's share of the picture visibly changes:
+    min_changed_ratio for text, whose amount the Skill's word budget governs, and min_effect_changed_ratio
+    for transitions, pictures and effects, which exist only to be seen."""
     from PIL import Image, ImageChops
 
     floor = _floor(standard)
     least = float(floor.get("min_changed_ratio", 0))
     if not least:
         return {}
+    bar = {"text": least}
+    bar_for_rest = float(floor.get("min_effect_changed_ratio", least))
     fps = timeline.frame_rate.numerator / timeline.frame_rate.denominator
     shots = [i for t in timeline.tracks if t.track_id == "video-main" for i in t.items]
     result = {}
@@ -158,11 +173,13 @@ def graphic_visibility(timeline, styles: dict, footage_at, graphic_frames, stand
                 changed.append(hits / (under.width * under.height))
             if not changed:
                 continue
+            kind = graphic_kind(profile, item.text)
             result[item.item_id] = {
                 "name": item.text,
+                "kind": kind,
                 "start_seconds": round(item.start_frame / fps, 2),
                 "changed_ratio": round(max(changed), 4),
-                "faint": max(changed) < least,
+                "faint": max(changed) < bar.get(kind, bar_for_rest),
             }
     return result
 
@@ -250,10 +267,10 @@ def timeline_findings(
         covered = max(covered, end)
     found = [with_hidden(f) if f["check"] in {"opening", "ending", "gap"} else f for f in found]
     # A graphic that changes next to nothing on screen is broken wherever it sits: fix it or remove it.
-    named = {g["item_id"] for f in found for g in f.get("faint_graphics", ())}
+    # Listed even when a gap already names it, because cleaning these up is outside the three fixes.
     nothing = float(_floor(standard).get("invisible_ratio", 0))
     for item_id, info in seen.items():
-        if item_id in named or info["changed_ratio"] >= nothing:
+        if info["changed_ratio"] >= nothing:
             continue
         found.append(
             {
@@ -352,15 +369,20 @@ def _with_declared(found, plan):
 
 
 def summary(findings: list[dict], standard: dict | None) -> dict:
-    """Findings in the order to fix them; the first few are what the final turn fixes."""
+    """Findings in the order to fix them; the first few are what the final turn fixes.
+
+    Invisible graphics are cleanup rather than one of the few fixes: every one is listed ahead of the
+    three, since each is fixed or removed without asking."""
     open_ = sorted(
         (f for f in findings if "declared" not in f), key=lambda f: (_ORDER.index(f["check"]), -f.get("seconds", 0))
     )
+    cleanup = [f for f in open_ if f["check"] == "invisible"]
+    fixes = [f for f in open_ if f["check"] != "invisible"]
     return {
         "standards": standard,
         "findings": open_,
         "declared": [f for f in findings if "declared" in f],
-        "fix_first": open_[:FIX_AT_MOST],
+        "fix_first": cleanup + fixes[:FIX_AT_MOST],
         "note": "Measured only. Fix fix_first in order, looking only at those ranges; list what you leave in not_done.",
     }
 
@@ -394,23 +416,75 @@ def film_check_summary(tools) -> dict | None:
 
 def _cached_visibility(tools, timeline, standard):
     """graphic_visibility for the current revision, kept so asking again costs nothing."""
-    import threading
-
-    from clipen.media.preview import MediaPreviewRepository
-    from clipen.rendering import custom_components
-
-    from .production_media import atomic_json, load_text_styles, still_frame
+    from .production_media import atomic_json
 
     revision = tools.repository.current_revision(tools.project_id, tools.run_id).revision_id
     cache = tools._workdir("analysis") / f"film-visibility-{revision}.json"
     if cache.is_file() and not cache.is_symlink():
         return json.loads(cache.read_text())
+    seen = _measured(tools, timeline, standard)
+    atomic_json(cache, seen)
+    return seen
+
+
+def visibility_of(tools, item) -> dict | None:
+    """One graphic measured as delivery will measure it, so its maker can tell from the sheet whether it
+    counts without rendering the film; None when the Skill sets no visibility floor or it cannot be drawn."""
+    from dataclasses import replace
+
+    standard = standards(tools._skill_value())
+    floor = _floor(standard)
+    if not floor.get("min_changed_ratio"):
+        return None
+    timeline = tools._timeline()
+    alone = replace(
+        timeline,
+        tracks=tuple(
+            replace(t, items=tuple(i for i in t.items if i.item_id == item.item_id)) if _is_graphic_track(t) else t
+            for t in timeline.tracks
+        ),
+    )
+    try:
+        seen = _measured(tools, alone, standard).get(item.item_id)
+    except Exception:  # noqa: BLE001 - the measurement is advice; the graphic is saved either way
+        return None
+    if seen is None:
+        return None
+    least = float(floor["min_changed_ratio"])
+    needed = least if seen["kind"] == "text" else float(floor.get("min_effect_changed_ratio", least))
+    return {
+        "kind": seen["kind"],
+        "changed_share": seen["changed_ratio"],
+        "needs": needed,
+        "counts": not seen["faint"],
+        "note": (
+            f"這個{_KIND_WORDS[seen['kind']]}改變了畫面的 {seen['changed_ratio']:.1%}，"
+            + (
+                "交片時算看得見。"
+                if not seen["faint"]
+                else f"交片時要 {needed:.0%} 以上才算看得見：現在不算數，加強它，或換一種做法。"
+            )
+        ),
+    }
+
+
+_KIND_WORDS = {"transition": "轉場", "text": "文字", "picture": "圖像", "effect": "特效"}
+
+
+def _measured(tools, timeline, standard):
+    import threading
+
+    from clipen.media.preview import MediaPreviewRepository
+    from clipen.rendering import custom_components
+
+    from .production_media import load_text_styles, still_frame
+
     media = getattr(tools, "media", None) or MediaPreviewRepository(tools.repository.projects)
     cancel = getattr(tools, "_cancel_event", None)
     cancel = cancel() if cancel else threading.Event()
     with tempfile.TemporaryDirectory() as temporary:
         folder = Path(temporary)
-        seen = graphic_visibility(
+        return graphic_visibility(
             timeline,
             load_text_styles(tools.repository.projects, tools.project_id),
             lambda shot, offset: folder
@@ -418,8 +492,6 @@ def _cached_visibility(tools, timeline, standard):
             lambda item, profile, wanted: custom_components.frames(timeline, item, profile, wanted),
             standard,
         )
-    atomic_json(cache, seen)
-    return seen
 
 
 def _current_render(tools):

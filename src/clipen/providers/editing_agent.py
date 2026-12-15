@@ -215,7 +215,8 @@ check the mix with inspect_mix on that render, and call validate_sequence: its f
 film against the Skill's standards and list fix_first, the few findings that hurt it most. Read
 references/delivery.md. Fix fix_first in order, at most three, looking only at those ranges with
 inspect_preview offsets_seconds or inspect_cut; a planned effect that is missing (read_effect_plan)
-counts as one. Change only what a fix needs. When you changed the film, render it again, inspect_mix
+counts as one. Invisible graphics in fix_first are cleanup outside the three: fix each once or remove
+it, without asking. Change only what a fix needs. When you changed the film, render it again, inspect_mix
 and validate_sequence once more. Then call finish_edit with a change report covering the whole film;
 put what you did not fix in not_done.
 """,

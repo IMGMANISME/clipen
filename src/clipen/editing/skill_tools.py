@@ -1038,6 +1038,9 @@ class SkillTools:
             "x": previous.get("x", 0) if updating else 0,
             "y": previous.get("y", 0) if updating else 0,
         }
+        category = args.get("category") or previous.get("category")
+        if category:
+            profile["category"] = category
         stills = self._component_stills(args["stills"]) if "stills" in args else previous.get("stills")
         if stills:
             profile["stills"] = stills
@@ -1112,6 +1115,12 @@ class SkillTools:
             )
         if cutouts:
             images += (self._cutout_sheet(item, stills),)
+        from .film_checks import visibility_of
+
+        # The sheet is small; the share of the picture it changes says what the eye may miss there.
+        visible = visibility_of(self, item)
+        if visible is not None:
+            preview = {**preview, "visible": visible}
         return ToolResult({**result.payload, "local_preview": preview}, images)
 
     def _cutout_sheet(self, item, stills):

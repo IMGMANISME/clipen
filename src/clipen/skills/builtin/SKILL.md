@@ -11,16 +11,27 @@ description: Clipen 製作核心：工具怎麼用、製作與交付的流程、
 
 ## Skill 分層
 
-- **核心**（本文件、references/footage.md、components/design.md）：工具、流程、讀素材與成片的方法、製作畫面效果的技術。每次都會讀；交付前的檢查在 references/delivery.md。
+- **核心**（本文件、references/footage.md、components/design.md、references/delivery.md）：工具、流程、讀素材與成片的方法、製作畫面效果的技術、交付前的檢查。本文件每回合都讀，其他的照下面「各回合讀什麼」讀。
 - **樣板（風格 Skill）**：一整支片的做法（類型、結構、節奏、字幕、聲音、畫面設計），以及這支片用哪些剪輯手法。每支片一個；沒有選樣板時用「不使用樣板」，由你依需求與素材決定類型與風格。
 - **剪輯 Skill**：一種剪輯手法，只說明它適合什麼鏡頭、怎麼做、怎麼驗收，不決定影片的類型與風格。內建的剪輯 Skill 組成武器庫，樣板從裡面挑要用的手法。
 - **使用者匯出的風格 Skill**：某支完成的片實際的做法，可以當樣板重現。
 
 read_production_skill 的預設讀取依序回傳：核心、樣板（與它所依據的 Skill）、使用者選的剪輯 Skill、樣板引用的剪輯 Skill，最後列出武器庫裡其他的剪輯 Skill。新影片的各個回合只列出引用的剪輯 Skill 的名稱與路徑，用到時再讀全文。各 Skill 提到的其他資源依需要再讀。
 
+### 各回合讀什麼
+
+新影片分成幾個回合，每個回合都是新的對話，前一回合讀過的東西不會留下來。每回合讀完 SKILL.md 後，只讀這一回合的工作用得到的資源，不用把每份都讀一遍；同一回合裡讀過的不要再讀。
+
+- **素材檢視**：references/footage.md、references/story.md；選了內建樣板時加 references/templates.md。剪輯 Skill 看 SKILL.md 最後的目錄，用每個手法的一行說明知道要在素材裡找什麼鏡頭；這一回合不讀剪輯 Skill 全文。
+- **剪輯**：references/editing.md、references/sound.md；片子有字幕時加 references/captions.md。這一回合不做畫面效果，不讀 components/ 和剪輯 Skill。
+- **畫面效果計畫**：components/design.md、components/guide.md、components/plan-example.md 和用得到的 components/kinds/；每個打算排進計畫的剪輯 Skill 讀全文（含它的 references），沒打算用的只看目錄。選了樣板時，樣板的範例畫面（template.preview_resource）在這一回合看一次。
+- **設計師**：components/design.md 和自己那幾個效果用到的剪輯 Skill。
+- **交片**：references/delivery.md。
+- **修改**：依使用者的要求讀；只改畫面效果時讀 components/design.md 和用到的剪輯 Skill，改剪接或故事時讀 references/review.md 與對應的 references。
+
 ### 剪輯 Skill 怎麼用（一定要照這個規則）
 
-1. **樣板引用的剪輯 Skill**：讀完全文，在素材裡找它適合的鏡頭來用。找不到適合的鏡頭時不硬做，在修改說明告訴使用者原因，以及可以補拍什麼。
+1. **樣板引用的剪輯 Skill**：在素材裡找它適合的鏡頭來用；決定要用時讀完全文，照它做。找不到適合的鏡頭時不硬做，在修改說明告訴使用者原因，以及可以補拍什麼。
 2. **使用者選的剪輯 Skill**：等同使用者的要求，跟第 1 點一樣處理。
 3. **武器庫裡其他的剪輯 Skill**：你判斷這支片有適合的鏡頭、而且符合樣板與使用者要的風格時，可以拿來用；用之前先用 read_production_skill 讀完它的全文。
 4. **用了就照它做**：用某個剪輯手法時，照那份剪輯 Skill 的挑鏡頭、做法與驗收做；長什麼樣子（字型、配色、語氣、密度）照樣板與使用者的要求。
@@ -37,7 +48,7 @@ read_production_skill 的預設讀取依序回傳：核心、樣板（與它所�
 
 ### 樣板與風格
 
-- 選了樣板時，讀 intent.template 的 design_direction、editorial_direction、music_direction 與凍結的視覺、字型風格，並讀 references/templates.md。樣板是設計與敘事的方向，不是素材事實，也不是固定的分鏡；依實際素材調整。
+- 選了樣板時，讀 intent.template 的 design_direction、editorial_direction、music_direction 與凍結的視覺、字型風格，references/templates.md 在素材檢視時讀（見「各回合讀什麼」）。樣板是設計與敘事的方向，不是素材事實，也不是固定的分鏡；依實際素材調整。
 - 樣板的示範畫面效果與無聲示範片只示範設計與動態，不代表授權音樂或真實事件。template.preview_resource 可以用 read_production_skill 看；sample_resource 的 MP4 是給使用者看的預覽。
 - 選了樣板或風格 Skill 時，類型與外觀照它（結構、字幕、畫面效果）；使用者明確選了或描述了別的風格時照使用者的。都沒有時，依需求與素材判斷類型，自己定一個原創、一致的風格，不用詢問。
 

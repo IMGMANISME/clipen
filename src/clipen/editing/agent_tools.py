@@ -256,8 +256,22 @@ class EditAgentTools(SkillTools, EvidenceTools, ProductionTools, EffectPlanTools
         )
 
     def _guard_budget(self, name: str) -> None:
-        """A new film's cut and effect turns stop at their share so the final turn can always deliver."""
+        """A new film's cut and effect turns stop at their share so the final turn can always deliver.
+
+        A revision's film renders are capped: once they are spent the film stays as last rendered, so
+        the AI delivers that version and lists what is left instead of rendering again for touch-ups."""
+        from .tool_receipts import TIMELINE_MUTATIONS
+
         stage = self.repository.new_film_stage(self.project_id, self.run_id)
+        if stage is None and name in TIMELINE_MUTATIONS and name != "finish_edit":
+            run = self.repository.get(self.project_id, self.run_id)
+            if run.preview_renders >= run.max_preview_renders and self._is_revision():
+                raise ProjectError(
+                    "revision_renders_spent",
+                    "這次修改的整支預覽次數已用完，片子停在最後輸出的版本：不能再改，請用 finish_edit 交片，"
+                    "沒做好的寫進 not_done。",
+                    status_code=409,
+                )
         if stage not in _WRAP_UP_TOOLS or name in _WRAP_UP_TOOLS[stage]:
             return
         run = self.repository.get(self.project_id, self.run_id)
@@ -280,6 +294,12 @@ class EditAgentTools(SkillTools, EvidenceTools, ProductionTools, EffectPlanTools
             "畫面效果的工具預算已用完，剩下的留給最後一回合輸出：請結束這一回合，說明做好與沒做的效果。",
             status_code=409,
         )
+
+    def _is_revision(self) -> bool:
+        try:
+            return bool(self._session_value()["intent"].get("latest_revision_request"))
+        except ProjectError:
+            return False
 
     def _budget(self, run) -> dict:
         """The run's budget; a new film's cut and effect turns also see where their own share ends."""
@@ -609,7 +629,7 @@ class EditAgentTools(SkillTools, EvidenceTools, ProductionTools, EffectPlanTools
             if checks["fix_first"] and not self._film_checks_shown(checks):
                 raise ProjectError(
                     "film_checks_open",
-                    "程式量到這些地方不符合這支片的標準，請依序修正最多三件（只看那幾段），修不了的寫進 not_done："
+                    "程式量到這些地方不符合這支片的標準，請依序修正最多三件（只看那幾段），修不了的寫進 not_done；看不見的畫面效果不算在三件裡，每個都修好或刪掉："
                     + "；".join(f["message"] for f in checks["fix_first"]),
                     status_code=409,
                 )

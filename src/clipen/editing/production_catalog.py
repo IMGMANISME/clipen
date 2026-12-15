@@ -691,6 +691,11 @@ CUSTOM_COMPONENT_FIELDS = {
         "maxLength": 40,
         "description": "Short label people see on the timeline, e.g. 澀谷地標標題.",
     },
+    "category": {
+        "enum": ["transition", "text", "picture", "effect"],
+        "description": "Which of the four kinds components/design.md sorts it into (轉場 transition, 文字 text, 圖像 picture, "
+        "特效 effect). Clipen holds effects, pictures and transitions to a higher bar for being visible than text.",
+    },
     "html": {"type": "string", "minLength": 1, "maxLength": 2000000},
     "look_id": {
         **ID,

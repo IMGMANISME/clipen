@@ -36,6 +36,11 @@ def _closing_message(value: str | None) -> str | None:
     return text if len(text) <= 2000 else text[:1999].rstrip() + "…"
 
 
+# Film renders one revision request may make: one after the change, and one more for a real problem it shows.
+# Each takes minutes and a full re-check; graphics are checked on their own sheets while being made.
+REVISION_RENDERS = 2
+
+
 class EditAgentRepository:
     """Persist every agent mutation as an immutable revision and append-only event."""
 
@@ -537,8 +542,8 @@ class EditAgentRepository:
                 )
                 db.execute("UPDATE edit_agent_runs SET provider=? WHERE run_id=?", (provider, normalized))
             db.execute(
-                "UPDATE edit_agent_runs SET state='queued',phase='ready',tool_calls=0,preview_renders=0,max_tool_calls=500,max_preview_renders=6,error_code=NULL,provider_attempt_id=NULL,usage_json=NULL,completed_at=NULL WHERE run_id=?",
-                (normalized,),
+                "UPDATE edit_agent_runs SET state='queued',phase='ready',tool_calls=0,preview_renders=0,max_tool_calls=500,max_preview_renders=?,error_code=NULL,provider_attempt_id=NULL,usage_json=NULL,completed_at=NULL WHERE run_id=?",
+                (REVISION_RENDERS, normalized),
             )
             db.execute(
                 "INSERT INTO edit_agent_command_receipts VALUES(?,?,?,?,?)",

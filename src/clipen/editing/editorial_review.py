@@ -99,8 +99,10 @@ def text_fingerprints(timeline):
 def carried_reviews(tools, revision, recipe_id):
     """Shots and texts already reviewed and accepted in an earlier revision of this run, unchanged since.
 
-    Only revisions with a recorded editorial review count: that review required
-    complete coverage, so an accepted, unchanged shot need not be looked at again.
+    Revisions with a recorded editorial review count: that review required complete coverage, so an
+    accepted, unchanged shot need not be looked at again. So does every version the person watched and
+    asked changes on (a revision request's base): what they left unchanged there is not re-reviewed, and a
+    revision of a few graphics looks only at those, not at the whole film again.
     """
     with tools.repository.projects.connect(tools.project_id) as db:
         reports = {}
@@ -111,18 +113,30 @@ def carried_reviews(tools, revision, recipe_id):
             report = json.loads(row["payload_json"])
             if report.get("recipe_id") == recipe_id and report["revision_id"] != revision.revision_id:
                 reports[report["revision_id"]] = report
+        watched = {
+            json.loads(row["payload_json"]).get("base_revision_id")
+            for row in db.execute(
+                "SELECT payload_json FROM edit_agent_events WHERE run_id=? AND event_type='refinement_requested'",
+                (tools.run_id,),
+            )
+        } - {None, revision.revision_id}
+        wanted = set(reports) | watched
         payloads = (
             {
                 row["revision_id"]: row["payload_json"]
                 for row in db.execute(
-                    f"SELECT revision_id,payload_json FROM edit_agent_revisions WHERE run_id=? AND revision_id IN ({','.join('?' for _ in reports)})",
-                    (tools.run_id, *reports),
+                    f"SELECT revision_id,payload_json FROM edit_agent_revisions WHERE run_id=? AND revision_id IN ({','.join('?' for _ in wanted)})",
+                    (tools.run_id, *wanted),
                 )
             }
-            if reports
+            if wanted
             else {}
         )
     accepted_shots, accepted_texts = set(), set()
+    for revision_id in watched & set(payloads):
+        earlier = EditTimeline.from_payload(json.loads(payloads[revision_id]))
+        accepted_shots |= set(shot_fingerprints(earlier).values())
+        accepted_texts |= set(text_fingerprints(earlier).values())
     for revision_id, report in reports.items():
         if revision_id not in payloads:
             continue

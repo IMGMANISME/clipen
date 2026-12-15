@@ -263,6 +263,26 @@ class TemplateLibraryTests(unittest.TestCase):
                 self.repo.cancel(self.project, run.run_id)
         self.assertEqual(len(instructions), len(skill["templates"]))
 
+    def test_the_travel_vfx_template_reaches_the_ai_with_its_light_rules(self):
+        run, _ = self.repo.create_run(
+            self.project,
+            "vfx-light-rules",
+            production={"skill_id": "clipen-basic", "intent": "東京 Reels", "template_id": "travel-vfx-reels"},
+        )
+        tools = EditAgentTools(self.repo, self.project, run.run_id)
+        tools.activate()
+        try:
+            content = tools.call("read_production_skill", {"resource": "SKILL.md"}).payload["content"]
+            delivery = tools.call("read_production_skill", {"resource": "references/delivery.md"}).payload["content"]
+        finally:
+            tools.close_production()
+        # Light needs a source in the shot, must look like light rather than a grey mask, and must be seen.
+        for rule in ("光影要有來源", "不要做光影", "光影要像真的光", "像遮罩，不像光", "融合不是隱形"):
+            self.assertIn(rule, content)
+        # Each turn reads only what it needs, and a revision renders the film at most twice.
+        self.assertIn("各回合讀什麼", content)
+        self.assertIn("一次修改最多輸出整支片兩次", delivery)
+
     def test_refinement_and_replay_keep_the_frozen_template_skill_after_catalog_changes(self):
         options = {"skill_id": "travel-program", "intent": "做一集日常研究", "template_id": "food-review"}
         run, _ = self.repo.create_run(self.project, "frozen-template-skill", production=options)
