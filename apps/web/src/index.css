@@ -1558,6 +1558,12 @@ video { background: #000; }
 .rv-render-bar { height: 6px; border-radius: 99px; background: color-mix(in srgb, var(--accent) 18%, transparent); overflow: hidden; }
 .rv-render-bar i { display: block; height: 100%; border-radius: inherit; background: var(--accent); transition: width .6s ease; }
 .rv-render p { margin: 0; color: var(--text-2); font-size: 13px; }
+/* While the preview updates, the picture dims under a loading card; the rest of the review stays usable. */
+.rv-stage-loading { position: absolute; inset: 0; z-index: 3; display: grid; place-items: center; padding: 16px; background: rgba(0, 0, 0, .62); backdrop-filter: blur(3px); }
+.rv-render.is-over { flex-direction: column; gap: 10px; width: min(320px, 100%); padding: 18px 20px; border: 1px solid var(--line-strong); background: var(--surface-2); box-shadow: 0 14px 40px rgba(0, 0, 0, .45); text-align: center; }
+.rv-render.is-over .rv-spinner { width: 28px; height: 28px; border-width: 3px; }
+.rv-render.is-over .rv-render-bar { flex: none; width: 100%; }
+.rv-render.is-over .rv-render-note { margin: 0; white-space: normal; }
 .rv-spinner { flex: none; width: 14px; height: 14px; border-radius: 50%; border: 2px solid color-mix(in srgb, var(--accent) 25%, transparent); border-top-color: var(--accent); animation: rv-spin .8s linear infinite; }
 @keyframes rv-spin { to { transform: rotate(360deg); } }
 .rv-locked { display: flex; align-items: center; gap: 8px; margin: 0; padding: 8px 10px; border-radius: 8px; background: var(--accent-soft); font-size: 13px; }

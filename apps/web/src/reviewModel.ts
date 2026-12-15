@@ -56,8 +56,8 @@ export function spent(seconds: number) {
 }
 /** One line on what an AI request used, and the detail behind it. */
 export function usageText(usage: { input_tokens: number; cached_input_tokens: number; output_tokens: number }) {
-  return { short: t(`輸入 ${tokens(usage.input_tokens)} · 輸出 ${tokens(usage.output_tokens)} tokens`, `${tokens(usage.input_tokens)} in · ${tokens(usage.output_tokens)} out tokens`),
-    detail: t(`輸入 ${tokens(usage.input_tokens)}（其中 ${tokens(usage.cached_input_tokens)} 來自快取）· 輸出 ${tokens(usage.output_tokens)} · 合計 ${tokens(usage.input_tokens + usage.output_tokens)}`,
+  return { short: t(`讀入 ${tokens(usage.input_tokens)} · 寫出 ${tokens(usage.output_tokens)} tokens`, `${tokens(usage.input_tokens)} in · ${tokens(usage.output_tokens)} out tokens`),
+    detail: t(`讀入 ${tokens(usage.input_tokens)}（其中 ${tokens(usage.cached_input_tokens)} 來自快取）· 寫出 ${tokens(usage.output_tokens)} · 合計 ${tokens(usage.input_tokens + usage.output_tokens)}`,
       `${tokens(usage.input_tokens)} in (${tokens(usage.cached_input_tokens)} from cache) · ${tokens(usage.output_tokens)} out · ${tokens(usage.input_tokens + usage.output_tokens)} total`) }
 }
 /** One line saying what a version is: what was changed, by whom, or which moment it went back to. */

@@ -406,5 +406,5 @@ def kept_cut(repository, project_id, run_id, expected_revision_id):
         project_id, revision.timeline
     )
     if path is None or not path.is_file():
-        raise ProjectError("clip_needs_render", "先輸出一次這一版影片，才能看動態預覽。", status_code=409)
+        raise ProjectError("clip_needs_render", "這一版的預覽更新好後，才能看動態預覽。", status_code=409)
     return path

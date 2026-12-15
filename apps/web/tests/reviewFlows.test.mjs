@@ -198,6 +198,7 @@ test('finishing an AI run refreshes the report and history even when revisionId 
   })
   let stage = 'running'
   let fetches = 0
+  const renders = []
   const runningData = {
     revision: { revision_id: 'rev-2', timeline },
     audio_assets: [],
@@ -226,6 +227,7 @@ test('finishing an AI run refreshes the report and history even when revisionId 
   const h = harness(t, {
     api: {
       async getAiLive() { return { steps: [] } },
+      async renderProduction(_csrf, _project, _run, revision) { renders.push(revision) },
       async getProductionWorkbench() {
         fetches++
         return stage === 'running' ? runningData : stage === 'finished' ? finishedData : usageData
@@ -241,6 +243,8 @@ test('finishing an AI run refreshes the report and history even when revisionId 
   assert.equal(fetches, 1)
   const studioWhileRunning = find(render({ active: true, runState: 'running', runCompletedAt: null, providerAttemptId: null }), (node) => typeof node.props?.onSaveComponent === 'function')
   assert.equal(studioWhileRunning.props.report, undefined)
+  // The AI renders its own previews while it works; the page does not start one for it.
+  assert.deepEqual(renders, [])
 
   // When the run finishes on the same revisionId, workbench reloads and shows the report and new history entry.
   stage = 'finished'
@@ -259,4 +263,6 @@ test('finishing an AI run refreshes the report and history even when revisionId 
   render({ active: false, runState: 'succeeded', runCompletedAt: '2026-10-29T00:05:00Z', providerAttemptId: 'att-1' })
   await h.flushEffects()
   assert.equal(fetches, 3)
+  // The finished version had no preview, so it was updated on its own, once.
+  assert.deepEqual(renders, ['rev-2'])
 })

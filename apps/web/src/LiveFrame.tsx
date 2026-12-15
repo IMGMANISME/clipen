@@ -121,7 +121,7 @@ export function LiveFrame(props: Props) {
 
   if (failed) return <div className="rv-live-fallback"><StillFrame projectId={projectId} csrf={props.csrf} runId={runId} revisionId={revisionId} timeline={timeline} frame={props.frame}
     {...(component ? { component, onMove, limits } : {})} />
-    <div className="rv-motion-badge" role="status"><span>{t('還沒輸出過這一版，先顯示靜態畫面；輸出一次後就能即時看動態', 'Not rendered yet, so this is a still; render once to see it move live')}</span></div></div>
+    <div className="rv-motion-badge" role="status"><span>{t('這一版的預覽還沒更新好，先顯示靜態畫面；更新好後就能即時看動態', 'The preview is not updated yet, so this is a still; it moves live once the preview is ready')}</span></div></div>
 
   function down(event: PointerEvent<HTMLDivElement>) {
     event.currentTarget.setPointerCapture(event.pointerId)

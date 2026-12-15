@@ -210,21 +210,21 @@ export function ProductionSection({ projectId, csrf, brief, sourceReady, viewSlo
           <span className="film-version-why">{viewingDraft && draft?.first_cut ? (active ? t('還沒加特效。AI 正在設計特效，做完會換成完成的影片。', 'No effects yet. The AI is designing them now; the finished film replaces this when it is done.') : t('這是還沒加特效的初剪。', 'This is the first cut, before any effects.'))
             : viewingDraft ? (active ? t('AI 還在製作，畫面可能只改了一部分。', 'The AI is still at work; the picture may be only partly changed.') : t('AI 沒做完這一輪的檢查，畫面可能只改了一部分。', 'The AI did not finish checking this round; the picture may be only partly changed.'))
             : draft ? (active ? t('AI 製作中，有一份新的草稿。', 'The AI is at work and there is a newer draft.') : t('有一份比這版新、但還沒做完的草稿。', 'There is a newer draft that is not finished.'))
-            : showingPreviousPreview ? (latestPreview && ['queued', 'running'].includes(latestPreview.state) ? t('新的影片正在輸出。', 'A new film is rendering.') : t('最新一次輸出沒有完成。', 'The latest render did not finish.'))
-            : preview.stale ? t('之後的修改還沒輸出成影片。', 'Later changes have not been rendered yet.') : ''}</span>
+            : showingPreviousPreview ? (latestPreview && ['queued', 'running'].includes(latestPreview.state) ? t('預覽正在更新。', 'The preview is updating.') : t('最新一次預覽沒有更新成功。', 'The latest preview update did not finish.'))
+            : preview.stale ? t('之後的修改還沒更新到預覽。', 'Later changes are not in the preview yet.') : ''}</span>
           {viewingDraft && finished && <button type="button" className="button ghost" onClick={() => setShowDraft(false)}>{t('回到完成的版本', 'Back to the finished version')}</button>}
           {!viewingDraft && draft && <button type="button" className="button ghost" onClick={() => setShowDraft(true)}>{t('看草稿', 'Watch the draft')}</button>}
           {/* Keeping the film and changing it are the two ways on from here, side by side above the film. */}
           <span className="film-version-actions">{shownDuration !== undefined && <span className="studio-version">{clock(Math.round(shownDuration))}</span>}
             <button type="button" className="button secondary" onClick={() => setView('edit')}><StudioIcon name="edit" />{t('審片並交給 AI 修改', 'Review and have the AI change it')}</button>
             <a className="button secondary" href={preview.media_url} download><StudioIcon name="download" />{t('下載預覽檔', 'Download preview')}</a>
-            <button type="button" className="button primary" disabled={!run || active || busy || !previewMatchesDraft} onClick={() => setExportOpen(true)}><StudioIcon name="download" />{t('輸出成品', 'Export the film')}</button></span>
+            <button type="button" className="button primary" disabled={!run || active || busy || !previewMatchesDraft} onClick={() => setExportOpen(true)}><StudioIcon name="download" />{t('匯出影片', 'Export the film')}</button></span>
         </div>
         {!previewMatchesDraft && <p className="production-hint">{draft?.revision_id === production.draft.revision_id
-          ? t('若要輸出最新草稿，請先選「看草稿」。', 'Choose “Watch the draft” to export the latest draft.')
-          : t('若要輸出最新剪輯，請先到「審片修改」產生該版預覽。', 'Render a preview of the latest edit in Review before exporting it.')}</p>}
+          ? t('若要匯出最新草稿，請先選「看草稿」。', 'Choose “Watch the draft” to export the latest draft.')
+          : t('若要匯出最新剪輯，請先到「審片修改」更新預覽。', 'Update the preview of the latest edit in Review before exporting it.')}</p>}
         <video ref={overviewPlayer} key={preview.render_id} controls preload="metadata" src={preview.media_url} aria-label={t('影片預覽', 'Film preview')} />
-      </> : <p>{preview && ['queued', 'running'].includes(preview.state) ? t('正在合成預覽…', 'Rendering a preview…') : preview?.state === 'failed' ? t('這次預覽輸出失敗，草稿仍保留。', 'This preview failed to render; the draft is kept.') : t('AI 尚未產生可觀看預覽。', 'The AI has not made a preview to watch yet.')}</p>}
+      </> : <p>{preview && ['queued', 'running'].includes(preview.state) ? t('正在合成預覽…', 'Rendering a preview…') : preview?.state === 'failed' ? t('這次預覽沒有更新成功，草稿仍保留。', 'This preview failed to render; the draft is kept.') : t('AI 尚未產生可觀看預覽。', 'The AI has not made a preview to watch yet.')}</p>}
       <details className="production-film-info"><summary>{t('影片資訊與配樂來源', 'Film details and music credits')}</summary>
         <p>{production.skill.name} · {production.skill.version}</p>
         {filmInfo && <p>{t(`${filmInfo.duration_seconds.toFixed(1)} 秒 · ${filmInfo.caption_count} 段字幕 · ${filmInfo.component_count} 項特效、動畫與字卡`, `${filmInfo.duration_seconds.toFixed(1)} s · ${filmInfo.caption_count} ${plural(filmInfo.caption_count, 'caption', 'captions')} · ${filmInfo.component_count} ${plural(filmInfo.component_count, 'graphic', 'graphics')}`)}</p>}
@@ -239,12 +239,12 @@ export function ProductionSection({ projectId, csrf, brief, sourceReady, viewSlo
         {music.provenance.license_url && <a href={music.provenance.license_url} target="_blank" rel="noreferrer">{t('授權條件', 'License')}</a>}
       </div>)}
       {filmInfo?.export_url && <a className="button ghost" href={filmInfo.export_url} download>{t('下載剪輯資料', 'Download the edit data')}</a>}
-      {run?.usage && <p>{t(`最近一次 AI 執行用量：輸入 ${run.usage.input_tokens.toLocaleString()}、快取輸入 ${run.usage.cached_input_tokens.toLocaleString()}、輸出 ${run.usage.output_tokens.toLocaleString()} Tokens。`,
+      {run?.usage && <p>{t(`最近一次 AI 執行用量：輸入 ${run.usage.input_tokens.toLocaleString()}、快取讀入 ${run.usage.cached_input_tokens.toLocaleString()}、寫出 ${run.usage.output_tokens.toLocaleString()} Tokens。`,
         `Latest AI run: ${run.usage.input_tokens.toLocaleString()} input (${run.usage.cached_input_tokens.toLocaleString()} cached), ${run.usage.output_tokens.toLocaleString()} output tokens.`)}</p>}
       {run && !run.usage && <p>{t('實際 AI 用量尚未取得，不代表零用量。', 'The actual AI usage is not known yet; that does not mean zero.')}</p>}
       </details>
     </div>}
-    <dialog ref={exportDialog} className="rv-dialog" aria-label={t('輸出成品', 'Export the film')} onClose={() => setExportOpen(false)} onClick={(event) => { if (event.target === event.currentTarget) setExportOpen(false) }}>
+    <dialog ref={exportDialog} className="rv-dialog" aria-label={t('匯出影片', 'Export the film')} onClose={() => setExportOpen(false)} onClick={(event) => { if (event.target === event.currentTarget) setExportOpen(false) }}>
       <div className="rv-dialog-body">{exportOpen && run && production && <FilmExport projectId={projectId} runId={run.run_id} csrf={csrf} revisionId={production.draft.revision_id} onClose={() => setExportOpen(false)} />}</div>
     </dialog>
     {production && view === 'edit' && (!run || !timeline || timeline.duration_frames <= 0) && <section className="rv-pending" aria-label={t('審片修改', 'Review')}>

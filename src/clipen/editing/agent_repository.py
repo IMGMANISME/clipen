@@ -618,7 +618,7 @@ class EditAgentRepository:
             if not db.execute("SELECT 1 FROM production_sessions WHERE run_id=?", (normalized,)).fetchone():
                 raise ProjectError("edit_agent_resume_invalid", "這份工作不支援接續製作。", status_code=409)
             if run.tool_calls >= run.max_tool_calls or run.preview_renders >= run.max_preview_renders:
-                raise ProjectError("edit_agent_budget_exhausted", "這份工作的操作或輸出次數已用完。", status_code=409)
+                raise ProjectError("edit_agent_budget_exhausted", "這份工作的操作或預覽次數已用完。", status_code=409)
             # The run row only keeps the latest attempt's usage; keep what the
             # stopped attempt already spent in the append-only event log.
             previous_usage = db.execute(

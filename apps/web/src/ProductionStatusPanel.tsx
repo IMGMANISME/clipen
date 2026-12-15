@@ -73,7 +73,7 @@ export function ProductionStatusPanel({ status, busy, onResume, onCancel, onEdit
     : run.phase === 'user_edit' ? t('修改已儲存', 'Your change is saved') : run.state === 'succeeded' ? t('影片完成了', 'Your film is ready')
       : run.state === 'queued' ? t('等待開始製作', 'Waiting to start') : t('AI 正在製作', 'The AI is making your film')
   const current = job ? (job.kind === 'setup' ? t('首次使用，正在準備語音功能', 'First run: preparing speech recognition') : t('正在整理對話與字幕', 'Working through speech and captions'))
-    : previewRunning ? t('正在輸出影片', 'Rendering the film') : progress?.activity.at(-1)?.label ?? t('正在準備製作', 'Getting ready')
+    : previewRunning ? t('正在更新預覽', 'Updating the preview') : progress?.activity.at(-1)?.label ?? t('正在準備製作', 'Getting ready')
   const elapsed = elapsedLabel(progress?.started_at, now)
   // Local work (rendering, preparing speech) reports its own progress; the pulse is for the AI itself.
   const beat = active && run.state === 'running' && !job && !previewRunning ? pulse([progress?.ai_output_at, progress?.updated_at, progress?.started_at], now) : null

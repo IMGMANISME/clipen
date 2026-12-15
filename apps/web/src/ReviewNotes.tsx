@@ -29,6 +29,8 @@ type Props = {
   onSaveSlip: (draft: SlipDraft) => Promise<boolean>
   /** Shown in place of the player, e.g. an older version being compared. */
   stage?: ReactNode
+  /** Laid over the film while its preview updates; editing a graphic or caption keeps its own view. */
+  loading?: ReactNode
   /** Texts and graphics the AI never looked at in this version, marked on the timeline. */
   unreviewed?: string[]
   /** Whether the side panel shows; folded away, the film takes the full width. */
@@ -43,7 +45,7 @@ type Props = {
 }
 
 /** Watch the film, note what to change, and edit its graphics: player, side panel and timeline. */
-export function ReviewNotes({ visible, projectId, csrf, runId, data, video, disabled, locked, onChanged, onDirty, onSaveComponent, onSaveCaption, onRemoveComponent, onSaveSlip, stage, unreviewed = [], side = true, report, composer, ai = null, onStopAi }: Props) {
+export function ReviewNotes({ visible, projectId, csrf, runId, data, video, disabled, locked, onChanged, onDirty, onSaveComponent, onSaveCaption, onRemoveComponent, onSaveSlip, stage, loading, unreviewed = [], side = true, report, composer, ai = null, onStopAi }: Props) {
   const timeline = data.revision.timeline
   const fps = timeline.frame_rate.num / timeline.frame_rate.den
   const state = data.references ?? { version: 0, items: [] }
@@ -413,6 +415,7 @@ export function ReviewNotes({ visible, projectId, csrf, runId, data, video, disa
             onClick={() => { const element = player.current; if (element) void (element.paused ? element.play().catch(() => undefined) : element.pause()) }} onDoubleClick={aimAt} />}
           {(paused || aim) && !form && !ai && !disabled && !locked && pickable.length > 0 && <PickLayer projectId={projectId} runId={runId} revisionId={data.revision.revision_id} timeline={timeline} frame={frame} items={pickable} aim={aim} onAim={aimed} />}
         </>)}
+      {loading && !ai && !stage && !slip && !selection && !watched && <div className="rv-stage-loading">{loading}</div>}
     </div>
     {panelShown && <aside className={`rv-panel${tabs ? ' has-tabs' : ''}`}>
       {tabs && <div className="rv-tabs" role="tablist">

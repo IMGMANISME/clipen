@@ -68,10 +68,10 @@ def check_renderable(tools):
         audio = {"finishing_library_offline", "finishing_asset_missing", "agent_audio_missing", "media_changed"}
         if any(issue.get("code") in audio for issue in issues):
             raise ProjectError(
-                "sequence_audio_missing", "這一版用到的配樂或音效找不到了，請重新選一首配樂再輸出。", status_code=422
+                "sequence_audio_missing", "這一版用到的配樂或音效找不到了，請重新選一首配樂再更新預覽。", status_code=422
             )
         raise ProjectError(
-            "sequence_invalid", "這一版有地方需要修正才能輸出，請交給 AI 修改，或回到上一個版本。", status_code=422
+            "sequence_invalid", "這一版有地方需要修正才能更新預覽，請交給 AI 修改，或回到上一個版本。", status_code=422
         )
 
 
@@ -257,8 +257,8 @@ def render_preview(tools):
                 renderer.render(tools.project_id, film, staging, cancel, progress)
             if cancel.is_set():
                 raise ProjectError("user_cancelled", "已取消預覽。", status_code=409)
-            set_stage("檢查輸出的影片")
-            say("檢查輸出的影片")
+            set_stage("檢查做好的影片")
+            say("檢查做好的影片")
             verify_output(staging, film, cancel)
             os.replace(staging, final)
             final.chmod(0o600)

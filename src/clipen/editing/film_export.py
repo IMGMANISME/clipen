@@ -91,11 +91,11 @@ def start(repository, project_id, run_id, short_side, quality) -> dict:
     from .workbench import tools_for
 
     if quality not in QUALITIES:
-        raise ProjectError("export_option_invalid", "請選擇輸出的畫質。", status_code=422)
+        raise ProjectError("export_option_invalid", "請選擇匯出的畫質。", status_code=422)
     revision = repository.current_revision(project_id, run_id)
     timeline = revision.timeline
     if short_side not in [r["short_side"] for r in options(repository, project_id, run_id)["resolutions"]]:
-        raise ProjectError("export_option_invalid", "這支影片不能輸出成這個解析度。", status_code=422)
+        raise ProjectError("export_option_invalid", "這支影片不能匯出成這個解析度。", status_code=422)
     aspect = aspect_of(timeline.width, timeline.height)
     if aspect is None:
         raise ProjectError("export_option_invalid", "這支影片的畫面比例無法換算成其他解析度。", status_code=409)
@@ -109,7 +109,7 @@ def start(repository, project_id, run_id, short_side, quality) -> dict:
     with _guard:
         earlier = _jobs.get((project_id, run_id))
         if earlier is not None and earlier["state"] == "running":
-            raise ProjectError("export_busy", "這支影片正在輸出，請等它完成或先取消。", status_code=409)
+            raise ProjectError("export_busy", "這支影片正在匯出，請等它完成或先取消。", status_code=409)
         cancel = threading.Event()
         job = {
             "export_id": "export_" + secrets.token_hex(8),
@@ -150,8 +150,8 @@ def start(repository, project_id, run_id, short_side, quality) -> dict:
             with designed_at(timeline.width, timeline.height):
                 renderer.render(project_id, film, staging, cancel, progress)
             if cancel.is_set():
-                raise ProjectError("user_cancelled", "已取消輸出。", status_code=409)
-            update(progress=0.96, stage="檢查輸出的影片")
+                raise ProjectError("user_cancelled", "已取消匯出。", status_code=409)
+            update(progress=0.96, stage="檢查做好的影片")
             seconds = film.duration_frames * film.frame_rate.denominator / film.frame_rate.numerator
             verify_output(staging, film, cancel, decode_timeout=max(90, round(seconds * 2)))
             update(progress=0.99, stage="存到毛片資料夾")
@@ -175,7 +175,7 @@ def start(repository, project_id, run_id, short_side, quality) -> dict:
             update(
                 state="cancelled" if cancel.is_set() else "failed",
                 stage=None,
-                error=error.message if isinstance(error, ProjectError) else "影片輸出失敗，可以再試一次。",
+                error=error.message if isinstance(error, ProjectError) else "影片匯出失敗，可以再試一次。",
                 error_code=getattr(error, "code", type(error).__name__),
             )
         finally:
@@ -201,5 +201,5 @@ def reveal_last(project_id, run_id) -> None:
 
     job = status(project_id, run_id)
     if job is None or not job["path"] or not Path(job["path"]).is_file():
-        raise ProjectError("export_missing", "找不到輸出的影片，可能已被移動或刪除。", status_code=404)
+        raise ProjectError("export_missing", "找不到匯出的影片，可能已被移動或刪除。", status_code=404)
     reveal(Path(job["path"]))
