@@ -896,7 +896,7 @@ EXTRA_TOOLS += (
     ),
     schema(
         "inspect_mix",
-        "Read measurements and dialogue-driven duck envelopes from an actual run-owned render. Reports camera/music/final stems separately; numeric evidence is not audio listening.",
+        "Read measurements and dialogue-driven duck envelopes from an actual run-owned render. Waits for that render to finish, like inspect_preview: call it once, do not poll. Reports camera/music/final stems separately; numeric evidence is not audio listening.",
         {"render_id": ID},
     ),
     schema(

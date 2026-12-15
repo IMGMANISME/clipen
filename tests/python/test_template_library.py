@@ -274,6 +274,10 @@ class TemplateLibraryTests(unittest.TestCase):
         try:
             content = tools.call("read_production_skill", {"resource": "SKILL.md"}).payload["content"]
             delivery = tools.call("read_production_skill", {"resource": "references/delivery.md"}).payload["content"]
+            # Every kind guide the reading map names opens; the AI is told not to guess other names.
+            kinds = "title caption transition effect kinetic-type info-card map chart reaction".split()
+            for kind in kinds:
+                tools.call("read_production_skill", {"resource": f"components/kinds/{kind}.md"})
         finally:
             tools.close_production()
         # Light needs a source in the shot, must look like light rather than a grey mask, and must be seen.
@@ -282,6 +286,9 @@ class TemplateLibraryTests(unittest.TestCase):
         # Each turn reads only what it needs, and a revision renders the film at most twice.
         self.assertIn("各回合讀什麼", content)
         self.assertIn("一次修改最多輸出整支片兩次", delivery)
+        # Planning opens only the techniques it uses, never more than the plan adopts.
+        self.assertIn("不超過計畫裡實際採用的手法數量", content)
+        self.assertIn("、".join(kinds), content)
 
     def test_refinement_and_replay_keep_the_frozen_template_skill_after_catalog_changes(self):
         options = {"skill_id": "travel-program", "intent": "做一集日常研究", "template_id": "food-review"}

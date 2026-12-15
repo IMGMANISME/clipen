@@ -65,22 +65,27 @@ def _is_graphic_track(track) -> bool:
     return track.track_id == "program-components" or track.track_id.startswith("program-components-")
 
 
-def designed_moments(timeline, standard: dict | None = None, faint=frozenset()) -> list[tuple[float, float]]:
+def designed_moments(
+    timeline, standard: dict | None = None, faint=frozenset(), transitions=frozenset()
+) -> list[tuple[float, float]]:
     """(start, end) seconds of every designed visual moment a viewer can see: graphics, built-in transitions,
     a punch-in that jumps closer within the same take, and speed ramps.
 
     The Skill's `visible` floor drops what plays too briefly or too subtly to be noticed, and faint names
-    graphics a look at the picture found nearly invisible, so hidden graphics cannot fill a gap."""
+    graphics a look at the picture found nearly invisible, so hidden graphics cannot fill a gap. transitions
+    names graphic transitions measured as clearly visible: like built-in ones, they are short by nature and
+    count from min_transition_seconds; the share of the picture they change still has to pass."""
     fps = timeline.frame_rate.numerator / timeline.frame_rate.denominator
     floor = _floor(standard)
     shortest = float(floor.get("min_seconds", 0))
+    cut = float(floor.get("min_transition_seconds", shortest))
     spans = []
     for track in timeline.tracks:
         if _is_graphic_track(track):
             spans += [
                 (i.start_frame / fps, (i.start_frame + i.duration_frames) / fps)
                 for i in track.items
-                if i.item_id not in faint and i.duration_frames / fps >= shortest
+                if i.item_id not in faint and i.duration_frames / fps >= (cut if i.item_id in transitions else shortest)
             ]
         if track.kind is not TrackKind.VIDEO:
             continue
@@ -208,7 +213,9 @@ def timeline_findings(
         )
     seen = seen or {}
     faint = {k: v for k, v in seen.items() if v["faint"]}
-    moments = designed_moments(timeline, standard, frozenset(faint))
+    # Only a transition measured as visible gets the shorter floor: being short cannot fill a gap by itself.
+    shown = frozenset(k for k, v in seen.items() if v.get("kind") == "transition" and not v["faint"])
+    moments = designed_moments(timeline, standard, frozenset(faint), shown)
 
     def hidden_in(a, b):
         found_ = []

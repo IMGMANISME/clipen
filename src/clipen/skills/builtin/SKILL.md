@@ -24,7 +24,7 @@ read_production_skill 的預設讀取依序回傳：核心、樣板（與它所�
 
 - **素材檢視**：references/footage.md、references/story.md；選了內建樣板時加 references/templates.md。剪輯 Skill 看 SKILL.md 最後的目錄，用每個手法的一行說明知道要在素材裡找什麼鏡頭；這一回合不讀剪輯 Skill 全文。
 - **剪輯**：references/editing.md、references/sound.md；片子有字幕時加 references/captions.md。這一回合不做畫面效果，不讀 components/ 和剪輯 Skill。
-- **畫面效果計畫**：components/design.md、components/guide.md、components/plan-example.md 和用得到的 components/kinds/；每個打算排進計畫的剪輯 Skill 讀全文（含它的 references），沒打算用的只看目錄。選了樣板時，樣板的範例畫面（template.preview_resource）在這一回合看一次。
+- **畫面效果計畫**：components/design.md、components/guide.md、components/plan-example.md，以及計畫裡真的有的種類說明 components/kinds/<種類>.md（只有 title、caption、transition、effect、kinetic-type、info-card、map、chart、reaction 這幾份，沒有的名稱不要猜）。剪輯手法先只看 SKILL.md 最後的目錄，用一行說明和素材決定這支片要用哪幾個；決定了才打開那幾個的全文（SKILL.md 和它的 references），目錄說明已經夠判斷的不要為了比較而打開，manifest.json 也不用讀。**上限：這一回合打開全文的剪輯手法數量，不超過計畫裡實際採用的手法數量**。選了樣板時，樣板的範例畫面（template.preview_resource）在這一回合看一次。
 - **設計師**：components/design.md 和自己那幾個效果用到的剪輯 Skill。
 - **交片**：references/delivery.md。
 - **修改**：依使用者的要求讀；只改畫面效果時讀 components/design.md 和用到的剪輯 Skill，改剪接或故事時讀 references/review.md 與對應的 references。

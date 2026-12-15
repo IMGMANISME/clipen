@@ -2349,6 +2349,28 @@ class SkillProductionTests(unittest.TestCase):
                 validate_alignment(words, "好", 2)
 
     @unittest.skipUnless(shutil.which("ffmpeg") and shutil.which("ffprobe"), "FFmpeg required")
+    def test_inspect_mix_waits_for_a_render_still_in_progress_instead_of_refusing(self):
+        from clipen.rendering import PreviewRenderRepository
+
+        self.real_media()
+        self.cut()
+        render = self.call("render_preview").payload["render"]
+        real, asked = PreviewRenderRepository.get, []
+
+        def still_running_at_first(store, project, render_id):
+            asked.append(render_id)
+            found = real(store, project, render_id)
+            return {**found, "state": "running"} if len(asked) <= 3 else found
+
+        with patch.object(PreviewRenderRepository, "get", still_running_at_first):
+            with self.assertRaises(ProjectError) as raised:
+                self.call("inspect_mix", render_id=render["render_id"])
+        # One call is enough: it waited through the running render rather than asking the AI to call again,
+        # and reached the finished render (this cut has no music, so no mix was kept to measure).
+        self.assertGreater(len(asked), 3)
+        self.assertEqual(raised.exception.code, "mix_evidence_unavailable")
+
+    @unittest.skipUnless(shutil.which("ffmpeg") and shutil.which("ffprobe"), "FFmpeg required")
     def test_actual_music_stem_ducks_only_during_aligned_speech_and_reaches_final_mix(self):
         self.real_media()
         self.cut()

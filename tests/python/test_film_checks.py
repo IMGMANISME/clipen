@@ -209,12 +209,38 @@ class VisibilityTests(unittest.TestCase):
         self.addCleanup(f.tearDown)
         f.cut()
         item = type("Item", (), {"item_id": "glow"})()
-        measured = {"glow": {"name": "特效｜窗光", "kind": "effect", "start_seconds": 1.0, "changed_ratio": 0.013, "faint": True}}
+        measured = {
+            "glow": {
+                "name": "特效｜窗光",
+                "kind": "effect",
+                "start_seconds": 1.0,
+                "changed_ratio": 0.013,
+                "faint": True,
+            }
+        }
         with patch("clipen.editing.film_checks._measured", return_value=measured):
             seen = visibility_of(f.tools, item)
         self.assertEqual((seen["counts"], seen["needs"]), (False, 0.02))
         self.assertIn("1.3%", seen["note"])
         self.assertIn("不算數", seen["note"])
+
+    def test_a_short_graphic_transition_counts_only_once_measured_as_clearly_visible(self):
+        from types import SimpleNamespace
+
+        from clipen.domain import TrackKind
+
+        wipe = SimpleNamespace(item_id="wipe", start_frame=0, duration_frames=18)  # 0.6 s
+        timeline = SimpleNamespace(
+            frame_rate=SimpleNamespace(numerator=30, denominator=1),
+            tracks=[SimpleNamespace(track_id="program-components", kind=TrackKind.TITLE, items=[wipe])],
+        )
+        standard = {"visible": {"min_seconds": 0.8, "min_transition_seconds": 0.4}}
+        # Unmeasured, or measured as anything but a transition, a 0.6 s graphic is too short to count.
+        self.assertEqual(designed_moments(timeline, standard), [])
+        # A transition measured as clearly visible counts from the built-in transitions' 0.4 s floor.
+        self.assertEqual(designed_moments(timeline, standard, transitions=frozenset({"wipe"})), [(0.0, 0.6)])
+        # Short and faint never fills a gap: the 2% share of the picture still has to pass.
+        self.assertEqual(designed_moments(timeline, standard, frozenset({"wipe"}), frozenset({"wipe"})), [])
 
     def test_invisible_graphics_are_cleanup_outside_the_three_fixes(self):
         gaps = [{"check": "gap", "seconds": 10 - n, "message": f"gap {n}"} for n in range(4)]

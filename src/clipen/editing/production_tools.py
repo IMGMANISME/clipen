@@ -1334,9 +1334,14 @@ class ProductionTools:
         entry = next((v for v in entries if v["render_id"] == args["render_id"]), None)
         if entry is None:
             raise problem("混音預覽不屬於這次製作。")
+        from .production_preview import wait_for_render
+
         store = PreviewRenderRepository(self.repository.projects)
-        if store.get(self.project_id, args["render_id"])["state"] != "succeeded":
-            raise problem("請先等待預覽完成。")
+        render = wait_for_render(self, store, args["render_id"])
+        if render["state"] in {"queued", "running", "cancelling"}:
+            raise problem("預覽還沒做完，已等了 5 分鐘；稍後再呼叫一次 inspect_mix。")
+        if render["state"] != "succeeded":
+            raise problem("這版預覽沒有做成，先用 render_preview 重新輸出，再檢查混音。")
         path = store.output_path(self.project_id, args["render_id"], prepare=False).with_suffix(".mix.json")
         if path.is_symlink() or not path.is_file() or path.stat().st_size > 512000:
             raise ProjectError("mix_evidence_unavailable", "這版預覽沒有保存分軌混音證據。", status_code=409)

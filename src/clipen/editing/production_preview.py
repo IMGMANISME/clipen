@@ -68,7 +68,9 @@ def check_renderable(tools):
         audio = {"finishing_library_offline", "finishing_asset_missing", "agent_audio_missing", "media_changed"}
         if any(issue.get("code") in audio for issue in issues):
             raise ProjectError(
-                "sequence_audio_missing", "這一版用到的配樂或音效找不到了，請重新選一首配樂再更新預覽。", status_code=422
+                "sequence_audio_missing",
+                "這一版用到的配樂或音效找不到了，請重新選一首配樂再更新預覽。",
+                status_code=422,
             )
         raise ProjectError(
             "sequence_invalid", "這一版有地方需要修正才能更新預覽，請交給 AI 修改，或回到上一個版本。", status_code=422
@@ -327,6 +329,19 @@ def frame_seek_seconds(offset, fps):
     return max(0.0, (math.floor(offset * fps + 1e-6) - 0.5) / fps)
 
 
+def wait_for_render(tools, store, render_id):
+    """The render once it has finished, or as it stands after PREVIEW_WAIT_SECONDS.
+
+    Tools that read a render wait here rather than have the AI ask again and again: every extra call
+    re-reads its whole context. A 90 s film renders in a few minutes; tool calls may block for ten."""
+    deadline = time.monotonic() + PREVIEW_WAIT_SECONDS
+    while True:
+        render = store.get(tools.project_id, render_id)
+        if render["state"] not in {"queued", "running", "cancelling"} or time.monotonic() >= deadline:
+            return render
+        tools._cancel_event().wait(min(0.2, max(0, deadline - time.monotonic())))
+
+
 def inspect_preview(tools, args):
     store = PreviewRenderRepository(tools.repository.projects)
     with tools.repository.projects.connect(tools.project_id) as db:
@@ -340,14 +355,7 @@ def inspect_preview(tools, args):
     entry = next((e for e in entries if e["render_id"] == args["render_id"]), None)
     if entry is None:
         raise ProjectError("preview_not_found", "預覽不屬於這次剪輯。", status_code=404)
-    # Wait for the render here rather than have the AI ask again and again: every extra call re-reads its
-    # whole context. A 90 s film renders in a few minutes; tool calls may block for ten.
-    deadline = time.monotonic() + PREVIEW_WAIT_SECONDS
-    while True:
-        render = store.get(tools.project_id, args["render_id"])
-        if render["state"] not in {"queued", "running", "cancelling"} or time.monotonic() >= deadline:
-            break
-        tools._cancel_event().wait(min(0.2, max(0, deadline - time.monotonic())))
+    render = wait_for_render(tools, store, args["render_id"])
     current = tools.repository.current_revision(tools.project_id, tools.run_id)
     payload = {
         "render": render,
