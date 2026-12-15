@@ -290,6 +290,81 @@ class TemplateLibraryTests(unittest.TestCase):
         self.assertIn("不超過計畫裡實際採用的手法數量", content)
         self.assertIn("、".join(kinds), content)
 
+    def test_the_first_four_templates_carry_measurable_taste_and_their_own_length(self):
+        from clipen.editing.film_checks import duration_range, standards
+        from clipen.skills.catalog import builtin_skills
+
+        cases = {
+            # template: (16:9 default, 9:16 default, its words for the reaction budget)
+            "travel-vlog": ((120.0, 240.0), (45.0, 60.0), "反應大字整支片 2–3 次"),
+            "food-review": ((45.0, 60.0), (45.0, 60.0), "反應大字整支片最多 2 次"),
+            "product-unboxing": ((90.0, 180.0), (45.0, 60.0), "反應大字整支片最多 2 次"),
+            "daily-vlog": ((45.0, 60.0), (45.0, 60.0), "反應大字整支片最多 4 次"),
+        }
+        for template, (wide, tall, reactions) in cases.items():
+            with self.subTest(template=template):
+                run, _ = self.repo.create_run(
+                    self.project,
+                    f"taste-{template}",
+                    production={"skill_id": "clipen-basic", "intent": "剪一支", "template_id": template},
+                )
+                skill = self.repo.production_session(self.project, run.run_id)["skill"]
+                standard = standards(skill)
+                # The length a person left empty is measured against the template's own range...
+                self.assertEqual(duration_range(standard, {"aspect_ratio": "16:9"}), wide)
+                self.assertEqual(duration_range(standard, {"aspect_ratio": "9:16"}), tall)
+                # ...a length the person set still wins, and no other measured floor moves.
+                self.assertEqual(
+                    duration_range(standard, {"aspect_ratio": "16:9", "target_duration_seconds": 300}), (270.0, 330.0)
+                )
+                core = builtin_skills()[0]["manifest"]["film_checks"]
+                self.assertEqual(
+                    {k: v for k, v in standard.items() if k != "duration_seconds"},
+                    {k: v for k, v in core.items() if k != "duration_seconds"},
+                )
+                tools = EditAgentTools(self.repo, self.project, run.run_id)
+                tools.activate()
+                try:
+                    content = tools.call("read_production_skill", {"resource": "SKILL.md"}).payload["content"]
+                finally:
+                    tools.close_production()
+                    self.repo.cancel(self.project, run.run_id)
+                for section in (
+                    "## 片長",
+                    "## 節奏",
+                    "## Hero moment",
+                    "## 說話與反應",
+                    "## 調色",
+                    "## 字的預算",
+                    "不整支重看",
+                    reactions,
+                ):
+                    self.assertIn(section, content)
+        # Information first: the unboxing designs with spec cards and callouts, not glitch effects.
+        unboxing = builtin_skills()[1]["clipen-product-unboxing"]
+        self.assertNotIn("glitch-rgb-cut", unboxing["editing_skills"])
+        self.assertIn("規格卡、段落標示、引線標註", unboxing["resources"][unboxing["resource"]])
+        food = next(t for t in builtin_skills()[0]["templates"] if t["template_id"] == "food-review")
+        self.assertEqual(food["category"], "生活")
+
+    def test_every_template_offers_its_own_default_request_in_both_languages(self):
+        from clipen.i18n import speaking
+        from clipen.skills.catalog import list_skills
+
+        def requests():
+            listed = next(s for s in list_skills() if s["skill_id"] == "clipen-basic")["templates"]
+            return {t["template_id"]: t["default_brief"] for t in listed}
+
+        with speaking("zh-TW"):
+            chinese = requests()
+        with speaking("en"):
+            english = requests()
+        self.assertEqual(len(chinese), 11)
+        self.assertEqual(len(set(chinese.values())), 11)
+        self.assertTrue(chinese["food-review"].startswith("用素材剪出一支探店影片"))
+        self.assertTrue(english["food-review"].startswith("Cut the footage into a food spot video"))
+        self.assertEqual(set(english), set(chinese))
+
     def test_refinement_and_replay_keep_the_frozen_template_skill_after_catalog_changes(self):
         options = {"skill_id": "travel-program", "intent": "做一集日常研究", "template_id": "food-review"}
         run, _ = self.repo.create_run(self.project, "frozen-template-skill", production=options)

@@ -198,7 +198,9 @@ def _builtin_skills(core):
             "resources": resources,
             "content_hash": content_hash,
             "template": template,
-            "binding": {"visual_style_id": binding["visual_style_id"], "font_style_id": binding["font_style_id"]},
+            "binding": {"visual_style_id": binding["visual_style_id"], "font_style_id": binding["font_style_id"]}
+            # A template may set its own default length; no other measured floor is a template's to change.
+            | ({"duration_seconds": binding["duration_seconds"]} if "duration_seconds" in binding else {}),
             "delivery": binding.get("delivery", []),
             "editing_skills": _cited(binding, core["editing_skills"]),
         }
@@ -252,6 +254,12 @@ def compose(chain, *, core=None, binding=None, assets=None, source="builtin"):
     }
     if "template" in selected:
         skill["template"] = deepcopy(selected["template"])
+    if "duration_seconds" in binding and isinstance(skill.get("film_checks"), dict):
+        checks = skill["film_checks"]
+        skill["film_checks"] = {
+            **checks,
+            "duration_seconds": {**checks.get("duration_seconds", {}), **binding["duration_seconds"]},
+        }
     if "default_duration_seconds" in binding:
         skill["default_duration_seconds"] = binding["default_duration_seconds"]
     skill["content_hash"] = _digest(

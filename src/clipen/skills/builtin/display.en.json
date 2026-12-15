@@ -18,6 +18,7 @@
     "travel-program": {
       "name": "People-and-experience travel show", "category": "Travel",
       "description": "Follow people from anticipation through the experience to their real reactions and discoveries.",
+      "default_brief": "Cut the footage into a travel programme: follow the people from what they hoped for to what they experienced and how they reacted, with captions and music.",
       "editorial_direction": "Open with a person's expectation or question. Keep the experience, real conversations, reactions and discoveries.",
       "design_direction": "Use an opening title, chapter markers, place or speaker labels, info cards and quotes at key story moments.",
       "music_direction": "Use light music during travel and transitions. Give dialogue and natural sound room during experiences and reactions.",
@@ -26,6 +27,7 @@
     "travel-vlog": {
       "name": "Travel vlog", "category": "Travel",
       "description": "Take viewers along in first person: setting off, on the way, arriving, and how it felt.",
+      "default_brief": "Cut the footage into a travel vlog: keep the conversations and discoveries most worth watching along the way, with captions and music.",
       "editorial_direction": "Roughly follow your itinerary, keeping only what is most worth watching and the real conversations and reactions; label places, transport and costs only when they help.",
       "design_direction": "Outlined handwritten titles, tape-style “place | English” labels, yellow sticker words only for funny or surprising moments.",
       "music_direction": "Light acoustic guitar or lo-fi beats that step back when people talk.",
@@ -34,6 +36,7 @@
     "product-unboxing": {
       "name": "Unboxing", "category": "Products",
       "description": "From the box and what is inside to first impressions, so viewers know what they would get.",
+      "default_brief": "Cut the footage into an unboxing video: the box, what is inside and the product itself in the order they were opened, clearly explained, with captions.",
       "editorial_direction": "In unboxing order: box, accessories, the product, first use. Specs and prices only from the footage or from you.",
       "design_direction": "A slanted colour-block title to open, specs as black tags beside the product, a starburst reaction only for real surprise.",
       "music_direction": "Clean electronic beats, turned down while unboxing and explaining.",
@@ -42,14 +45,16 @@
     "travel-highlight": {
       "name": "Travel highlights", "category": "Travel",
       "description": "Highlights from the whole trip, carried by picture and music.",
+      "default_brief": "Cut the footage into travel highlights: string the most memorable moments of the whole trip along the music, with music and transitions.",
       "editorial_direction": "Pick the trip's best and most telling moments and cut to the music; keep only the one or two lines that land.",
       "design_direction": "A widely spaced serif title and thin-line place labels, no stickers, everything fading in slowly so the scenery has the frame.",
       "music_direction": "Music with rises and falls sets the pace; cuts fall on the beat.",
       "tags": ["Music first", "Best shots", "Restrained titles"]
     },
     "food-review": {
-      "name": "Food spot", "category": "Travel",
+      "name": "Food spot", "category": "Life",
       "description": "Take viewers to one place to eat: why you came, what you ordered, the first bite.",
+      "default_brief": "Cut the footage into a food spot video: where the place is, what was ordered and the real reaction to the first bite, with captions and music.",
       "editorial_direction": "Say why you came and what you ordered; keep the first bite and the real reaction whole. Prices and names need a source.",
       "design_direction": "A rounded capsule shop name, price tags beside the food, speech bubbles only when it is really good or surprising.",
       "music_direction": "Light beats, lower while eating and talking.",
@@ -58,6 +63,7 @@
     "daily-vlog": {
       "name": "Daily vlog", "category": "Life",
       "description": "The little things in a day, like chatting with a friend.",
+      "default_brief": "Cut the footage into a daily vlog: pick the most fun few things of the day, like chatting with a friend, with captions and music.",
       "editorial_direction": "In the order of the day, keep the fun conversations and small moments; pass quickly over empty shots and travel.",
       "design_direction": "A handwritten title with a wavy underline that appears as if written; cute reaction words, but not too many.",
       "music_direction": "Warm lo-fi or acoustic guitar that steps back when people talk.",
@@ -66,6 +72,7 @@
     "product-demo": {
       "name": "Product demo", "category": "Products",
       "description": "Show step by step how to use a product so viewers can follow and learn.",
+      "default_brief": "Cut the footage into a product demo: show step by step how to use it so viewers understand and can follow along, with captions.",
       "editorial_direction": "One step at a time in the order you use it; each step says what to do, then shows a clear close-up.",
       "design_direction": "Dark interface-panel titles, keycap “STEP” labels, straight arrows pointing at buttons and screens.",
       "music_direction": "Quiet electronic beats, clearly lower while explaining.",
@@ -74,6 +81,7 @@
     "product-review": {
       "name": "Product review", "category": "Products",
       "description": "What it is like after real use: pros, cons, and who it suits.",
+      "default_brief": "Cut the footage into a product review: what using it was really like, split into pros, cons and who it suits, with captions.",
       "editorial_direction": "Say what was tested and how, then the pros and the cons, then who it suits. Judgements come only from what the speaker actually experienced in the footage.",
       "design_direction": "Highlighter titles, a tick for each pro and a cross for each con, the verdict as a stamp.",
       "music_direction": "Steady beats, lower while explaining and comparing.",
@@ -82,6 +90,7 @@
     "event-recap": {
       "name": "Event recap", "category": "Events",
       "description": "The highlights of a wedding, party or exhibition, keeping the feel of being there.",
+      "default_brief": "Cut the footage into an event recap: keep the important moments, people's faces and the feel of the day, with music.",
       "editorial_direction": "Follow the event: the opening, the main moments, people's reactions and the close. Keep the key lines of speeches or vows whole.",
       "design_direction": "A gold calligraphic title with fine lines, small time and place labels, names with a thin underline, all fading in elegantly.",
       "music_direction": "Warm piano or strings that stop or drop well down during speeches.",
@@ -90,6 +99,7 @@
     "shorts-highlight": {
       "name": "Shorts highlight", "category": "Shorts",
       "description": "A vertical highlight that grabs attention in the first second.",
+      "default_brief": "Cut the footage into a vertical short: grab attention in the first second and keep the pace quick, with captions and music.",
       "editorial_direction": "Open on the funniest or most striking moment, then quickly give the context; something new every two or three seconds.",
       "design_direction": "Big vertical text with a red and black double outline, neon block labels, key words popping with the lines, large captions.",
       "music_direction": "Brisk music; cuts fall on the beat.",
@@ -98,6 +108,7 @@
     "travel-vfx-reels": {
       "name": "Travel effects reel", "category": "Travel",
       "description": "A trip cut into a vertical short where effects, animation and text live inside the footage.",
+      "default_brief": "Cut the footage into a travel short that moves with the music: keep the most beautiful moments, set the words into the real scenes, with music and transitions.",
       "editorial_direction": "Hook the first two seconds with a scene change carried by the footage; place each design where the footage offers the moment for it, with a change of pace around each high point.",
       "design_direction": "Place names tucked behind the real scene and covered by passing vehicles or people; scene changes through doors, windows or passing foregrounds; cut-out objects from the footage take part in the composite.",
       "music_direction": "Music drives the pace, original sound marks the hits, cuts fall on the beat.",

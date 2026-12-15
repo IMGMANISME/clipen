@@ -1,6 +1,6 @@
 {
   "skill_id": "clipen-daily-vlog",
-  "version": "1.7.0",
+  "version": "1.8.0",
   "name": "日常 vlog",
   "template_id": "daily-vlog",
   "visual_style_id": "tpl-daily-vlog",
@@ -15,5 +15,11 @@
     "sticker-bounce-burst",
     "clone-multiply-entry",
     "peel-subject-sticker"
-  ]
+  ],
+  "duration_seconds": {
+    "16:9": [45, 60],
+    "9:16": [45, 60],
+    "4:5": [45, 60],
+    "1:1": [45, 60]
+  }
 }

@@ -1,6 +1,6 @@
 import { plural, t } from './i18n'
 import { PowerNotice } from './PowerNotice'
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useEffectEvent, useRef, useState } from 'react'
 import type { CSSProperties } from 'react'
 import { createPortal } from 'react-dom'
 import { cancelEditAgent, getEditAgent, getProductionSkills, resumeProduction, startProduction } from './api'
@@ -14,6 +14,7 @@ import { FilmExport } from './FilmExport'
 import { PromptHistory } from './PromptHistory'
 import { SkillPicker } from './SkillPicker'
 import { forgetTemplateChoice, storedTemplateChoice } from './templateChoice'
+import { briefAfterTemplateChange } from './templateBrief'
 import { StudioIcon } from './StudioIcon'
 import type { StudioIconName } from './StudioIcon'
 import { usePromptDraft } from './usePromptDraft'
@@ -41,8 +42,19 @@ export function ProductionSection({ projectId, csrf, brief, sourceReady, viewSlo
   const targetDuration = Math.round(Number(targetMinutes) * 60)
   const autoDuration = targetMinutes.trim() === ''
   const durationValid = autoDuration || (Number.isFinite(targetDuration) && targetDuration >= 30 && targetDuration <= 1200)
-  const [intent, setIntent] = usePromptDraft(projectId, 'production', brief || t('用素材剪出一支有清楚故事的影片：保留最值得看的瞬間與真實的對話，加上字幕、配樂、適合的轉場、片頭與跟著畫面節奏的動態設計。',
-    'Cut the footage into a film with a clear story: keep the moments most worth watching and the real conversations, with captions, music, fitting transitions, an opening title and motion design that moves with the picture.'))
+  const genericBrief = t('用素材剪出一支有清楚故事的影片：保留最值得看的瞬間與真實的對話，加上字幕、配樂、適合的轉場、片頭與跟著畫面節奏的動態設計。',
+    'Cut the footage into a film with a clear story: keep the moments most worth watching and the real conversations, with captions, music, fitting transitions, an opening title and motion design that moves with the picture.')
+  const [intent, setIntent] = usePromptDraft(projectId, 'production', brief || genericBrief)
+  function followTemplateBrief(nextTemplateId: string, from: ProductionSkill[]) {
+    const templates = from.flatMap((skill) => skill.templates ?? [])
+    const next = briefAfterTemplateChange(intent, nextTemplateId, templates, brief || genericBrief, genericBrief)
+    if (next !== null) setIntent(next)
+  }
+  // A template chosen on the home page brings its own request once the templates arrive; reading the
+  // field then, not when the request went out, keeps words typed in the meantime.
+  const followHomeTemplate = useEffectEvent((from: ProductionSkill[]) => {
+    if (homeChoice?.templateId) followTemplateBrief(homeChoice.templateId, from)
+  })
   const [status, setStatus] = useState<EditAgentStatus | null>(null)
   // Asked once per AI and remembered; the person can untick it any time.
   const [consent, setConsent] = useConsent(provider.id)
@@ -69,7 +81,11 @@ export function ProductionSection({ projectId, csrf, brief, sourceReady, viewSlo
   }, [active, status])
   useEffect(() => {
     let disposed = false
-    void getProductionSkills().then((value) => { if (!disposed) setSkills(value) })
+    void getProductionSkills().then((value) => {
+      if (disposed) return
+      setSkills(value)
+      followHomeTemplate(value)
+    })
       .catch((caught) => { if (!disposed) setError(String(caught)) })
     return () => { disposed = true }
   }, [projectId])
@@ -269,6 +285,7 @@ export function ProductionSection({ projectId, csrf, brief, sourceReady, viewSlo
       {active && production ? <p className="skill-picker-active">{t('本次使用的剪輯樣板：', 'Template for this film: ')}<strong>{production.skill.name}</strong></p>
         : skills.length > 0 && <SkillPicker skills={skills} skillId={skillId} templateId={templateId} disabled={busy} onChoose={(choice) => {
           setSkillId(choice.skillId); setTemplateId(choice.templateId); setVisualStyleId(choice.visualStyleId); setFontStyleId(choice.fontStyleId); setAspect(choice.aspectRatio ?? '16:9')
+          followTemplateBrief(choice.templateId, skills)
           if (choice.defaultDurationSeconds && choice.defaultDurationSeconds % 60 === 0) setTargetMinutes(String(choice.defaultDurationSeconds / 60))
         }} />}
       <h3 className="production-step"><span>3</span>{t('畫面比例', 'Shape')}</h3>
