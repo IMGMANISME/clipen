@@ -357,7 +357,10 @@ export function ProductionSection({ projectId, projectName, requestedView, csrf,
       onToggle={(event) => setBriefOpen(event.currentTarget.open)}>
       <summary>{production ? active ? t('本次製作需求', 'This production') : t('製作下一支影片', 'Make another film') : t('設定你的影片', 'Set up your film')}</summary>
       <div className="production-brief">
+      <div className="production-brief-scroll">
       {production && !active && <div className="production-reuse"><button type="button" className="button secondary" disabled={busy} onClick={() => reuseSettings()}>{t('沿用目前影片的設定', "Use this film's settings")}</button></div>}
+      <div className="production-columns">
+      <div className="production-col-left">
       {/* The template comes first: it brings its own request, shape and length, which the person then adjusts. */}
       <h3 className="production-step"><span>1</span>{t('選樣板', 'Template')}</h3>
       {active && production ? <p className="skill-picker-active">{t('本次使用的剪輯樣板：', 'Template for this film: ')}<strong>{production.skill.name}</strong></p>
@@ -377,6 +380,8 @@ export function ProductionSection({ projectId, projectName, requestedView, csrf,
       <AspectPicker value={active ? production?.intent.aspect_ratio ?? '16:9' : aspect} disabled={active || busy} projectId={projectId} onChange={setAspect} />
       {!active && suggestedAspect && suggestedAspect !== aspect && <p className="production-brief-note" role="status">{t(`「${templateName}」通常做成 ${suggestedAspect}，目前選的是 ${aspect}。兩種都可以，照你要發的平台選。`, `${templateName} is usually made ${suggestedAspect}; you have ${aspect}. Either works; choose by where you will post it.`)}
         <button type="button" className="link-button" onClick={() => setAspect(suggestedAspect)}>{t(`改成 ${suggestedAspect}`, `Use ${suggestedAspect}`)}</button></p>}
+      </div>
+      <div className="production-col-right">
       <h3 className="production-step"><span>4</span>{t('片長與配樂', 'Length and music')}</h3>
       <div className="length-choices" role="radiogroup" aria-label={t('片長', 'Length')}>
         <button type="button" role="radio" aria-checked={autoDuration && !customLength} disabled={active || busy} onClick={() => { setTargetSeconds(''); setCustomLength(false) }}>
@@ -411,6 +416,9 @@ export function ProductionSection({ projectId, projectName, requestedView, csrf,
         <PowerNotice csrf={csrf} />
         <p className="production-start-note">{t('需要時會下載語音模型和有授權的配樂；影片和聲音都留在你的電腦上。', 'Clipen downloads a speech model and licensed music when needed; your video and sound stay on your computer.')}</p>
       </div>}
+      </div>
+      </div>
+      </div>
       {/* The start button stays in reach at the bottom of the form, whatever is scrolled. */}
       {!active && <div className="production-start-bar">
         <span>{templateName} · {aspect} · {autoDuration ? t('片長自動', 'auto length') : durationValid ? lengthText(targetDuration) : t('片長未填好', 'length not set')}</span>

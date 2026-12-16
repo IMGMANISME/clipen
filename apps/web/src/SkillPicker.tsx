@@ -16,8 +16,8 @@ export function SkillPicker({ skills, skillId, templateId, disabled, onChoose }:
   const template = templateId ? gallery?.templates?.find((item) => item.template_id === templateId) : undefined
   const chosen = template ?? skills.find((skill) => skill.skill_id === skillId)
   const selected = !template && basic && skillId === basic.skill_id ? t('不使用樣板', 'No template') : chosen?.name
-  // Open until a template is picked, so one click on a card chooses it; then folded behind the choice.
-  const [browsing, setBrowsing] = useState(!template)
+  // Collapsed by default so all setup steps stay visible on a 14-inch screen; opens in a scrollable drawer.
+  const [browsing, setBrowsing] = useState(false)
 
   function chooseTemplate(value: VideoTemplate) {
     if (gallery) onChoose({ skillId: gallery.skill_id, templateId: value.template_id, visualStyleId: value.visual_style_id, fontStyleId: value.font_style_id, aspectRatio: value.aspect_ratio })
@@ -33,7 +33,7 @@ export function SkillPicker({ skills, skillId, templateId, disabled, onChoose }:
     <div className="skill-picker-heading"><h3 id={`${id}-title`} className="sr-only">{t('選一個剪輯樣板', 'Choose a template')}</h3>
       <div className="skill-picker-current"><p>{t('目前選用：', 'Using: ')}<strong>{selected ?? t('尚未選擇', 'None yet')}</strong>{chosen?.description && <span>{chosen.description}</span>}</p>
         <button type="button" className="button secondary" aria-expanded={browsing} disabled={disabled} onClick={() => setBrowsing(!browsing)}>{browsing ? t('收起樣板', 'Hide templates') : t('換樣板', 'Change template')}</button></div></div>
-    {browsing && <>
+    {browsing && <div className="skill-picker-drawer">
     {mine.length > 0 && <div className="skill-picker-mine"><h4>{t('我的樣板', 'My templates')}</h4>
       <div className="skill-grid">{mine.map((skill) => {
         const current = skill.skill_id === skillId && !template
@@ -47,6 +47,6 @@ export function SkillPicker({ skills, skillId, templateId, disabled, onChoose }:
     {gallery && <TemplateLibrary skillId={gallery.skill_id} templates={gallery.templates ?? []}
       selectedId={template ? template.template_id : ''} disabled={disabled} onSelect={chooseTemplate}
       none={basic ? { selected: basic.skill_id === skillId && !template, onSelect: () => chooseSkill(basic) } : undefined} />}
-    </>}
+    </div>}
   </section>
 }

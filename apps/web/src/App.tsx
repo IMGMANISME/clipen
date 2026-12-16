@@ -348,7 +348,7 @@ function ProjectHome({
         </section>
       )}
 
-      {!creating && <BuiltInTemplates onStart={create} />}
+      {!creating && <BuiltInTemplates key={projects.length === 0 ? 'empty' : 'list'} defaultOpen={projects.length === 0} onStart={create} />}
     </main>
   )
 }

@@ -26,7 +26,7 @@ type Props = { timeline: EditAgentTimeline; now: number; notes: Note[]; video: s
   /** What the AI just added, drawn in from its start while it is added. */
   fresh?: string[] }
 
-const HEAD = 96
+const HEAD = 116
 const EDGE = 7  // pixels at each end of a graphic that stretch it rather than move it
 const SNAP = 8  // pixels within which an edge snaps to a cut or the playhead
 // Keep graphics compact in 1–2 rows by default; an extra empty drop lane opens while dragging.
@@ -257,10 +257,22 @@ export function ReviewTimeline({ timeline, now, notes, video, onSeek, selected =
         {tracks.map((track) => <div className={`nle-track is-${track.kind}`} key={track.id}>
           <div className="nle-heads" title={track.label ? `${track.name}（${track.label}）` : track.name}><strong>{track.name}</strong>{track.label && <span>{track.label}</span>}</div>
           <div className={`nle-lane${track.lane === used && moving && !track.spans.length ? ' is-new' : ''}`} style={{ width }}>
-            {track.spans.map((span, index) => <div key={span.id} data-id={span.id} className={`nle-clip${track.kind === 'component' ? ` ${pillClass(span.kind)}` : ''}${span.selectable || span.watchable ? ' is-pickable' : ''}${span.selectable && onPlace ? ' is-movable' : ''}${span.id === selected ? ' is-selected' : ''}${span.unchecked ? ' is-unseen' : ''}${fresh.includes(span.id) ? ' is-ai-new' : ''}`} data-pick={span.selectable ? span.id : undefined} data-watch={span.watchable ? span.id : undefined} data-shot={track.kind === 'shot' && span.watchable ? '1' : undefined} style={{ left: x(span.start), width: Math.max(2, x(span.end) - x(span.start)), ...(track.kind === 'shot' && thumbs[index] ? { backgroundImage: `url(${thumbs[index]})` } : {}) }}
-              title={`${clock(span.start / fps)}–${clock(span.end / fps)} ${span.kind ? `［${span.kind}］` : ''}${span.label}${span.unchecked ? t('（AI 沒看過）', ' (the AI did not see this)') : ''}${span.selectable ? (onPlace ? t('（點一下編輯，拖曳改時間或換軌，拉兩端改長度）', ' (click to edit, drag to move it or change lanes, pull an end to change its length)') : t('（點一下編輯）', ' (click to edit)')) : span.watchable ? (track.kind === 'shot' ? t('（點一下微調取用片段，拖曳可拉動播放位置）', ' (click to slip it in its footage; drag to scrub)') : t('（點一下即時預覽）', ' (click to watch it live)')) : ''}`}>
-              {x(span.end) - x(span.start) > (track.kind === 'caption' ? 16 : 18) && <span>{span.label}</span>}
-            </div>)}
+            {(() => {
+              const sorted = [...track.spans].sort((a, b) => a.start - b.start)
+              return sorted.map((span, index) => {
+                const leftPx = x(span.start)
+                const rawWidth = Math.max(4, x(span.end) - leftPx)
+                const nextSpan = sorted[index + 1]
+                const room = nextSpan ? Math.max(rawWidth, x(nextSpan.start) - leftPx - 2) : Math.max(rawWidth, width - leftPx)
+                const visualWidth = track.kind === 'component' && !moving
+                  ? Math.min(room, Math.max(rawWidth, 56))
+                  : rawWidth
+                return <div key={span.id} data-id={span.id} className={`nle-clip${track.kind === 'component' ? ` ${pillClass(span.kind)}` : ''}${span.selectable || span.watchable ? ' is-pickable' : ''}${span.selectable && onPlace ? ' is-movable' : ''}${span.id === selected ? ' is-selected' : ''}${span.unchecked ? ' is-unseen' : ''}${fresh.includes(span.id) ? ' is-ai-new' : ''}`} data-pick={span.selectable ? span.id : undefined} data-watch={span.watchable ? span.id : undefined} data-shot={track.kind === 'shot' && span.watchable ? '1' : undefined} style={{ left: leftPx, width: visualWidth, ...(track.kind === 'shot' && thumbs[index] ? { backgroundImage: `url(${thumbs[index]})` } : {}) }}
+                  title={`${clock(span.start / fps)}–${clock(span.end / fps)} ${span.kind ? `［${span.kind}］` : ''}${span.label}${span.unchecked ? t('（AI 沒看過）', ' (the AI did not see this)') : ''}${span.selectable ? (onPlace ? t('（點一下編輯，拖曳改時間或換軌，拉兩端改長度）', ' (click to edit, drag to move it or change lanes, pull an end to change its length)') : t('（點一下編輯）', ' (click to edit)')) : span.watchable ? (track.kind === 'shot' ? t('（點一下微調取用片段，拖曳可拉動播放位置）', ' (click to slip it in its footage; drag to scrub)') : t('（點一下即時預覽）', ' (click to watch it live)')) : ''}`}>
+                  {visualWidth >= 22 && <span>{span.label}</span>}
+                </div>
+              })
+            })()}
           </div>
         </div>)}
         <span className="nle-playhead" style={{ left: HEAD + now * perSecond }} aria-hidden="true">
