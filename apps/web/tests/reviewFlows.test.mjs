@@ -176,12 +176,12 @@ test('looking at an older version never restores it; going back asks first', asy
   await h.flushEffects()
   const menu = find(render(), (node) => node.props?.label === '修改紀錄')
   let closed = 0
-  find(menu.props.children(() => { closed++ }), (node) => node.type === 'button' && node.props.children === '看看').props.onClick()
+  find(menu.props.children(() => { closed++ }), (node) => node.type === 'button' && node.props.children === '看這一版').props.onClick()
   assert.equal(closed, 1)
   const studio = () => find(render(), (node) => typeof node.props?.onSaveComponent === 'function')
   const stage = studio().props.stage
   assert.equal(find(stage, (node) => node.type === 'video').props.src, '/preview/one')
-  find(stage, (node) => node.type === 'button' && node.props.children === '回到這裡').props.onClick()
+  find(stage, (node) => node.type === 'button' && node.props.children === '回到這一版').props.onClick()
   // Going back first says what will happen; nothing changes until it is confirmed.
   assert.deepEqual(restored, [])
   const dialog = () => find(render(), (node) => node.props?.label === '回到較早的樣子')

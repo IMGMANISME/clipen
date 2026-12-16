@@ -255,7 +255,7 @@ export function ProductionWorkbench({ visible, projectName, toolSlot, onStop, on
   const comparing = compare?.preview_url ? <div className="rv-compare">
     <video key={compare.preview_url} controls autoPlay preload="metadata" src={compare.preview_url} aria-label={t(`${when(compare.created_at)} 的影片`, `The film from ${when(compare.created_at)}`)} />
     <div className="rv-compare-bar"><span>{t('正在看', 'Watching the film from ')}<strong>{when(compare.created_at)}</strong>{t(`的影片：${versionTitle(compare)}。現在的影片不受影響。`, `: ${versionTitle(compare)}. The current film is not affected.`)}</span>
-      <button type="button" className="button secondary" disabled={locked} onClick={() => setReturning(compare)}>{t('回到這裡', 'Go back to this')}</button>
+      <button type="button" className="button secondary" disabled={locked} onClick={() => setReturning(compare)}>{t('回到這一版', 'Restore this version')}</button>
       <button type="button" className="button ghost" onClick={() => setCompare(null)}>{t('回到現在', 'Back to now')}</button></div>
   </div> : undefined
 
@@ -285,11 +285,16 @@ export function ProductionWorkbench({ visible, projectName, toolSlot, onStop, on
               {version.report && <button type="button" className="rv-text-button rv-report-open" onClick={() => { close(); setReading(version) }}>{t('看 AI 的修改說明', "Read the AI's report")}</button>}
               <small className="rv-usage">{(version.kind === 'ai_complete' || version.kind === 'ai_partial') ? costText(version) : t('手動，不用 AI 額度', 'By hand; no AI usage')}</small>
               {(version.kind === 'ai_complete' || version.kind === 'ai_partial') && version.usage && <details className="rv-usage-detail"><summary>{t('詳細資訊', 'Details')}</summary>{usageText(version.usage).detail}</details>}</div>
-            {!now && <div className="rv-row">
-              {same ? <span className="rv-version-same">{t('和現在一樣', 'Same as now')}</span> : <>
-                {version.preview_url && <button type="button" className="rv-text-button" onClick={() => { setCompare(version); close() }}>{t('看看', 'Watch')}</button>}
-                <button type="button" className="rv-text-button" disabled={locked} onClick={() => { close(); setReturning(version) }}>{t('回到這裡', 'Go back to this')}</button></>}
-            </div>}
+            <div className="rv-row rv-version-actions">
+              {now ? (
+                compare ? <button type="button" className="button ghost" onClick={() => { setCompare(null); close() }}>{t('看這一版', 'Watch this version')}</button>
+                  : <span className="rv-version-same">{t('目前版本', 'Current')}</span>
+              ) : same ? <span className="rv-version-same">{t('和現在一樣', 'Same as now')}</span> : <>
+                <button type="button" className="button ghost" disabled={!version.preview_url}
+                  title={version.preview_url ? undefined : t('這一版沒有預覽檔，可直接按「回到這一版」', 'No preview file for this version; use “Restore this version” directly')}
+                  onClick={() => { setCompare(version); close() }}>{t('看這一版', 'Watch this version')}</button>
+                <button type="button" className="button secondary" disabled={locked} onClick={() => { close(); setReturning(version) }}>{t('回到這一版', 'Restore this version')}</button></>}
+            </div>
           </li>
         })}</ol></>}</Menu>
         {/* The film leaves through one door: the same export dialog as on the film page. */}
@@ -364,7 +369,7 @@ export function ProductionWorkbench({ visible, projectName, toolSlot, onStop, on
         <p className="rv-return-what">{versionTitle(returning)}</p>
         <p>{t('影片會變回那時候的樣子。現在這版不會消失，會留在修改紀錄裡，隨時可以再回來。', 'The film goes back to how it was then. This version is not lost; it stays in History and you can return to it any time.')}</p>
         <div className="rv-row rv-dialog-actions"><button type="button" className="button ghost" onClick={() => setReturning(null)}>{t('取消', 'Cancel')}</button>
-          <button type="button" className="button primary" disabled={locked} onClick={() => returnTo(returning)}>{t('回到這裡', 'Go back to this')}</button></div>
+          <button type="button" className="button primary" disabled={locked} onClick={() => returnTo(returning)}>{t('回到這一版', 'Restore this version')}</button></div>
       </>}
     </Dialog>
     <Dialog open={filmExport} label={t('匯出影片', 'Export the film')} onClose={() => setFilmExport(false)}>

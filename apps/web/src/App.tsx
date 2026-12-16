@@ -52,7 +52,7 @@ import { AddFootage } from './AddFootage'
 import './index.css'
 import { ProviderContext } from './providerContext'
 import { BuiltInTemplates } from './BuiltInTemplates'
-import { keepTemplateChoice } from './templateChoice'
+import { keepTemplateChoice, storedTemplateChoice } from './templateChoice'
 import type { TemplateChoice } from './templateChoice'
 import { clock } from './reviewModel'
 
@@ -267,6 +267,18 @@ function ProjectHome({
 }) {
   const [creating, setCreating] = useState(false)
   const [template, setTemplate] = useState<(TemplateChoice & { name: string }) | null>(null)
+  const [query, setQuery] = useState('')
+  const [sortBy, setSortBy] = useState<'recent' | 'created' | 'name' | 'duration'>('recent')
+  const [menuId, setMenuId] = useState<string | null>(null)
+  const [renaming, setRenaming] = useState<Project | null>(null)
+  const [renameText, setRenameText] = useState('')
+  const [deleting, setDeleting] = useState<Project | null>(null)
+  const [deleteConfirm, setDeleteConfirm] = useState('')
+  const [actionBusy, setActionBusy] = useState(false)
+  const [actionError, setActionError] = useState<string | null>(null)
+  const [toast, setToast] = useState<string | null>(null)
+  const renameDialog = useRef<HTMLDialogElement>(null)
+  const deleteDialog = useRef<HTMLDialogElement>(null)
   // Projects belong to the folder Clipen was started from; say which, and where else projects are.
   const [location, setLocation] = useState<WorkspaceLocation | null>(null)
   useEffect(() => {
@@ -274,7 +286,47 @@ function ProjectHome({
     void getWorkspaceLocation().then((value) => { if (!disposed) setLocation(value) }).catch(() => { /* The list still shows. */ })
     return () => { disposed = true }
   }, [])
+  useEffect(() => {
+    if (!menuId) return
+    const onDown = (event: MouseEvent) => {
+      if (!(event.target as HTMLElement | null)?.closest('.project-card-menu')) setMenuId(null)
+    }
+    const onKey = (event: KeyboardEvent) => { if (event.key === 'Escape') setMenuId(null) }
+    document.addEventListener('mousedown', onDown)
+    document.addEventListener('keydown', onKey)
+    return () => { document.removeEventListener('mousedown', onDown); document.removeEventListener('keydown', onKey) }
+  }, [menuId])
+  useEffect(() => {
+    const dialog = renameDialog.current
+    if (!dialog) return
+    if (renaming && !dialog.open) dialog.showModal()
+    if (!renaming && dialog.open) dialog.close()
+  }, [renaming])
+  useEffect(() => {
+    const dialog = deleteDialog.current
+    if (!dialog) return
+    if (deleting && !dialog.open) dialog.showModal()
+    if (!deleting && dialog.open) dialog.close()
+  }, [deleting])
+  useEffect(() => {
+    if (!toast) return
+    const timer = window.setTimeout(() => setToast(null), 4000)
+    return () => window.clearTimeout(timer)
+  }, [toast])
   const folderName = (path: string) => path.split('/').filter(Boolean).pop() ?? path
+
+  const visibleProjects = useMemo(() => {
+    const needle = query.trim().toLocaleLowerCase()
+    const filtered = needle
+      ? projects.filter((project) => [project.name, project.standing?.template_name ?? '', project.brief].join(' ').toLocaleLowerCase().includes(needle))
+      : projects
+    const list = [...filtered]
+    if (sortBy === 'created') list.sort((a, b) => Date.parse(b.created_at) - Date.parse(a.created_at))
+    else if (sortBy === 'name') list.sort((a, b) => a.name.localeCompare(b.name, intl))
+    else if (sortBy === 'duration') list.sort((a, b) => (b.standing?.duration_seconds ?? -1) - (a.standing?.duration_seconds ?? -1))
+    else list.sort((a, b) => Date.parse(b.last_activity_at ?? b.updated_at) - Date.parse(a.last_activity_at ?? a.updated_at))
+    return list
+  }, [projects, query, sortBy])
 
   function create(choice: (TemplateChoice & { name: string }) | null) {
     setTemplate(choice)
@@ -286,6 +338,84 @@ function ProjectHome({
     if (template) keepTemplateChoice(project.project_id, template)
     onProjects([project, ...projects.filter((item) => item.project_id !== project.project_id)])
     onOpen(project)
+  }
+
+  function openRename(project: Project) {
+    setMenuId(null)
+    setActionError(null)
+    setRenameText(project.name)
+    setRenaming(project)
+  }
+
+  function openDelete(project: Project) {
+    setMenuId(null)
+    setActionError(null)
+    setDeleteConfirm('')
+    setDeleting(project)
+  }
+
+  async function confirmRename(event: FormEvent) {
+    event.preventDefault()
+    if (!renaming || actionBusy) return
+    const nextName = renameText.trim()
+    if (!nextName || nextName === renaming.name) return
+    setActionBusy(true)
+    setActionError(null)
+    try {
+      const updated = await updateProjectDetails(csrf, renaming, nextName, renaming.brief)
+      const merged: Project = { ...updated, standing: renaming.standing, last_activity_at: updated.last_activity_at ?? renaming.last_activity_at }
+      onProjects(projects.map((item) => (item.project_id === merged.project_id ? merged : item)))
+      setRenaming(null)
+      setToast(t(`已改名為「${nextName}」。`, `Renamed to “${nextName}”.`))
+    } catch (caught) {
+      setActionError(errorMessage(caught))
+    } finally {
+      setActionBusy(false)
+    }
+  }
+
+  async function duplicateProject(project: Project) {
+    if (actionBusy) return
+    setMenuId(null)
+    setActionBusy(true)
+    try {
+      const suffix = t('（副本）', ' (copy)')
+      const copyName = `${project.name.slice(0, Math.max(1, 120 - suffix.length))}${suffix}`
+      let copy = await createProject(csrf, copyName)
+      if (project.brief.trim()) {
+        copy = await updateProjectDetails(csrf, copy, copyName, project.brief)
+      }
+      const savedChoice = storedTemplateChoice(project.project_id)
+      if (savedChoice) keepTemplateChoice(copy.project_id, savedChoice)
+      try {
+        onProjects(await listProjects())
+      } catch {
+        onProjects([copy, ...projects])
+      }
+      setToast(t(`已複製「${copyName}」（保留名稱與需求，進入後請重新選取毛片資料夾）。`, `Duplicated as “${copyName}” (name and brief copied; open it to choose the footage folder).`))
+    } catch (caught) {
+      setToast(errorMessage(caught))
+    } finally {
+      setActionBusy(false)
+    }
+  }
+
+  async function confirmDelete(event: FormEvent) {
+    event.preventDefault()
+    if (!deleting || actionBusy || deleteConfirm !== deleting.name) return
+    setActionBusy(true)
+    setActionError(null)
+    try {
+      const removedName = deleting.name
+      const removedId = await deleteProject(csrf, deleting, deleteConfirm)
+      onProjects(projects.filter((item) => item.project_id !== removedId))
+      setDeleting(null)
+      setToast(t(`已刪除「${removedName}」（原始毛片未受影響）。`, `Deleted “${removedName}” (original footage untouched).`))
+    } catch (caught) {
+      setActionError(errorMessage(caught))
+    } finally {
+      setActionBusy(false)
+    }
   }
 
   return (
@@ -334,37 +464,148 @@ function ProjectHome({
 
       {!creating && projects.length > 0 && (
         <section className="project-section" aria-labelledby="project-list-title">
-          <div className="section-title-row">
-            <h2 id="project-list-title">{t('最近作品', 'Recent')}</h2>
-            <span>{t(`${projects.length} 個作品`, `${projects.length} ${plural(projects.length, 'project', 'projects')}`)}</span>
+          <div className="section-title-row project-list-bar">
+            <div className="project-list-title-group">
+              <h2 id="project-list-title">{t('最近作品', 'Recent')}</h2>
+              <span className="project-count">
+                {query.trim()
+                  ? t(`顯示 ${visibleProjects.length} / ${projects.length} 個`, `${visibleProjects.length} of ${projects.length}`)
+                  : t(`${projects.length} 個作品`, `${projects.length} ${plural(projects.length, 'project', 'projects')}`)}
+              </span>
+            </div>
+            <div className="project-controls">
+              <input
+                type="search"
+                className="project-search"
+                aria-label={t('搜尋作品', 'Search projects')}
+                placeholder={t('搜尋作品名稱或樣板…', 'Search projects or templates…')}
+                value={query}
+                onChange={(event) => setQuery(event.target.value)}
+              />
+              <select
+                className="project-sort"
+                aria-label={t('作品排序', 'Sort projects')}
+                value={sortBy}
+                onChange={(event) => setSortBy(event.target.value as 'recent' | 'created' | 'name' | 'duration')}
+              >
+                <option value="recent">{t('最近活動', 'Recent activity')}</option>
+                <option value="created">{t('建立時間', 'Date created')}</option>
+                <option value="name">{t('名稱 A–Z', 'Name A–Z')}</option>
+                <option value="duration">{t('片長由長到短', 'Longest first')}</option>
+              </select>
+            </div>
           </div>
-          <div className="project-grid">
-            {projects.map((project) => {
-              const source = project.directories.find((directory) => directory.role === 'source')
-              const templateTag = project.standing?.template_name
-              return (
-                <button className="project-card" key={project.project_id} onClick={() => onOpen(project)}>
-                  <ProjectCover
-                    projectId={project.project_id}
-                    version={project.last_activity_at ?? project.updated_at}
-                    durationSeconds={project.standing?.duration_seconds}
-                  />
-                  <span className="project-card-body">
-                    <span className="project-card-head">
-                      <strong>{project.name}</strong>
-                      {templateTag && <span className="project-template-tag">{templateTag}</span>}
-                    </span>
-                    <span className="project-card-foot">
-                      <ProjectStanding project={project} hasSource={Boolean(source)} />
-                      <span className="project-time">{formatUpdatedAt(project.last_activity_at ?? project.updated_at)}</span>
-                    </span>
-                  </span>
-                </button>
-              )
-            })}
-          </div>
+          {visibleProjects.length === 0 ? (
+            <div className="project-search-empty">
+              <p>{t(`找不到符合「${query.trim()}」的作品。`, `No projects match “${query.trim()}”.`)}</p>
+              <button type="button" className="button secondary" onClick={() => setQuery('')}>{t('清除搜尋', 'Clear search')}</button>
+            </div>
+          ) : (
+            <div className="project-grid">
+              {visibleProjects.map((project) => {
+                const source = project.directories.find((directory) => directory.role === 'source')
+                const templateTag = project.standing?.template_name
+                const menuOpen = menuId === project.project_id
+                return (
+                  <article className={`project-card${menuOpen ? ' is-menu-open' : ''}`} key={project.project_id}>
+                    <button type="button" className="project-card-main" onClick={() => onOpen(project)}>
+                      <ProjectCover
+                        projectId={project.project_id}
+                        version={project.last_activity_at ?? project.updated_at}
+                        durationSeconds={project.standing?.duration_seconds}
+                      />
+                      <span className="project-card-body">
+                        <span className="project-card-head">
+                          <strong>{project.name}</strong>
+                          {templateTag && <span className="project-template-tag">{templateTag}</span>}
+                        </span>
+                        <span className="project-card-foot">
+                          <ProjectStanding project={project} hasSource={Boolean(source)} />
+                          <span className="project-time">{formatUpdatedAt(project.last_activity_at ?? project.updated_at)}</span>
+                        </span>
+                      </span>
+                    </button>
+                    <div className="project-card-menu">
+                      <button
+                        type="button"
+                        className="project-card-more"
+                        aria-label={t(`更多操作：${project.name}`, `More actions for ${project.name}`)}
+                        aria-haspopup="menu"
+                        aria-expanded={menuOpen}
+                        disabled={actionBusy}
+                        onClick={() => setMenuId(menuOpen ? null : project.project_id)}
+                      >⋯</button>
+                      {menuOpen && (
+                        <div className="project-card-popover" role="menu">
+                          <button type="button" role="menuitem" onClick={() => openRename(project)}>{t('改名', 'Rename')}</button>
+                          <button type="button" role="menuitem" onClick={() => void duplicateProject(project)}>{t('複製', 'Duplicate')}</button>
+                          <button type="button" role="menuitem" className="is-danger" onClick={() => openDelete(project)}>{t('刪除', 'Delete')}</button>
+                        </div>
+                      )}
+                    </div>
+                  </article>
+                )
+              })}
+            </div>
+          )}
         </section>
       )}
+
+      {toast && <p className="rv-toast" role="status">{toast}</p>}
+
+      <dialog ref={renameDialog} className="rv-dialog" aria-label={t('修改作品名稱', 'Rename project')}
+        onClose={() => setRenaming(null)} onClick={(event) => { if (event.target === event.currentTarget && !actionBusy) setRenaming(null) }}>
+        {renaming && (
+          <form className="rv-dialog-body" onSubmit={confirmRename}>
+            <h3>{t('修改作品名稱', 'Rename project')}</h3>
+            <label htmlFor="rename-project-input">{t('作品名稱', 'Project name')}</label>
+            <input
+              id="rename-project-input"
+              autoFocus
+              maxLength={120}
+              value={renameText}
+              disabled={actionBusy}
+              onChange={(event) => setRenameText(event.target.value)}
+            />
+            {actionError && <p className="form-error" role="alert">{actionError}</p>}
+            <div className="rv-row rv-dialog-actions">
+              <button type="button" className="button ghost" disabled={actionBusy} onClick={() => setRenaming(null)}>{t('取消', 'Cancel')}</button>
+              <button type="submit" className="button primary" disabled={actionBusy || !renameText.trim() || renameText.trim() === renaming.name}>
+                {actionBusy ? t('儲存中…', 'Saving…') : t('儲存名稱', 'Save name')}
+              </button>
+            </div>
+          </form>
+        )}
+      </dialog>
+
+      <dialog ref={deleteDialog} className="rv-dialog" aria-label={t('刪除作品', 'Delete project')}
+        onClose={() => setDeleting(null)} onClick={(event) => { if (event.target === event.currentTarget && !actionBusy) setDeleting(null) }}>
+        {deleting && (
+          <form className="rv-dialog-body" onSubmit={confirmDelete}>
+            <h3>{t(`刪除作品「${deleting.name}」？`, `Delete “${deleting.name}”?`)}</h3>
+            <ul className="project-delete-facts">
+              <li><strong>{t('會刪除：', 'Will delete: ')}</strong>{t('這個作品在 Clipen 內的剪輯草稿、時間線、預覽檔與逐字稿資料（刪除後無法復原）。', 'This project’s edit drafts, timeline, preview renders, and transcripts inside Clipen (cannot be undone).')}</li>
+              <li><strong>{t('不會刪除：', 'Will NOT delete: ')}</strong>{t('你電腦或外接硬碟上的原始毛片資料夾與任何原始影音檔案。', 'Your original footage folder or any source video and audio files on your computer or external drive.')}</li>
+            </ul>
+            <label htmlFor="home-delete-confirm">{t(`輸入作品名稱「${deleting.name}」以確認刪除`, `Type “${deleting.name}” to confirm deletion`)}</label>
+            <input
+              id="home-delete-confirm"
+              autoFocus
+              value={deleteConfirm}
+              disabled={actionBusy}
+              placeholder={deleting.name}
+              onChange={(event) => setDeleteConfirm(event.target.value)}
+            />
+            {actionError && <p className="form-error" role="alert">{actionError}</p>}
+            <div className="rv-row rv-dialog-actions">
+              <button type="button" className="button ghost" disabled={actionBusy} onClick={() => setDeleting(null)}>{t('取消', 'Cancel')}</button>
+              <button type="submit" className="button danger" disabled={actionBusy || deleteConfirm !== deleting.name}>
+                {actionBusy ? t('正在刪除…', 'Deleting…') : t('永久刪除作品', 'Delete for good')}
+              </button>
+            </div>
+          </form>
+        )}
+      </dialog>
 
       {!creating && <BuiltInTemplates key={projects.length === 0 ? 'empty' : 'list'} defaultOpen={projects.length === 0} onStart={create} />}
     </main>

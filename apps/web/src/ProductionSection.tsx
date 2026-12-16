@@ -389,8 +389,8 @@ export function ProductionSection({ projectId, projectName, requestedView, csrf,
       <PromptHistory projectId={projectId} csrf={csrf} kind="production" text={intent} onUse={setIntent} disabled={active || busy} />
       <h3 className="production-step"><span>3</span>{t('畫面比例', 'Shape')}</h3>
       <AspectPicker value={active ? production?.intent.aspect_ratio ?? '16:9' : aspect} disabled={active || busy} projectId={projectId} onChange={setAspect} />
-      {!active && suggestedAspect && suggestedAspect !== aspect && <p className="production-brief-note" role="status">{t(`「${templateName}」通常做成 ${suggestedAspect}，目前選的是 ${aspect}。兩種都可以，照你要發的平台選。`, `${templateName} is usually made ${suggestedAspect}; you have ${aspect}. Either works; choose by where you will post it.`)}
-        <button type="button" className="link-button" onClick={() => setAspect(suggestedAspect)}>{t(`改成 ${suggestedAspect}`, `Use ${suggestedAspect}`)}</button></p>}
+      {!active && suggestedAspect && suggestedAspect !== aspect && <p className="production-brief-note" role="status">{t(`「${templateName}」預設為 ${suggestedAspect}，用 ${aspect} 也沒問題，AI 會依你選的比例重新構圖。`, `${templateName} defaults to ${suggestedAspect}; ${aspect} works too, and the AI will frame the shots for it.`)}
+        <button type="button" className="link-button" onClick={() => setAspect(suggestedAspect)}>{t(`改回 ${suggestedAspect}`, `Use ${suggestedAspect}`)}</button></p>}
       </div>
       <div className="production-col-right">
       <h3 className="production-step"><span>4</span>{t('片長與配樂', 'Length and music')}</h3>
