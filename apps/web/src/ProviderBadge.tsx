@@ -1,9 +1,10 @@
 import { english, intl, t } from './i18n'
 import { useCallback, useEffect, useRef, useState } from 'react'
+import type { ReactNode } from 'react'
 import { ApiError, chooseProviderModel, getModelSelectionStatus, getProviderAccount } from './api'
 import type { ProviderAccount, QuotaWindow } from './api'
 
-type Props = { label: string; ready: boolean; providerReady: boolean; providerName: string; csrf: string }
+type Props = { label: string; ready: boolean; providerReady: boolean; providerName: string; csrf: string; footer?: ReactNode }
 
 const EFFORTS: Record<string, string> = english
   ? { minimal: 'minimal', low: 'low', medium: 'medium', high: 'high', xhigh: 'very high', max: 'max', ultra: 'ultra' }
@@ -24,7 +25,7 @@ function resetLabel(seconds: number | null | undefined): string | null {
 function remaining(window: QuotaWindow): number { return Math.max(0, 100 - window.used_percent) }
 
 /** Which AI, which model and how much quota is left; nothing here calls a model. */
-export function ProviderBadge({ label, ready, providerReady, providerName, csrf }: Props) {
+export function ProviderBadge({ label, ready, providerReady, providerName, csrf, footer }: Props) {
   const [account, setAccount] = useState<ProviderAccount | null>(null)
   const [open, setOpen] = useState(false)
   const [locked, setLocked] = useState<boolean | null>(null)
@@ -147,6 +148,7 @@ export function ProviderBadge({ label, ready, providerReady, providerName, csrf 
       {model && !model.unavailable && (model.source === 'codex_config' || model.source === 'claude_config' || model.source === 'antigravity_config') && <p>{t(`沿用你在 ${app} 設定的模型與推理強度。`, `Uses the model and reasoning you set in ${app}.`)}</p>}
       {model && model.source === 'default' && !model.unavailable && <p>{t(`你沒有在 ${app} 設定模型，使用帳號的預設模型。`, `No model is set in ${app}, so your account's default is used.`)}</p>}
       {!model && providerName === 'Claude' && <p>{t('你沒有在 Claude Code 設定模型；第一次製作後會顯示實際使用的模型。', 'No model is set in Claude Code; the model actually used shows after the first film.')}</p>}
+      {footer}
     </div>
   </details>
 }

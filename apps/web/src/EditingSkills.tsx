@@ -10,7 +10,7 @@ type Props = { skills: Array<Pick<ProductionSkill, 'skill_id' | 'name' | 'descri
 export function EditingSkills({ skills, value, disabled, onChange }: Props) {
   const toggle = (id: string) => onChange(value.includes(id) ? value.filter((each) => each !== id) : [...value, id])
   return <fieldset className="editing-skills">
-    <legend>{t('剪輯 Skill（可以多選，疊在樣板上）', 'Editing Skills (pick any; they stack on the template)')}</legend>
+    <legend>{t('剪輯技巧（可以多選，疊在樣板上）', 'Editing Skills (pick any; they stack on the template)')}</legend>
     {skills.map((skill) => <label key={skill.skill_id} className="consent-check">
       <input type="checkbox" checked={value.includes(skill.skill_id)} disabled={disabled} onChange={() => toggle(skill.skill_id)} />
       <span><strong>{skill.name}</strong>{skill.description && <> · {skill.description}</>}</span>

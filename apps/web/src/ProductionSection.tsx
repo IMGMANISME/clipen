@@ -97,6 +97,7 @@ export function ProductionSection({ projectId, projectName, requestedView, csrf,
   const [exportOpen, setExportOpen] = useState(false)
   const exportDialog = useRef<HTMLDialogElement>(null)
   const overviewPlayer = useRef<HTMLVideoElement>(null)
+  const [overviewPaused, setOverviewPaused] = useState(true)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [loading, setLoading] = useState(true)
@@ -293,7 +294,7 @@ export function ProductionSection({ projectId, projectName, requestedView, csrf,
       <h3 className="sr-only">{t('你的影片', 'Your film')}</h3>
       {preview?.state === 'succeeded' ? <>
         {/* One line says which film is playing, why it may not be the newest, and how to switch. */}
-        <div className={`film-version-bar ${viewingDraft ? 'is-draft' : ''}`} role="status">
+        <div className={`film-version-bar ${viewingDraft ? 'is-draft' : ''} ${preview.stale || showingPreviousPreview ? 'is-stale' : ''}`} role="status">
           <span className="film-version-now">{t('正在看：', 'Watching: ')}<strong>{viewingDraft && draft?.first_cut ? t('初剪', 'the first cut') : viewingDraft ? t(`未完成的草稿${draft?.version?.kind === 'ai_partial' ? `（${draft.version.label}）` : ''}`, `unfinished draft${draft?.version?.kind === 'ai_partial' ? ` (${draft.version.label})` : ''}`)
             : finished && preview === finished ? t(`完成的版本${finished.version ? `（${finished.version.label}）` : ''}`, `finished version${finished.version ? ` (${finished.version.label})` : ''}`)
               : preview.stale || showingPreviousPreview ? t('先前的版本', 'an earlier version') : t('目前的預覽', 'the current preview')}</strong>
@@ -314,11 +315,19 @@ export function ProductionSection({ projectId, projectName, requestedView, csrf,
         {!previewMatchesDraft && <p className="production-hint">{draft?.revision_id === production.draft.revision_id
           ? t('若要匯出最新草稿，請先選「看草稿」。', 'Choose “Watch the draft” to export the latest draft.')
           : t('若要匯出最新剪輯，請先到「審片修改」更新預覽。', 'Update the preview of the latest edit in Review before exporting it.')}</p>}
-        <video ref={overviewPlayer} key={preview.render_id} controls preload="metadata" src={preview.media_url} aria-label={t('影片預覽', 'Film preview')} />
+        <div className="overview-stage">
+          <video ref={overviewPlayer} key={preview.render_id} controls preload="metadata"
+            poster={`/api/projects/${encodeURIComponent(projectId)}/cover?v=${encodeURIComponent(preview.render_id)}`}
+            src={preview.media_url} aria-label={t('影片預覽', 'Film preview')}
+            onPlay={() => setOverviewPaused(false)} onPause={() => setOverviewPaused(true)} onEnded={() => setOverviewPaused(true)} />
+          {overviewPaused && <button type="button" className="stage-play-btn" aria-label={t('播放影片', 'Play film')} onClick={() => void overviewPlayer.current?.play().catch(() => undefined)}>
+            <svg width="24" height="24" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M8 5.5v13l11-6.5-11-6.5Z" /></svg>
+          </button>}
+        </div>
       </> : <p>{preview && ['queued', 'running'].includes(preview.state) ? t('正在合成預覽…', 'Rendering a preview…') : preview?.state === 'failed' ? t('這次預覽沒有更新成功，草稿仍保留。', 'This preview failed to render; the draft is kept.') : t('AI 尚未產生可觀看預覽。', 'The AI has not made a preview to watch yet.')}</p>}
       <details className="production-film-info"><summary>{t('影片資訊與配樂來源', 'Film details and music credits')}</summary>
         <p>{production.skill.name} · {production.skill.version}</p>
-        {filmInfo && <p>{t(`${filmInfo.duration_seconds.toFixed(1)} 秒 · ${filmInfo.caption_count} 段字幕 · ${filmInfo.component_count} 個畫面效果`, `${filmInfo.duration_seconds.toFixed(1)} s · ${filmInfo.caption_count} ${plural(filmInfo.caption_count, 'caption', 'captions')} · ${filmInfo.component_count} ${plural(filmInfo.component_count, 'graphic', 'graphics')}`)}</p>}
+        {filmInfo && <p>{t(`${Math.max(1, Math.round(filmInfo.duration_seconds))} 秒 · ${filmInfo.caption_count} 段字幕 · ${filmInfo.component_count} 個畫面效果`, `${Math.max(1, Math.round(filmInfo.duration_seconds))} s · ${filmInfo.caption_count} ${plural(filmInfo.caption_count, 'caption', 'captions')} · ${filmInfo.component_count} ${plural(filmInfo.component_count, 'graphic', 'graphics')}`)}</p>}
         {filmInfo && <p>{filmInfo.summary}</p>}
       {filmInfo?.music.map((music, index) => <div className="finishing-music-credit" key={`${music.name}-${index}`}>
         <strong>{music.role === 'music' ? t('配樂', 'Music') : t('聲音素材', 'Sound')}{t('：', ': ')}{music.name}</strong>
@@ -358,14 +367,14 @@ export function ProductionSection({ projectId, projectName, requestedView, csrf,
           if (choice.defaultDurationSeconds) { setTargetSeconds(String(choice.defaultDurationSeconds)); setCustomLength(!LENGTH_CHOICES.includes(choice.defaultDurationSeconds)) }
         }} />}
       <h3 className="production-step"><span>2</span>{t('這次想做什麼影片？', 'What film do you want?')}</h3>
-      <textarea id="production-intent" aria-label={t('這次想做什麼影片？', 'What film do you want?')} value={active ? production?.intent.brief ?? intent : intent} maxLength={8000} rows={4} disabled={Boolean(active) || busy} onChange={(event) => { setIntent(event.target.value); setReplaced(null) }} />
+      <textarea id="production-intent" aria-label={t('這次想做什麼影片？', 'What film do you want?')} value={active ? production?.intent.brief ?? intent : intent} maxLength={8000} rows={3} disabled={Boolean(active) || busy} onChange={(event) => { setIntent(event.target.value); setReplaced(null) }} />
       {!active && replaced && <p className="production-brief-note" role="status">{t(`需求已換成「${replaced.template}」的預設需求。`, `The request now reads ${replaced.template}'s default.`)}
         <button type="button" className="link-button" onClick={() => { setIntent(replaced.previous); setReplaced(null) }}>{t('復原', 'Undo')}</button></p>}
       {!active && !replaced && typedBrief && <p className="production-brief-note is-yours">{t('你寫的，切換樣板不會動它。', 'Written by you; switching templates leaves it alone.')}</p>}
       <p className="production-hint">{t('想要的畫面感覺也寫在這裡，例如日系雜誌、手寫筆記、霓虹街頭。', 'Describe the look here too, for example: Japanese magazine, handwritten notes, neon streets.')}</p>
       <PromptHistory projectId={projectId} csrf={csrf} kind="production" text={intent} onUse={setIntent} disabled={active || busy} />
       <h3 className="production-step"><span>3</span>{t('畫面比例', 'Shape')}</h3>
-      <AspectPicker value={active ? production?.intent.aspect_ratio ?? '16:9' : aspect} disabled={active || busy} onChange={setAspect} />
+      <AspectPicker value={active ? production?.intent.aspect_ratio ?? '16:9' : aspect} disabled={active || busy} projectId={projectId} onChange={setAspect} />
       {!active && suggestedAspect && suggestedAspect !== aspect && <p className="production-brief-note" role="status">{t(`「${templateName}」通常做成 ${suggestedAspect}，目前選的是 ${aspect}。兩種都可以，照你要發的平台選。`, `${templateName} is usually made ${suggestedAspect}; you have ${aspect}. Either works; choose by where you will post it.`)}
         <button type="button" className="link-button" onClick={() => setAspect(suggestedAspect)}>{t(`改成 ${suggestedAspect}`, `Use ${suggestedAspect}`)}</button></p>}
       <h3 className="production-step"><span>4</span>{t('片長與配樂', 'Length and music')}</h3>
@@ -400,12 +409,12 @@ export function ProductionSection({ projectId, projectName, requestedView, csrf,
           <small>{plan.learned ? t('依這台電腦之前做過的片推算。', 'Based on films made on this Mac before.') : t('依實測推算，方案不同會有差距。', 'Based on test runs; plans differ.')}{production ? t(' 會另外做一支新影片，目前這支會保留。', ' This makes a separate new film; the current one is kept.') : ''}</small></p>}
         {plan?.percent && quotaWindow && plan.percent[1] > 100 - quotaWindow.used_percent && <p className="production-hint is-error" role="status">{t('剩下的額度可能不夠一次做完。用完時草稿會保留，額度恢復後可以接著做。', 'What is left may not be enough to finish in one go. If it runs out, the draft is kept and you can continue once the quota resets.')}</p>}
         <PowerNotice csrf={csrf} />
+        <p className="production-start-note">{t('需要時會下載語音模型和有授權的配樂；影片和聲音都留在你的電腦上。', 'Clipen downloads a speech model and licensed music when needed; your video and sound stay on your computer.')}</p>
       </div>}
       {/* The start button stays in reach at the bottom of the form, whatever is scrolled. */}
       {!active && <div className="production-start-bar">
         <span>{templateName} · {aspect} · {autoDuration ? t('片長自動', 'auto length') : durationValid ? lengthText(targetDuration) : t('片長未填好', 'length not set')}</span>
         <button className="button primary" disabled={busy || loading || connectionError || !sourceReady || !intent.trim() || !durationValid || skills.length === 0} onClick={() => void start()}>{busy ? t('正在啟動…', 'Starting…') : t(`使用 ${provider.name} 額度，開始製作`, `Start, using my ${provider.name} plan`)}</button>
-        <small>{t('需要時會下載語音模型和有授權的配樂；影片和聲音都留在你的電腦上。', 'Clipen downloads a speech model and licensed music when needed; your video and sound stay on your computer.')}</small>
       </div>}
     </div></details>}
     {status?.result && status.result.run_id !== status.latest_run?.run_id && <details className="production-output">

@@ -26,13 +26,17 @@ type Props = { timeline: EditAgentTimeline; now: number; notes: Note[]; video: s
   /** What the AI just added, drawn in from its start while it is added. */
   fresh?: string[] }
 
-const HEAD = 72
+const HEAD = 96
 const EDGE = 7  // pixels at each end of a graphic that stretch it rather than move it
 const SNAP = 8  // pixels within which an edge snaps to a cut or the playhead
-// One colour per look on the timeline; graphics without a look keep the plain component colour.
-// The component lanes shown when graphics can be moved, even before they are used.
-const LANES = 5
-const TONES = ['#8e5a9e', '#3f7fa8', '#b0683a', '#4f8a5b', '#a64d63', '#7a6f2e', '#5a62b0', '#2e8a86']
+// Keep graphics compact in 1–2 rows by default; an extra empty drop lane opens while dragging.
+const LANES = 1
+const pillClass = (kind?: string) => {
+  if (!kind) return 'is-pill-text'
+  if (/反應|貼圖|重點|爆點|印章|reaction|punch|stamp/i.test(kind)) return 'is-pill-reaction'
+  if (/手繪|插畫|箭頭|線條|特效|畫|sketch|draw|arrow|vfx/i.test(kind)) return 'is-pill-sketch'
+  return 'is-pill-text'
+}
 const overlaps = (a: { start: number; end: number }, b: { start: number; end: number }) => a.start < b.end && b.start < a.end
 const STEPS = [1, 2, 5, 10, 15, 30, 60, 120, 300]
 
@@ -95,7 +99,7 @@ export function ReviewTimeline({ timeline, now, notes, video, onSeek, selected =
 
   const shots: Span[] = clips(timeline).map((item, index) => ({ id: item.item_id, start: item.start_frame, end: item.start_frame + item.duration_frames, label: t(`鏡頭 ${index + 1}`, `Shot ${index + 1}`), watchable: Boolean(onSelectShot) }))
   const label = (text?: string) => (text ?? '').replace(/\s+/g, ' ')
-  const look = (id: string) => looks[id] ? { tone: TONES[looks[id].index % TONES.length], kind: looks[id].name } : {}
+  const look = (id: string) => looks[id] ? { kind: looks[id].name } : {}
   const captions: Span[] = timeline.tracks.filter((track) => (track.kind === 'title' || track.kind === 'graphic') && track.track_id === 'agent-subtitles')
     .flatMap((track) => track.items.map((item) => ({ id: item.item_id, start: item.start_frame, end: item.start_frame + item.duration_frames, label: label(item.text), unchecked: unchecked.has(item.item_id),
       watchable: Boolean(onSelectCaption) && liveCaptions.includes(item.item_id) })))
@@ -107,9 +111,9 @@ export function ReviewTimeline({ timeline, now, notes, video, onSeek, selected =
     while (graphics.length <= draft.lane) graphics.push([])
     graphics[draft.lane].push({ id: draft.id, start: draft.start, end: draft.end, label: label(item?.text) || looks[draft.id]?.name || t('畫面效果', 'Graphic'), selectable: true, ...look(draft.id) })
   }
-  // Where graphics can be moved, at least five lanes show, and always an empty one on top to drop a graphic on its own.
+  // Keep graphic tracks tidy (typically 1–2 rows); a drop lane appears on top while dragging.
   const used = lanes(timeline).length
-  while (onPlace && graphics.length < Math.max(LANES, used + 1)) graphics.push([])
+  while (onPlace && graphics.length < LANES) graphics.push([])
   if (moving && graphics.length <= used) graphics.push([])
   const free = (lane: number, place: Place) => !(graphics[lane] ?? []).some((span) => span.id !== place.id && overlaps(span, place))
   const music: Span[] = clips(timeline).flatMap((clip) => (clip.effects ?? []).filter((effect) => effect.effect_id === 'audio.layers')
@@ -253,13 +257,15 @@ export function ReviewTimeline({ timeline, now, notes, video, onSeek, selected =
         {tracks.map((track) => <div className={`nle-track is-${track.kind}`} key={track.id}>
           <div className="nle-heads" title={track.label ? `${track.name}（${track.label}）` : track.name}><strong>{track.name}</strong>{track.label && <span>{track.label}</span>}</div>
           <div className={`nle-lane${track.lane === used && moving && !track.spans.length ? ' is-new' : ''}`} style={{ width }}>
-            {track.spans.map((span, index) => <div key={span.id} data-id={span.id} className={`nle-clip${span.selectable || span.watchable ? ' is-pickable' : ''}${span.selectable && onPlace ? ' is-movable' : ''}${span.id === selected ? ' is-selected' : ''}${span.unchecked ? ' is-unseen' : ''}${fresh.includes(span.id) ? ' is-ai-new' : ''}`} data-pick={span.selectable ? span.id : undefined} data-watch={span.watchable ? span.id : undefined} data-shot={track.kind === 'shot' && span.watchable ? '1' : undefined} style={{ left: x(span.start), width: Math.max(2, x(span.end) - x(span.start)), ...(track.kind === 'shot' && thumbs[index] ? { backgroundImage: `url(${thumbs[index]})` } : {}), ...(span.tone ? { backgroundColor: span.tone } : {}) }}
+            {track.spans.map((span, index) => <div key={span.id} data-id={span.id} className={`nle-clip${track.kind === 'component' ? ` ${pillClass(span.kind)}` : ''}${span.selectable || span.watchable ? ' is-pickable' : ''}${span.selectable && onPlace ? ' is-movable' : ''}${span.id === selected ? ' is-selected' : ''}${span.unchecked ? ' is-unseen' : ''}${fresh.includes(span.id) ? ' is-ai-new' : ''}`} data-pick={span.selectable ? span.id : undefined} data-watch={span.watchable ? span.id : undefined} data-shot={track.kind === 'shot' && span.watchable ? '1' : undefined} style={{ left: x(span.start), width: Math.max(2, x(span.end) - x(span.start)), ...(track.kind === 'shot' && thumbs[index] ? { backgroundImage: `url(${thumbs[index]})` } : {}) }}
               title={`${clock(span.start / fps)}–${clock(span.end / fps)} ${span.kind ? `［${span.kind}］` : ''}${span.label}${span.unchecked ? t('（AI 沒看過）', ' (the AI did not see this)') : ''}${span.selectable ? (onPlace ? t('（點一下編輯，拖曳改時間或換軌，拉兩端改長度）', ' (click to edit, drag to move it or change lanes, pull an end to change its length)') : t('（點一下編輯）', ' (click to edit)')) : span.watchable ? (track.kind === 'shot' ? t('（點一下微調取用片段，拖曳可拉動播放位置）', ' (click to slip it in its footage; drag to scrub)') : t('（點一下即時預覽）', ' (click to watch it live)')) : ''}`}>
-              {x(span.end) - x(span.start) > 24 && <span>{span.label}</span>}
+              {x(span.end) - x(span.start) > (track.kind === 'caption' ? 16 : 18) && <span>{span.label}</span>}
             </div>)}
           </div>
         </div>)}
-        <span className="nle-playhead" style={{ left: HEAD + now * perSecond }} aria-hidden="true" />
+        <span className="nle-playhead" style={{ left: HEAD + now * perSecond }} aria-hidden="true">
+          <span className="nle-playhead-flag">{clock(now, true)}</span>
+        </span>
       </div>
     </div>
   </div>

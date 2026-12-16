@@ -20,8 +20,17 @@ type InspectorProps = {
   edit: ComponentEdit; settings: ComponentSettings; editing: ComponentEditing; fps: number; busy: boolean; disabled: boolean; locked?: string
   onChange: (edit: ComponentEdit) => void; onSave: () => void; onCancel: () => void; onRemove: () => void
 }
+const GRAPHIC_TIP_KEY = 'clipen:graphic-tip-seen'
+
 /** Everything about one graphic: wording, look, typeface, timing; its place is dragged on the picture. */
 export function ComponentInspector({ edit, settings, editing, fps, busy, disabled, locked, onChange, onSave, onCancel, onRemove }: InspectorProps) {
+  const [tipOpen, setTipOpen] = useState(() => {
+    try { return localStorage.getItem(GRAPHIC_TIP_KEY) !== '1' } catch { return false }
+  })
+  function dismissTip() {
+    setTipOpen(false)
+    try { localStorage.setItem(GRAPHIC_TIP_KEY, '1') } catch { /* Harmless if storage is unavailable. */ }
+  }
   const changed = componentChanged(edit)
   const valid = Object.values(edit.words).every((word) => word.trim())
   const update = (next: Partial<Values>) => onChange({ ...edit, ...next })
@@ -34,6 +43,10 @@ export function ComponentInspector({ edit, settings, editing, fps, busy, disable
     <div className="rv-panel-head"><h4>{settings.name}</h4><span className="rv-time">{clock(edit.at / fps)}</span>
       <button type="button" className="rv-icon" aria-label={t('關閉', 'Close')} onClick={onCancel}>×</button></div>
     {locked && <p className="rv-locked" role="status"><span className="rv-spinner" aria-hidden="true" />{locked}</p>}
+    {tipOpen && <div className="rv-inline-tip" role="note">
+      <p>{t('小提示：在影片上雙擊效果可直接拖曳位置；在時間線上拖曳可改時間或換軌，拉兩端可改長度。', 'Tip: double-click a graphic on the film to drag its position; drag it on the timeline to shift timing or lane, and pull an end to trim length.')}</p>
+      <button type="button" className="button ghost" onClick={dismissTip}>{t('知道了', 'Got it')}</button>
+    </div>}
     {(settings.fields?.texts ?? []).map((field) => <label key={field.key}>{field.label}
         <input value={edit.words[field.key] ?? ''} maxLength={120} disabled={disabled || busy} onChange={(e) => update({ words: { ...edit.words, [field.key]: e.target.value } })} onKeyDown={enter} /></label>)}
     {(settings.fields?.colors.length ?? 0) > 0 && <div className="rv-colors" role="group" aria-label={t('顏色', 'Colours')}>

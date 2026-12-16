@@ -372,17 +372,66 @@ class ProjectRepository:
             )""").fetchone()[0]
             checked = db.execute("SELECT 1 FROM inventory_runs WHERE state='succeeded' LIMIT 1").fetchone() is not None
             run = db.execute(
-                "SELECT state,error_code FROM edit_agent_runs ORDER BY created_at DESC,rowid DESC LIMIT 1"
+                "SELECT run_id,state,error_code,current_revision_id,final_revision_id "
+                "FROM edit_agent_runs ORDER BY created_at DESC,rowid DESC LIMIT 1"
             ).fetchone()
             # A film that was finished once stays watchable after a later run fails or is stopped.
             finished = (
                 db.execute("SELECT 1 FROM edit_agent_runs WHERE state='succeeded' LIMIT 1").fetchone() is not None
             )
-        standing = {
+            duration_seconds: int | None = None
+            template_name: str | None = None
+            if run is not None:
+                revision_id = run["final_revision_id"] or run["current_revision_id"]
+                if revision_id:
+                    revision_row = db.execute(
+                        "SELECT payload_json FROM edit_agent_revisions WHERE revision_id=?",
+                        (revision_id,),
+                    ).fetchone()
+                    if revision_row is not None:
+                        try:
+                            payload = json.loads(revision_row["payload_json"])
+                            timeline = payload.get("timeline") if isinstance(payload, dict) else None
+                            if not isinstance(timeline, dict):
+                                timeline = payload if isinstance(payload, dict) else {}
+                            frames = timeline.get("duration_frames")
+                            rate = timeline.get("frame_rate") or {}
+                            num = rate.get("num")
+                            den = rate.get("den")
+                            if isinstance(frames, (int, float)) and frames > 0 and num and den:
+                                duration_seconds = max(1, round(frames * den / num))
+                        except (ValueError, TypeError, ZeroDivisionError):
+                            pass
+                session_row = db.execute(
+                    "SELECT intent_json, skill_json FROM production_sessions WHERE run_id=?",
+                    (run["run_id"],),
+                ).fetchone()
+                if session_row is not None:
+                    try:
+                        intent = json.loads(session_row["intent_json"]) or {}
+                        skill = json.loads(session_row["skill_json"]) or {}
+                        template_id = intent.get("template") if isinstance(intent, dict) else None
+                        templates = skill.get("templates") if isinstance(skill, dict) else None
+                        if template_id and isinstance(templates, list):
+                            matched = next(
+                                (item.get("name") for item in templates if isinstance(item, dict) and item.get("template_id") == template_id),
+                                None,
+                            )
+                            if isinstance(matched, str) and matched.strip():
+                                template_name = matched.strip()
+                        if not template_name and isinstance(skill, dict) and isinstance(skill.get("name"), str) and skill["name"].strip():
+                            template_name = skill["name"].strip()
+                    except (ValueError, TypeError):
+                        pass
+        standing: dict[str, object] = {
             "footage_checked": checked,
             "production": None if run is None else {"state": run["state"], "error_code": run["error_code"]},
             "has_finished_film": finished,
         }
+        if duration_seconds is not None:
+            standing["duration_seconds"] = duration_seconds
+        if template_name:
+            standing["template_name"] = template_name
         return replace(
             project,
             last_activity_at=max(project.updated_at, activity or project.updated_at),

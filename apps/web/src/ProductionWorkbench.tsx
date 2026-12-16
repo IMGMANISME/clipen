@@ -308,8 +308,9 @@ export function ProductionWorkbench({ visible, projectName, toolSlot, onStop, on
   return <section className="rv" aria-label={t('審片修改', 'Review')}>
     {visible && toolSlot ? createPortal(bar, toolSlot) : bar}
         {job && active && <RenderStatus aiEditing job={job} />}
-    {data && !video && !rendering && !active && failed && <p className="rv-stale">{t(`這一版的預覽沒有更新成功${playable ? `，現在播的是${earlierVersion ? `${when(earlierVersion.created_at)} ` : '上一版'}的影片` : ''}。按「更新預覽」再試一次。`,
-      `The preview of this version did not update${playable ? `; this plays the film from ${earlierVersion ? when(earlierVersion.created_at) : 'the previous version'}` : ''}. Press “Update the preview” to try again.`)}</p>}
+    {data && !video && !rendering && !active && failed && <div className="rv-stale" role="status"><span>{t(`這一版的預覽沒有更新成功${playable ? `，現在播的是${earlierVersion ? `${when(earlierVersion.created_at)} ` : '上一版'}的影片` : ''}。按「更新預覽」再試一次。`,
+      `The preview of this version did not update${playable ? `; this plays the film from ${earlierVersion ? when(earlierVersion.created_at) : 'the previous version'}` : ''}. Press “Update the preview” to try again.`)}</span>
+      <button type="button" className="button primary" disabled={locked} onClick={render}>{t('更新預覽', 'Update the preview')}</button></div>}
     {error && <p className="rv-alert" role="alert">{error}<button type="button" className="rv-icon" aria-label={t('關閉', 'Close')} onClick={() => setError('')}>×</button></p>}
     {message && <p className="rv-toast" role="status">{message}</p>}
     {starOpen && <StarCard onClose={closeStar} />}
@@ -325,7 +326,7 @@ export function ProductionWorkbench({ visible, projectName, toolSlot, onStop, on
           placeholder={t('整支片的總體要求（選填），例如：節奏再快一點。某個時間點要改的，請在右邊按「記一筆」', 'For the whole film (optional), e.g. a faster pace. For one moment, use “Add note” on the right')} />
         <Menu label={t('配樂', 'Music')} disabled={busy} up>{() => <div className="rv-music">
           <ProductionMusicPicker projectId={projectId} csrf={csrf} value={musicId} onChange={onMusicChange} disabled={busy} defaultLabel={t('沿用目前配樂', 'Keep the current music')} /></div>}</Menu>
-        {skillChoices.length > 0 && <Menu label={(editing ?? onFilm).length ? t(`剪輯 Skill（${(editing ?? onFilm).length}）`, `Editing Skills (${(editing ?? onFilm).length})`) : t('剪輯 Skill', 'Editing Skills')} disabled={busy} up>{() => <div className="rv-editing-skills">
+        {skillChoices.length > 0 && <Menu label={(editing ?? onFilm).length ? t(`剪輯技巧（${(editing ?? onFilm).length}）`, `Editing Skills (${(editing ?? onFilm).length})`) : t('剪輯技巧', 'Editing Skills')} disabled={busy} up>{() => <div className="rv-editing-skills">
           <EditingSkills skills={skillChoices} value={editing ?? onFilm} disabled={busy} onChange={setEditing} /></div>}</Menu>}
         {onAddFootage && <button type="button" className="button secondary" disabled={busy} title={t('加入新的影片或聲音，交給 AI 時它會看到', 'Add new video or sound; the AI sees it when you hand the film over')} onClick={onAddFootage}>{t('＋ 素材', '+ Footage')}</button>}
         <button type="button" className="button primary" disabled={busy || Boolean(waiting)} title={waiting ?? undefined} onClick={() => setConfirming(true)}>

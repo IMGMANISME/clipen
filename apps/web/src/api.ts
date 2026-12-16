@@ -36,7 +36,7 @@ export type Project = {
   updated_at: string
   last_activity_at?: string
   /** Where the project stands, for its card on the home page. */
-  standing?: { footage_checked: boolean; production: { state: string; error_code: string | null } | null; has_finished_film?: boolean }
+  standing?: { footage_checked: boolean; production: { state: string; error_code: string | null } | null; has_finished_film?: boolean; duration_seconds?: number; template_name?: string }
   directories: DirectoryReference[]
 }
 

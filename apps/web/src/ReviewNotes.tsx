@@ -369,7 +369,13 @@ export function ReviewNotes({ visible, projectId, csrf, runId, data, video, disa
       <div className="rv-note-actions"><button type="button" className="rv-text-button" disabled={disabled || busy || Boolean(draft)} onClick={() => edit(item)}>{t('修改', 'Edit')}</button>
         <button type="button" className="rv-text-button" disabled={disabled || busy} onClick={() => void mutate({ delete_id: item.reference_id })}>{t('刪除', 'Delete')}</button></div>
     </li>)}</ol>
-      : <div className="rv-empty"><p>{t('看到要改的地方，按 ', 'See something to change? Press ')}<kbd>M</kbd>{t(' 記一筆。', ' to add a note.')}</p><p>{t('想移動畫面上的畫面效果，在影片上雙擊它就會停下來讓你直接拖；在時間線上點畫面效果可以編輯，拖曳它可以改時間或換軌，拉兩端可以改長度。下次交給 AI 修改時，AI 會依你移動後的位置重新檢查它的動態方向與排版。', 'To move a graphic, double-click it on the film: it stops there so you can drag it. Click a graphic on the timeline to edit it; drag it to change its time or lane, pull an end to change its length. Next time you hand the film to the AI, it re-checks the motion and layout of graphics you moved.')}</p></div>}
+      : <div className="rv-empty">
+        <ol className="rv-empty-steps">
+          <li><span>1</span><div>{t('播放影片，看到想改的地方按 ', 'Play the film and press ')}<kbd>M</kbd>{t(' 記一筆。', ' to mark a moment.')}</div></li>
+          <li><span>2</span><div>{t('選擇要修改、拿掉或保留，寫下說明。', 'Pick what to change, remove, or keep, and add a short note.')}</div></li>
+          <li><span>3</span><div>{t('在下方送出「交給 AI 修改」，舊版都會保留。', 'Send to the AI below; every earlier version stays in History.')}</div></li>
+        </ol>
+      </div>}
   </>
 
   // A note being written or a graphic being edited needs the panel, even when it is folded away.
@@ -407,12 +413,20 @@ export function ReviewNotes({ visible, projectId, csrf, runId, data, video, disa
         : !video
         ? <StillFrame projectId={projectId} csrf={csrf} runId={runId} revisionId={data.revision.revision_id} timeline={timeline} frame={editFrame} />
         : <>
-          <video ref={player} controls={!ai} preload="metadata" src={video.media_url} aria-label={t('審片用影片', 'Film under review')} onLoadedMetadata={(e) => { e.currentTarget.currentTime = now }} onTimeUpdate={(e) => setNow(e.currentTarget.currentTime)} onSeeked={(e) => setNow(e.currentTarget.currentTime)}
-            onPlay={() => setPaused(false)} onPause={() => setPaused(true)} />
+          <video ref={player} key={video.render_id} controls={!ai} preload="metadata"
+            poster={`/api/projects/${encodeURIComponent(projectId)}/cover?v=${encodeURIComponent(video.render_id)}`}
+            src={video.media_url} aria-label={t('審片用影片', 'Film under review')}
+            onLoadedMetadata={(e) => { if (now > 0) e.currentTarget.currentTime = now }}
+            onTimeUpdate={(e) => setNow(e.currentTarget.currentTime)} onSeeked={(e) => setNow(e.currentTarget.currentTime)}
+            onPlay={() => setPaused(false)} onPause={() => setPaused(true)} onEnded={() => setPaused(true)} />
           {/* The picture itself: a click plays or pauses as the player would, a double-click grabs the graphic there
               instead of going full screen. The player's own controls stay below it. */}
           {!ai && <div className="rv-hit" style={{ aspectRatio: `${timeline.canvas.width}/${timeline.canvas.height}`, width: `min(100%, calc(var(--review-frame-height, max(300px, 100vh - 350px)) * ${timeline.canvas.width / timeline.canvas.height}))` }}
-            onClick={() => { const element = player.current; if (element) void (element.paused ? element.play().catch(() => undefined) : element.pause()) }} onDoubleClick={aimAt} />}
+            onClick={() => { const element = player.current; if (element) void (element.paused ? element.play().catch(() => undefined) : element.pause()) }} onDoubleClick={aimAt}>
+            {paused && !aim && <span className="stage-play-btn" aria-hidden="true">
+              <svg width="24" height="24" viewBox="0 0 24 24" fill="currentColor"><path d="M8 5.5v13l11-6.5-11-6.5Z" /></svg>
+            </span>}
+          </div>}
           {(paused || aim) && !form && !ai && !disabled && !locked && pickable.length > 0 && <PickLayer projectId={projectId} runId={runId} revisionId={data.revision.revision_id} timeline={timeline} frame={frame} items={pickable} aim={aim} onAim={aimed} />}
         </>)}
       {loading && !ai && !stage && !slip && !selection && !watched && <div className="rv-stage-loading">{loading}</div>}

@@ -52,6 +52,7 @@ import { ProviderContext } from './providerContext'
 import { BuiltInTemplates } from './BuiltInTemplates'
 import { keepTemplateChoice } from './templateChoice'
 import type { TemplateChoice } from './templateChoice'
+import { clock } from './reviewModel'
 
 type ApplicationState =
   | { kind: 'connecting' }
@@ -219,11 +220,14 @@ function CreateProjectPanel({
 
   return (
     <section className="create-panel" aria-labelledby="create-title">
-      <div>
-        <p className="eyebrow">{t('建立作品', 'New project')}</p>
+      <div className="create-panel-head">
         <h2 id="create-title">{t('先替這次剪輯取個名字', 'Name this project first')}</h2>
-        <p>{t('建立後再選擇放毛片的資料夾。', 'Then choose the folder with your footage.')}</p>
-        {template && <p>{t('樣板：', 'Template: ')}<strong>{template}</strong></p>}
+        <ol className="create-steps" aria-label={t('建立步驟', 'Steps')}>
+          <li><span>1</span>{t('取名', 'Name')}</li>
+          <li><span>2</span>{t('選毛片資料夾', 'Footage folder')}</li>
+          <li><span>3</span>{t('選樣板', 'Template')}</li>
+        </ol>
+        {template && <p className="create-panel-template">{t('已選樣板：', 'Template: ')}<strong>{template}</strong></p>}
       </div>
       <form onSubmit={submit}>
         <label htmlFor="project-name">{t('作品名稱', 'Project name')}</label>
@@ -299,10 +303,14 @@ function ProjectHome({
 
       {!creating && projects.length === 0 && (
         <section className="empty-projects" aria-labelledby="empty-title">
-          <div className="empty-mark" aria-hidden="true"><span /></div>
-          <h2 id="empty-title">{t('還沒有作品', 'No projects yet')}</h2>
-          <p>{t('選好素材、定下風格，開始你的第一支影片。', 'Pick your footage, choose a style and make your first film.')}</p>
+          <img className="empty-logo" src="/favicon.svg" alt="Clipen" width={52} height={52} />
+          <h2 id="empty-title">{t('把毛片丟進來，AI 幫你剪第一版', 'Drop your footage in, and AI cuts your first version')}</h2>
           <button className="button primary" onClick={() => create(null)}>{t('建立第一個作品', 'Create your first project')}</button>
+          <ol className="empty-steps" aria-label={t('建立步驟', 'Steps')}>
+            <li><span>1</span>{t('取名', 'Name')}</li>
+            <li><span>2</span>{t('選毛片資料夾', 'Footage folder')}</li>
+            <li><span>3</span>{t('選樣板', 'Template')}</li>
+          </ol>
         </section>
       )}
 
@@ -315,12 +323,24 @@ function ProjectHome({
           <div className="project-grid">
             {projects.map((project) => {
               const source = project.directories.find((directory) => directory.role === 'source')
+              const templateTag = project.standing?.template_name
               return (
                 <button className="project-card" key={project.project_id} onClick={() => onOpen(project)}>
-                  <ProjectCover projectId={project.project_id} version={project.last_activity_at ?? project.updated_at} />
-                  <strong>{project.name}</strong>
-                  <ProjectStanding project={project} hasSource={Boolean(source)} />
-                  <span className="project-time">{t('最近活動：', 'Last active: ')}{formatUpdatedAt(project.last_activity_at ?? project.updated_at)}</span>
+                  <ProjectCover
+                    projectId={project.project_id}
+                    version={project.last_activity_at ?? project.updated_at}
+                    durationSeconds={project.standing?.duration_seconds}
+                  />
+                  <span className="project-card-body">
+                    <span className="project-card-head">
+                      <strong>{project.name}</strong>
+                      {templateTag && <span className="project-template-tag">{templateTag}</span>}
+                    </span>
+                    <span className="project-card-foot">
+                      <ProjectStanding project={project} hasSource={Boolean(source)} />
+                      <span className="project-time">{formatUpdatedAt(project.last_activity_at ?? project.updated_at)}</span>
+                    </span>
+                  </span>
                 </button>
               )
             })}
@@ -356,7 +376,7 @@ function ProjectStanding({ project, hasSource }: { project: Project; hasSource: 
 }
 
 /** A still from the project's own film or footage; the film icon stands in until one exists. */
-function ProjectCover({ projectId, version }: { projectId: string; version: string }) {
+function ProjectCover({ projectId, version, durationSeconds }: { projectId: string; version: string; durationSeconds?: number }) {
   const [failed, setFailed] = useState<string | null>(null)
   const showStill = failed !== version
   return (
@@ -364,6 +384,9 @@ function ProjectCover({ projectId, version }: { projectId: string; version: stri
       {showStill
         ? <img src={`/api/projects/${projectId}/cover?v=${encodeURIComponent(version)}`} alt="" loading="lazy" onError={() => setFailed(version)} />
         : <StudioIcon name="film" size={32} />}
+      {durationSeconds !== undefined && durationSeconds > 0 && (
+        <span className="project-duration">{clock(Math.round(durationSeconds))}</span>
+      )}
     </span>
   )
 }
@@ -600,7 +623,7 @@ function InventorySection({
                     <div className="asset-detail">
                       {item.status === 'needs_attention'
                         ? <strong>{item.issue_code ? itemIssueCopy[item.issue_code] ?? t('需要確認', 'Needs checking') : t('需要確認', 'Needs checking')}</strong>
-                        : <><span>{typeof duration === 'string' && Number.isFinite(Number(duration)) ? t(`${Number(duration).toFixed(1)} 秒`, `${Number(duration).toFixed(1)} s`) : formatBytes(item.size_bytes)}</span>{codecs && <span>{codecs}</span>}</>}
+                        : <><span>{typeof duration === 'string' && Number.isFinite(Number(duration)) ? t(`${Math.max(1, Math.round(Number(duration)))} 秒`, `${Math.max(1, Math.round(Number(duration)))} s`) : formatBytes(item.size_bytes)}</span>{codecs && <span>{codecs}</span>}</>}
                     </div>
                   </div>
                 )
@@ -1482,15 +1505,13 @@ function App() {
   return (
     <div className="app-shell">
       <header className="topbar">
-        <button className="brand" onClick={() => navigate(null)} aria-label={t('Clipen 作品首頁', 'Clipen home')}><BrandMark />clipen<span className="brand-studio">STUDIO</span></button>
+        <button className="brand" onClick={() => navigate(null)} aria-label={t('Clipen 作品首頁', 'Clipen home')}><BrandMark />clipen</button>
         <div className="topbar-end">
-        <WhatsNewButton status={updates} />
-        <GitHubLink />
-        <LanguageSwitch />
         <ProviderBadge ready={ready} providerReady={providerReady}
           csrf={ready ? application.status.session.csrf_token : ''}
           providerName={ready ? application.status.provider.name : ''}
-          label={application.kind === 'connecting' ? t('正在連接', 'Connecting') : t('連線中斷', 'Disconnected')} />
+          label={application.kind === 'connecting' ? t('正在連接', 'Connecting') : t('連線中斷', 'Disconnected')}
+          footer={<div className="provider-popover-settings"><WhatsNewButton status={updates} /><GitHubLink /><LanguageSwitch /></div>} />
         </div>
       </header>
 
@@ -1520,6 +1541,11 @@ function App() {
           )}
         </ProviderContext.Provider>
       )}
+      <footer className="app-foot" aria-label={t('版本與語言', 'Version and language')}>
+        <WhatsNewButton status={updates} />
+        <GitHubLink />
+        <LanguageSwitch />
+      </footer>
     </div>
   )
 }

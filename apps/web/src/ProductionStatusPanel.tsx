@@ -4,6 +4,8 @@ import type { EditAgentStatus } from './api'
 import { deliveryHint, productionProblem } from './productionMessages'
 import { providerName, useProvider } from './providerContext'
 import { PowerNotice } from './PowerNotice'
+import { StudioIcon } from './StudioIcon'
+import { when } from './reviewModel'
 import { mainWindow, markRunStart, runSpent, useQuota } from './useQuota'
 
 type Props = { status: EditAgentStatus; busy: boolean; onResume: () => void; onCancel: () => void; onEdit: () => void; onRefine?: () => void
@@ -68,6 +70,8 @@ export function ProductionStatusPanel({ status, busy, onResume, onCancel, onEdit
   if (!production || !run) return null
   const active = ['queued', 'running'].includes(run.state)
   const failed = ['failed', 'interrupted'].includes(run.state)
+  const stopped = run.state === 'cancelled'
+  const done = run.state === 'succeeded'
   // Timeouts, account usage limits and early stops leave a valid draft that can continue later.
   const canResume = (run.state === 'failed' && ['provider_timed_out', 'provider_usage_limit', 'provider_stopped_early', 'provider_authentication_required'].includes(run.error_code ?? ''))
     || (run.state === 'interrupted' && run.error_code === 'controller_stopped')
@@ -82,8 +86,8 @@ export function ProductionStatusPanel({ status, busy, onResume, onCancel, onEdit
   const progress = production.progress
   const job = production.local_jobs.find((entry) => entry.state === 'running')
   const previewRunning = production.preview && ['queued', 'running'].includes(production.preview.state)
-  const title = failed ? problem.title : run.state === 'cancelled' ? t('已停止製作', 'Production stopped')
-    : run.phase === 'user_edit' ? t('修改已儲存', 'Your change is saved') : run.state === 'succeeded' ? t('影片完成了', 'Your film is ready')
+  const title = failed ? problem.title : stopped ? t('已停止製作', 'Production stopped')
+    : run.phase === 'user_edit' ? t('修改已儲存', 'Your change is saved') : done ? t('影片完成了', 'Your film is ready')
       : run.state === 'queued' ? t('等待開始製作', 'Waiting to start') : t('AI 正在製作', 'The AI is making your film')
   const current = job ? (job.kind === 'setup' ? t('首次使用，正在準備語音功能', 'First run: preparing speech recognition') : t('正在整理對話與字幕', 'Working through speech and captions'))
     : previewRunning ? t('正在更新預覽', 'Updating the preview') : progress?.activity.at(-1)?.label ?? t('正在準備製作', 'Getting ready')
@@ -103,23 +107,52 @@ export function ProductionStatusPanel({ status, busy, onResume, onCancel, onEdit
         : t('比平常久一些', 'taking longer than usual')
     : null
   const spent = runSpent(run.run_id, quotaWindow)
-  const spentText = spent && (active || run.state === 'succeeded') ? t(`這支已用額度約 ${spent.percent}%${spent.late ? '以上' : ''}`, `this film has used about ${spent.percent}%${spent.late ? ' or more' : ''} of the quota`) : null
-  const kept = failed && typeof progress?.reached === 'number' && progress.reached >= 0
-    ? (progress.stages ?? []).slice(0, progress.reached + 1).map((stage) => STAGE_NAMES[stage]?.()).filter(Boolean).join(t('、', ', ')) : ''
-  return <section className={`production-status-line ${failed ? 'has-problem' : ''} ${active ? 'is-active' : ''} ${beat ? `is-${beat.tone}` : ''}`} aria-label={t('製作狀態', 'Production status')}>
-    <span className="production-status-dot" aria-hidden="true" />
-    {/* Only the line is announced; the ticking clock beside it would interrupt every second. */}
-    <p><span role="status">{line}</span>{beat ? <small>{beat.text}</small> : null}
-      {active && (elapsed || left || spentText) && <small className="production-status-facts">{[elapsed, left, spentText].filter(Boolean).join(' · ')}</small>}
-      {!active && spentText && <small className="production-status-facts">{spentText}</small>}
-      {active && <span className="production-status-hint">{t('可以關掉這個分頁或做別的事，AI 會在背景繼續，做完會通知你；只要 Clipen 開著、Mac 不睡著就好。', 'You can close this tab or do something else: the AI keeps going and tells you when it is done, as long as Clipen stays open and the Mac stays awake.')}</span>}
-      {kept && <span className="production-status-hint">{t(`已完成的部分都保留著：${kept}。`, `What was done is kept: ${kept}.`)}</span>}
-      {hint && <span className="production-status-hint">{hint}</span>}</p>
-    {active && csrf && <PowerNotice csrf={csrf} compact />}
-    {active && onWatch && <button className="button primary production-watch" type="button" onClick={onWatch}>{t('看 AI 剪輯 →', 'Watch the AI edit →')}</button>}
-    {canRefine && onRefine && <button className="button primary" type="button" disabled={busy} onClick={onRefine}>{mismatch ? t(`審片後用 ${provider.name} 修改`, `Review, then revise with ${provider.name}`) : t('審片並交給 AI 修改', 'Review and hand to the AI')}</button>}
-    {canResume && <button className="button secondary" type="button" disabled={busy} onClick={onResume}>{t('繼續這份草稿', 'Continue this draft')}</button>}
-    {failed && <button className="button ghost" type="button" disabled={busy} onClick={onEdit}>{t('重新製作', 'Make it again')}</button>}
-    {active && <button className="button ghost" type="button" disabled={busy} onClick={onCancel}>{t('停止製作', 'Stop')}</button>}
+  const spentText = spent && (active || done) ? t(`這支已用額度約 ${spent.percent}%${spent.late ? '以上' : ''}`, `this film has used about ${spent.percent}%${spent.late ? ' or more' : ''} of the quota`) : null
+  const finishedAt = done && run.completed_at ? when(run.completed_at) : null
+  const stages = progress?.stages ?? []
+  const reached = typeof progress?.reached === 'number' ? progress.reached : -1
+  const kept = failed && reached >= 0
+    ? stages.slice(0, reached + 1).map((stage) => STAGE_NAMES[stage]?.()).filter(Boolean).join(t('、', ', ')) : ''
+
+  const toneClass = failed ? 'has-problem' : stopped ? 'is-stopped' : done ? 'is-done' : active ? 'is-active' : ''
+  return <section className={`production-status-line ${toneClass} ${beat ? `is-${beat.tone}` : ''}`} aria-label={t('製作狀態', 'Production status')}>
+    <div className="production-status-top">
+      <span className="production-status-dot" aria-hidden="true" />
+      <div className="production-status-copy">
+        {/* Only the line is announced; the ticking clock beside it would interrupt every second. */}
+        <p className="production-status-headline">
+          <span role="status">{line}</span>
+          {finishedAt && <span className="production-status-time">{finishedAt}</span>}
+          {active && elapsed && <span className="production-elapsed">{elapsed}</span>}
+          {beat && <small>{beat.text}</small>}
+          {active && (left || spentText) && <small className="production-status-facts">{[left, spentText].filter(Boolean).join(' · ')}</small>}
+          {!active && spentText && <small className="production-status-facts">{spentText}</small>}
+        </p>
+        {active && <span className="production-status-hint">{t('可以關掉這個分頁或做別的事，AI 會在背景繼續，做完會通知你；只要 Clipen 開著、Mac 不睡著就好。', 'You can close this tab or do something else: the AI keeps going and tells you when it is done, as long as Clipen stays open and the Mac stays awake.')}</span>}
+        {kept && <span className="production-status-hint">{t(`已完成的部分都保留著：${kept}。`, `What was done is kept: ${kept}.`)}</span>}
+        {hint && <span className="production-status-hint">{hint}</span>}
+      </div>
+      <div className="production-status-actions">
+        {active && csrf && <PowerNotice csrf={csrf} compact />}
+        {active && onWatch && <button className="button primary production-watch" type="button" onClick={onWatch}>{t('看 AI 剪輯 →', 'Watch the AI edit →')}</button>}
+        {canRefine && onRefine && <button className="button primary" type="button" disabled={busy} onClick={onRefine}>{mismatch ? t(`審片後用 ${provider.name} 修改`, `Review, then revise with ${provider.name}`) : t('審片並交給 AI 修改', 'Review and hand to the AI')}</button>}
+        {canResume && <button className="button secondary" type="button" disabled={busy} onClick={onResume}>{t('繼續這份草稿', 'Continue this draft')}</button>}
+        {(failed || stopped) && <button className="button ghost" type="button" disabled={busy} onClick={onEdit}>{t('重新製作', 'Make it again')}</button>}
+        {active && <button className="button ghost" type="button" disabled={busy} onClick={onCancel}>{t('停止製作', 'Stop')}</button>}
+      </div>
+    </div>
+    {active && stages.length > 0 && (
+      <ol className="production-stages" aria-label={t('製作階段', 'Production stages')}>
+        {stages.map((stage, index) => {
+          const state = index < reached ? 'is-done' : index === reached ? 'is-now' : ''
+          return <li key={stage} className={state} aria-current={index === reached ? 'step' : undefined}>
+            <span className="production-stage-mark" aria-hidden="true">
+              {index < reached ? <StudioIcon name="check" size={12} /> : index + 1}
+            </span>
+            <span>{STAGE_NAMES[stage]?.() ?? stage}</span>
+          </li>
+        })}
+      </ol>
+    )}
   </section>
 }
