@@ -37,6 +37,8 @@ _DESIGNED_MOTION = {"video.punch_in", "video.speed_ramp"}
 # A built-in transition marks a moment this long around its cut.
 _TRANSITION_SECONDS = 0.5
 FIX_AT_MOST = 3
+# Measured and listed, but not one of the few fixes: the AI has no faithful way to fix these yet.
+_RECORDED_ONLY = {"caption_repeat"}
 # What the cut turn answers for; graphics, opening and ending design come after it.
 _CUT_CHECKS = {"duration", "long_shot"}
 
@@ -506,7 +508,7 @@ def summary(findings: list[dict], standard: dict | None) -> dict:
         (f for f in findings if "declared" not in f), key=lambda f: (_ORDER.index(f["check"]), -f.get("seconds", 0))
     )
     cleanup = [f for f in open_ if f["check"] == "invisible"]
-    fixes = [f for f in open_ if f["check"] != "invisible"]
+    fixes = [f for f in open_ if f["check"] != "invisible" and f["check"] not in _RECORDED_ONLY]
     return {
         "standards": standard,
         "findings": open_,
