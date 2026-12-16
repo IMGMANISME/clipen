@@ -118,6 +118,8 @@ MESSAGES = {
     "找不到模板示例。": "Template sample not found.",
     "模板示例未通過校驗。": "The template sample failed its check.",
     "請先停止 AI 製作，再上傳配樂。": "Stop the AI production before uploading music.",
+    "請先停止 AI 製作，再換配樂。": "Stop the AI production before changing the music.",
+    "這個聲音檔不在素材檢查的結果裡，請重新檢查素材。": "This sound file is not among the checked footage; check the footage again.",
     "音樂檔名無效。": "The music file name is not valid.",
     "請選擇 MP3、WAV、M4A、AAC、FLAC、OGG 或 AIFF 音樂檔。": "Choose an MP3, WAV, M4A, AAC, FLAC, OGG or AIFF music file.",
     "音樂檔是空的。": "The music file is empty.",

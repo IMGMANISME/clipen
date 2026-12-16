@@ -460,6 +460,12 @@ def _public(skill):
         "selected_visual_style_id": skill.get("selected_visual_style_id"),
         "selected_font_style_id": skill.get("selected_font_style_id"),
         "chain": [e["skill_id"] for e in skill.get("skill_chain", [])],
+        # The length a film comes out at when the person leaves it empty, by shape, so the form can say so.
+        **(
+            {"duration_seconds": deepcopy(skill["film_checks"]["duration_seconds"])}
+            if isinstance(skill.get("film_checks"), dict) and skill["film_checks"].get("duration_seconds")
+            else {}
+        ),
         **(
             {"default_duration_seconds": skill["default_duration_seconds"]}
             if "default_duration_seconds" in skill

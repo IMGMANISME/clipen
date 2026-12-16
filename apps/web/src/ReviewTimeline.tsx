@@ -101,11 +101,11 @@ export function ReviewTimeline({ timeline, now, notes, video, onSeek, selected =
       watchable: Boolean(onSelectCaption) && liveCaptions.includes(item.item_id) })))
   // Graphics sit on lanes; a higher lane is drawn on top. The one being edited shows where it would go.
   const graphics: Span[][] = lanes(timeline).map((track) => track.items.filter((item) => item.item_id !== draft?.id && !hidden.includes(item.item_id))
-    .map((item) => ({ id: item.item_id, start: item.start_frame, end: item.start_frame + item.duration_frames, label: label(item.text), selectable: Boolean(onSelect), unchecked: unchecked.has(item.item_id), ...look(item.item_id) })))
+    .map((item) => ({ id: item.item_id, start: item.start_frame, end: item.start_frame + item.duration_frames, label: label(item.text) || looks[item.item_id]?.name || t('畫面效果', 'Graphic'), selectable: Boolean(onSelect), unchecked: unchecked.has(item.item_id), ...look(item.item_id) })))
   if (draft) {
     const item = lanes(timeline).flatMap((track) => track.items).find((entry) => entry.item_id === draft.id)
     while (graphics.length <= draft.lane) graphics.push([])
-    graphics[draft.lane].push({ id: draft.id, start: draft.start, end: draft.end, label: label(item?.text), selectable: true, ...look(draft.id) })
+    graphics[draft.lane].push({ id: draft.id, start: draft.start, end: draft.end, label: label(item?.text) || looks[draft.id]?.name || t('畫面效果', 'Graphic'), selectable: true, ...look(draft.id) })
   }
   // Where graphics can be moved, at least five lanes show, and always an empty one on top to drop a graphic on its own.
   const used = lanes(timeline).length
@@ -118,12 +118,20 @@ export function ReviewTimeline({ timeline, now, notes, video, onSeek, selected =
       const start = clip.start_frame + Number(layer.start_frame ?? 0)
       return { id: `${clip.item_id}-${index}`, start, end: start + Number(layer.duration_frames ?? 0), label: t('配樂', 'Music') }
     }))
-  const lower = captions.length ? 3 : 2
+  // Each track is named for what is on it, as a person would say it, never an editing app's V1–V7.
+  // A graphics lane takes the name of the look most of its graphics share, such as 標題字 or 手繪效果.
+  const laneName = (spans: Span[]) => {
+    const counts = new Map<string, number>()
+    for (const span of spans) if (span.kind) counts.set(span.kind, (counts.get(span.kind) ?? 0) + 1)
+    const [top] = [...counts.entries()].sort((a, b) => b[1] - a[1])
+    if (!spans.length) return t('空的（可拖進來）', 'Empty (drop here)')
+    return top ? (counts.size > 1 ? t(`${top[0]}等`, `${top[0]} and more`) : top[0]) : t('畫面效果', 'Graphics')
+  }
   const tracks: Array<{ id: string; name: string; label: string; spans: Span[]; kind: string; lane?: number }> = [
-    ...graphics.map((spans, lane) => ({ id: `g${lane}`, name: `V${lower + lane}`, label: graphics.length > 1 ? t(`畫面效果 ${lane + 1}`, `Graphics ${lane + 1}`) : t('畫面效果', 'Graphics'), spans, kind: 'component', lane })).reverse(),
-    ...(captions.length ? [{ id: 'v2', name: 'V2', label: t('字幕', 'Captions'), spans: captions, kind: 'caption' }] : []),
-    { id: 'v1', name: 'V1', label: t('畫面', 'Picture'), spans: shots, kind: 'shot' },
-    ...(music.length ? [{ id: 'a1', name: 'A1', label: t('配樂', 'Music'), spans: music, kind: 'music' }] : []),
+    ...graphics.map((spans, lane) => ({ id: `g${lane}`, name: laneName(spans), label: lane ? t('疊在上面', 'On top') : '', spans, kind: 'component', lane })).reverse(),
+    ...(captions.length ? [{ id: 'v2', name: t('字幕', 'Captions'), label: '', spans: captions, kind: 'caption' }] : []),
+    { id: 'v1', name: t('主畫面', 'Picture'), label: '', spans: shots, kind: 'shot' },
+    ...(music.length ? [{ id: 'a1', name: t('配樂', 'Music'), label: '', spans: music, kind: 'music' }] : []),
   ]
   // Where the AI never looked, in film order, so a person can step through them.
   const unseen = [...graphics.flat(), ...captions].filter((span) => span.unchecked).sort((a, b) => a.start - b.start)
@@ -209,8 +217,11 @@ export function ReviewTimeline({ timeline, now, notes, video, onSeek, selected =
       {unseen.length > 0 && <span className="nle-unseen" title={t('AI 這一版只看過部分畫面；虛線框的字幕與畫面效果它沒有看過，建議先檢查。', 'The AI looked at only part of this version; it never saw the dashed captions and graphics. Check them first.')}>
         <span className="nle-unseen-key" aria-hidden="true" />{t(`AI 沒看過 ${unseen.length} 處`, `${unseen.length} the AI did not see`)}
         <button type="button" className="button ghost" onClick={nextUnseen}>{t('跳到下一處', 'Next one')}</button></span>}
-      <label className="nle-zoom">{t('縮放', 'Zoom')}<input type="range" min={0} max={6} step={1} value={zoom} onChange={(event) => setZoom(Number(event.target.value))} aria-label={t('時間軸縮放', 'Timeline zoom')} /></label>
-      <button type="button" className="button ghost" onClick={() => setZoom(0)} disabled={zoom === 0}>{t('整部片', 'Whole film')}</button>
+      <button type="button" className="button ghost" onClick={() => setZoom(Math.max(0, zoom - 1))} disabled={zoom === 0}>{t('縮小', 'Zoom out')}</button>
+      <label className="nle-zoom"><input type="range" min={0} max={6} step={1} value={zoom} onChange={(event) => setZoom(Number(event.target.value))} aria-label={t('時間軸縮放', 'Timeline zoom')} /></label>
+      <button type="button" className="button ghost" onClick={() => setZoom(Math.min(6, zoom + 1))} disabled={zoom === 6}>{t('放大', 'Zoom in')}</button>
+      {/* Always pressable: at the whole-film scale it still brings the view back to the start. */}
+      <button type="button" className="button ghost" onClick={() => { setZoom(0); if (scroller.current) scroller.current.scrollLeft = 0 }}>{t('看整支', 'Whole film')}</button>
     </div>
     <div className="nle-scroll" ref={scroller}>
       <div className="nle-canvas" style={{ width: width + HEAD }}
@@ -240,11 +251,11 @@ export function ReviewTimeline({ timeline, now, notes, video, onSeek, selected =
           </div>
         </div>
         {tracks.map((track) => <div className={`nle-track is-${track.kind}`} key={track.id}>
-          <div className="nle-heads"><strong>{track.name}</strong><span>{track.label}</span></div>
+          <div className="nle-heads" title={track.label ? `${track.name}（${track.label}）` : track.name}><strong>{track.name}</strong>{track.label && <span>{track.label}</span>}</div>
           <div className={`nle-lane${track.lane === used && moving && !track.spans.length ? ' is-new' : ''}`} style={{ width }}>
             {track.spans.map((span, index) => <div key={span.id} data-id={span.id} className={`nle-clip${span.selectable || span.watchable ? ' is-pickable' : ''}${span.selectable && onPlace ? ' is-movable' : ''}${span.id === selected ? ' is-selected' : ''}${span.unchecked ? ' is-unseen' : ''}${fresh.includes(span.id) ? ' is-ai-new' : ''}`} data-pick={span.selectable ? span.id : undefined} data-watch={span.watchable ? span.id : undefined} data-shot={track.kind === 'shot' && span.watchable ? '1' : undefined} style={{ left: x(span.start), width: Math.max(2, x(span.end) - x(span.start)), ...(track.kind === 'shot' && thumbs[index] ? { backgroundImage: `url(${thumbs[index]})` } : {}), ...(span.tone ? { backgroundColor: span.tone } : {}) }}
               title={`${clock(span.start / fps)}–${clock(span.end / fps)} ${span.kind ? `［${span.kind}］` : ''}${span.label}${span.unchecked ? t('（AI 沒看過）', ' (the AI did not see this)') : ''}${span.selectable ? (onPlace ? t('（點一下編輯，拖曳改時間或換軌，拉兩端改長度）', ' (click to edit, drag to move it or change lanes, pull an end to change its length)') : t('（點一下編輯）', ' (click to edit)')) : span.watchable ? (track.kind === 'shot' ? t('（點一下微調取用片段，拖曳可拉動播放位置）', ' (click to slip it in its footage; drag to scrub)') : t('（點一下即時預覽）', ' (click to watch it live)')) : ''}`}>
-              {x(span.end) - x(span.start) > 44 && <span>{span.label}</span>}
+              {x(span.end) - x(span.start) > 24 && <span>{span.label}</span>}
             </div>)}
           </div>
         </div>)}

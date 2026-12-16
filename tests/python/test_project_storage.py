@@ -199,12 +199,19 @@ class ProjectStorageTests(unittest.TestCase):
             )
             db.commit()
         standing = {p.project_id: p.to_public()["standing"] for p in self.repository.list_projects()}
-        self.assertEqual(standing[fresh.project_id], {"footage_checked": False, "production": None})
+        self.assertEqual(
+            standing[fresh.project_id], {"footage_checked": False, "production": None, "has_finished_film": False}
+        )
         self.assertEqual(
             standing[stopped.project_id]["production"], {"state": "failed", "error_code": "provider_usage_limit"}
         )
-        # A project read on its own carries no standing; only the home listing derives it.
+        self.assertFalse(standing[stopped.project_id]["has_finished_film"])
+        # A plain read (as command receipts replay it) carries no standing; with_standing adds the card's view.
         self.assertNotIn("standing", self.repository.get_project(fresh.project_id).to_public())
+        self.assertEqual(
+            self.repository.with_standing(self.repository.get_project(stopped.project_id)).standing,
+            standing[stopped.project_id],
+        )
 
     def test_rejects_invalid_project_id_and_symlinked_project(self) -> None:
         with self.assertRaises(ProjectError):

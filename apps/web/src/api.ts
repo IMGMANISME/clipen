@@ -36,7 +36,7 @@ export type Project = {
   updated_at: string
   last_activity_at?: string
   /** Where the project stands, for its card on the home page. */
-  standing?: { footage_checked: boolean; production: { state: string; error_code: string | null } | null }
+  standing?: { footage_checked: boolean; production: { state: string; error_code: string | null } | null; has_finished_film?: boolean }
   directories: DirectoryReference[]
 }
 
@@ -460,8 +460,8 @@ export type EditAgentStatus = {
 
 export type VisualStyle = { visual_style_id: string; name: string; description: string; preview_resource?: string }
 export type FontStyle = { font_style_id: string; name: string; description: string; preview_resource?: string }
-export type VideoTemplate = { template_id: string; name: string; category: string; description: string; default_brief?: string; visual_style_id: string; font_style_id: string; editorial_direction: string; skill_resource?: string; skill?: { skill_id: string; version: string; resource: string; content_hash: string }; design_direction?: string; references?: { creator: string; title: string; url: string; takeaway: string }[]; sample_duration_seconds?: number; aspect_ratio?: AspectRatio; sample_title: string; sample_detail: string; music_direction: string; preview_resource: string; sample_resource: string; tags: string[] }
-export type ProductionSkill = { kind?: 'genre' | 'template' | 'custom'; source?: 'builtin' | 'custom'; chain?: string[]; default_duration_seconds?: number; custom?: { binding: SkillBinding; ignored: string[] }; templates?: VideoTemplate[]; skill_id: string; name: string; description?: string; version: string; content_hash: string; visual_styles?: VisualStyle[]; selected_visual_style_id?: string; font_styles?: FontStyle[]; selected_font_style_id?: string }
+export type VideoTemplate = { template_id: string; name: string; category: string; description: string; default_brief?: string; visual_style_id: string; font_style_id: string; editorial_direction: string; skill_resource?: string; skill?: { skill_id: string; version: string; resource: string; content_hash: string; duration_seconds?: Partial<Record<AspectRatio, [number, number]>> }; design_direction?: string; references?: { creator: string; title: string; url: string; takeaway: string }[]; sample_duration_seconds?: number; aspect_ratio?: AspectRatio; sample_title: string; sample_detail: string; music_direction: string; preview_resource: string; sample_resource: string; tags: string[] }
+export type ProductionSkill = { kind?: 'genre' | 'template' | 'custom'; source?: 'builtin' | 'custom'; chain?: string[]; default_duration_seconds?: number; duration_seconds?: Partial<Record<AspectRatio, [number, number]>>; custom?: { binding: SkillBinding; ignored: string[] }; templates?: VideoTemplate[]; skill_id: string; name: string; description?: string; version: string; content_hash: string; visual_styles?: VisualStyle[]; selected_visual_style_id?: string; font_styles?: FontStyle[]; selected_font_style_id?: string }
 
 export type SkillBinding = { kind?: 'template' | 'editing'; delivery?: string[]; extends?: string; visual_style_id?: string; font_style_id?: string; components?: string[]; default_duration_seconds?: number }
 export type LibrarySkill =
@@ -1012,7 +1012,7 @@ export async function resumeProduction(csrf: string, projectId: string, runId: s
     { consent: true })).run
 }
 
-export type MusicAsset = { asset_id: string; name: string; role: string; duration_seconds: number; duplicate_group?: string; provenance?: { source?: string } }
+export type MusicAsset = { asset_id: string; name: string; role: string; duration_seconds: number; duplicate_group?: string; provenance?: { source?: string; license?: string; creator?: string } }
 export type ProductionWorkbenchState = { ai_usage?: TokenUsage | null; ai_seconds?: number | null;
   /** The film's own editing style as a template, rewritten with each finished version. */
   style_skill?: StyleSkill
@@ -1085,8 +1085,8 @@ export function addStyleSkill(csrf: string, projectId: string, runId: string): P
   return command(`/api/projects/${projectId}/production/${runId}/workbench/style_skill_add`, csrf, {})
 }
 export type FilmExportQuality = 'standard' | 'high' | 'best'
-export type FilmExportJob = { export_id: string; revision_id: string; state: 'running' | 'succeeded' | 'failed' | 'cancelled'; progress: number; stage: string | null; short_side: number; quality: FilmExportQuality; path: string | null; style_path: string | null; error: string | null; error_code: string | null }
-export type FilmExportOptions = { resolutions: Array<{ short_side: number; label: string }>; default_resolution: number; qualities: FilmExportQuality[]; default_quality: FilmExportQuality; job: FilmExportJob | null }
+export type FilmExportJob = { export_id: string; revision_id: string; state: 'running' | 'succeeded' | 'failed' | 'cancelled'; progress: number; stage: string | null; started_at?: string; short_side: number; quality: FilmExportQuality; path: string | null; style_path: string | null; error: string | null; error_code: string | null }
+export type FilmExportOptions = { resolutions: Array<{ short_side: number; label: string }>; default_resolution: number; qualities: FilmExportQuality[]; default_quality: FilmExportQuality; estimated_bytes?: Record<string, Partial<Record<FilmExportQuality, number>>>; job: FilmExportJob | null }
 /** The sizes this film can be exported at, and the export under way or last finished. */
 export function getFilmExport(projectId: string, runId: string): Promise<FilmExportOptions> {
   return request(`/api/projects/${projectId}/production/${runId}/film-export`)
@@ -1106,6 +1106,17 @@ export async function exportProduction(csrf: string, projectId: string, runId: s
 }
 export async function getProductionMusic(projectId: string): Promise<MusicAsset[]> {
   return (await request<{ assets: MusicAsset[] }>(`/api/projects/${projectId}/production/music`)).assets
+}
+export type FootageMusic = { version_id: string; name: string; duration_seconds: number | null; media_url: string }
+/** Sound files the footage check found, offered as music without uploading them again. */
+export async function getFootageMusic(projectId: string): Promise<FootageMusic[]> {
+  return (await request<{ files: FootageMusic[] }>(`/api/projects/${projectId}/production/music/footage`)).files
+}
+export async function chooseFootageMusic(csrf: string, projectId: string, versionId: string): Promise<MusicAsset> {
+  return (await request<{ asset: MusicAsset }>(`/api/projects/${projectId}/production/music/footage`, { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Clipen-CSRF': csrf }, body: JSON.stringify({ version_id: versionId }) })).asset
+}
+export function musicListenUrl(projectId: string, assetId: string): string {
+  return `/api/projects/${projectId}/production/music/${encodeURIComponent(assetId)}/listen`
 }
 export async function uploadProductionMusic(csrf: string, projectId: string, file: File): Promise<MusicAsset> {
   return (await request<{ asset: MusicAsset }>(`/api/projects/${projectId}/production/music?filename=${encodeURIComponent(file.name)}`, { method: 'POST', headers: { 'Content-Type': 'application/octet-stream', 'X-Clipen-CSRF': csrf }, body: file })).asset

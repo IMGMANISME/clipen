@@ -4,12 +4,20 @@ import type { EditAgentStatus } from './api'
 import { deliveryHint, productionProblem } from './productionMessages'
 import { providerName, useProvider } from './providerContext'
 import { PowerNotice } from './PowerNotice'
+import { mainWindow, markRunStart, runSpent, useQuota } from './useQuota'
 
 type Props = { status: EditAgentStatus; busy: boolean; onResume: () => void; onCancel: () => void; onEdit: () => void; onRefine?: () => void
   /** Go to 審片修改, where the AI can be watched while it edits. */
   onWatch?: () => void
   /** With the session token, the screen choice can be changed while the AI works. */
-  csrf?: string }
+  csrf?: string
+  /** About how many minutes a film like this takes, for a rough time left. */
+  expectedMinutes?: [number, number] | null }
+
+const STAGE_NAMES: Record<string, () => string> = {
+  understand: () => t('讀懂需求', 'reading the brief'), sources: () => t('看素材', 'viewing the footage'), edit: () => t('剪輯', 'cutting'),
+  graphics: () => t('畫面效果', 'effects'), music: () => t('配樂', 'music'), render: () => t('預覽', 'preview'), review: () => t('檢查', 'checks'),
+}
 
 function elapsedLabel(started: string | null | undefined, now: number): string | null {
   const start = started ? new Date(started).getTime() : NaN
@@ -40,7 +48,7 @@ function pulse(signals: Array<string | null | undefined>, now: number): Pulse | 
 }
 
 /** One light line above the film, so the film keeps the screen: what the AI is doing, and what to do next. */
-export function ProductionStatusPanel({ status, busy, onResume, onCancel, onEdit, onRefine, onWatch, csrf }: Props) {
+export function ProductionStatusPanel({ status, busy, onResume, onCancel, onEdit, onRefine, onWatch, csrf, expectedMinutes }: Props) {
   const provider = useProvider()
   const [now, setNow] = useState(() => Date.now())
   const running = status.latest_run && ['queued', 'running'].includes(status.latest_run.state)
@@ -50,6 +58,11 @@ export function ProductionStatusPanel({ status, busy, onResume, onCancel, onEdit
     const timer = window.setInterval(() => setNow(Date.now()), 1000)
     return () => window.clearInterval(timer)
   }, [running])
+  const quota = useQuota(running ? 60_000 : 600_000)
+  const quotaWindow = mainWindow(quota)
+  const runId = status.latest_run?.run_id
+  // A film started elsewhere (or before this page opened) is counted from the first reading seen here.
+  useEffect(() => { if (running && runId) markRunStart(runId, quotaWindow, true) }, [running, runId, quotaWindow])
   const production = status.production
   const run = production ? status.latest_run : null
   if (!production || !run) return null
@@ -82,10 +95,25 @@ export function ProductionStatusPanel({ status, busy, onResume, onCancel, onEdit
   // What to do next, in one short line under the status, only when something needs the person.
   const blocked = run.state === 'failed' && run.error_code === 'delivery_blocked' ? deliveryHint(production.validation, production.draft.timeline.frame_rate) : null
   const hint = failed ? blocked ?? problem.next : beat?.hint ?? (slept >= 60 && active ? t('製作期間 Mac 睡著過，製作也暫停了；請接上電源或不要闔上螢幕。', 'The Mac slept during this production and the work paused; plug in or keep the lid open.') : null)
+  // Time left, from what films like this usually take; never a countdown it cannot keep.
+  const minutesSoFar = progress?.started_at ? (now - new Date(progress.started_at).getTime()) / 60000 : null
+  const left = active && expectedMinutes && minutesSoFar !== null
+    ? minutesSoFar < expectedMinutes[0] ? t(`大約還要 ${Math.max(1, Math.round(expectedMinutes[0] - minutesSoFar))}–${Math.round(expectedMinutes[1] - minutesSoFar)} 分鐘`, `about ${Math.max(1, Math.round(expectedMinutes[0] - minutesSoFar))}–${Math.round(expectedMinutes[1] - minutesSoFar)} min left`)
+      : minutesSoFar < expectedMinutes[1] ? t(`應該快好了，最多約 ${Math.max(1, Math.round(expectedMinutes[1] - minutesSoFar))} 分鐘`, `nearly done; at most about ${Math.max(1, Math.round(expectedMinutes[1] - minutesSoFar))} min`)
+        : t('比平常久一些', 'taking longer than usual')
+    : null
+  const spent = runSpent(run.run_id, quotaWindow)
+  const spentText = spent && (active || run.state === 'succeeded') ? t(`這支已用額度約 ${spent.percent}%${spent.late ? '以上' : ''}`, `this film has used about ${spent.percent}%${spent.late ? ' or more' : ''} of the quota`) : null
+  const kept = failed && typeof progress?.reached === 'number' && progress.reached >= 0
+    ? (progress.stages ?? []).slice(0, progress.reached + 1).map((stage) => STAGE_NAMES[stage]?.()).filter(Boolean).join(t('、', ', ')) : ''
   return <section className={`production-status-line ${failed ? 'has-problem' : ''} ${active ? 'is-active' : ''} ${beat ? `is-${beat.tone}` : ''}`} aria-label={t('製作狀態', 'Production status')}>
     <span className="production-status-dot" aria-hidden="true" />
     {/* Only the line is announced; the ticking clock beside it would interrupt every second. */}
-    <p><span role="status">{line}</span>{beat ? <small>{beat.text}</small> : active && elapsed ? <small>{elapsed}</small> : null}
+    <p><span role="status">{line}</span>{beat ? <small>{beat.text}</small> : null}
+      {active && (elapsed || left || spentText) && <small className="production-status-facts">{[elapsed, left, spentText].filter(Boolean).join(' · ')}</small>}
+      {!active && spentText && <small className="production-status-facts">{spentText}</small>}
+      {active && <span className="production-status-hint">{t('可以關掉這個分頁或做別的事，AI 會在背景繼續，做完會通知你；只要 Clipen 開著、Mac 不睡著就好。', 'You can close this tab or do something else: the AI keeps going and tells you when it is done, as long as Clipen stays open and the Mac stays awake.')}</span>}
+      {kept && <span className="production-status-hint">{t(`已完成的部分都保留著：${kept}。`, `What was done is kept: ${kept}.`)}</span>}
       {hint && <span className="production-status-hint">{hint}</span>}</p>
     {active && csrf && <PowerNotice csrf={csrf} compact />}
     {active && onWatch && <button className="button primary production-watch" type="button" onClick={onWatch}>{t('看 AI 剪輯 →', 'Watch the AI edit →')}</button>}

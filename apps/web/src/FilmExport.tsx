@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
 import { t } from './i18n'
+import { fileSize, sizeRange } from './filmNames'
 import { addStyleSkill, cancelFilmExport, getFilmExport, revealFilmExport, startFilmExport } from './api'
 import type { FilmExportJob, FilmExportOptions, FilmExportQuality } from './api'
 
@@ -32,11 +33,14 @@ export function FilmExport({ projectId, runId, csrf, revisionId, onClose }: { pr
     return () => { disposed = true }
   }, [projectId, runId])
   const running = job?.state === 'running'
+  const [now, setNow] = useState(() => Date.now())
   useEffect(() => {
     if (!running) return
-    const timer = window.setInterval(() => { void getFilmExport(projectId, runId).then((next) => setJob(next.job)).catch(() => { /* The next tick asks again. */ }) }, 1000)
+    const timer = window.setInterval(() => { setNow(Date.now()); void getFilmExport(projectId, runId).then((next) => setJob(next.job)).catch(() => { /* The next tick asks again. */ }) }, 1000)
     return () => window.clearInterval(timer)
   }, [running, projectId, runId])
+  const estimate = options?.estimated_bytes?.[String(size)]
+  const elapsed = job?.started_at ? Math.max(0, Math.floor((now - new Date(job.started_at).getTime()) / 1000)) : null
 
   async function start() {
     setError(''); setAgain(false)
@@ -53,9 +57,11 @@ export function FilmExport({ projectId, runId, csrf, revisionId, onClose }: { pr
     {error && <p className="rv-note" role="alert">{error}</p>}
     {running ? <>
       <p>{t('正在用較好的畫質匯出這一版。可以關掉這個視窗繼續做別的事，好了會在 Finder 打開。', 'Rendering this version again at a finer quality. You can close this and carry on; Finder opens it when done.')}</p>
+      {/* Drawing graphics takes most of the time but little of the measured work, so a percentage would stall
+          and then jump; the step and its count (製作畫面效果 3/12) say honestly where it is. */}
       <div className="rv-export-progress" role="status" aria-live="polite">
-        <div className="rv-render-bar" aria-hidden="true"><i style={{ width: `${Math.max(3, job.progress * 100)}%` }} /></div>
-        <span>{Math.round(job.progress * 100)}%{job.stage ? ` · ${job.stage}` : ''}</span>
+        <div className="rv-render-bar is-indeterminate" aria-hidden="true"><i /></div>
+        <span>{job.stage ?? t('準備中', 'Getting ready')}{elapsed !== null ? t(` · 已經 ${clockText(elapsed)}`, ` · ${clockText(elapsed)} so far`) : ''}</span>
       </div>
       <div className="rv-row rv-dialog-actions">
         <button type="button" className="button ghost" onClick={() => void act(async () => setJob((await cancelFilmExport(csrf, projectId, runId) as { job: FilmExportJob | null }).job))}>{t('取消匯出', 'Cancel export')}</button>
@@ -91,9 +97,10 @@ export function FilmExport({ projectId, runId, csrf, revisionId, onClose }: { pr
           <legend>{t('畫質', 'Quality')}</legend>
           <div role="radiogroup" aria-label={t('畫質', 'Quality')}>
             {options.qualities.map((choice) => <button key={choice} type="button" role="radio" aria-checked={quality === choice} onClick={() => setQuality(choice)}>
-              <strong>{QUALITY_NAMES[choice][0]()}</strong><small>{QUALITY_NAMES[choice][1]()}</small></button>)}
+              <strong>{QUALITY_NAMES[choice][0]()}</strong><small>{QUALITY_NAMES[choice][1]()}{estimate?.[choice] ? t(` · 約 ${fileSize(estimate[choice])}`, ` · about ${fileSize(estimate[choice])}`) : ''}</small></button>)}
           </div>
         </fieldset>
+        {estimate?.[quality] && <p className="rv-export-estimate">{t(`預估檔案大小：${sizeRange(estimate[quality])}。畫面動得多的片會大一些。`, `Estimated file size: ${sizeRange(estimate[quality])}. Films with a lot of motion come out larger.`)}</p>}
       </>}
       <div className="rv-row rv-dialog-actions">
         <button type="button" className="button ghost" onClick={onClose}>{t('取消', 'Cancel')}</button>
@@ -101,4 +108,8 @@ export function FilmExport({ projectId, runId, csrf, revisionId, onClose }: { pr
       </div>
     </>}
   </>
+}
+
+function clockText(seconds: number): string {
+  return seconds < 60 ? t(`${seconds} 秒`, `${seconds}s`) : t(`${Math.floor(seconds / 60)} 分 ${String(seconds % 60).padStart(2, '0')} 秒`, `${Math.floor(seconds / 60)}m ${String(seconds % 60).padStart(2, '0')}s`)
 }

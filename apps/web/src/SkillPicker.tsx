@@ -15,9 +15,9 @@ export function SkillPicker({ skills, skillId, templateId, disabled, onChoose }:
   const mine = skills.filter((skill) => skill.source === 'custom' && !isEditingSkill(skill))
   const template = templateId ? gallery?.templates?.find((item) => item.template_id === templateId) : undefined
   const chosen = template ?? skills.find((skill) => skill.skill_id === skillId)
-  const selected = chosen?.name
-  // The gallery stays folded behind the current choice until the person wants another.
-  const [browsing, setBrowsing] = useState(!selected)
+  const selected = !template && basic && skillId === basic.skill_id ? t('不使用樣板', 'No template') : chosen?.name
+  // Open until a template is picked, so one click on a card chooses it; then folded behind the choice.
+  const [browsing, setBrowsing] = useState(!template)
 
   function chooseTemplate(value: VideoTemplate) {
     if (gallery) onChoose({ skillId: gallery.skill_id, templateId: value.template_id, visualStyleId: value.visual_style_id, fontStyleId: value.font_style_id, aspectRatio: value.aspect_ratio })
@@ -45,10 +45,8 @@ export function SkillPicker({ skills, skillId, templateId, disabled, onChoose }:
         </article>
       })}</div></div>}
     {gallery && <TemplateLibrary skillId={gallery.skill_id} templates={gallery.templates ?? []}
-      selectedId={template ? template.template_id : ''} disabled={disabled} onSelect={chooseTemplate} />}
-    {basic && <p className="skill-picker-basic">{basic.skill_id === skillId && !template
-      ? t('目前不使用樣板，由 AI 依你的需求決定影片類型與風格。', 'No template: the AI decides the kind of video and its style from your request.')
-      : <button type="button" className="link-button" disabled={disabled} onClick={() => chooseSkill(basic)}>{t('不使用樣板，由 AI 決定類型與風格', 'Use no template; let the AI decide')}</button>}</p>}
+      selectedId={template ? template.template_id : ''} disabled={disabled} onSelect={chooseTemplate}
+      none={basic ? { selected: basic.skill_id === skillId && !template, onSelect: () => chooseSkill(basic) } : undefined} />}
     </>}
   </section>
 }

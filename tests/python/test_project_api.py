@@ -287,8 +287,14 @@ class ProjectApiTests(unittest.TestCase):
         status, _, body = self._request("GET", "/api/projects", headers={"cookie": self.cookie})
         self.assertEqual(status, 200)
         # The listing adds where each project stands, for its card on the home page.
-        standing = {"footage_checked": False, "production": None}
+        standing = {"footage_checked": False, "production": None, "has_finished_film": False}
         self.assertEqual(self.json_body(body)["projects"], [{**project, "standing": standing}])
+        # The project page reads the same standing as its card, so the two never disagree.
+        status, _, body = self._request(
+            "GET", f"/api/projects/{project['project_id']}", headers={"cookie": self.cookie}
+        )
+        self.assertEqual(status, 200)
+        self.assertEqual(self.json_body(body)["project"]["standing"], standing)
 
         status, _, body = self._request(
             "POST",
@@ -312,7 +318,7 @@ class ProjectApiTests(unittest.TestCase):
             headers={"cookie": self.cookie},
         )
         self.assertEqual(status, 200)
-        self.assertEqual(self.json_body(body)["project"], updated)
+        self.assertEqual(self.json_body(body)["project"], {**updated, "standing": standing})
 
     def test_material_annotation_api_supports_items_without_audio_and_requires_csrf(self) -> None:
         project = self.create_project()

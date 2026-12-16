@@ -1766,6 +1766,11 @@ video { background: #000; }
 .rv-style-skill .button { justify-self: start; }
 .rv-export-progress { display: grid; gap: 8px; }
 .rv-export-progress span { color: var(--text-2); font-size: 13px; }
+/* Behaviour only: a bar that moves without claiming a percentage. Its look belongs to the UI list. */
+.rv-render-bar.is-indeterminate i { width: 30%; animation: rv-indeterminate 1.6s ease-in-out infinite; }
+@keyframes rv-indeterminate { from { transform: translateX(-100%); } to { transform: translateX(340%); } }
+@media (prefers-reduced-motion: reduce) { .rv-render-bar.is-indeterminate i { animation: none; width: 100%; opacity: .5; } }
+.rv-export-estimate { color: var(--text-2); font-size: 13px; }
 .rv-steps { display: grid; gap: 6px; margin: 0; padding-left: 20px; color: var(--text-2); font-size: 13px; line-height: 1.6; }
 
 /* One layout for every film shape: preview left, review and requests right,
@@ -2047,3 +2052,32 @@ button.version-label:hover { border-color: var(--line-strong); color: var(--text
 .skill-kind { display: inline-block; margin-right: 8px; padding: 1px 8px; border-radius: 999px; background: var(--surface-2, rgba(127,127,127,.12)); color: var(--text-2); font-size: 12px; font-weight: 600; }
 /* The screen choice in the status line while the AI works: small, beside the buttons. */
 .production-status-line .production-screen { flex: none; width: auto; max-width: 15em; padding: 4px 8px; font-size: 12px; }
+
+/* Music: one way at a time, the track in use named. Layout only; the look belongs to the UI list. */
+.music-ways { display: grid; gap: 6px; }
+.music-way { display: flex; gap: 8px; align-items: center; cursor: pointer; }
+.music-way input { width: auto; height: auto; }
+.music-in-use { margin: 0; }
+.music-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
+.music-list li { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; gap: 8px; align-items: center; }
+.music-list li.is-chosen strong::after { content: ' ✓'; }
+.music-list audio { height: 32px; max-width: 220px; }
+.music-upload { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
+
+/* New-film form behaviour: quick lengths, the settings summary and a start bar that stays in reach.
+   Layout only; colours and finish belong to the UI list. */
+.length-choices { display: flex; flex-wrap: wrap; gap: 6px; }
+.length-choices button { border: 1px solid var(--line); border-radius: 99px; padding: 6px 12px; background: var(--surface-1); color: inherit; font: inherit; cursor: pointer; }
+.length-choices button[aria-checked="true"] { border-color: var(--accent); background: color-mix(in srgb, var(--accent) 12%, transparent); }
+.production-summary { display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: 8px; margin: 0; }
+.production-summary div { display: grid; gap: 2px; }
+.production-summary dt { color: var(--text-3); font-size: 12px; }
+.production-summary dd { margin: 0; }
+.production-estimate small { display: block; color: var(--text-3); }
+.production-brief-note { display: flex; gap: 8px; align-items: baseline; flex-wrap: wrap; margin: 4px 0 0; font-size: 13px; color: var(--text-2); }
+.production-start-bar { position: sticky; bottom: 0; z-index: 5; display: flex; flex-wrap: wrap; gap: 6px 12px; align-items: center; justify-content: space-between; padding: 12px 0; background: var(--surface-0, var(--bg, #fff)); border-top: 1px solid var(--line); }
+.production-start-bar small { flex-basis: 100%; color: var(--text-3); }
+.template-none .template-cover { display: grid; place-items: center; }
+
+/* Why the AI cannot be handed the film yet, beside the send button. */
+.rv-send-why { flex-basis: 100%; margin: 0; font-size: .85em; opacity: .8; }

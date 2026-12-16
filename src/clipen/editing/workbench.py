@@ -187,6 +187,95 @@ def import_music(repository, project_id, path, display_name):
     return next(a for a in store.public_assets() if a["asset_id"] == asset["asset_id"])
 
 
+_MUSIC_SUFFIXES = {".mp3", ".wav", ".m4a", ".aac", ".flac", ".ogg", ".aiff", ".aif"}
+
+
+def footage_music(repository, project_id):
+    """Sound-only files found in the footage check, offered as music so a song beside the clips needs no upload."""
+    from pathlib import PurePosixPath
+
+    with repository.projects.connect(project_id) as db:
+        rows = db.execute(
+            "SELECT items.version_id,items.display_name,assets.relative_path,versions.probe_json "
+            "FROM current_inventory AS current "
+            "JOIN inventory_items AS items ON items.run_id=current.run_id "
+            "JOIN assets ON assets.asset_id=items.asset_id "
+            "JOIN asset_versions AS versions ON versions.version_id=items.version_id "
+            "WHERE items.kind='audio' AND items.status='usable' ORDER BY items.display_name"
+        ).fetchall()
+    result = []
+    for row in rows:
+        if PurePosixPath(row["relative_path"]).suffix.lower() not in _MUSIC_SUFFIXES:
+            continue
+        probe = json.loads(row["probe_json"] or "{}")
+        try:
+            seconds = float(probe.get("duration_seconds"))
+        except (TypeError, ValueError):
+            seconds = None
+        result.append(
+            {
+                "version_id": row["version_id"],
+                "name": row["display_name"],
+                "duration_seconds": seconds,
+                "media_url": f"/api/projects/{project_id}/media/{row['version_id']}",
+            }
+        )
+    return result
+
+
+def import_footage_music(repository, project_id, version_id):
+    """A sound file from the footage folder, copied into the project's music like an upload; the original stays put."""
+    import os
+    import secrets
+    import shutil
+    from pathlib import PurePosixPath
+
+    from clipen.media import MediaPreviewRepository
+
+    chosen = next((m for m in footage_music(repository, project_id) if m["version_id"] == version_id), None)
+    if chosen is None:
+        raise ProjectError("music_missing", "這個聲音檔不在素材檢查的結果裡，請重新檢查素材。", status_code=404)
+    store = AgentAudioStore(repository.projects, project_id)
+    preview = MediaPreviewRepository(repository.projects).open(project_id, version_id)
+    directory = store.directory / ("upload-" + secrets.token_hex(16))
+    try:
+        directory.mkdir(mode=0o700)
+        path = directory / ("music" + PurePosixPath(chosen["name"]).suffix.lower())
+        with os.fdopen(os.dup(preview.descriptor), "rb") as source, path.open("xb") as output:
+            path.chmod(0o600)
+            source.seek(0)
+            shutil.copyfileobj(source, output)
+        asset = import_music(repository, project_id, path, chosen["name"])
+        directory = None
+        # The person's own file from their footage folder, not one downloaded or uploaded here.
+        records = store.records()
+        for record in records:
+            if record["asset"]["asset_id"] == asset["asset_id"]:
+                record["asset"]["provenance"] = {**record["asset"]["provenance"], "source": "user_footage"}
+        from .production_media import atomic_json
+
+        atomic_json(store.manifest, records)
+        return next(a for a in store.public_assets() if a["asset_id"] == asset["asset_id"])
+    finally:
+        preview.close()
+        if directory is not None:
+            shutil.rmtree(directory, ignore_errors=True)
+
+
+def music_file(repository, project_id, asset_id):
+    """A stored music track's file, for listening before it is chosen."""
+    import os
+    from pathlib import Path, PurePosixPath
+
+    from clipen.finishing.audio import open_asset
+
+    context = AgentAudioStore(repository.projects, project_id).context(asset_id)
+    descriptor, asset = open_asset(context, asset_id)  # checks the file is still the one stored
+    os.close(descriptor)
+    folder = Path(context["directories"][asset["role"]]["canonical_path"])
+    return folder.joinpath(*PurePosixPath(asset["relative_path"]).parts)
+
+
 def music_choice(repository, project_id, asset_id):
     if asset_id is None:
         return None

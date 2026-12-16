@@ -142,6 +142,7 @@ _ENGLISH = {
     "畫面效果製作完成": "Effects made",
     "與剪輯工具的連線中斷，已自動接續": "Lost the editing tools for a moment; carried on automatically",
     "整理交付檔案": "Preparing the delivery",
+    "設計畫面效果中": "Designing the effects",
     "AI 正在操作剪輯工具": "The AI is using the editing tools",
     "製作工作已建立": "Production created",
     "AI 已開始製作": "The AI started",
@@ -178,8 +179,11 @@ _STAGE_OF_LABEL = {
     "畫面效果計畫完成": "graphics",
     "多個 AI 同時製作畫面效果": "graphics",
     "畫面效果製作完成": "graphics",
+    "設計畫面效果中": "graphics",
     "整理交付檔案": "review",
 }
+# While the designer AIs work, every step of theirs is this one stage to the viewer.
+_DESIGNING = "設計畫面效果中"
 
 
 def _stages(labels, finished):
@@ -238,6 +242,7 @@ def production_activity(database, run_id):
         (run_id, request_boundary, *kinds),
     ).fetchall()
     activity, message, error_reason, request, labels, finished, slept = [], None, None, None, [], False, 0
+    designing = False
     started_at = next((row["created_at"] for row in rows if row["sequence"] >= boundary), None)
     for row in rows:
         payload = json.loads(row["payload_json"])
@@ -252,7 +257,16 @@ def production_activity(database, run_id):
         if kind == "refinement_requested":
             request = payload.get("instruction")
         tool = payload.get("tool", "") if kind == "tool_called" else None
-        if kind == "tool_called":
+        if kind == "design_turns_started":
+            designing = True
+        elif kind in {"design_turns_finished", "run_finished", "provider_failed", "run_cancelled"}:
+            designing = False
+        if designing and kind in {"tool_called", "revision_created"}:
+            label = _DESIGNING
+        elif kind == "revision_created" and labels:
+            # Saving is part of the step that made the change; it is not a step of its own.
+            label = labels[-1]
+        elif kind == "tool_called":
             label = _TOOL_LABELS.get(tool, "AI 正在操作剪輯工具")
         elif kind == "provider_failed":
             label = _FAILURE_LABELS.get(payload.get("error_code"), _EVENT_LABELS[kind])

@@ -4,13 +4,14 @@ import { useEffect, useEffectEvent, useRef, useState } from 'react'
 import type { CSSProperties } from 'react'
 import { createPortal } from 'react-dom'
 import { cancelEditAgent, getEditAgent, getProductionSkills, resumeProduction, startProduction } from './api'
-import type { AspectRatio, EditAgentStatus, ProductionSkill } from './api'
+import type { AspectRatio, EditAgentRun, EditAgentStatus, ProductionSkill } from './api'
 import { AspectPicker } from './AspectPicker'
 import { ProductionStatusPanel } from './ProductionStatusPanel'
 import { ProductionMusicPicker } from './ProductionMusicPicker'
 import { ProductionWorkbench } from './ProductionWorkbench'
 import { deliveryRequest } from './productionMessages'
 import { FilmExport } from './FilmExport'
+import { previewFileName } from './filmNames'
 import { PromptHistory } from './PromptHistory'
 import { SkillPicker } from './SkillPicker'
 import { forgetTemplateChoice, storedTemplateChoice } from './templateChoice'
@@ -21,12 +22,25 @@ import { usePromptDraft } from './usePromptDraft'
 import { useConsent } from './useConsent'
 import { askToNotify, doneTitles, notifyDone } from './notice'
 import { useProvider } from './providerContext'
-import { clock, when } from './reviewModel'
+import { clock, spent as spentText, usageText, when } from './reviewModel'
+import { LENGTH_CHOICES, autoLength, lengthText, rangeText } from './filmLength'
+import { estimate, minutesText, rememberSpent } from './productionEstimate'
+import { mainWindow, markRunStart, rememberRound, roundSpent, runSpent, useQuota } from './useQuota'
 
 /** viewSlot is where the film, review and new-film views are offered: the project bar when there is one. */
-type Props = { projectId: string; csrf: string; brief: string; sourceReady: boolean; viewSlot?: Element | null; toolSlot?: Element | null; onAddFootage?: () => void }
+type Props = { projectId: string; projectName: string; requestedView?: { view: 'overview' | 'new'; nonce: number }; csrf: string; brief: string; sourceReady: boolean; viewSlot?: Element | null; toolSlot?: Element | null; onAddFootage?: () => void }
 
-export function ProductionSection({ projectId, csrf, brief, sourceReady, viewSlot, toolSlot, onAddFootage }: Props) {
+/** The latest AI round in people's terms: 「花了 X，額度約用掉 Y%」; tokens stay in the details. */
+function runCost(run: EditAgentRun): string {
+  const from = Date.parse(run.started_at ?? run.created_at), to = run.completed_at ? Date.parse(run.completed_at) : NaN
+  const time = Number.isFinite(from) && Number.isFinite(to) && to > from ? spentText((to - from) / 1000) : null
+  const share = run.completed_at ? roundSpent(run.run_id, run.completed_at) : null
+  if (time && share !== null) return t(`最近一次 AI 製作花了 ${time}，額度約用掉 ${Math.round(share)}%。`, `The latest AI round took ${time} and used about ${Math.round(share)}% of the usage window.`)
+  if (time) return t(`最近一次 AI 製作花了 ${time}。`, `The latest AI round took ${time}.`)
+  return run.usage ? t('最近一次 AI 製作的用量在詳細資訊裡。', 'The latest AI round’s usage is in the details.') : t('實際 AI 用量尚未取得，不代表零用量。', 'The actual AI usage is not known yet; that does not mean zero.')
+}
+
+export function ProductionSection({ projectId, projectName, requestedView, csrf, brief, sourceReady, viewSlot, toolSlot, onAddFootage }: Props) {
   const provider = useProvider()
   const [skills, setSkills] = useState<ProductionSkill[]>([])
   const [musicId, setMusicId] = useState('')
@@ -35,31 +49,50 @@ export function ProductionSection({ projectId, csrf, brief, sourceReady, viewSlo
   const [visualStyleId, setVisualStyleId] = useState(homeChoice?.visualStyleId ?? 'open')
   const [templateId, setTemplateId] = useState(homeChoice?.templateId ?? '')
   const [fontStyleId, setFontStyleId] = useState(homeChoice?.fontStyleId ?? 'default')
-  // Empty leaves the length to the template's default for this shape; a number is the person's own target.
-  const [targetMinutes, setTargetMinutes] = useState('')
+  // Empty leaves the length to the template's default for this shape; a number of seconds is the person's own target.
+  const [targetSeconds, setTargetSeconds] = useState('')
+  const [customLength, setCustomLength] = useState(false)
   // The film's shape: the template suggests it, the person decides, and it stays for every revision.
   const [aspect, setAspect] = useState<AspectRatio>(homeChoice?.aspectRatio ?? '16:9')
-  const targetDuration = Math.round(Number(targetMinutes) * 60)
-  const autoDuration = targetMinutes.trim() === ''
+  const targetDuration = Math.round(Number(targetSeconds))
+  const autoDuration = targetSeconds.trim() === ''
   const durationValid = autoDuration || (Number.isFinite(targetDuration) && targetDuration >= 30 && targetDuration <= 1200)
+  const [musicLabel, setMusicLabel] = useState('')
+  const quota = useQuota()
   const genericBrief = t('用素材剪出一支有清楚故事的影片：保留最值得看的瞬間與真實的對話，加上字幕、配樂、適合的轉場、片頭與跟著畫面節奏的動態設計。',
     'Cut the footage into a film with a clear story: keep the moments most worth watching and the real conversations, with captions, music, fitting transitions, an opening title and motion design that moves with the picture.')
   const [intent, setIntent] = usePromptDraft(projectId, 'production', brief || genericBrief)
-  function followTemplateBrief(nextTemplateId: string, from: ProductionSkill[]) {
+  // The request the template just replaced, so the switch is visible and can be undone.
+  const [replaced, setReplaced] = useState<{ previous: string; template: string } | null>(null)
+  function followTemplateBrief(nextTemplateId: string, from: ProductionSkill[], announce = true) {
     const templates = from.flatMap((skill) => skill.templates ?? [])
     const next = briefAfterTemplateChange(intent, nextTemplateId, templates, brief || genericBrief, genericBrief)
-    if (next !== null) setIntent(next)
+    if (next === null) return
+    if (announce && intent.trim()) setReplaced({ previous: intent, template: templates.find((item) => item.template_id === nextTemplateId)?.name ?? t('不使用樣板', 'No template') })
+    setIntent(next)
   }
+  const briefDefaults = new Set([genericBrief, ...skills.flatMap((skill) => skill.templates ?? []).map((item) => item.default_brief ?? '').filter(Boolean)])
+  // Words the person wrote (or the project's own brief) are theirs: switching templates leaves them alone.
+  const typedBrief = Boolean(intent.trim()) && !briefDefaults.has(intent.trim())
   // A template chosen on the home page brings its own request once the templates arrive; reading the
-  // field then, not when the request went out, keeps words typed in the meantime.
+  // field then, not when the request went out, keeps words typed in the meantime. Without one, a request
+  // left from another template is brought back in line with the template shown.
   const followHomeTemplate = useEffectEvent((from: ProductionSkill[]) => {
-    if (homeChoice?.templateId) followTemplateBrief(homeChoice.templateId, from)
+    followTemplateBrief(homeChoice?.templateId ?? templateId, from, false)
   })
   const [status, setStatus] = useState<EditAgentStatus | null>(null)
   // Asked once per AI and remembered; the person can untick it any time.
-  const [consent, setConsent] = useConsent(provider.id)
+  const [, setConsent] = useConsent(provider.id)
   const [briefOpen, setBriefOpen] = useState(false)
-  const [view, setView] = useState<'overview' | 'edit' | 'new'>('overview')
+  const [view, setView] = useState<'overview' | 'edit' | 'new'>(requestedView?.view ?? 'overview')
+  // A button elsewhere (the footage page) can open the film or the new-film form.
+  // Followed while rendering, so the asked-for view shows on the very first paint.
+  const [askedView, setAskedView] = useState(requestedView?.nonce)
+  if (requestedView && askedView !== requestedView.nonce) {
+    setAskedView(requestedView.nonce)
+    setView(requestedView.view)
+    if (requestedView.view === 'new') setBriefOpen(true)
+  }
   const [showDraft, setShowDraft] = useState(false)
   const [exportOpen, setExportOpen] = useState(false)
   const exportDialog = useRef<HTMLDialogElement>(null)
@@ -75,10 +108,18 @@ export function ProductionSection({ projectId, csrf, brief, sourceReady, viewSlo
   useEffect(() => {
     if (wasActive.current && !active && status?.latest_run) {
       const done = status.latest_run.state === 'succeeded'
+      // What a whole new film used becomes this plan's own measure for the next estimate.
+      const used = mainWindow(quota)
+      const spent = runSpent(status.latest_run.run_id, used)
+      const seconds = status.production?.finished_preview?.film_info?.duration_seconds
+      if (done && spent && !spent.late && used && !status.production?.progress?.request) {
+        if (seconds) rememberSpent({ provider: provider.id ?? '', kind: used.kind, film_seconds: seconds, percent: spent.percent })
+        rememberRound(status.latest_run.run_id, status.latest_run.created_at, spent.percent)
+      }
       notifyDone(done ? doneTitles.film() : doneTitles.stopped(), done ? t('回到 Clipen 看看、記下要改的地方。', 'Come back to watch it and note what to change.') : t('回到 Clipen 看看發生了什麼。', 'Come back to see what happened.'))
     }
     wasActive.current = active
-  }, [active, status])
+  }, [active, status]) // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => {
     let disposed = false
     void getProductionSkills().then((value) => {
@@ -118,11 +159,15 @@ export function ProductionSection({ projectId, csrf, brief, sourceReady, viewSlo
   }, [projectId, refreshKey])
 
   async function start() {
-    if (busy || loading || connectionError || active || !consent || !sourceReady || !intent.trim() || !durationValid) return
+    if (busy || loading || connectionError || active || !sourceReady || !intent.trim() || !durationValid) return
     askToNotify()
     setBusy(true); setError(null)
+    // Pressing the button is the agreement to spend the plan's usage; it is said on the button itself.
+    setConsent(true)
+    const before = mainWindow(quota)
     try {
-      await startProduction(csrf, projectId, skillId, intent, visualStyleId, fontStyleId, autoDuration ? undefined : targetDuration, musicId || undefined, templateId || undefined, aspect)
+      const started = await startProduction(csrf, projectId, skillId, intent, visualStyleId, fontStyleId, autoDuration ? undefined : targetDuration, musicId || undefined, templateId || undefined, aspect)
+      markRunStart(started.run_id, before)
       forgetTemplateChoice(projectId)
       setStatus(await getEditAgent(projectId)); setBriefOpen(false); setView('overview')
     } catch (caught) {
@@ -176,7 +221,7 @@ export function ProductionSection({ projectId, csrf, brief, sourceReady, viewSlo
     if (!exportOpen && dialog.open) dialog.close()
   }, [exportOpen])
 
-  function reuseSettings() {
+  function reuseSettings(keepTyped = false) {
     if (!production) return
     const style = production.skill.selected_visual_style_id ?? 'open'
     const owner = skills.find((s) => s.skill_id === production.skill.skill_id) ?? skills.find((s) => s.visual_styles?.some((v) => v.visual_style_id === style))
@@ -184,10 +229,38 @@ export function ProductionSection({ projectId, csrf, brief, sourceReady, viewSlo
     setSkillId(owner.skill_id); setVisualStyleId(style)
     setTemplateId(owner.templates?.find((t) => t.visual_style_id === style)?.template_id ?? '')
     setFontStyleId(production.skill.selected_font_style_id ?? 'default')
-    setTargetMinutes(production.intent.target_duration_seconds ? String(Number((production.intent.target_duration_seconds / 60).toFixed(3))) : '')
+    setTargetSeconds(production.intent.target_duration_seconds ? String(production.intent.target_duration_seconds) : '')
+    setCustomLength(Boolean(production.intent.target_duration_seconds && !LENGTH_CHOICES.includes(production.intent.target_duration_seconds)))
     setAspect(production.intent.aspect_ratio ?? '16:9')
-    setIntent(production.intent.brief); setMusicId(production.intent.music_choice?.asset_id ?? '')
+    // Opening the form keeps words already typed there; the button brings the film's own request back too.
+    if (keepTyped && typedBrief && intent.trim() !== production.intent.brief.trim()) { setReplaced(null) }
+    else setIntent(production.intent.brief)
+    setMusicId(production.intent.music_choice?.asset_id ?? '')
   }
+  // The new-film form starts from the film already made: its template, shape, length, music and request.
+  // Done once while rendering, as soon as the templates and the film have loaded.
+  const [settled, setSettled] = useState(false)
+  if (!settled && skills.length && !loading) {
+    setSettled(true)
+    if (production && !homeChoice) reuseSettings(true)
+  }
+
+  // What the start step says before anything is spent: the template, the length it will aim for and a rough cost.
+  const gallery = skills.find((skill) => skill.templates?.length)
+  const chosenTemplate = templateId ? gallery?.templates?.find((item) => item.template_id === templateId) : undefined
+  const basicSkill = skills.find((skill) => skill.kind === 'genre')
+  const templateName = chosenTemplate?.name ?? (basicSkill && skillId === basicSkill.skill_id ? t('不使用樣板', 'No template') : skills.find((skill) => skill.skill_id === skillId)?.name ?? '')
+  const suggestedAspect = chosenTemplate?.aspect_ratio
+  const autoRange = autoLength(skills, skillId, templateId, aspect)
+  const quotaWindow = mainWindow(quota)
+  const windowName = quotaWindow?.kind === 'weekly' ? t('每週額度', 'weekly limit') : t('5 小時額度', '5-hour limit')
+  const lengthRange: [number, number] | null = autoDuration ? autoRange : durationValid ? [targetDuration * 0.9, targetDuration * 1.1] : null
+  const plan = lengthRange ? estimate(lengthRange, provider.id ?? '', quotaWindow) : null
+  // While a new film is made (not a revision, whose size depends on the request), about how long it takes.
+  const madeTarget = production?.intent.target_duration_seconds
+  const madeLength: [number, number] | null = !production || production.progress?.request ? null
+    : madeTarget ? [madeTarget * 0.9, madeTarget * 1.1] : autoLength(skills, production.skill.skill_id, '', production.intent.aspect_ratio ?? '16:9')
+  const expectedMinutes = madeLength ? estimate(madeLength, provider.id ?? '').minutes : null
 
   // Every player here takes the film's own shape.
   const canvas = view === 'overview' && filmInfo ? filmInfo : timeline?.canvas
@@ -197,10 +270,10 @@ export function ProductionSection({ projectId, csrf, brief, sourceReady, viewSlo
   return <section className="production-workspace" style={shape} data-upright={upright || undefined} aria-labelledby="production-heading" onPlayCapture={(event) => {
     event.currentTarget.querySelectorAll('video').forEach((video) => { if (video !== event.target) video.pause() })
   }}>
-    <h2 id="production-heading" className="sr-only">{t('AI 節目製作', 'AI production')}</h2>
+    <h2 id="production-heading" className="sr-only">{t('剪輯', 'Edit')}</h2>
     {production && (() => {
       const nav = <nav className="studio-view-nav" aria-label={t('製作工作區', 'Production')}>{([
-        ['overview', t('影片總覽', 'Film'), 'play'], ['edit', t('審片修改', 'Review'), 'edit'], ['new', t('新片設定', 'New film'), 'plus'],
+        ['overview', t('成品', 'Film'), 'play'], ['edit', t('審片修改', 'Review'), 'edit'], ['new', t('再剪一支', 'Make another'), 'plus'],
       ] as const).map(([id, label, icon]) => <button key={id} type="button" aria-pressed={view === id} onClick={() => { setView(id); if (id === 'new') setBriefOpen(true) }}><StudioIcon name={icon as StudioIconName} />{label}</button>)}</nav>
       return viewSlot ? createPortal(nav, viewSlot) : nav
     })()}
@@ -210,7 +283,7 @@ export function ProductionSection({ projectId, csrf, brief, sourceReady, viewSlo
       <p>{t('以下保留上次讀取的資料；這不代表 AI 已停止。正在自動重新連線。', 'Showing what was last read; this does not mean the AI stopped. Reconnecting automatically.')}</p>
       <button type="button" className="button secondary" onClick={() => setRefreshKey((value) => value + 1)}>{t('立即重試連線', 'Reconnect now')}</button>
     </div>}
-    {status?.production && (view === 'overview' || (view === 'edit' && (!timeline || timeline.duration_frames <= 0)) || active || ['failed', 'interrupted'].includes(run?.state ?? '')) && <ProductionStatusPanel status={status} busy={busy} csrf={csrf}
+    {status?.production && (view === 'overview' || (view === 'edit' && (!timeline || timeline.duration_frames <= 0)) || active || ['failed', 'interrupted'].includes(run?.state ?? '')) && <ProductionStatusPanel status={status} busy={busy} csrf={csrf} expectedMinutes={expectedMinutes}
       onWatch={view !== 'edit' ? () => setView('edit') : undefined} onRefine={view !== 'edit' && timeline && timeline.duration_frames > 0 ? () => setView('edit') : undefined} onResume={() => void resume()} onCancel={() => void cancel()}
       onEdit={() => {
         setBriefOpen(true); setView('new')
@@ -235,7 +308,7 @@ export function ProductionSection({ projectId, csrf, brief, sourceReady, viewSlo
           {/* Keeping the film and changing it are the two ways on from here, side by side above the film. */}
           <span className="film-version-actions">{shownDuration !== undefined && <span className="studio-version">{clock(Math.round(shownDuration))}</span>}
             <button type="button" className="button secondary" onClick={() => setView('edit')}><StudioIcon name="edit" />{t('審片並交給 AI 修改', 'Review and have the AI change it')}</button>
-            <a className="button secondary" href={preview.media_url} download><StudioIcon name="download" />{t('下載預覽檔', 'Download preview')}</a>
+            <a className="button secondary" href={preview.media_url} download={previewFileName(projectName)}><StudioIcon name="download" />{t('下載預覽版（畫質較低）', 'Download the preview (lower quality)')}</a>
             <button type="button" className="button primary" disabled={!run || active || busy || !previewMatchesDraft} onClick={() => setExportOpen(true)}><StudioIcon name="download" />{t('匯出影片', 'Export the film')}</button></span>
         </div>
         {!previewMatchesDraft && <p className="production-hint">{draft?.revision_id === production.draft.revision_id
@@ -257,9 +330,8 @@ export function ProductionSection({ projectId, csrf, brief, sourceReady, viewSlo
         {music.provenance.license_url && <a href={music.provenance.license_url} target="_blank" rel="noreferrer">{t('授權條件', 'License')}</a>}
       </div>)}
       {filmInfo?.export_url && <a className="button ghost" href={filmInfo.export_url} download>{t('下載剪輯資料', 'Download the edit data')}</a>}
-      {run?.usage && <p>{t(`最近一次 AI 執行用量：輸入 ${run.usage.input_tokens.toLocaleString()}、快取讀入 ${run.usage.cached_input_tokens.toLocaleString()}、寫出 ${run.usage.output_tokens.toLocaleString()} Tokens。`,
-        `Latest AI run: ${run.usage.input_tokens.toLocaleString()} input (${run.usage.cached_input_tokens.toLocaleString()} cached), ${run.usage.output_tokens.toLocaleString()} output tokens.`)}</p>}
-      {run && !run.usage && <p>{t('實際 AI 用量尚未取得，不代表零用量。', 'The actual AI usage is not known yet; that does not mean zero.')}</p>}
+      {run && <p>{runCost(run)}</p>}
+      {run?.usage && <details className="rv-usage-detail"><summary>{t('詳細資訊', 'Details')}</summary>{usageText(run.usage).detail}</details>}
       </details>
     </div>}
     <dialog ref={exportDialog} className="rv-dialog" aria-label={t('匯出影片', 'Export the film')} onClose={() => setExportOpen(false)} onClick={(event) => { if (event.target === event.currentTarget) setExportOpen(false) }}>
@@ -269,45 +341,71 @@ export function ProductionSection({ projectId, csrf, brief, sourceReady, viewSlo
       <h3>{active ? t('正在準備第一版剪輯', 'Preparing the first cut') : t('尚未產生可審閱的剪輯', 'No cut to review yet')}</h3>
       <p>{active
         ? t('AI 正在整理素材與編排影片。產生時間線後，這裡會自動顯示剪輯畫面。', 'The AI is organizing footage and assembling the film. The editing view will appear here once the timeline is ready.')
-        : t('目前還沒有時間線。請依上方製作狀態繼續，或到「新片設定」重新製作。', 'There is no timeline yet. Follow the production status above to continue, or start again in New film.')}</p>
+        : t('目前還沒有時間線。請依上方製作狀態繼續，或到「再剪一支」重新製作。', 'There is no timeline yet. Follow the production status above to continue, or start again in Make another.')}</p>
     </section>}
-    {production && run && timeline && timeline.duration_frames > 0 && <div hidden={view !== 'edit'}><ProductionWorkbench key={run.run_id} visible={view === 'edit'} onStop={() => void cancel()} toolSlot={toolSlot} onAddFootage={onAddFootage} runProvider={run.provider} runState={run.state} runCompletedAt={run.completed_at} providerAttemptId={run.provider_attempt_id} projectId={projectId} csrf={csrf} runId={run.run_id} revisionId={production.draft.revision_id} previews={[latestPreview, draft, finished, production.last_successful_preview]} editingSkills={production.skill.editing_skills ?? []} skills={skills} aiReview={production.ai_review ?? null} suggestion={blockedRequest} active={active} onChanged={() => setRefreshKey((value) => value + 1)} musicId={musicId} onMusicChange={setMusicId} /></div>}
+    {production && run && timeline && timeline.duration_frames > 0 && <div hidden={view !== 'edit'}><ProductionWorkbench key={run.run_id} projectName={projectName} visible={view === 'edit'} onStop={() => void cancel()} toolSlot={toolSlot} onAddFootage={onAddFootage} runProvider={run.provider} runState={run.state} runCompletedAt={run.completed_at} providerAttemptId={run.provider_attempt_id} projectId={projectId} csrf={csrf} runId={run.run_id} revisionId={production.draft.revision_id} previews={[latestPreview, draft, finished, production.last_successful_preview]} editingSkills={production.skill.editing_skills ?? []} skills={skills} aiReview={production.ai_review ?? null} suggestion={blockedRequest} active={active} onChanged={() => setRefreshKey((value) => value + 1)} musicId={musicId} onMusicChange={setMusicId} /></div>}
     {!loading && <details className="production-editor" hidden={Boolean(production) && view !== 'new'} open={!production || briefOpen}
       onToggle={(event) => setBriefOpen(event.currentTarget.open)}>
       <summary>{production ? active ? t('本次製作需求', 'This production') : t('製作下一支影片', 'Make another film') : t('設定你的影片', 'Set up your film')}</summary>
       <div className="production-brief">
-      {production && !active && <div className="production-reuse"><button type="button" className="button secondary" disabled={busy} onClick={reuseSettings}>{t('沿用目前影片的設定', "Use this film's settings")}</button></div>}
-      <h3 className="production-step"><span>1</span>{t('這次想做什麼影片？', 'What film do you want?')}</h3>
-      <textarea id="production-intent" aria-label={t('這次想做什麼影片？', 'What film do you want?')} value={active ? production?.intent.brief ?? intent : intent} maxLength={8000} rows={4} disabled={Boolean(active) || busy} onChange={(event) => setIntent(event.target.value)} />
-      <p className="production-hint">{t('想要的畫面感覺也寫在這裡，例如日系雜誌、手寫筆記、霓虹街頭。', 'Describe the look here too, for example: Japanese magazine, handwritten notes, neon streets.')}</p>
-      <PromptHistory projectId={projectId} csrf={csrf} kind="production" text={intent} onUse={setIntent} disabled={active || busy} />
-      <h3 className="production-step"><span>2</span>{t('選樣板', 'Template')}</h3>
+      {production && !active && <div className="production-reuse"><button type="button" className="button secondary" disabled={busy} onClick={() => reuseSettings()}>{t('沿用目前影片的設定', "Use this film's settings")}</button></div>}
+      {/* The template comes first: it brings its own request, shape and length, which the person then adjusts. */}
+      <h3 className="production-step"><span>1</span>{t('選樣板', 'Template')}</h3>
       {active && production ? <p className="skill-picker-active">{t('本次使用的剪輯樣板：', 'Template for this film: ')}<strong>{production.skill.name}</strong></p>
         : skills.length > 0 && <SkillPicker skills={skills} skillId={skillId} templateId={templateId} disabled={busy} onChoose={(choice) => {
-          setSkillId(choice.skillId); setTemplateId(choice.templateId); setVisualStyleId(choice.visualStyleId); setFontStyleId(choice.fontStyleId); setAspect(choice.aspectRatio ?? '16:9')
+          setSkillId(choice.skillId); setTemplateId(choice.templateId); setVisualStyleId(choice.visualStyleId); setFontStyleId(choice.fontStyleId)
           followTemplateBrief(choice.templateId, skills)
-          if (choice.defaultDurationSeconds && choice.defaultDurationSeconds % 60 === 0) setTargetMinutes(String(choice.defaultDurationSeconds / 60))
+          if (choice.defaultDurationSeconds) { setTargetSeconds(String(choice.defaultDurationSeconds)); setCustomLength(!LENGTH_CHOICES.includes(choice.defaultDurationSeconds)) }
         }} />}
+      <h3 className="production-step"><span>2</span>{t('這次想做什麼影片？', 'What film do you want?')}</h3>
+      <textarea id="production-intent" aria-label={t('這次想做什麼影片？', 'What film do you want?')} value={active ? production?.intent.brief ?? intent : intent} maxLength={8000} rows={4} disabled={Boolean(active) || busy} onChange={(event) => { setIntent(event.target.value); setReplaced(null) }} />
+      {!active && replaced && <p className="production-brief-note" role="status">{t(`需求已換成「${replaced.template}」的預設需求。`, `The request now reads ${replaced.template}'s default.`)}
+        <button type="button" className="link-button" onClick={() => { setIntent(replaced.previous); setReplaced(null) }}>{t('復原', 'Undo')}</button></p>}
+      {!active && !replaced && typedBrief && <p className="production-brief-note is-yours">{t('你寫的，切換樣板不會動它。', 'Written by you; switching templates leaves it alone.')}</p>}
+      <p className="production-hint">{t('想要的畫面感覺也寫在這裡，例如日系雜誌、手寫筆記、霓虹街頭。', 'Describe the look here too, for example: Japanese magazine, handwritten notes, neon streets.')}</p>
+      <PromptHistory projectId={projectId} csrf={csrf} kind="production" text={intent} onUse={setIntent} disabled={active || busy} />
       <h3 className="production-step"><span>3</span>{t('畫面比例', 'Shape')}</h3>
       <AspectPicker value={active ? production?.intent.aspect_ratio ?? '16:9' : aspect} disabled={active || busy} onChange={setAspect} />
+      {!active && suggestedAspect && suggestedAspect !== aspect && <p className="production-brief-note" role="status">{t(`「${templateName}」通常做成 ${suggestedAspect}，目前選的是 ${aspect}。兩種都可以，照你要發的平台選。`, `${templateName} is usually made ${suggestedAspect}; you have ${aspect}. Either works; choose by where you will post it.`)}
+        <button type="button" className="link-button" onClick={() => setAspect(suggestedAspect)}>{t(`改成 ${suggestedAspect}`, `Use ${suggestedAspect}`)}</button></p>}
       <h3 className="production-step"><span>4</span>{t('片長與配樂', 'Length and music')}</h3>
-      <label htmlFor="production-duration">{t('片長（分鐘）', 'Length (minutes)')}</label>
-      <input id="production-duration" type="number" min={0.5} max={20} step="any" inputMode="decimal"
-        value={active ? (production?.intent.target_duration_seconds ? production.intent.target_duration_seconds / 60 : '') : targetMinutes} placeholder={t('自動', 'Auto')}
-        disabled={active || busy} aria-describedby="production-duration-hint" aria-invalid={!active && !durationValid}
-        onChange={(event) => setTargetMinutes(event.target.value)} />
+      <div className="length-choices" role="radiogroup" aria-label={t('片長', 'Length')}>
+        <button type="button" role="radio" aria-checked={autoDuration && !customLength} disabled={active || busy} onClick={() => { setTargetSeconds(''); setCustomLength(false) }}>
+          {autoRange ? t(`自動（依樣板約 ${rangeText(autoRange)}）`, `Auto (about ${rangeText(autoRange)} for this template)`) : t('自動', 'Auto')}</button>
+        {LENGTH_CHOICES.map((seconds) => <button key={seconds} type="button" role="radio" aria-checked={!customLength && targetDuration === seconds && !autoDuration} disabled={active || busy} onClick={() => { setTargetSeconds(String(seconds)); setCustomLength(false) }}>{lengthText(seconds)}</button>)}
+        <button type="button" role="radio" aria-checked={customLength} disabled={active || busy} onClick={() => { setCustomLength(true); window.requestAnimationFrame(() => document.getElementById('production-duration')?.focus()) }}>{t('自訂', 'Custom')}</button>
+      </div>
+      {customLength && <><label htmlFor="production-duration">{t('片長（秒）', 'Length (seconds)')}</label>
+        <input id="production-duration" type="number" min={30} max={1200} step={1} inputMode="numeric"
+          value={active ? production?.intent.target_duration_seconds ?? '' : targetSeconds} placeholder={t('例如 75', 'For example 75')}
+          disabled={active || busy} aria-describedby="production-duration-hint" aria-invalid={!active && !durationValid}
+          onChange={(event) => setTargetSeconds(event.target.value)} /></>}
       <p id="production-duration-hint" className={!active && !durationValid ? 'production-hint is-error' : 'production-hint'} role={!active && !durationValid ? 'alert' : undefined}>
-        {!active && !durationValid ? t('請輸入 0.5–20 分鐘，或留空。', 'Enter 0.5 to 20 minutes, or leave it empty.') : t('留空就依影片類型和畫面比例決定（直式短影音約 45–60 秒）；也可以填 0.5–20 分鐘，例如 1.5。', 'Leave it empty to fit the kind of film and its shape (about 45–60 s for a vertical short), or enter 0.5 to 20 minutes, like 1.5.')}</p>
-      <ProductionMusicPicker projectId={projectId} csrf={csrf} value={musicId} onChange={setMusicId} disabled={active || busy} />
+        {!active && !durationValid ? t('請輸入 30–1200 秒，或選「自動」。', 'Enter 30 to 1200 seconds, or choose Auto.')
+          : autoDuration ? t('自動會依樣板和畫面比例決定片長。', 'Auto fits the length to the template and the shape.')
+            : t(`片長約 ${lengthText(targetDuration)}，前後差一成都算對。`, `About ${lengthText(targetDuration)}; within a tenth either way counts.`)}</p>
+      <ProductionMusicPicker projectId={projectId} csrf={csrf} value={musicId} onChange={setMusicId} disabled={active || busy} onInUse={setMusicLabel} />
       {!sourceReady && <p className="inline-message" role="status">{t('讀不到毛片資料夾。回到「素材」確認磁碟有接上，再開始製作。', 'The footage folder cannot be read. Check the drive is connected on the Footage page, then start.')}</p>}
       {!active && <div className="production-start">
         <h3 className="production-step"><span>5</span>{t('開始製作', 'Start')}</h3>
-        <p>{production ? t('會另外做一支新影片，目前這支會保留。', 'This makes a separate new film; the current one is kept. ') : ''}{durationValid && !autoDuration ? t(`片長約 ${clock(targetDuration)}；越長，需要的時間和 AI 額度越多。`, `About ${clock(targetDuration)} long; longer films take more time and AI usage.`) : ''}</p>
+        <dl className="production-summary" aria-label={t('這次的設定', 'Your settings')}>
+          <div><dt>{t('樣板', 'Template')}</dt><dd>{templateName}</dd></div>
+          <div><dt>{t('比例', 'Shape')}</dt><dd>{aspect}</dd></div>
+          <div><dt>{t('片長', 'Length')}</dt><dd>{autoDuration ? (autoRange ? t(`自動，約 ${rangeText(autoRange)}`, `Auto, about ${rangeText(autoRange)}`) : t('自動', 'Auto')) : durationValid ? lengthText(targetDuration) : t('還沒填好', 'Not set yet')}</dd></div>
+          <div><dt>{t('配樂', 'Music')}</dt><dd>{musicLabel || t('讓 AI 找配樂', 'Let the AI find music')}</dd></div>
+        </dl>
+        {plan && <p className="production-estimate">{t('粗估：', 'Rough estimate: ')}{minutesText(plan.minutes)}
+          {plan.percent ? t(`，用掉${windowName}約 ${plan.percent[0]}–${plan.percent[1]}%`, `, about ${plan.percent[0]}–${plan.percent[1]}% of your ${windowName}`) : t(`，會用到 ${provider.name} 的額度`, `, using your ${provider.name} plan`)}
+          {quotaWindow ? t(`（目前剩 ${Math.max(0, 100 - quotaWindow.used_percent)}%）`, ` (${Math.max(0, 100 - quotaWindow.used_percent)}% left now)`) : ''}{t('。', '.')}
+          <small>{plan.learned ? t('依這台電腦之前做過的片推算。', 'Based on films made on this Mac before.') : t('依實測推算，方案不同會有差距。', 'Based on test runs; plans differ.')}{production ? t(' 會另外做一支新影片，目前這支會保留。', ' This makes a separate new film; the current one is kept.') : ''}</small></p>}
+        {plan?.percent && quotaWindow && plan.percent[1] > 100 - quotaWindow.used_percent && <p className="production-hint is-error" role="status">{t('剩下的額度可能不夠一次做完。用完時草稿會保留，額度恢復後可以接著做。', 'What is left may not be enough to finish in one go. If it runs out, the draft is kept and you can continue once the quota resets.')}</p>}
         <PowerNotice csrf={csrf} />
-        <label className="consent-check"><input type="checkbox" checked={consent} onChange={(event) => setConsent(event.target.checked)} />
-          <span>{t(`同意使用 ${provider.name} 的額度製作，需要時會下載語音模型和有授權的配樂。影片和聲音都留在你的電腦上。`,
-          `I agree to use my ${provider.name} usage for this. Clipen downloads a speech model and licensed music when needed; your video and sound stay on your computer.`)}</span></label>
-        <button className="button primary" disabled={busy || loading || connectionError || !sourceReady || !consent || !intent.trim() || !durationValid || skills.length === 0} onClick={() => void start()}>{busy ? t('正在啟動…', 'Starting…') : t('開始製作', 'Start')}</button>
+      </div>}
+      {/* The start button stays in reach at the bottom of the form, whatever is scrolled. */}
+      {!active && <div className="production-start-bar">
+        <span>{templateName} · {aspect} · {autoDuration ? t('片長自動', 'auto length') : durationValid ? lengthText(targetDuration) : t('片長未填好', 'length not set')}</span>
+        <button className="button primary" disabled={busy || loading || connectionError || !sourceReady || !intent.trim() || !durationValid || skills.length === 0} onClick={() => void start()}>{busy ? t('正在啟動…', 'Starting…') : t(`使用 ${provider.name} 額度，開始製作`, `Start, using my ${provider.name} plan`)}</button>
+        <small>{t('需要時會下載語音模型和有授權的配樂；影片和聲音都留在你的電腦上。', 'Clipen downloads a speech model and licensed music when needed; your video and sound stay on your computer.')}</small>
       </div>}
     </div></details>}
     {status?.result && status.result.run_id !== status.latest_run?.run_id && <details className="production-output">

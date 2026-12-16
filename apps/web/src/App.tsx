@@ -62,11 +62,11 @@ type WorkspaceStage = 'materials' | 'production' | 'analysis'
 
 const stages: Array<{ id: WorkspaceStage; label: string }> = [
   { id: 'materials', label: t('素材', 'Footage') },
-  { id: 'production', label: t('AI 節目製作', 'AI production') },
+  { id: 'production', label: t('剪輯', 'Edit') },
 ]
 
 const toolStages: Array<{ id: WorkspaceStage; label: string }> = [
-  { id: 'analysis', label: t('逐字稿', 'Transcripts') },
+  { id: 'analysis', label: t('逐字稿（進階）', 'Transcripts (advanced)') },
 ]
 
 function providerHelp(state: Exclude<ProviderState, 'ready'>, name: string): string {
@@ -110,7 +110,7 @@ const itemIssueCopy: Record<string, string> = {
 
 const analysisErrorCopy: Record<string, string> = {
   controller_restarted: t('Clipen 上次關閉時仍在分析。已保存的音訊與逐字稿切塊仍在，可以接續。', 'Clipen closed during the analysis. The saved audio and transcript chunks are still there, so it can continue.'),
-  controller_stopped: t('Clipen 關閉時已安全停止分析，可以從 checkpoint 接續。', 'Clipen stopped the analysis safely when it closed; it can continue from the checkpoint.'),
+  controller_stopped: t('Clipen 關閉時已安全停止分析，可以從停下的地方接續。', 'Clipen stopped the analysis safely when it closed; it can continue from the checkpoint.'),
   ffmpeg_unavailable: t('找不到 FFmpeg，無法準備語音辨識需要的音訊。', 'FFmpeg was not found, so the audio for speech recognition cannot be prepared.'),
   asr_runtime_unavailable: t('本機語音辨識執行環境目前無法使用。', 'Local speech recognition is not available right now.'),
   asr_model_changed: t('語音辨識模型內容已改變，為避免混用結果，這次分析已停止。', 'The speech model changed, so the analysis stopped rather than mix results.'),
@@ -199,14 +199,17 @@ function CreateProjectPanel({
   const [name, setName] = useState('')
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
+  // Left empty, the project is named after its template and the day, so the button always works.
+  const today = new Intl.DateTimeFormat(intl, { month: 'numeric', day: 'numeric' }).format(new Date())
+  const fallbackName = `${template ?? t('新作品', 'New project')} ${today}`
 
   async function submit(event: FormEvent) {
     event.preventDefault()
-    if (!name.trim() || busy) return
+    if (busy) return
     setBusy(true)
     setError(null)
     try {
-      onCreated(await createProject(csrf, name))
+      onCreated(await createProject(csrf, name.trim() || fallbackName))
     } catch (caught) {
       setError(errorMessage(caught))
     } finally {
@@ -232,10 +235,11 @@ function CreateProjectPanel({
           value={name}
           onChange={(event) => setName(event.target.value)}
         />
+        {!name.trim() && <p className="form-hint">{t(`沒填名稱就叫「${fallbackName}」，之後可以改。`, `Left empty, it is called “${fallbackName}”; you can rename it later.`)}</p>}
         {error && <p className="form-error" role="alert">{error}</p>}
         <div className="form-actions">
           <button type="button" className="button secondary" onClick={onCancel} disabled={busy}>{t('取消', 'Cancel')}</button>
-          <button type="submit" className="button primary" disabled={!name.trim() || busy}>
+          <button type="submit" className="button primary" disabled={busy}>
             {busy ? t('正在建立…', 'Creating…') : t('建立作品', 'New project')}
           </button>
         </div>
@@ -329,6 +333,13 @@ function ProjectHome({
   )
 }
 
+/** Whether the project has a film to watch, one being made, or none yet. */
+function filmStanding(project: Project): 'none' | 'working' | 'ready' {
+  const run = project.standing?.production
+  if (run && ['queued', 'running'].includes(run.state)) return 'working'
+  return project.standing?.has_finished_film || run?.state === 'succeeded' ? 'ready' : 'none'
+}
+
 /** One line on a project card: what is happening, or what to do next. */
 function ProjectStanding({ project, hasSource }: { project: Project; hasSource: boolean }) {
   const run = project.standing?.production
@@ -362,11 +373,13 @@ function DirectoryCard({
   busy,
   onChoose,
   onRemove,
+  onCancel,
 }: {
   reference?: DirectoryReference
   busy: boolean
   onChoose: () => void
   onRemove: () => void
+  onCancel: () => void
 }) {
   const copy = reference ? availabilityCopy[reference.availability] : null
   return (
@@ -383,21 +396,19 @@ function DirectoryCard({
         {reference ? (
           <>
             <div className="selected-path">
-              <strong>{reference.display_name}</strong>
-              <span title={reference.display_path}>{reference.display_path}</span>
+              <strong title={reference.display_path}>{reference.display_name}</strong>
             </div>
             {reference.availability !== 'available' && <p className="directory-help">{copy?.help}</p>}
             <div className="directory-actions">
               <button className="text-button" onClick={onChoose} disabled={busy}>
-                {busy ? t('等待選擇…', 'Waiting…') : t('重新選擇', 'Choose again')}
+                {busy ? t('請在 macOS 視窗選擇…', 'Choose in the macOS window…') : t('重新選擇', 'Choose again')}
               </button>
-              <button className="text-button danger" onClick={onRemove} disabled={busy}>{t('移除引用', 'Remove')}</button>
+              {busy && <button className="text-button" onClick={onCancel}>{t('取消', 'Cancel')}</button>}
+              <button className="text-button danger" onClick={onRemove} disabled={busy}>{t('不用這個資料夾', 'Stop using this folder')}</button>
             </div>
           </>
         ) : (
-          <button className="button secondary choose-button" onClick={onChoose} disabled={busy}>
-            {busy ? t('請在 macOS 視窗選擇…', 'Choose in the macOS window…') : t('選擇毛片資料夾', 'Choose footage folder')}
-          </button>
+          <p className="directory-help">{t('還沒有選資料夾，用上方的「選擇毛片資料夾」選。', 'No folder yet; use “Choose footage folder” above.')}</p>
         )}
       </div>
     </article>
@@ -406,16 +417,36 @@ function DirectoryCard({
 
 const nextSteps = [t('選毛片資料夾', 'Choose footage'), t('檢查素材', 'Check footage'), t('開始 AI 製作', 'Start the AI')]
 
-/** Three steps to a first film; the card names the one to do now and holds its button. */
-function NextStep({ step, usable, busy, checking, onChoose, onInspect, onStart }: {
+/** Three steps to a first film; the card names the one to do now and holds its button. Once a film
+ * exists the same card leads to it, and making another is the quieter choice. */
+function NextStep({ step, usable, busy, checking, film, choosing, onCancelChoose, onChoose, onInspect, onStart, onWatch, onAnother }: {
   step: 1 | 2 | 3
   usable: number | null
   busy: boolean
   checking: boolean
+  choosing: boolean
+  onCancelChoose: () => void
+  film: 'none' | 'working' | 'ready'
   onChoose: () => void
   onInspect: () => void
   onStart: () => void
+  onWatch: () => void
+  onAnother: () => void
 }) {
+  if (step === 3 && film !== 'none') {
+    return (
+      <section className="next-step is-step-3 has-film" aria-label={t('下一步', 'Next step')}>
+        <div className="next-step-body">
+          <div><strong>{film === 'working' ? t('AI 正在剪這支片', 'The AI is cutting the film') : t('影片做好了', 'Your film is ready')}</strong>
+            <p>{film === 'working' ? t('可以去看進度，或先離開，做完會通知你。', 'Watch its progress, or leave it; you are told when it is done.') : t('看看成品、記下要改的地方，交給 AI 修改。', 'Watch it, note what to change and hand it to the AI.')}</p></div>
+          <div className="next-step-actions">
+            {film === 'ready' && <button type="button" className="button secondary" disabled={busy} onClick={onAnother}>{t('重新剪一支', 'Make another film')}</button>}
+            <button type="button" className="button primary" disabled={busy} onClick={onWatch}>{film === 'working' ? t('看製作進度', 'See progress') : t('看完成的影片', 'Watch the finished film')}</button>
+          </div>
+        </div>
+      </section>
+    )
+  }
   const [title, detail, button, act] = step === 1
     ? [t('選擇放毛片的資料夾', 'Choose the folder with your footage'), t('例如旅行時手機、相機拍的那一整個資料夾。', 'For example, the whole folder from your phone or camera on a trip.'), t('選擇毛片資料夾', 'Choose footage folder'), onChoose]
     : step === 2
@@ -432,10 +463,25 @@ function NextStep({ step, usable, busy, checking, onChoose, onInspect, onStart }
       </ol>
       <div className="next-step-body">
         <div><strong>{title}</strong><p>{detail}</p></div>
-        {!(step === 2 && checking) && <button type="button" className="button primary" disabled={busy} onClick={act}>{button}</button>}
+        {step === 1 && choosing ? <div className="next-step-actions">
+          <span className="next-step-waiting" role="status">{t('請在 macOS 的視窗選資料夾；沒看到的話，它可能在瀏覽器後面。', 'Choose the folder in the macOS window; if you cannot see it, it may be behind the browser.')}</span>
+          <button type="button" className="button secondary" onClick={onCancelChoose}>{t('取消', 'Cancel')}</button>
+        </div> : !(step === 2 && checking) && <button type="button" className="button primary" disabled={busy} onClick={act}>{button}</button>}
       </div>
     </section>
   )
+}
+
+/** The footage check in one sentence: how many clips can be cut, and why the rest are not counted. */
+function footageSentence(counts: { usable: number; issues: number; ignored: number }): string {
+  const total = counts.usable + counts.issues + counts.ignored
+  const zh = [`檢查了 ${total.toLocaleString()} 個檔案：${counts.usable.toLocaleString()} 段影片或聲音可以剪`,
+    counts.issues ? `${counts.issues.toLocaleString()} 個讀不太到，打開下方清單看原因` : '',
+    counts.ignored ? `另外 ${counts.ignored.toLocaleString()} 個不是影音檔（例如照片、文件），先略過` : ''].filter(Boolean).join('，') + '。'
+  const en = [`Checked ${total.toLocaleString()} files: ${counts.usable.toLocaleString()} video or sound clips can be edited`,
+    counts.issues ? `${counts.issues.toLocaleString()} could not be read well (see why in the list below)` : '',
+    counts.ignored ? `and ${counts.ignored.toLocaleString()} are not video or sound (such as photos or documents), so they are skipped` : ''].filter(Boolean).join('; ') + '.'
+  return t(zh, en)
 }
 
 function InventorySection({
@@ -535,12 +581,7 @@ function InventorySection({
 
       {current && sourceReady && (
         <div className="inventory-results">
-          {current.counts.issues > 0 && <p className="inventory-attention">{t('部分檔案需要注意，打開下方的媒體清單查看原因。', 'Some files need a look; open the media list below to see why.')}</p>}
-          <div className="inventory-counts" aria-label={t('素材檢查摘要', 'Footage check summary')}>
-            <div><strong>{current.counts.usable.toLocaleString()}</strong><span>{t('可使用媒體', 'Usable')}</span></div>
-            <div className={current.counts.issues ? 'attention' : ''}><strong>{current.counts.issues.toLocaleString()}</strong><span>{t('需要注意', 'Need a look')}</span></div>
-            <div><strong>{current.counts.ignored.toLocaleString()}</strong><span>{t('略過的其他檔案', 'Other files skipped')}</span></div>
-          </div>
+          <p className="inventory-sentence">{footageSentence(current.counts)}</p>
 
           {page && page.total > 0 && (
             <details className="asset-list">
@@ -621,9 +662,9 @@ function AnalysisSection({
     <section className="analysis-section" aria-labelledby="analysis-title">
       <div className="analysis-heading">
         <div>
-          <p className="eyebrow">{t('02 · 分析', '02 · Analysis')}</p>
+          <p className="eyebrow">{t('逐字稿（可以跳過）', 'Transcripts (optional)')}</p>
           <h2 id="analysis-title">{t('產生繁體中文逐字稿', 'Make transcripts')}</h2>
-          <p>{t('在本機用原始收音辨識，不確定的段落會標出來讓你核對。', 'Recognised on this Mac from the original sound; unsure parts are marked for you to check.')}</p>
+          <p>{t('在本機用原始收音辨識，不確定的段落會標出來讓你核對。這一步可以跳過：AI 剪片時需要的話會自己辨識。', 'Recognised on this Mac from the original sound; unsure parts are marked for you to check. You can skip this: the AI recognises speech itself when it needs to.')}</p>
         </div>
         {!active && !interrupted && (
           <button
@@ -689,7 +730,7 @@ function AnalysisSection({
         <div className="analysis-card scope-preview">
           <div>
             <strong>{t('分析範圍已準備好', 'Ready to analyse')}</strong>
-            <p>{t(`${scope.counts.audio_streams} 條音軌，共約 ${scope.duration_seconds} 秒；預計使用 ${formatBytes(scope.estimated_audio_bytes)} 暫存空間。`, `${scope.counts.audio_streams} audio tracks, about ${scope.duration_seconds} seconds; uses about ${formatBytes(scope.estimated_audio_bytes)} of temporary space.`)}</p>
+            <p>{t(`${scope.counts.audio_streams} 條音軌，共約 ${Math.round(Number(scope.duration_seconds))} 秒；預計使用 ${formatBytes(scope.estimated_audio_bytes)} 暫存空間。`, `${scope.counts.audio_streams} audio tracks, about ${Math.round(Number(scope.duration_seconds))} seconds; uses about ${formatBytes(scope.estimated_audio_bytes)} of temporary space.`)}</p>
           </div>
           {scope.counts.no_audio > 0 && <span>{t(`${scope.counts.no_audio} 個素材沒有音軌，會清楚標記並略過`, `${scope.counts.no_audio} clips have no audio and are marked and skipped`)}</span>}
         </div>
@@ -700,7 +741,7 @@ function AnalysisSection({
           <div className="progress-main">
             <span className="small-spinner" aria-hidden="true" />
             <div>
-              <strong>{latest.state === 'cancelling' ? t('正在保存 checkpoint 並停止…', 'Saving a checkpoint and stopping…') : t('正在辨識人聲並產生繁體中文逐字稿…', 'Recognising speech and making transcripts…')}</strong>
+              <strong>{latest.state === 'cancelling' ? t('正在保存進度並停止…', 'Saving a checkpoint and stopping…') : t('正在辨識人聲並產生繁體中文逐字稿…', 'Recognising speech and making transcripts…')}</strong>
               <p>{t(`完成 ${progress}% · 已處理 ${processed.toLocaleString()} / ${latest.counts.total.toLocaleString()} 個項目 · ${latest.counts.issues} 個需要注意`, `${progress}% · ${processed.toLocaleString()} of ${latest.counts.total.toLocaleString()} done · ${latest.counts.issues} need a look`)}</p>
               {progress === 0 && latest.state !== 'cancelling' && <small>{t('第一次辨識會先載入本機模型；弱收音只會有限度重試，避免整批素材雙跑造成過熱。', 'The first run loads the local model; faint sound is retried only a little, so the Mac does not overheat running everything twice.')}</small>}
               <progress value={progress} max={100} aria-label={t('本機語音辨識進度', 'Speech recognition progress')} />
@@ -721,7 +762,7 @@ function AnalysisSection({
           <span className="outcome-symbol" aria-hidden="true">↻</span>
           <div>
             <strong>{t('上次分析安全中斷', 'The last analysis stopped safely')}</strong>
-            <p>{latest.error_code ? analysisErrorCopy[latest.error_code] ?? t('已完成的 checkpoint 仍保留。', 'Finished checkpoints are kept.') : t('已完成的 checkpoint 仍保留。', 'Finished checkpoints are kept.')}</p>
+            <p>{latest.error_code ? analysisErrorCopy[latest.error_code] ?? t('已完成的部分都保留著。', 'What was finished is kept.') : t('已完成的部分都保留著。', 'What was finished is kept.')}</p>
           </div>
           <button className="button primary" onClick={() => onResume(latest)} disabled={actionBusy}>
             {actionBusy ? t('正在接續…', 'Continuing…') : t('接續分析', 'Continue analysis')}
@@ -838,6 +879,20 @@ function MaterialsWorkspace({
   }
 
   const source = project.directories.find((directory) => directory.role === 'source')
+  // Which production view to open, asked again each time a button here leads there.
+  const [productionView, setProductionView] = useState<{ view: 'overview' | 'new'; nonce: number }>({ view: 'overview', nonce: 0 })
+  function openProduction(view: 'overview' | 'new') {
+    setProductionView((current) => ({ view, nonce: current.nonce + 1 }))
+    selectStage('production')
+  }
+  // The footage page reads where the project stands from the same place as its card on the home page.
+  const showingMaterials = (selectedStage ?? 'materials') === 'materials'
+  useEffect(() => {
+    if (!showingMaterials) return
+    let mounted = true
+    getProject(project.project_id).then((latest) => { if (mounted) onProject(latest) }).catch(() => { /* The card's last reading stays. */ })
+    return () => { mounted = false }
+  }, [showingMaterials, project.project_id]) // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => {
     let mounted = true
@@ -1094,7 +1149,7 @@ function MaterialsWorkspace({
     try {
       const updated = await resumeAnalysis(csrf, project.project_id, run.run_id)
       setAnalysis((previous) => previous && { ...previous, latest: updated })
-      setNotice(t('已從上次保存的 checkpoint 接續分析', 'Continued the analysis from the last checkpoint'))
+      setNotice(t('已從上次停下的地方接續分析', 'Continued the analysis from the last checkpoint'))
     } catch (caught) {
       setError(errorMessage(caught))
     } finally {
@@ -1143,14 +1198,31 @@ function MaterialsWorkspace({
     }
   }
 
+  // Each wait for the macOS picker; a cancelled or timed-out wait ignores whatever answers later.
+  const pick = useRef(0)
+  function cancelChoose() {
+    pick.current += 1
+    setBusyRole(null)
+    setNotice(t('已取消。如果 macOS 的選擇視窗還開著，把它關掉就好。', 'Cancelled. If the macOS window is still open, just close it.'))
+  }
+
   async function choose(role: DirectoryRole) {
     if (busyRole) return
+    const mine = ++pick.current
     setBusyRole(role)
     setError(null)
     setNotice(null)
+    // The picker gives up by itself after five minutes; the page comes back a little after that regardless.
+    const timer = window.setTimeout(() => {
+      if (pick.current !== mine) return
+      pick.current += 1
+      setBusyRole(null)
+      setNotice(t('沒有收到選擇，可以再按一次「選擇毛片資料夾」。', 'No folder was chosen; press “Choose footage folder” again.'))
+    }, 5 * 60 * 1000 + 15_000)
     try {
       const selection = await selectDirectory(csrf, role)
-      if (!selection) return
+      if (pick.current !== mine) return
+      if (!selection) { setNotice(t('沒有選資料夾。準備好再按一次就好。', 'No folder chosen. Press it again when ready.')); return }
       const updated = await saveDirectory(
         csrf,
         project,
@@ -1160,20 +1232,22 @@ function MaterialsWorkspace({
       onProject(updated)
       setNotice(t('毛片位置已保存', 'Footage folder saved'))
     } catch (caught) {
-      await recoverConflict(caught)
+      if (pick.current === mine) await recoverConflict(caught)
     } finally {
-      setBusyRole(null)
+      window.clearTimeout(timer)
+      if (pick.current === mine) setBusyRole(null)
     }
   }
 
   async function remove(role: DirectoryRole) {
     if (busyRole) return
+    if (!window.confirm(t('不再使用這個資料夾？Clipen 只會忘記它的位置，不會刪除或移動裡面的任何檔案；之後可以再選回來。', 'Stop using this folder? Clipen only forgets where it is; nothing in it is deleted or moved, and you can choose it again later.'))) return
     setBusyRole(role)
     setError(null)
     setNotice(null)
     try {
       onProject(await removeDirectory(csrf, project, role))
-      setNotice(t('資料夾引用已移除，原始檔案沒有變動', 'Folder removed; the files themselves were not touched'))
+      setNotice(t('已不再使用這個資料夾，裡面的檔案都沒有變動', 'No longer using this folder; the files in it are untouched'))
     } catch (caught) {
       await recoverConflict(caught)
     } finally {
@@ -1219,7 +1293,10 @@ function MaterialsWorkspace({
           <NextStep step={!source || source.availability !== 'available' ? 1 : currentInventoryId ? 3 : 2}
             usable={inventory?.current?.counts.usable ?? null} busy={Boolean(busyRole) || inventoryActionBusy}
             checking={Boolean(inventory?.latest && ['queued', 'running', 'cancelling'].includes(inventory.latest.state))}
-            onChoose={() => void choose('source')} onInspect={() => void inspectMedia()} onStart={() => selectStage('production')} />
+            film={filmStanding(project)} choosing={busyRole === 'source'} onCancelChoose={cancelChoose}
+            onChoose={() => void choose('source')} onInspect={() => void inspectMedia()} onStart={() => openProduction('new')}
+            onWatch={() => openProduction('overview')}
+            onAnother={() => { if (window.confirm(t('重新剪一支會從頭做另一支新影片，大約再用掉一次製作的 AI 額度；目前的影片會保留。要繼續設定嗎？', 'Making another film starts a new one from scratch and uses about as much AI quota again; the current film is kept. Go on to set it up?'))) openProduction('new') }} />
 
           <div className="directory-section">
             <div className="section-title-row">
@@ -1230,6 +1307,7 @@ function MaterialsWorkspace({
               busy={busyRole === 'source'}
               onChoose={() => void choose('source')}
               onRemove={() => void remove('source')}
+              onCancel={cancelChoose}
             />
           </div>
 
@@ -1291,7 +1369,7 @@ function MaterialsWorkspace({
               </button>
             </div>
           </section></details></div>}
-          {activeStage === 'production' && currentInventoryId && <ProductionSection key={project.project_id} projectId={project.project_id} csrf={csrf} brief={project.brief} sourceReady={source?.availability === 'available'} viewSlot={viewSlot} toolSlot={toolSlot}
+          {activeStage === 'production' && currentInventoryId && <ProductionSection key={project.project_id} projectId={project.project_id} projectName={project.name} requestedView={productionView} csrf={csrf} brief={project.brief} sourceReady={source?.availability === 'available'} viewSlot={viewSlot} toolSlot={toolSlot}
             onAddFootage={() => { setSelectedStage('materials'); window.setTimeout(() => document.querySelector('.add-footage')?.scrollIntoView({ behavior: 'smooth', block: 'center' }), 60) }} />}
           {activeStage === 'analysis' && currentInventoryId && <div className="stage-view">
             <EvidenceSection key={`${project.project_id}:${currentInventoryId}`} projectId={project.project_id} csrf={csrf} inventoryId={currentInventoryId} />
@@ -1306,7 +1384,7 @@ function MaterialsWorkspace({
               onResume={(run) => void continueAnalysis(run)}
               onRemoveRuntime={() => void removeLocalASR()}
             />
-            <div className="stage-next"><span>{t('AI 製作時會參考這裡的逐字稿', 'The AI reads these transcripts when it makes the film')}</span><button className="button primary" type="button" onClick={() => selectStage('production')}>{t('回到 AI 節目製作', 'Back to AI production')}</button></div>
+            <div className="stage-next"><span>{t('AI 製作時會參考這裡的逐字稿', 'The AI reads these transcripts when it makes the film')}</span><button className="button primary" type="button" onClick={() => selectStage('production')}>{t('回到剪輯', 'Back to Edit')}</button></div>
           </div>}
         </section>
       </div>
@@ -1381,7 +1459,10 @@ function App() {
   function replaceProject(project: Project) {
     setApplication((current) => {
       if (current.kind !== 'ready') return current
-      const projects = [project, ...current.projects.filter((item) => item.project_id !== project.project_id)]
+      // A command's answer carries no standing; the card keeps the last one read until the next.
+      const known = current.projects.find((item) => item.project_id === project.project_id)
+      const merged = project.standing ? project : { ...project, standing: known?.standing, last_activity_at: project.last_activity_at ?? known?.last_activity_at }
+      const projects = [merged, ...current.projects.filter((item) => item.project_id !== project.project_id)]
       return { ...current, projects }
     })
   }

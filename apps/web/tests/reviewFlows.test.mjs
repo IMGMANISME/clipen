@@ -161,8 +161,15 @@ test('explicitly discarding an outdated draft allows editing saved notes again',
 })
 
 test('looking at an older version never restores it; going back asks first', async (t) => {
+  // The live quota is read on a timer; no timer runs here.
+  const previousWindow = Object.getOwnPropertyDescriptor(globalThis, 'window')
+  Object.defineProperty(globalThis, 'window', { configurable: true, value: { location: { search: '' }, setInterval: () => 0, clearInterval() {}, setTimeout: () => 0, clearTimeout() {}, addEventListener() {}, removeEventListener() {} } })
+  t.after(() => { if (previousWindow) Object.defineProperty(globalThis, 'window', previousWindow); else delete globalThis.window })
+  const previousNavigator = Object.getOwnPropertyDescriptor(globalThis, 'navigator')
+  Object.defineProperty(globalThis, 'navigator', { configurable: true, value: { language: 'zh-TW', languages: ['zh-TW'] } })
+  t.after(() => { if (previousNavigator) Object.defineProperty(globalThis, 'navigator', previousNavigator); else delete globalThis.navigator })
   const restored = []
-  const h = harness(t, { api: { async getProductionWorkbench() { return data }, async restoreProduction(...args) { restored.push(args) } } })
+  const h = harness(t, { api: { async getProductionWorkbench() { return data }, async restoreProduction(...args) { restored.push(args) }, async getProviderAccount() { return { quota: null } } } })
   const props = { visible: true, projectId: 'project', runId: 'run', revisionId: 'new', csrf: 'token', active: false, musicId: '', previews: [], onChanged() {}, onMusicChange() {} }
   const render = () => h.render(() => h.load('ProductionWorkbench').ProductionWorkbench(props))
   render()
@@ -189,7 +196,7 @@ test('finishing an AI run refreshes the report and history even when revisionId 
   const previousWindow = Object.getOwnPropertyDescriptor(globalThis, 'window')
   const previousNavigator = Object.getOwnPropertyDescriptor(globalThis, 'navigator')
   Object.defineProperty(globalThis, 'window', { configurable: true, value: {
-    location: { search: '' }, setTimeout: () => 0, clearTimeout() {}, addEventListener() {}, removeEventListener() {},
+    location: { search: '' }, setTimeout: () => 0, clearTimeout() {}, setInterval: () => 0, clearInterval() {}, addEventListener() {}, removeEventListener() {},
   } })
   Object.defineProperty(globalThis, 'navigator', { configurable: true, value: { language: 'zh-TW', languages: ['zh-TW'] } })
   t.after(() => {
@@ -227,6 +234,7 @@ test('finishing an AI run refreshes the report and history even when revisionId 
   const h = harness(t, {
     api: {
       async getAiLive() { return { steps: [] } },
+      async getProviderAccount() { return { quota: null } },
       async renderProduction(_csrf, _project, _run, revision) { renders.push(revision) },
       async getProductionWorkbench() {
         fetches++

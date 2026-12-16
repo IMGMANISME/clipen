@@ -767,7 +767,13 @@ class ProductionWorkbenchTests(unittest.TestCase):
         offered = film_export.options(self.repository, self.project, self.run)
         # The footage is 640x360: 4K would only enlarge it, so it is not offered.
         self.assertEqual([r["label"] for r in offered["resolutions"]], ["720p", "1080p"])
-        self.assertEqual(offered["default_resolution"], 720)
+        # 1080p is offered and chosen first even for smaller footage: it is what most platforms show.
+        self.assertEqual(offered["default_resolution"], 1080)
+        # Each choice says about how large the file comes out, larger with size and quality.
+        sizes = offered["estimated_bytes"]
+        self.assertLess(sizes["720"]["high"], sizes["1080"]["high"])
+        self.assertLess(sizes["1080"]["standard"], sizes["1080"]["high"])
+        self.assertLess(sizes["1080"]["high"], sizes["1080"]["best"])
         with self.assertRaises(ProjectError):
             film_export.start(self.repository, self.project, self.run, 2160, "high")
         with (

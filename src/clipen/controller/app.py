@@ -6,6 +6,7 @@ import asyncio
 import base64
 import hashlib
 import json
+import mimetypes
 import re
 import secrets
 import threading
@@ -617,7 +618,9 @@ def create_app(
 
     async def get_project(request: Request) -> Response:
         try:
-            project = await run_in_threadpool(require_workspace().get_project, request.path_params["project_id"])
+            project = await run_in_threadpool(
+                require_workspace().project_with_standing, request.path_params["project_id"]
+            )
             return JSONResponse({"project": project.to_public()})
         except ProjectError as error:
             return await project_error_response(error)
@@ -1366,6 +1369,41 @@ def create_app(
 
                 shutil.rmtree(directory)
 
+    async def production_footage_music(request: Request) -> Response:
+        """Sound files from the footage check, offered as music; POST copies one into the project's music."""
+        from clipen.editing.workbench import footage_music, import_footage_music
+
+        coordinator = require_edit_agents()
+        project = request.path_params["project_id"]
+        try:
+            coordinator.repository.projects.get_project(project)
+            if request.method == "GET":
+                return JSONResponse({"files": await run_in_threadpool(footage_music, coordinator.repository, project)})
+            latest = coordinator.repository.latest(project)
+            if latest and latest.state in {"queued", "running"}:
+                raise ProjectError("edit_agent_busy", "請先停止 AI 製作，再換配樂。", status_code=409)
+            payload = await read_json(request)
+            require_fields(payload, {"version_id"})
+            asset = await run_in_threadpool(
+                import_footage_music, coordinator.repository, project, payload["version_id"]
+            )
+            return JSONResponse({"asset": asset}, status_code=201)
+        except ProjectError as error:
+            return await project_error_response(error)
+
+    async def production_music_listen(request: Request) -> Response:
+        """One stored music track, so the person can hear it before choosing it."""
+        from clipen.editing.workbench import music_file
+
+        coordinator = require_edit_agents()
+        project = request.path_params["project_id"]
+        try:
+            coordinator.repository.projects.get_project(project)
+            path = await run_in_threadpool(music_file, coordinator.repository, project, request.path_params["asset_id"])
+            return FileResponse(path, media_type=mimetypes.guess_type(path.name)[0] or "audio/mpeg")
+        except ProjectError as error:
+            return await project_error_response(error)
+
     async def add_footage(request: Request) -> Response:
         """One file added to the project's footage, from any folder or dropped on the page: copied into the
         project's own added-footage folder, ready for the next footage check."""
@@ -1782,6 +1820,12 @@ def create_app(
                 "/api/projects/{project_id}/production/commands/resume/{run_id}", resume_production, methods=["POST"]
             ),
             Route("/api/projects/{project_id}/production/music", production_music, methods=["GET", "POST"]),
+            Route(
+                "/api/projects/{project_id}/production/music/footage",
+                production_footage_music,
+                methods=["GET", "POST"],
+            ),
+            Route("/api/projects/{project_id}/production/music/{asset_id}/listen", production_music_listen),
             Route("/api/projects/{project_id}/footage", add_footage, methods=["POST"]),
             Route("/api/projects/{project_id}/production/{run_id}/workbench", production_workbench, methods=["GET"]),
             Route("/api/projects/{project_id}/production/{run_id}/replay", production_replay, methods=["GET"]),

@@ -13,7 +13,7 @@ import shutil
 import sys
 import threading
 from dataclasses import replace
-from datetime import datetime
+from datetime import datetime, timezone
 from pathlib import Path
 
 from clipen.domain import MediaClip, TrackKind
@@ -60,11 +60,36 @@ def options(repository, project_id, run_id) -> dict:
     sizes = [side for side in RESOLUTIONS if side <= 1080 or footage >= side]
     return {
         "resolutions": [{"short_side": side, "label": RESOLUTIONS[side]} for side in sizes],
-        "default_resolution": 1080 if footage >= 1080 or not footage else 720,
+        # 1080p is what most platforms show; smaller footage is enlarged without new detail, but stays sharp text.
+        "default_resolution": 1080,
         "qualities": list(QUALITIES),
         "default_quality": "high",
+        "estimated_bytes": estimated_sizes(timeline, sizes),
         "job": status(project_id, run_id),
     }
+
+
+# Bits per pixel per frame by quality, from real exports: 57.8 s of 1080x1920 at 30 fps, "high", came to 56.8 MB.
+# Each step of six CRF roughly halves or doubles the file.
+_BITS_PER_PIXEL = {"standard": 0.07, "high": 0.127, "best": 0.2}
+_AUDIO_BITS_PER_SECOND = 320_000
+
+
+def estimated_sizes(timeline, sizes) -> dict[str, dict[str, int]]:
+    """About how large each export comes out; busy footage runs larger, still shots smaller."""
+    aspect = aspect_of(timeline.width, timeline.height)
+    if aspect is None or timeline.duration_frames <= 0:
+        return {}
+    fps = timeline.frame_rate.numerator / timeline.frame_rate.denominator
+    seconds = timeline.duration_frames / fps
+    result = {}
+    for side in sizes:
+        width, height = canvas(aspect, side)
+        result[str(side)] = {
+            quality: round((bits * width * height * fps + _AUDIO_BITS_PER_SECOND) * seconds / 8)
+            for quality, bits in _BITS_PER_PIXEL.items()
+        }
+    return result
 
 
 def status(project_id, run_id) -> dict | None:
@@ -117,6 +142,8 @@ def start(repository, project_id, run_id, short_side, quality) -> dict:
             "state": "running",
             "progress": 0.0,
             "stage": None,
+            # The dialog counts the time from here, since a percentage cannot say how long drawing graphics takes.
+            "started_at": datetime.now(timezone.utc).isoformat(),
             "short_side": short_side,
             "quality": quality,
             "path": None,

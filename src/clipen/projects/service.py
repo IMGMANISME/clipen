@@ -44,6 +44,10 @@ class ProjectWorkspace:
     def get_project(self, project_id: str) -> ProjectSnapshot:
         return self._refresh(self.repository.get_project(project_id))
 
+    def project_with_standing(self, project_id: str) -> ProjectSnapshot:
+        """One project as its card shows it: where it stands and when it was last worked on."""
+        return self.repository.with_standing(self.get_project(project_id))
+
     def create_project(self, request_id: object, name: object) -> ProjectSnapshot:
         return self._refresh(self.repository.create_project(request_id, name))
 

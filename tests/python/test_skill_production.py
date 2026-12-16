@@ -788,6 +788,26 @@ class SkillProductionTests(unittest.TestCase):
         self.assertLessEqual(len(message), 2000)
         self.assertTrue(message.endswith("…"))
 
+    def test_saving_a_draft_never_hides_the_step_and_designers_read_as_designing(self):
+        from clipen.editing import EditAgentCoordinator
+
+        self.cut()
+        coordinator = EditAgentCoordinator(self.repository, self.root)
+
+        def latest():
+            return coordinator.status(self.project.project_id)["production"]["progress"]["activity"][-1]["label"]
+
+        # A change saves a draft, but the viewer still reads the step that made it.
+        self.component()
+        self.assertNotEqual(latest(), "草稿已儲存")
+        self.repository.record_run_event(self.project.project_id, self.run.run_id, "design_turns_started", {})
+        self.call("list_program_components")
+        self.component(element_id="second-label")
+        self.assertEqual(latest(), "設計畫面效果中")
+        self.repository.record_run_event(self.project.project_id, self.run.run_id, "design_turns_finished", {})
+        self.call("validate_sequence")
+        self.assertEqual(latest(), "檢查畫面、字幕與聲音")
+
     def test_quantized_zero_width_alignment_is_grouped_without_invented_character_times(self):
         words = validate_alignment(
             [

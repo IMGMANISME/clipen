@@ -97,7 +97,10 @@ export function ProviderBadge({ label, ready, providerReady, providerName, csrf 
   const primary = quota?.windows[0]
   const low = quota?.limited || (primary !== undefined && remaining(primary) < 20)
   const summary = ready ? (providerReady ? [providerName, model?.name].filter(Boolean).join(' · ') : t(`${providerName} 需要處理`, `${providerName} needs attention`)) : label
-  const pill = quota?.limited ? t('額度已用完', 'Limit reached') : primary ? t(`剩 ${remaining(primary)}%`, `${remaining(primary)}% left`) : null
+  // Which window, how much is left and when it fills up again, so a percentage alone is never left to guess.
+  const reset = primary ? resetLabel(primary.resets_at) : null
+  const pill = quota?.limited ? t('額度已用完', 'Limit reached')
+    : primary ? t(`${WINDOWS[primary.kind]}剩 ${Math.round(remaining(primary))}%${reset ? ` · ${reset}` : ''}`, `${WINDOWS[primary.kind]}: ${Math.round(remaining(primary))}% left${reset ? ` · ${reset}` : ''}`) : null
 
   if (!ready || !providerReady) {
     return <div className="connection-badge" aria-live="polite"><span aria-hidden="true" />{summary}</div>

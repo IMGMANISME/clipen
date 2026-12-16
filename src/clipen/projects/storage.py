@@ -354,36 +354,40 @@ class ProjectRepository:
                 continue
             if entry.is_symlink() or not entry.is_dir():
                 raise ProjectError("storage_unsafe", "Clipen 偵測到不安全的作品資料。", status_code=500)
-            project = self.get_project(entry.name)
-            # Activity is derived so editing never changes the metadata revision
-            # or invalidates the user's source grants and inventory.
-            with self.connect(entry.name) as db:
-                activity = db.execute("""SELECT MAX(at) FROM (
-                    SELECT MAX(created_at) AS at FROM edit_agent_events
-                    UNION ALL SELECT MAX(created_at) FROM edit_agent_revisions
-                    UNION ALL SELECT MAX(created_at) FROM operation_events
-                    UNION ALL SELECT MAX(created_at) FROM inventory_runs
-                    UNION ALL SELECT MAX(completed_at) FROM preview_renders
-                )""").fetchone()[0]
-                checked = (
-                    db.execute("SELECT 1 FROM inventory_runs WHERE state='succeeded' LIMIT 1").fetchone() is not None
-                )
-                run = db.execute(
-                    "SELECT state,error_code FROM edit_agent_runs ORDER BY created_at DESC,rowid DESC LIMIT 1"
-                ).fetchone()
-            standing = {
-                "footage_checked": checked,
-                "production": None if run is None else {"state": run["state"], "error_code": run["error_code"]},
-            }
-            projects.append(
-                replace(
-                    project,
-                    last_activity_at=max(project.updated_at, activity or project.updated_at),
-                    standing=standing,
-                )
-            )
+            projects.append(self.with_standing(self.get_project(entry.name)))
         projects.sort(key=lambda project: project.last_activity_at or project.updated_at, reverse=True)
         return tuple(projects)
+
+    def with_standing(self, project: ProjectSnapshot) -> ProjectSnapshot:
+        """The project with its last activity and where it stands, as the project cards and footage page show it."""
+        # Activity is derived so editing never changes the metadata revision
+        # or invalidates the user's source grants and inventory.
+        with self.connect(project.project_id) as db:
+            activity = db.execute("""SELECT MAX(at) FROM (
+                SELECT MAX(created_at) AS at FROM edit_agent_events
+                UNION ALL SELECT MAX(created_at) FROM edit_agent_revisions
+                UNION ALL SELECT MAX(created_at) FROM operation_events
+                UNION ALL SELECT MAX(created_at) FROM inventory_runs
+                UNION ALL SELECT MAX(completed_at) FROM preview_renders
+            )""").fetchone()[0]
+            checked = db.execute("SELECT 1 FROM inventory_runs WHERE state='succeeded' LIMIT 1").fetchone() is not None
+            run = db.execute(
+                "SELECT state,error_code FROM edit_agent_runs ORDER BY created_at DESC,rowid DESC LIMIT 1"
+            ).fetchone()
+            # A film that was finished once stays watchable after a later run fails or is stopped.
+            finished = (
+                db.execute("SELECT 1 FROM edit_agent_runs WHERE state='succeeded' LIMIT 1").fetchone() is not None
+            )
+        standing = {
+            "footage_checked": checked,
+            "production": None if run is None else {"state": run["state"], "error_code": run["error_code"]},
+            "has_finished_film": finished,
+        }
+        return replace(
+            project,
+            last_activity_at=max(project.updated_at, activity or project.updated_at),
+            standing=standing,
+        )
 
     def get_project(self, project_id: str) -> ProjectSnapshot:
         validate_project_id(project_id)
