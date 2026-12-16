@@ -256,13 +256,15 @@ export function TranscriptResults({
             <input type="search" value={search} placeholder={t('搜尋逐字稿關鍵字或檔名…', 'Search transcript text or clip…')}
               onChange={(event) => setSearch(event.target.value)} />
           </label>
-          <label>
-            <span>{t('旅行日', 'Trip day')}</span>
-            <select value={tripDay ?? ''} onChange={(event) => { setOffset(0); setTripDay(event.target.value ? Number(event.target.value) : null) }}>
-              <option value="">{t('全部日期', 'All days')}</option>
-              {(page.filters?.trip_days ?? []).map((item) => <option key={item.day} value={item.day}>{t(`第 ${item.day} 天（${item.count}）`, `Day ${item.day} (${item.count})`)}</option>)}
-            </select>
-          </label>
+          {(page.filters?.trip_days?.length ?? 0) > 0 && (
+            <label>
+              <span>{t('旅行日', 'Trip day')}</span>
+              <select value={tripDay ?? ''} onChange={(event) => { setOffset(0); setTripDay(event.target.value ? Number(event.target.value) : null) }}>
+                <option value="">{t('全部日期', 'All days')}</option>
+                {(page.filters?.trip_days ?? []).map((item) => <option key={item.day} value={item.day}>{t(`第 ${item.day} 天（${item.count}）`, `Day ${item.day} (${item.count})`)}</option>)}
+              </select>
+            </label>
+          )}
           <label>
             <span>{t('處理狀態', 'Status')}</span>
             <select value={reviewState} onChange={(event) => { setOffset(0); setReviewState(event.target.value as 'all' | 'pending' | 'reviewed') }}>

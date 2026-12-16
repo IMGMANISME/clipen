@@ -609,7 +609,7 @@ function ProjectHome({
         )}
       </dialog>
 
-      {!creating && <BuiltInTemplates key={projects.length === 0 ? 'empty' : 'list'} defaultOpen={projects.length === 0} onStart={create} />}
+      {!creating && <BuiltInTemplates key={projects.length === 0 ? 'empty' : 'list'} defaultOpen onStart={create} />}
     </main>
   )
 }
@@ -902,8 +902,22 @@ function InventorySection({
   const audioItems = mediaItems.filter((item) => item.kind === 'audio')
   const imageItems = mediaItems.filter((item) => item.kind === 'image')
   const ignoredItems = allItems.filter((item) => item.status === 'ignored')
+  const isSystemHidden = (item: InventoryItem) => item.display_name.startsWith('._') || item.display_name === '.DS_Store'
+  const realIgnored = ignoredItems.filter((item) => !isSystemHidden(item))
+  const sysIgnored = ignoredItems.filter(isSystemHidden)
   const shownMedia = group === 'video' ? videoItems : group === 'audio' ? audioItems : group === 'image' ? imageItems : mediaItems
   const canStart = sourceReady && !actionBusy && !active
+  const breakdown = [
+    videoItems.length > 0 ? t(`${videoItems.length} 影片`, `${videoItems.length} video`) : null,
+    audioItems.length > 0 ? t(`${audioItems.length} 音訊`, `${audioItems.length} audio`) : null,
+    imageItems.length > 0 ? t(`${imageItems.length} 圖片`, `${imageItems.length} ${plural(imageItems.length, 'photo', 'photos')}`) : null,
+  ].filter(Boolean).join('、')
+  const alignedSentence = page && page.items.length > 0
+    ? t(
+        `共 ${mediaItems.length.toLocaleString()} 個可用素材${breakdown ? `（${breakdown}）` : ''}${realIgnored.length > 0 ? `，另略過 ${realIgnored.length.toLocaleString()} 個非影音檔` : ''}${sysIgnored.length > 0 ? `（已自動略過 ${sysIgnored.length.toLocaleString()} 個 macOS 系統隱藏檔 ._*）` : ''}。`,
+        `${mediaItems.length.toLocaleString()} usable media files${breakdown ? ` (${breakdown})` : ''}${realIgnored.length > 0 ? `, ${realIgnored.length.toLocaleString()} non-media skipped` : ''}${sysIgnored.length > 0 ? ` (${sysIgnored.length.toLocaleString()} macOS ._* hidden files auto-skipped)` : ''}.`,
+      )
+    : (current ? footageSentence(current.counts) : '')
 
   return (
     <section className="inventory-section" aria-labelledby="inventory-title">
@@ -971,7 +985,7 @@ function InventorySection({
 
       {current && sourceReady && (
         <div className="inventory-results">
-          <p className="inventory-sentence">{footageSentence(current.counts)}</p>
+          <p className="inventory-sentence">{alignedSentence}</p>
 
           {page && page.total > 0 && (
             <div className="media-bin">
@@ -981,14 +995,17 @@ function InventorySection({
                   {videoItems.length > 0 && <button type="button" role="tab" aria-selected={group === 'video'} onClick={() => setGroup('video')}>{t(`影片（${videoItems.length}）`, `Video (${videoItems.length})`)}</button>}
                   {audioItems.length > 0 && <button type="button" role="tab" aria-selected={group === 'audio'} onClick={() => setGroup('audio')}>{t(`音訊（${audioItems.length}）`, `Audio (${audioItems.length})`)}</button>}
                   {imageItems.length > 0 && <button type="button" role="tab" aria-selected={group === 'image'} onClick={() => setGroup('image')}>{t(`圖片（${imageItems.length}）`, `Photos (${imageItems.length})`)}</button>}
-                  {ignoredItems.length > 0 && <button type="button" role="tab" aria-selected={group === 'ignored'} onClick={() => setGroup('ignored')}>{t(`略過的檔案（${ignoredItems.length}）`, `Skipped (${ignoredItems.length})`)}</button>}
+                  {realIgnored.length > 0 && <button type="button" role="tab" aria-selected={group === 'ignored'} onClick={() => setGroup('ignored')}>{t(`略過的檔案（${realIgnored.length}）`, `Skipped (${realIgnored.length})`)}</button>}
                 </div>
-                <span className="media-bin-count">{t(`已載入 ${page.items.length.toLocaleString()} / ${page.total.toLocaleString()} 筆`, `${page.items.length.toLocaleString()} of ${page.total.toLocaleString()} loaded`)}</span>
+                <span className="media-bin-count">
+                  {t(`顯示 ${group === 'ignored' ? realIgnored.length.toLocaleString() : shownMedia.length.toLocaleString()} 項`, `Showing ${group === 'ignored' ? realIgnored.length.toLocaleString() : shownMedia.length.toLocaleString()}`)}
+                  {page.next_offset !== null ? t(`（已載入 ${page.items.length.toLocaleString()} / ${page.total.toLocaleString()}）`, ` (${page.items.length.toLocaleString()} of ${page.total.toLocaleString()} loaded)`) : ''}
+                </span>
               </div>
 
               {group === 'ignored' ? (
                 <ul className="skipped-files-list">
-                  {ignoredItems.map((item) => {
+                  {realIgnored.map((item) => {
                     const folder = subfolderOf(item.relative_path, item.display_name)
                     return (
                       <li key={item.asset_id}>
@@ -999,29 +1016,27 @@ function InventorySection({
                       </li>
                     )
                   })}
+                  {sysIgnored.length > 0 && (
+                    <li className="skipped-system-row">
+                      <span>{t(`另自動略過 ${sysIgnored.length} 個 macOS 系統隱藏檔（._*）`, `${sysIgnored.length} macOS hidden files (._*) auto-skipped`)}</span>
+                    </li>
+                  )}
                 </ul>
               ) : (
                 <>
                   <div className="media-bin-grid">
                     {shownMedia.map((item) => <AssetCard key={item.asset_id} projectId={projectId} item={item} />)}
                   </div>
-                  {group === 'all' && ignoredItems.length > 0 && (
-                    <details className="skipped-files-drawer">
-                      <summary>{t(`被略過的非影音檔（${ignoredItems.length} 個）`, `Skipped non-media files (${ignoredItems.length})`)}</summary>
-                      <ul className="skipped-files-list">
-                        {ignoredItems.map((item) => {
-                          const folder = subfolderOf(item.relative_path, item.display_name)
-                          return (
-                            <li key={item.asset_id}>
-                              <strong title={item.relative_path}>{item.display_name}</strong>
-                              {folder && <span className="skipped-folder">{folder}</span>}
-                              <span className="skipped-reason">{t('非影音檔', 'Not video or audio')}</span>
-                              <span className="skipped-size">{formatBytes(item.size_bytes)}</span>
-                            </li>
-                          )
-                        })}
-                      </ul>
-                    </details>
+                  {group === 'all' && (realIgnored.length > 0 || sysIgnored.length > 0) && (
+                    <p className="skipped-summary-line">
+                      {realIgnored.length > 0
+                        ? t(`另有 ${realIgnored.length} 個非影音檔已略過`, `${realIgnored.length} non-media files skipped`)
+                        : ''}
+                      {realIgnored.length > 0 && sysIgnored.length > 0 ? ' · ' : ''}
+                      {sysIgnored.length > 0
+                        ? t(`已自動略過 ${sysIgnored.length} 個 macOS 系統隱藏檔（._*）`, `${sysIgnored.length} macOS hidden files (._*) auto-skipped`)
+                        : ''}
+                    </p>
                   )}
                 </>
               )}
