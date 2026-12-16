@@ -5743,3 +5743,40 @@ button.version-label:hover {
     height: 64px;
   }
 }
+
+
+/* Template tiering: understated "Experimental" pill (neutral, never warning-colored) */
+.template-card-badges {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.template-experimental {
+  display: inline-flex;
+  align-items: center;
+  padding: 1px 7px;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-tag);
+  background: var(--surface-2);
+  color: var(--text-2);
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 1.45;
+  letter-spacing: .02em;
+  white-space: nowrap;
+}
+
+.skill-picker-current .template-experimental {
+  margin-left: 8px;
+  vertical-align: 1px;
+}
+
+.template-dialog-heading .template-experimental {
+  margin-left: 8px;
+  vertical-align: 1px;
+}
+
+.production-brief-note.is-experimental {
+  color: var(--text-2);
+}

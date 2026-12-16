@@ -466,10 +466,11 @@ class TemplateLibraryTests(unittest.TestCase):
         from pathlib import Path
 
         original = get_skill()
+        travel_vlog = next(t for t in original["templates"] if t["template_id"] == "travel-vlog")
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             shutil.copytree(str(files("clipen.skills").joinpath("builtin")), root / "builtin")
-            document = root / "builtin" / original["templates"][0]["skill_resource"]
+            document = root / "builtin" / travel_vlog["skill_resource"]
             document.write_text(document.read_text() + "\n本次增加新的故事驗收條件。\n")
             with patch("clipen.skills.catalog.files", return_value=root):
                 first, other = get_skill("clipen-travel-vlog"), get_skill("clipen-product-demo")
@@ -482,3 +483,27 @@ class TemplateLibraryTests(unittest.TestCase):
             with patch("clipen.skills.catalog.files", return_value=root), self.assertRaises(ProjectError) as error:
                 get_skill()
             self.assertEqual(error.exception.code, "template_skill_invalid")
+
+    def test_template_verified_tiers_come_from_data_and_survive_english_locale(self):
+        expected_verified = [
+            "travel-vfx-reels",
+            "travel-vlog",
+            "food-review",
+            "product-unboxing",
+            "daily-vlog",
+        ]
+        expected_experimental = [
+            "travel-highlight",
+            "shorts-highlight",
+            "event-recap",
+            "product-review",
+            "product-demo",
+            "travel-program",
+        ]
+        for english_mode in (False, True):
+            with patch("clipen.i18n.english", return_value=english_mode):
+                gallery = next(skill for skill in list_skills() if skill["templates"])
+            templates = gallery["templates"]
+            self.assertEqual([t["template_id"] for t in templates], expected_verified + expected_experimental)
+            self.assertEqual([t["template_id"] for t in templates if t.get("verified") is True], expected_verified)
+            self.assertEqual([t["template_id"] for t in templates if t.get("verified") is False], expected_experimental)

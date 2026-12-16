@@ -259,7 +259,9 @@ export function ProductionSection({ projectId, projectName, requestedView, csrf,
 
   // What the start step says before anything is spent: the template, the length it will aim for and a rough cost.
   const gallery = skills.find((skill) => skill.templates?.length)
-  const chosenTemplate = templateId ? gallery?.templates?.find((item) => item.template_id === templateId) : undefined
+  const chosenTemplate = templateId
+    ? gallery?.templates?.find((item) => item.template_id === templateId)
+    : gallery?.templates?.find((item) => item.skill?.skill_id === skillId)
   const basicSkill = skills.find((skill) => skill.kind === 'genre')
   const templateName = chosenTemplate?.name ?? (basicSkill && skillId === basicSkill.skill_id ? t('不使用樣板', 'No template') : skills.find((skill) => skill.skill_id === skillId)?.name ?? '')
   // A template suggests a shape only through the shapes its own Skill is made for: food reviews list every shape,
@@ -416,6 +418,7 @@ export function ProductionSection({ projectId, projectName, requestedView, csrf,
         }} />}
       <h3 className="production-step"><span>2</span>{t('這次想做什麼影片？', 'What film do you want?')}</h3>
       <textarea id="production-intent" aria-label={t('這次想做什麼影片？', 'What film do you want?')} value={active ? production?.intent.brief ?? intent : intent} maxLength={8000} rows={3} disabled={Boolean(active) || busy} onChange={(event) => { setIntent(event.target.value); setReplaced(null) }} />
+      {!active && chosenTemplate?.verified === false && <p className="production-brief-note is-experimental" role="status">{t('這個樣板還在打磨，第一版可能需要多一點注記調整。', 'This template is still being refined; the first cut may need a few more review notes.')}</p>}
       {!active && replaced && <p className="production-brief-note" role="status">{t(`需求已換成「${replaced.template}」的預設需求。`, `The request now reads ${replaced.template}'s default.`)}
         <button type="button" className="link-button" onClick={() => { setIntent(replaced.previous); setReplaced(null) }}>{t('復原', 'Undo')}</button></p>}
       {!active && !replaced && typedBrief && <p className="production-brief-note is-yours">{t('你寫的，切換樣板不會動它。', 'Written by you; switching templates leaves it alone.')}</p>}
