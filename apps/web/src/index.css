@@ -4935,3 +4935,811 @@ button.version-label:hover {
     width: auto;
   }
 }
+
+
+/* ==========================================================================
+   Clipen 1.1 UI Round 2 — Single-Screen Finished Film, Resizable &
+   Portrait-Friendly Review Studio, and Large-Monitor Proportional Scaling
+   ========================================================================== */
+
+/* 1. Finished Film (Overview) Page: single-screen desktop lock, zero outer scroll,
+      video fills height for both 16:9 and 9:16, AI notes scroll internally, actions pinned. */
+.overview-body {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 14px;
+  min-width: 0;
+}
+
+.overview-media {
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.overview-empty {
+  flex: 1;
+  display: grid;
+  place-items: center;
+  min-height: 240px;
+  padding: 24px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-card);
+  background: var(--surface-0);
+  color: var(--text-2);
+}
+
+.overview-side {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  min-width: 0;
+  min-height: 0;
+}
+
+.overview-head {
+  flex: 0 0 auto;
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 6px;
+  padding: 10px 14px;
+}
+
+.overview-head-row {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.overview-head-sub {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.overview-head-sub .button {
+  min-height: 28px;
+  padding: 2px 10px;
+  font-size: 13px;
+}
+
+.overview-scroll {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  min-width: 0;
+  min-height: 0;
+}
+
+.overview-ai-notes,
+.overview-meta-card {
+  display: grid;
+  gap: 8px;
+  padding: 14px 16px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-card);
+  background: var(--surface-2);
+}
+
+.overview-section-title {
+  margin: 0;
+  font-size: 13px;
+  font-weight: 600;
+  letter-spacing: .04em;
+  color: var(--text-2);
+}
+
+.overview-summary-text,
+.overview-meta-summary {
+  margin: 0;
+  font-size: 14px;
+  line-height: 1.65;
+  color: var(--text);
+}
+
+.overview-meta-line,
+.overview-cost-line {
+  margin: 0;
+  font-size: 13px;
+  line-height: 1.5;
+  color: var(--text-2);
+}
+
+.overview-meta-links {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+}
+
+.overview-meta-links .button {
+  min-height: 30px;
+  padding: 3px 10px;
+  font-size: 13px;
+}
+
+.overview-previous {
+  padding: 10px 14px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-card);
+  background: var(--surface-1);
+  display: grid;
+  gap: 8px;
+}
+
+.overview-previous summary {
+  cursor: pointer;
+}
+
+.overview-previous video {
+  width: 100%;
+  max-height: 220px;
+  border-radius: var(--radius-control);
+  background: var(--surface-0);
+}
+
+.overview-actions {
+  flex: 0 0 auto;
+  display: grid;
+  gap: 8px;
+  padding-top: 10px;
+  border-top: 1px solid var(--line);
+}
+
+.overview-actions .production-hint {
+  margin: 0;
+}
+
+.overview-export-btn {
+  width: 100%;
+  justify-content: center;
+  min-height: 40px;
+}
+
+.overview-actions-secondary {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.overview-actions-secondary .button {
+  justify-content: center;
+  padding: 7px 10px;
+  font-size: 13px;
+  white-space: nowrap;
+}
+
+@media (min-width: 1001px) and (min-height: 640px) {
+  html.is-overview .app-viewport {
+    flex: 1;
+    min-height: 0;
+    overflow: hidden;
+  }
+
+  html.is-overview .workspace-main {
+    flex: 1;
+    display: flex;
+    flex-direction: column;
+    min-height: 0;
+    padding-bottom: 0;
+  }
+
+  html.is-overview .workspace-layout {
+    flex: 1;
+    display: flex;
+    align-items: stretch;
+    min-height: 0;
+    width: 100%;
+    padding: 12px clamp(20px, 2vw, 44px);
+  }
+
+  html.is-overview .materials-panel,
+  html.is-overview .production-workspace {
+    flex: 1;
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    min-width: 0;
+    min-height: 0;
+  }
+
+  html.is-overview .production-status-line {
+    flex: 0 0 auto;
+    padding: 6px 14px;
+  }
+
+  html.is-overview .production-output {
+    flex: 1;
+    display: flex;
+    flex-direction: column;
+    min-height: 0;
+    overflow: hidden;
+    padding: 14px;
+    gap: 0;
+  }
+
+  html.is-overview .overview-body {
+    flex: 1;
+    min-height: 0;
+    height: 100%;
+    grid-template-columns: minmax(0, 1fr) clamp(360px, 27vw, 540px);
+    gap: 16px;
+    align-items: stretch;
+  }
+
+  /* Portrait / square films on Finished Film page: size left stage to match vertical video height,
+     giving the right side generous room for AI notes, film info, and pinned actions. */
+  html.is-overview .production-workspace[data-upright] .overview-body {
+    grid-template-columns: clamp(320px, calc((100dvh - 210px) * var(--film-ratio, 0.5625) + 48px), 46%) minmax(400px, 1fr);
+  }
+
+  html.is-overview .overview-media,
+  html.is-overview .overview-stage {
+    flex: 1;
+    height: 100%;
+    min-height: 0;
+    max-height: 100%;
+  }
+
+  html.is-overview .overview-stage video {
+    width: 100%;
+    height: 100%;
+    max-height: 100%;
+    min-height: 0;
+    aspect-ratio: auto;
+    object-fit: contain;
+  }
+
+  html.is-overview .overview-side {
+    height: 100%;
+    min-height: 0;
+    overflow: hidden;
+  }
+
+  html.is-overview .overview-scroll {
+    flex: 1 1 auto;
+    min-height: 0;
+    overflow-y: auto;
+    padding-right: 4px;
+  }
+}
+
+/* On wide external monitors with portrait films, arrange AI notes and film metadata side-by-side
+   inside the scrollable pane so text lines never stretch across 1400px. */
+@media (min-width: 1920px) and (min-height: 1050px) {
+  html.is-overview .production-workspace[data-upright] .overview-scroll {
+    display: grid;
+    grid-template-columns: minmax(0, 1.15fr) minmax(0, 0.85fr);
+    align-content: start;
+    align-items: start;
+    gap: 16px;
+  }
+
+  html.is-overview .production-workspace[data-upright] .overview-previous {
+    grid-column: 1 / -1;
+  }
+}
+
+/* 2 & 3. Review Studio: Visible Resizable Splitters + Portrait-Friendly Auto-Adapting Grid */
+.rv-splitter {
+  display: none;
+}
+
+.rv-layout-reset {
+  display: none;
+}
+
+@media (min-width: 1001px) and (min-height: 640px) {
+  .rv-layout-reset {
+    display: inline-flex;
+  }
+
+  .rv-layout-reset:disabled {
+    opacity: .42;
+    cursor: default;
+  }
+
+  html.is-reviewing .workspace-layout {
+    width: 100%;
+    max-width: none;
+    padding: 10px clamp(20px, 2vw, 44px) 12px;
+  }
+
+  html.is-reviewing .rv-studio {
+    flex: 1;
+    min-height: 0;
+    height: 100%;
+    overflow: hidden;
+    gap: 0;
+    grid-template-columns: minmax(320px, 1fr) 10px var(--rv-panel-w, clamp(320px, 24vw, 480px));
+    grid-template-rows: minmax(160px, 1fr) 10px var(--rv-composer-h, auto) 10px var(--rv-timeline-h, clamp(176px, 23dvh, 276px));
+    grid-template-areas:
+      'stage split panel'
+      'split-composer split-composer split-composer'
+      'composer composer composer'
+      'split-timeline split-timeline split-timeline'
+      'timeline timeline timeline';
+  }
+
+  html.is-reviewing .rv-studio.is-wide {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: minmax(160px, 1fr) 10px var(--rv-composer-h, auto) 10px var(--rv-timeline-h, clamp(176px, 23dvh, 276px));
+    grid-template-areas:
+      'stage'
+      'split-composer'
+      'composer'
+      'split-timeline'
+      'timeline';
+  }
+
+  /* Portrait / square films: video claims the full studio height on the left (narrow & tall),
+     while notes, composer, and timeline stack cleanly on the right inside one screen. */
+  html.is-reviewing .rv-studio[data-orientation='portrait'],
+  html.is-reviewing .production-workspace[data-upright] .rv-studio {
+    grid-template-columns: var(--rv-stage-w, clamp(300px, calc((100dvh - 128px) * var(--film-ratio, 0.5625) + 18px), 46%)) 10px minmax(380px, 1fr);
+    grid-template-rows: minmax(160px, 1fr) 10px var(--rv-composer-h, auto) 10px var(--rv-timeline-h, clamp(190px, 25dvh, 296px));
+    grid-template-areas:
+      'stage split panel'
+      'stage split split-composer'
+      'stage split composer'
+      'stage split split-timeline'
+      'stage split timeline';
+  }
+
+  html.is-reviewing .rv-studio[data-orientation='portrait'].is-wide,
+  html.is-reviewing .production-workspace[data-upright] .rv-studio.is-wide {
+    grid-template-columns: var(--rv-stage-w, clamp(300px, calc((100dvh - 128px) * var(--film-ratio, 0.5625) + 18px), 46%)) 10px minmax(380px, 1fr);
+    grid-template-rows: var(--rv-composer-h, auto) 10px minmax(180px, 1fr);
+    grid-template-areas:
+      'stage split composer'
+      'stage split split-timeline'
+      'stage split timeline';
+  }
+
+  html.is-reviewing .rv-stage > .rv-compare,
+  html.is-reviewing .rv-stage > .rv-compare video,
+  html.is-reviewing .rv-stage > .rv-live-fallback {
+    width: 100%;
+    height: 100%;
+    max-height: 100%;
+    min-height: 0;
+  }
+
+  /* Drag handles: visible pill grip at rest, warm grease-pencil gold on hover/focus/drag */
+  html.is-reviewing .rv-splitter {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    position: relative;
+    z-index: 6;
+    touch-action: none;
+    user-select: none;
+    border-radius: 4px;
+    transition: background-color 120ms ease;
+  }
+
+  html.is-reviewing .rv-splitter.is-vertical {
+    grid-area: split;
+    cursor: col-resize;
+    width: 10px;
+    height: 100%;
+  }
+
+  html.is-reviewing .rv-splitter.is-composer-split {
+    grid-area: split-composer;
+    cursor: row-resize;
+    width: 100%;
+    height: 10px;
+  }
+
+  html.is-reviewing .rv-splitter.is-timeline-split {
+    grid-area: split-timeline;
+    cursor: row-resize;
+    width: 100%;
+    height: 10px;
+  }
+
+  html.is-reviewing .rv-splitter > span {
+    display: block;
+    border-radius: 999px;
+    background: var(--line-strong);
+    transition: background-color 120ms ease, transform 120ms ease, opacity 120ms ease;
+    opacity: .78;
+  }
+
+  html.is-reviewing .rv-splitter.is-vertical > span {
+    width: 3px;
+    height: 44px;
+  }
+
+  html.is-reviewing .rv-splitter.is-horizontal > span {
+    width: 48px;
+    height: 3px;
+  }
+
+  html.is-reviewing .rv-splitter:hover,
+  html.is-reviewing .rv-splitter:focus-visible,
+  html.is-reviewing .rv-splitter.is-active {
+    background: var(--accent-soft);
+    outline: none;
+  }
+
+  html.is-reviewing .rv-splitter:hover > span,
+  html.is-reviewing .rv-splitter:focus-visible > span,
+  html.is-reviewing .rv-splitter.is-active > span {
+    background: var(--accent);
+    opacity: 1;
+  }
+
+  html.is-reviewing .rv-splitter.is-vertical:hover > span,
+  html.is-reviewing .rv-splitter.is-vertical.is-active > span {
+    transform: scaleY(1.25);
+  }
+
+  html.is-reviewing .rv-splitter.is-horizontal:hover > span,
+  html.is-reviewing .rv-splitter.is-horizontal.is-active > span {
+    transform: scaleX(1.25);
+  }
+
+  /* Keep pointer tracking smooth over video and live-frame iframes during drag */
+  html.is-reviewing .rv-studio.is-dragging {
+    user-select: none;
+  }
+
+  html.is-reviewing .rv-studio.is-dragging-col {
+    cursor: col-resize;
+  }
+
+  html.is-reviewing .rv-studio.is-dragging-row {
+    cursor: row-resize;
+  }
+
+  html.is-reviewing .rv-studio.is-dragging video,
+  html.is-reviewing .rv-studio.is-dragging iframe {
+    pointer-events: none;
+  }
+
+  /* Composer responds directly to user-dragged height */
+  html.is-reviewing .rv-composer {
+    min-height: 52px;
+    padding: 8px 12px;
+    overflow: hidden;
+  }
+
+  html.is-reviewing .rv-studio[data-custom-composer='1'] .rv-composer {
+    height: 100%;
+    align-items: stretch;
+    align-content: space-between;
+  }
+
+  html.is-reviewing .rv-studio[data-custom-composer='1'] .rv-composer textarea {
+    max-height: none;
+    min-height: 32px;
+    height: calc(100% - 26px);
+    overflow-y: auto;
+  }
+
+  html.is-reviewing .rv-studio[data-custom-composer='1'] .rv-composer > .button,
+  html.is-reviewing .rv-studio[data-custom-composer='1'] .rv-composer > .rv-menu {
+    align-self: center;
+  }
+
+  /* Timeline fills its resizable grid track cleanly */
+  html.is-reviewing .rv-studio > .nle {
+    display: flex;
+    flex-direction: column;
+    height: 100%;
+    min-height: 0;
+    overflow: hidden;
+  }
+
+  html.is-reviewing .rv-studio > .nle .nle-toolbar {
+    flex: 0 0 auto;
+  }
+
+  html.is-reviewing .rv-studio > .nle .nle-scroll {
+    flex: 1 1 auto;
+    min-height: 0;
+    max-height: none;
+    overflow: auto;
+  }
+}
+
+/* 4. Large External Monitor Proportional Scaling (1920px+ and 2560×1440):
+      Fill the display cleanly without "small food on a giant plate" margins or tiny text. */
+@media (min-width: 1680px) {
+  .home-main {
+    width: calc(100% - clamp(64px, 4vw, 112px));
+    max-width: 2440px;
+  }
+
+  .workspace-layout {
+    width: 100%;
+    max-width: 2440px;
+    padding-inline: clamp(24px, 2.2vw, 48px);
+  }
+}
+
+@media (min-width: 1920px) and (min-height: 1050px) {
+  :root,
+  body {
+    font-size: 15px;
+  }
+
+  .topbar {
+    height: 58px;
+    padding-inline: clamp(32px, 2.2vw, 48px);
+  }
+
+  .workspace-bar {
+    height: 50px;
+    padding-inline: clamp(32px, 2.2vw, 48px);
+  }
+
+  .app-foot {
+    padding: 10px clamp(32px, 2.2vw, 48px);
+  }
+
+  h1, .home-heading h1, .panel-heading h1, .system-card h1 {
+    font-size: 24px;
+  }
+
+  h2, .section-title-row h2, .inventory-heading h2, .analysis-heading h2,
+  .template-library-heading h3, .skill-picker-heading h3, .create-panel h2, .empty-projects h2,
+  h3, h4, .screen-heading h3, .rv-bar h3, .rv-title h3, .rv-panel-head h4,
+  .production-editor > summary, .directory-title-row h3 {
+    font-size: 17px;
+  }
+
+  .button {
+    min-height: 40px;
+    font-size: 15px;
+  }
+
+  .workspace-steps button,
+  .workspace-tool,
+  .workspace-views .studio-view-nav button {
+    height: 32px;
+    font-size: 14px;
+    padding-inline: 16px;
+  }
+
+  .workspace-page-tools .rv-tools .button,
+  .workspace-page-tools .rv-menu > .button {
+    min-height: 34px;
+    height: 34px;
+    padding: 0 12px;
+    font-size: 13px;
+  }
+
+  /* Home grid: proportionally larger contact-sheet cards filling large displays */
+  .project-grid {
+    grid-template-columns: repeat(auto-fill, minmax(380px, 1fr));
+    gap: 14px 16px;
+  }
+
+  .project-card {
+    height: 124px;
+    min-height: 124px;
+  }
+
+  .project-cover {
+    flex: 0 0 120px;
+    width: 120px;
+    height: 122px;
+    max-height: 122px;
+  }
+
+  .project-cover img {
+    max-height: 122px;
+  }
+
+  .project-card-body {
+    padding: 12px 16px;
+    gap: 8px;
+  }
+
+  .project-card-head > strong {
+    font-size: 16px;
+  }
+
+  .project-template-tag,
+  .project-next,
+  .project-time,
+  .home-location,
+  .home-templates-note {
+    font-size: 14px;
+  }
+
+  .project-search {
+    width: 280px;
+    height: 36px;
+    font-size: 14px;
+  }
+
+  .project-sort {
+    height: 36px;
+    font-size: 14px;
+  }
+
+  /* Setup desk: balanced spacing and controls on large monitors */
+  .production-columns {
+    gap: 32px;
+  }
+
+  .production-step {
+    font-size: 17px;
+  }
+
+  .production-col-left .aspect-layout {
+    grid-template-columns: minmax(0, 1fr) 210px;
+    gap: 14px;
+  }
+
+  .production-col-left .aspect-crop-frame,
+  .production-col-left .aspect-crop-stage,
+  .production-col-left .aspect-crop-stage img {
+    max-height: 136px;
+    min-height: 112px;
+  }
+
+  .production-col-right .length-choices button,
+  .production-col-right .music-way,
+  .production-col-right .production-estimate {
+    font-size: 14px;
+  }
+
+  .workspace-main:has(.production-editor[open]:not([hidden])) .production-editor[open]:not([hidden]) > .production-brief {
+    height: calc(100dvh - 252px);
+    max-height: calc(100dvh - 252px);
+  }
+
+  /* Finished film & Review typography & timeline track scale-up */
+  .overview-summary-text,
+  .overview-meta-summary,
+  .rv-report-summary,
+  .rv-composer textarea {
+    font-size: 15px;
+  }
+
+  .overview-section-title,
+  .overview-meta-line,
+  .overview-cost-line,
+  .rv-report-body,
+  .rv-empty,
+  .rv-send-why,
+  .rv-tabs button {
+    font-size: 14px;
+  }
+
+  .overview-actions-secondary .button {
+    font-size: 14px;
+    min-height: 40px;
+  }
+
+  .nle-corner,
+  .nle-heads {
+    flex: 0 0 132px;
+  }
+
+  .nle-heads strong {
+    font-size: 14px;
+  }
+
+  .nle-toolbar {
+    height: 42px;
+  }
+
+  .nle-clock {
+    font-size: 15px;
+  }
+
+  .nle-track,
+  .rv-studio > .nle .nle-track {
+    height: 34px;
+    margin-top: 5px;
+  }
+
+  .nle-track.is-caption,
+  .rv-studio > .nle .nle-track.is-caption {
+    height: 32px;
+  }
+
+  .nle-track.is-shot,
+  .rv-studio > .nle .nle-track.is-shot {
+    height: 56px;
+  }
+
+  .nle-track.is-music,
+  .rv-studio > .nle .nle-track.is-music {
+    height: 28px;
+  }
+
+  .nle-clip span {
+    font-size: 14px;
+  }
+}
+
+@media (min-width: 2300px) and (min-height: 1250px) {
+  :root,
+  body {
+    font-size: 16px;
+  }
+
+  h1, .home-heading h1, .panel-heading h1, .system-card h1 {
+    font-size: 26px;
+  }
+
+  h2, .section-title-row h2, .inventory-heading h2, .analysis-heading h2,
+  .template-library-heading h3, .skill-picker-heading h3, .create-panel h2, .empty-projects h2,
+  h3, h4, .screen-heading h3, .rv-bar h3, .rv-title h3, .rv-panel-head h4,
+  .production-editor > summary, .directory-title-row h3 {
+    font-size: 18px;
+  }
+
+  .project-grid {
+    grid-template-columns: repeat(auto-fill, minmax(440px, 1fr));
+    gap: 16px 20px;
+  }
+
+  .project-card {
+    height: 138px;
+    min-height: 138px;
+  }
+
+  .project-cover {
+    flex: 0 0 134px;
+    width: 134px;
+    height: 136px;
+    max-height: 136px;
+  }
+
+  .project-cover img {
+    max-height: 136px;
+  }
+
+  .project-card-head > strong {
+    font-size: 17px;
+  }
+
+  .overview-summary-text,
+  .overview-meta-summary,
+  .rv-report-summary,
+  .rv-composer textarea {
+    font-size: 16px;
+  }
+
+  .overview-meta-line,
+  .overview-cost-line,
+  .rv-report-body,
+  .rv-empty,
+  .rv-tabs button {
+    font-size: 15px;
+  }
+
+  .nle-corner,
+  .nle-heads {
+    flex: 0 0 142px;
+  }
+
+  .nle-track,
+  .rv-studio > .nle .nle-track {
+    height: 38px;
+  }
+
+  .nle-track.is-caption,
+  .rv-studio > .nle .nle-track.is-caption {
+    height: 34px;
+  }
+
+  .nle-track.is-shot,
+  .rv-studio > .nle .nle-track.is-shot {
+    height: 64px;
+  }
+}

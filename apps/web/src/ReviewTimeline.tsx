@@ -79,6 +79,8 @@ export function ReviewTimeline({ timeline, now, notes, video, onSeek, selected =
   const total = Math.max(1, timeline.duration_frames)
   const seconds = total / fps
   const scroller = useRef<HTMLDivElement>(null)
+  const corner = useRef<HTMLDivElement>(null)
+  const [headWidth, setHeadWidth] = useState(HEAD)
   const [viewport, setViewport] = useState(800)
   const [zoom, setZoom] = useState(0)  // 0 fits the whole film; each step doubles the scale
   const dragging = useRef(false)
@@ -89,8 +91,15 @@ export function ReviewTimeline({ timeline, now, notes, video, onSeek, selected =
   useEffect(() => {
     const element = scroller.current
     if (!element) return
-    const observer = new ResizeObserver(() => setViewport(element.clientWidth - HEAD))
+    const sync = () => {
+      const head = corner.current?.offsetWidth || HEAD
+      setHeadWidth(head)
+      setViewport(element.clientWidth - head)
+    }
+    sync()
+    const observer = new ResizeObserver(sync)
     observer.observe(element)
+    if (corner.current) observer.observe(corner.current)
     return () => observer.disconnect()
   }, [])
   const perSecond = (Math.max(200, viewport) / seconds) * 2 ** zoom
@@ -154,13 +163,13 @@ export function ReviewTimeline({ timeline, now, notes, video, onSeek, selected =
     const element = scroller.current
     if (!element || dragging.current) return
     const head = now * perSecond
-    if (head < element.scrollLeft || head > element.scrollLeft + element.clientWidth - HEAD - 40) element.scrollLeft = Math.max(0, head - 80)
-  }, [now, perSecond])
+    if (head < element.scrollLeft || head > element.scrollLeft + element.clientWidth - headWidth - 40) element.scrollLeft = Math.max(0, head - 80)
+  }, [now, perSecond, headWidth])
 
   function scrub(event: PointerEvent<HTMLDivElement>) {
     const element = scroller.current
     if (!element) return
-    const left = element.getBoundingClientRect().left + HEAD - element.scrollLeft
+    const left = element.getBoundingClientRect().left + headWidth - element.scrollLeft
     const value = Math.min(seconds - 1 / fps, Math.max(0, (event.clientX - left) / perSecond))
     onSeek(Math.round(value * fps) / fps)
   }
@@ -228,7 +237,7 @@ export function ReviewTimeline({ timeline, now, notes, video, onSeek, selected =
       <button type="button" className="button ghost" onClick={() => { setZoom(0); if (scroller.current) scroller.current.scrollLeft = 0 }}>{t('看整支', 'Whole film')}</button>
     </div>
     <div className="nle-scroll" ref={scroller}>
-      <div className="nle-canvas" style={{ width: width + HEAD }}
+      <div className="nle-canvas" style={{ width: width + headWidth }}
         onPointerDown={(event) => {
           if ((event.target as HTMLElement).closest('.nle-heads, .nle-marker')) return
           // A graphic is picked for editing, or dragged, rather than scrubbed through.
@@ -247,7 +256,7 @@ export function ReviewTimeline({ timeline, now, notes, video, onSeek, selected =
           if (dragging.current) scrub(event) }}
         onPointerUp={release} onPointerCancel={release}>
         <div className="nle-ruler">
-          <div className="nle-corner" />
+          <div className="nle-corner" ref={corner} />
           <div className="nle-ruler-track" style={{ width }}>
             {ticks.map((tick) => <span key={tick} className="nle-tick" style={{ left: tick * perSecond }}>{clock(tick)}</span>)}
             {notes.filter((note) => note.at !== null).map((note) => <button type="button" key={note.id} className={`nle-marker is-${note.kind}`} style={{ left: (note.at ?? 0) * perSecond }}
@@ -275,7 +284,7 @@ export function ReviewTimeline({ timeline, now, notes, video, onSeek, selected =
             })()}
           </div>
         </div>)}
-        <span className="nle-playhead" style={{ left: HEAD + now * perSecond }} aria-hidden="true">
+        <span className="nle-playhead" style={{ left: headWidth + now * perSecond }} aria-hidden="true">
           <span className="nle-playhead-flag">{clock(now, true)}</span>
         </span>
       </div>

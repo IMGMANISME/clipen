@@ -1,6 +1,6 @@
 import { t } from './i18n'
 import { useEffect, useRef, useState } from 'react'
-import type { MouseEvent, PointerEvent, ReactNode, RefObject } from 'react'
+import type { CSSProperties, KeyboardEvent as ReactKeyboardEvent, MouseEvent, PointerEvent, ReactNode, RefObject } from 'react'
 import { getProductionWorkbench, updateProductionReference } from './api'
 import type { CaptionDraft, ComponentDraft, FilmPreview, ProductionWorkbenchState, RefinementReference, ReferenceState, SlipDraft } from './api'
 import { ComponentInspector, StillFrame } from './ComponentEditor'
@@ -14,6 +14,8 @@ import { AiDrawing } from './AiDrawing'
 import { AiStage } from './AiStage'
 import { LiveFrame, PickLayer } from './LiveFrame'
 import { clips, clock, describeNote, kindLabel, noteKinds, parseClock, placeholders, selfExplained, targetsAt } from './reviewModel'
+import { clampComposerHeight, clampSplitWidth, clampTimelineHeight, emptyReviewLayout, orientationFor, resolveReviewLayout } from './reviewLayout'
+import type { OrientationLayout, StoredReviewLayout } from './reviewLayout'
 import type { NoteDraft, NoteForm as Form } from './reviewDraft'
 
 type Props = {
@@ -42,10 +44,13 @@ type Props = {
   /** While the AI edits: the cut it is working on, what its latest step changed, and how to stop it. */
   ai?: AiLive | null
   onStopAi?: () => void
+  /** User-adjusted panel, composer and timeline sizes per film orientation. */
+  layout?: StoredReviewLayout
+  onLayoutChange?: (patch: Partial<OrientationLayout>, commit: boolean) => void
 }
 
 /** Watch the film, note what to change, and edit its graphics: player, side panel and timeline. */
-export function ReviewNotes({ visible, projectId, csrf, runId, data, video, disabled, locked, onChanged, onDirty, onSaveComponent, onSaveCaption, onRemoveComponent, onSaveSlip, stage, loading, unreviewed = [], side = true, report, composer, ai = null, onStopAi }: Props) {
+export function ReviewNotes({ visible, projectId, csrf, runId, data, video, disabled, locked, onChanged, onDirty, onSaveComponent, onSaveCaption, onRemoveComponent, onSaveSlip, stage, loading, unreviewed = [], side = true, report, composer, ai = null, onStopAi, layout, onLayoutChange }: Props) {
   const timeline = data.revision.timeline
   const fps = timeline.frame_rate.num / timeline.frame_rate.den
   const state = data.references ?? { version: 0, items: [] }
@@ -383,7 +388,147 @@ export function ReviewNotes({ visible, projectId, csrf, runId, data, video, disa
   // The AI's report and the notes share the panel as two tabs; editing takes the whole panel.
   const tabs = Boolean(report) && !form && !selection && !watched && !slip
   const showing = tabs ? tab : 'notes'
-  return <section ref={studio} className={`rv-studio${panelShown ? '' : ' is-wide'}${ai ? ' is-ai-live' : ''}`} aria-label={t('審片', 'Review')}>
+
+  // Resizable studio panes: adapt automatically to landscape vs portrait films, clamp live on window resize.
+  const orientation = timeline.canvas ? orientationFor(timeline.canvas.width, timeline.canvas.height) : 'landscape'
+  const upright = orientation === 'portrait'
+  const [studioBounds, setStudioBounds] = useState({ width: 1440, height: 840 })
+  useEffect(() => {
+    const element = studio.current
+    if (!element || typeof ResizeObserver === 'undefined') return
+    const update = () => {
+      if (element.clientWidth > 0 && element.clientHeight > 0) {
+        setStudioBounds({ width: element.clientWidth, height: element.clientHeight })
+      }
+    }
+    update()
+    const observer = new ResizeObserver(update)
+    observer.observe(element)
+    return () => observer.disconnect()
+  }, [visible])
+  const resolvedLayout = resolveReviewLayout(layout ?? emptyReviewLayout(), orientation, studioBounds)
+  type ResizeAxis = 'split' | 'composer' | 'timeline'
+  const [dragAxis, setDragAxis] = useState<ResizeAxis | null>(null)
+  const dragState = useRef<{ axis: ResizeAxis; startX: number; startY: number; startSize: number; composerH: number; timelineH: number; latest: Partial<OrientationLayout> } | null>(null)
+
+  function measurePane(selector: string, fallback: number, dim: 'width' | 'height'): number {
+    const el = studio.current?.querySelector<HTMLElement>(selector)
+    if (!el) return fallback
+    const rect = el.getBoundingClientRect()
+    const val = dim === 'width' ? rect.width : rect.height
+    return val > 0 ? val : fallback
+  }
+
+  function startResize(axis: ResizeAxis, event: PointerEvent<HTMLDivElement>) {
+    if (!onLayoutChange) return
+    event.preventDefault()
+    try { event.currentTarget.setPointerCapture(event.pointerId) } catch { /* Synthetic or unsupported pointer capture. */ }
+    const composerH = measurePane('.rv-composer', resolvedLayout.composerHeight ?? 76, 'height')
+    const timelineH = measurePane('.nle', resolvedLayout.timelineHeight ?? 200, 'height')
+    const startSize = axis === 'split'
+      ? (upright ? measurePane('.rv-stage', resolvedLayout.stageWidth ?? 460, 'width') : measurePane('.rv-panel', resolvedLayout.panelWidth ?? 360, 'width'))
+      : axis === 'composer' ? composerH : timelineH
+    dragState.current = { axis, startX: event.clientX, startY: event.clientY, startSize, composerH, timelineH, latest: {} }
+    setDragAxis(axis)
+  }
+
+  function moveResize(event: PointerEvent<HTMLDivElement>) {
+    const activeDrag = dragState.current
+    if (!activeDrag || !onLayoutChange) return
+    const boundsW = studio.current?.clientWidth || studioBounds.width
+    const boundsH = studio.current?.clientHeight || studioBounds.height
+    let patch: Partial<OrientationLayout>
+    if (activeDrag.axis === 'split') {
+      const dx = event.clientX - activeDrag.startX
+      if (upright) {
+        patch = { stageWidth: clampSplitWidth('portrait', activeDrag.startSize + dx, boundsW) }
+      } else {
+        patch = { panelWidth: clampSplitWidth('landscape', activeDrag.startSize - dx, boundsW) }
+      }
+    } else if (activeDrag.axis === 'composer') {
+      const dy = event.clientY - activeDrag.startY
+      // Dragging the handle above the composer up makes the composer taller; dragging down shrinks it.
+      const nextH = clampComposerHeight(activeDrag.startSize - dy, boundsH, activeDrag.timelineH)
+      patch = { composerHeight: nextH }
+    } else if (upright && !panelShown) {
+      // When the side panel is hidden in portrait mode, the handle sits between composer (top) and timeline (bottom).
+      const dy = event.clientY - activeDrag.startY
+      const nextH = clampComposerHeight(activeDrag.composerH + dy, boundsH, 160)
+      patch = { composerHeight: nextH }
+    } else {
+      const dy = event.clientY - activeDrag.startY
+      const nextH = clampTimelineHeight(activeDrag.startSize - dy, boundsH, activeDrag.composerH)
+      patch = { timelineHeight: nextH }
+    }
+    activeDrag.latest = patch
+    onLayoutChange(patch, false)
+  }
+
+  function endResize(event: PointerEvent<HTMLDivElement>) {
+    const activeDrag = dragState.current
+    if (!activeDrag) return
+    dragState.current = null
+    setDragAxis(null)
+    try {
+      if (event.currentTarget.hasPointerCapture(event.pointerId)) {
+        event.currentTarget.releasePointerCapture(event.pointerId)
+      }
+    } catch { /* Pointer capture already released. */ }
+    if (onLayoutChange && Object.keys(activeDrag.latest).length > 0) {
+      onLayoutChange(activeDrag.latest, true)
+    }
+  }
+
+  function resetAxis(axis: ResizeAxis) {
+    if (!onLayoutChange) return
+    if (axis === 'split') onLayoutChange(upright ? { stageWidth: undefined } : { panelWidth: undefined }, true)
+    else if (axis === 'composer') onLayoutChange({ composerHeight: undefined }, true)
+    else onLayoutChange({ timelineHeight: undefined }, true)
+  }
+
+  function keyResize(axis: ResizeAxis, event: ReactKeyboardEvent<HTMLDivElement>) {
+    if (!onLayoutChange) return
+    if (event.key === 'Home' || event.key === 'Enter') { event.preventDefault(); resetAxis(axis); return }
+    const step = event.shiftKey ? 40 : 16
+    const boundsW = studio.current?.clientWidth || studioBounds.width
+    const boundsH = studio.current?.clientHeight || studioBounds.height
+    const composerH = measurePane('.rv-composer', resolvedLayout.composerHeight ?? 76, 'height')
+    const timelineH = measurePane('.nle', resolvedLayout.timelineHeight ?? 200, 'height')
+    if (axis === 'split' && (event.key === 'ArrowLeft' || event.key === 'ArrowRight')) {
+      event.preventDefault()
+      const dir = event.key === 'ArrowRight' ? 1 : -1
+      if (upright) {
+        const cur = measurePane('.rv-stage', resolvedLayout.stageWidth ?? 460, 'width')
+        onLayoutChange({ stageWidth: clampSplitWidth('portrait', cur + dir * step, boundsW) }, true)
+      } else {
+        const cur = measurePane('.rv-panel', resolvedLayout.panelWidth ?? 360, 'width')
+        onLayoutChange({ panelWidth: clampSplitWidth('landscape', cur - dir * step, boundsW) }, true)
+      }
+    } else if (axis !== 'split' && (event.key === 'ArrowUp' || event.key === 'ArrowDown')) {
+      event.preventDefault()
+      const dir = event.key === 'ArrowUp' ? 1 : -1
+      if (axis === 'composer') {
+        onLayoutChange({ composerHeight: clampComposerHeight(composerH + dir * step, boundsH, timelineH) }, true)
+      } else {
+        onLayoutChange({ timelineHeight: clampTimelineHeight(timelineH + dir * step, boundsH, composerH) }, true)
+      }
+    }
+  }
+
+  const studioStyle: CSSProperties = {
+    ...(resolvedLayout.panelWidth !== undefined ? { ['--rv-panel-w' as string]: `${resolvedLayout.panelWidth}px` } : {}),
+    ...(resolvedLayout.stageWidth !== undefined ? { ['--rv-stage-w' as string]: `${resolvedLayout.stageWidth}px` } : {}),
+    ...(resolvedLayout.composerHeight !== undefined ? { ['--rv-composer-h' as string]: `${resolvedLayout.composerHeight}px` } : {}),
+    ...(resolvedLayout.timelineHeight !== undefined ? { ['--rv-timeline-h' as string]: `${resolvedLayout.timelineHeight}px` } : {}),
+  }
+
+  const showVerticalSplitter = Boolean(onLayoutChange) && (panelShown || upright)
+  const showComposerSplitter = Boolean(onLayoutChange) && (!upright || panelShown)
+  const showTimelineSplitter = Boolean(onLayoutChange)
+
+  return <section ref={studio} style={studioStyle} data-orientation={orientation} data-custom-composer={resolvedLayout.composerHeight !== undefined ? '1' : undefined}
+    className={`rv-studio${panelShown ? '' : ' is-wide'}${ai ? ' is-ai-live' : ''}${dragAxis ? ` is-dragging is-dragging-${dragAxis === 'split' ? 'col' : 'row'}` : ''}`}
+    aria-label={t('審片', 'Review')}>
     {ai && <AiCursor studio={studio} target={ai.changed[0] ?? null} step={ai.step} drawing={ai.fresh.includes(ai.changed[0] ?? '')} />}
     <div className="rv-stage">
       {ai && <div className="rv-ai-overlay">
@@ -431,6 +576,12 @@ export function ReviewNotes({ visible, projectId, csrf, runId, data, video, disa
         </>)}
       {loading && !ai && !stage && !slip && !selection && !watched && <div className="rv-stage-loading">{loading}</div>}
     </div>
+    {showVerticalSplitter && <div role="separator" tabIndex={0} aria-orientation="vertical"
+      aria-label={t('調整影片區與右欄寬度', 'Resize video and side panel width')}
+      title={t('拖拉調整影片區與右欄寬度（雙擊回到預設）', 'Drag to resize video and side panel (double-click to reset)')}
+      data-resize="split" className={`rv-splitter is-vertical${dragAxis === 'split' ? ' is-active' : ''}`}
+      onPointerDown={(e) => startResize('split', e)} onPointerMove={moveResize} onPointerUp={endResize} onPointerCancel={endResize}
+      onDoubleClick={() => resetAxis('split')} onKeyDown={(e) => keyResize('split', e)}><span aria-hidden="true" /></div>}
     {panelShown && <aside className={`rv-panel${tabs ? ' has-tabs' : ''}`}>
       {tabs && <div className="rv-tabs" role="tablist">
         <button type="button" role="tab" aria-selected={showing === 'report'} onClick={() => setTab('report')}>{t('AI 說明', 'AI report')}<i aria-hidden="true" /></button>
@@ -439,7 +590,19 @@ export function ReviewNotes({ visible, projectId, csrf, runId, data, video, disa
       {error && <p role="alert" className="rv-error">{error}</p>}
       {showing === 'report' ? report : panel}
     </aside>}
+    {showComposerSplitter && <div role="separator" tabIndex={0} aria-orientation="horizontal"
+      aria-label={t('調整底部輸入區高度', 'Resize request input height')}
+      title={t('拖拉調整底部輸入區高度（雙擊回到預設）', 'Drag to resize request input height (double-click to reset)')}
+      data-resize="composer" className={`rv-splitter is-horizontal is-composer-split${dragAxis === 'composer' ? ' is-active' : ''}`}
+      onPointerDown={(e) => startResize('composer', e)} onPointerMove={moveResize} onPointerUp={endResize} onPointerCancel={endResize}
+      onDoubleClick={() => resetAxis('composer')} onKeyDown={(e) => keyResize('composer', e)}><span aria-hidden="true" /></div>}
     {composer}
+    {showTimelineSplitter && <div role="separator" tabIndex={0} aria-orientation="horizontal"
+      aria-label={t('調整時間線高度', 'Resize timeline height')}
+      title={t('拖拉調整時間線高度（雙擊回到預設）', 'Drag to resize timeline height (double-click to reset)')}
+      data-resize="timeline" className={`rv-splitter is-horizontal is-timeline-split${dragAxis === 'timeline' ? ' is-active' : ''}`}
+      onPointerDown={(e) => startResize('timeline', e)} onPointerMove={moveResize} onPointerUp={endResize} onPointerCancel={endResize}
+      onDoubleClick={() => resetAxis('timeline')} onKeyDown={(e) => keyResize('timeline', e)}><span aria-hidden="true" /></div>}
     <ReviewTimeline fresh={ai?.fresh ?? []} unreviewed={ai ? [] : unreviewed} timeline={ai?.timeline ?? timeline} now={ai && follow !== null ? follow : now} video={video?.media_url ?? null} selected={ai ? ai.changed[0] ?? null : selection?.id ?? watching ?? slip?.id ?? null} onSelect={form || ai ? undefined : select} liveCaptions={ai ? [] : Object.keys(captions)} onSelectCaption={form || ai ? undefined : watchCaption}
       onSelectShot={form || disabled || locked || ai ? undefined : chooseShot}
       hidden={ai ? [] : lanes(timeline).flatMap((track) => track.items).filter((item) => !editing?.components[item.item_id]).map((item) => item.item_id)}

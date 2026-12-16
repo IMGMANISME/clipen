@@ -1,0 +1,158 @@
+export type ReviewOrientation = 'landscape' | 'portrait'
+
+export type OrientationLayout = {
+  /** Landscape right notes panel width (px). */
+  panelWidth?: number
+  /** Portrait left vertical video stage width (px). */
+  stageWidth?: number
+  /** Bottom overall-request composer height (px). */
+  composerHeight?: number
+  /** Bottom NLE timeline total height (px). */
+  timelineHeight?: number
+}
+
+export type StoredReviewLayout = {
+  landscape: OrientationLayout
+  portrait: OrientationLayout
+}
+
+export type StudioBounds = {
+  width: number
+  height: number
+}
+
+export const REVIEW_LAYOUT_KEY = 'clipen:review-layout:v1'
+export const SPLITTER_SIZE = 10
+
+export function orientationFor(width: number, height: number): ReviewOrientation {
+  return width <= height ? 'portrait' : 'landscape'
+}
+
+export function emptyReviewLayout(): StoredReviewLayout {
+  return { landscape: {}, portrait: {} }
+}
+
+function finitePositive(value: unknown, min: number, max: number): number | undefined {
+  if (typeof value !== 'number' || !Number.isFinite(value)) return undefined
+  if (value < min || value > max) return undefined
+  return Math.round(value)
+}
+
+function sanitizeOrientation(raw: unknown): OrientationLayout {
+  if (!raw || typeof raw !== 'object') return {}
+  const record = raw as Record<string, unknown>
+  const out: OrientationLayout = {}
+  const panelWidth = finitePositive(record.panelWidth, 200, 1600)
+  const stageWidth = finitePositive(record.stageWidth, 200, 1800)
+  const composerHeight = finitePositive(record.composerHeight, 48, 520)
+  const timelineHeight = finitePositive(record.timelineHeight, 100, 900)
+  if (panelWidth !== undefined) out.panelWidth = panelWidth
+  if (stageWidth !== undefined) out.stageWidth = stageWidth
+  if (composerHeight !== undefined) out.composerHeight = composerHeight
+  if (timelineHeight !== undefined) out.timelineHeight = timelineHeight
+  return out
+}
+
+export function parseReviewLayout(raw: string | null | undefined): StoredReviewLayout {
+  if (!raw) return emptyReviewLayout()
+  try {
+    const parsed = JSON.parse(raw) as Record<string, unknown>
+    if (!parsed || typeof parsed !== 'object') return emptyReviewLayout()
+    return {
+      landscape: sanitizeOrientation(parsed.landscape),
+      portrait: sanitizeOrientation(parsed.portrait),
+    }
+  } catch {
+    return emptyReviewLayout()
+  }
+}
+
+export function readReviewLayout(storage: Pick<Storage, 'getItem'> | null | undefined = typeof localStorage !== 'undefined' ? localStorage : null): StoredReviewLayout {
+  try {
+    return parseReviewLayout(storage?.getItem(REVIEW_LAYOUT_KEY))
+  } catch {
+    return emptyReviewLayout()
+  }
+}
+
+export function writeReviewLayout(
+  layout: StoredReviewLayout,
+  storage: Pick<Storage, 'setItem' | 'removeItem'> | null | undefined = typeof localStorage !== 'undefined' ? localStorage : null,
+): void {
+  try {
+    if (!storage) return
+    const empty = !hasCustomOrientationLayout(layout, 'landscape') && !hasCustomOrientationLayout(layout, 'portrait')
+    if (empty) storage.removeItem(REVIEW_LAYOUT_KEY)
+    else storage.setItem(REVIEW_LAYOUT_KEY, JSON.stringify(layout))
+  } catch {
+    /* Layout stays usable in memory when storage is unavailable. */
+  }
+}
+
+export function hasCustomOrientationLayout(layout: StoredReviewLayout, orientation: ReviewOrientation): boolean {
+  const entry = layout[orientation]
+  if (orientation === 'portrait') {
+    return entry.stageWidth !== undefined || entry.composerHeight !== undefined || entry.timelineHeight !== undefined
+  }
+  return entry.panelWidth !== undefined || entry.composerHeight !== undefined || entry.timelineHeight !== undefined
+}
+
+export function resetOrientationLayout(layout: StoredReviewLayout, orientation: ReviewOrientation): StoredReviewLayout {
+  return { ...layout, [orientation]: {} }
+}
+
+/** Clamp landscape notes panel width or portrait video stage width to keep every pane usable. */
+export function clampSplitWidth(orientation: ReviewOrientation, value: number, studioWidth: number): number {
+  const usable = Math.max(640, studioWidth - SPLITTER_SIZE)
+  if (orientation === 'portrait') {
+    const min = 260
+    const max = Math.max(min, Math.min(Math.round(usable * 0.62), usable - 380))
+    return Math.round(Math.max(min, Math.min(max, value)))
+  }
+  const min = 260
+  const max = Math.max(min, Math.min(Math.round(usable * 0.54), usable - 360))
+  return Math.round(Math.max(min, Math.min(max, value)))
+}
+
+/** Clamp bottom composer height so video/notes and timeline always retain breathing room. */
+export function clampComposerHeight(value: number, studioHeight: number, timelineHeight: number): number {
+  const usable = Math.max(480, studioHeight - SPLITTER_SIZE * 2)
+  const min = 56
+  const max = Math.max(88, Math.min(280, Math.round(usable - timelineHeight - 160)))
+  return Math.round(Math.max(min, Math.min(max, value)))
+}
+
+/** Clamp bottom timeline total height so ruler + tracks stay readable while keeping the player visible. */
+export function clampTimelineHeight(value: number, studioHeight: number, composerHeight: number): number {
+  const usable = Math.max(480, studioHeight - SPLITTER_SIZE * 2)
+  const min = 132
+  const max = Math.max(168, Math.min(Math.round(usable * 0.56), Math.round(usable - composerHeight - 160)))
+  return Math.round(Math.max(min, Math.min(max, value)))
+}
+
+/** Resolve safe pixel overrides for the active orientation against the current studio viewport size. */
+export function resolveReviewLayout(
+  layout: StoredReviewLayout,
+  orientation: ReviewOrientation,
+  bounds: StudioBounds,
+): OrientationLayout {
+  const entry = layout[orientation]
+  const resolved: OrientationLayout = {}
+  const w = bounds.width > 0 ? bounds.width : 1440
+  const h = bounds.height > 0 ? bounds.height : 840
+  if (orientation === 'portrait' && entry.stageWidth !== undefined) {
+    resolved.stageWidth = clampSplitWidth('portrait', entry.stageWidth, w)
+  }
+  if (orientation === 'landscape' && entry.panelWidth !== undefined) {
+    resolved.panelWidth = clampSplitWidth('landscape', entry.panelWidth, w)
+  }
+  const estTimeline = entry.timelineHeight ?? Math.round(Math.max(176, Math.min(280, h * 0.24)))
+  const estComposer = entry.composerHeight ?? 78
+  if (entry.composerHeight !== undefined) {
+    resolved.composerHeight = clampComposerHeight(entry.composerHeight, h, estTimeline)
+  }
+  if (entry.timelineHeight !== undefined) {
+    resolved.timelineHeight = clampTimelineHeight(entry.timelineHeight, h, resolved.composerHeight ?? estComposer)
+  }
+  return resolved
+}

@@ -21,6 +21,8 @@ import { useStarAsk } from './star'
 import { askToNotify, doneTitles, notifyDone } from './notice'
 import type { StudioIconName } from './StudioIcon'
 import { clock, composePrompt, spent, usageText, versionTitle, when } from './reviewModel'
+import { hasCustomOrientationLayout, orientationFor, readReviewLayout, resetOrientationLayout, writeReviewLayout } from './reviewLayout'
+import type { OrientationLayout, StoredReviewLayout } from './reviewLayout'
 import { overallInstruction } from './reviewDraft'
 import { providerName, useProvider } from './providerContext'
 import { mainWindow, markRunStart, rememberRound, roundSpent, runSpent, useQuota } from './useQuota'
@@ -94,6 +96,29 @@ export function ProductionWorkbench({ visible, projectName, toolSlot, onStop, on
   // It starts open every time: the notes and the AI's report live there, and a folded panel hid them.
   const [side, setSide] = useState(true)
   const showSide = setSide
+  // Remember user-dragged panel, composer and timeline sizes per film orientation (landscape vs portrait).
+  const [layoutPrefs, setLayoutPrefs] = useState<StoredReviewLayout>(() => readReviewLayout())
+  const orientation = data?.revision.timeline.canvas ? orientationFor(data.revision.timeline.canvas.width, data.revision.timeline.canvas.height) : 'landscape'
+  const hasCustomLayout = hasCustomOrientationLayout(layoutPrefs, orientation)
+  function updateOrientationLayout(patch: Partial<OrientationLayout>, commit: boolean) {
+    setLayoutPrefs((prev) => {
+      const nextOrientation: OrientationLayout = { ...prev[orientation], ...patch }
+      for (const key of Object.keys(nextOrientation) as Array<keyof OrientationLayout>) {
+        if (nextOrientation[key] === undefined) delete nextOrientation[key]
+      }
+      const next: StoredReviewLayout = { ...prev, [orientation]: nextOrientation }
+      if (commit) writeReviewLayout(next)
+      return next
+    })
+  }
+  function resetLayout() {
+    setLayoutPrefs((prev) => {
+      const next = resetOrientationLayout(prev, orientation)
+      writeReviewLayout(next)
+      return next
+    })
+    setMessage(t('已回到預設版面。', 'Restored the default layout.'))
+  }
   // The AI's report on its latest change shows until it has been read, once per version.
   const readKey = `clipen:report-read:${projectId}:${runId}`
   const [read, setRead] = useState<string | null>(() => { try { return localStorage.getItem(readKey) } catch { return null } })
@@ -268,6 +293,9 @@ export function ProductionWorkbench({ visible, projectName, toolSlot, onStop, on
       <div className="rv-title"><h3>{t('審片', 'Review')}</h3>{data && <span>{current ? t(`已儲存 · ${when(current.created_at)}`, `Saved · ${when(current.created_at)}`) : t('目前的影片', 'Current film')} · {clock(seconds)}</span>}</div>
       <div className="rv-tools">
         <button type="button" className="button secondary rv-side-toggle" aria-pressed={side} onClick={() => showSide(!side)}><StudioIcon name="sidebar" size={16} />{side ? t('收起側欄', 'Hide panel') : t(`顯示側欄${notes.length ? `（${notes.length}）` : ''}`, `Show panel${notes.length ? ` (${notes.length})` : ''}`)}</button>
+        <button type="button" className="button ghost rv-layout-reset" disabled={!data || !hasCustomLayout}
+          title={hasCustomLayout ? t('回到預設的審片區域大小', 'Restore default panel sizes') : t('目前已是預設版面', 'Already using the default layout')}
+          onClick={resetLayout}>{t('重設版面', 'Reset layout')}</button>
         {data && !video && !rendering && <button type="button" className="button primary" disabled={locked} onClick={render}>{t('更新預覽', 'Update the preview')}</button>}
         <Menu label={t('畫面效果外觀', 'Graphic looks')} disabled={!data}>{() => <ComponentLooks looks={data?.component_editing?.looks ?? []} fonts={data?.component_editing?.font_choices ?? []} disabled={locked}
           onSave={(lookId, change) => action(() => editComponentLook(csrf, projectId, runId, data!.revision.revision_id, { look_id: lookId, ...change }), t('外觀換好了，正在更新預覽。', 'Look changed; updating the preview.'))} />}</Menu>
@@ -319,7 +347,7 @@ export function ProductionWorkbench({ visible, projectName, toolSlot, onStop, on
     {error && <p className="rv-alert" role="alert">{error}<button type="button" className="rv-icon" aria-label={t('關閉', 'Close')} onClick={() => setError('')}>×</button></p>}
     {message && <p className="rv-toast" role="status">{message}</p>}
     {starOpen && <StarCard onClose={closeStar} />}
-    {data && <ReviewNotes side={side} report={fresh?.report && <section className="rv-report" aria-label={t('AI 這次的修改說明', "The AI's report on this change")}>
+    {data && <ReviewNotes side={side} layout={layoutPrefs} onLayoutChange={updateOrientationLayout} report={fresh?.report && <section className="rv-report" aria-label={t('AI 這次的修改說明', "The AI's report on this change")}>
       <div className="rv-report-head"><strong>{t('AI 這次的修改說明', "The AI's report on this change")}</strong><span>{when(fresh.created_at)}</span>
         <button type="button" className="rv-icon" aria-label={t('知道了', 'Got it')} onClick={() => markRead(fresh.revision_id)}>×</button></div>
       <ChangeReportView report={fresh.report} />
