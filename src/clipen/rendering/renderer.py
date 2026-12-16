@@ -68,7 +68,9 @@ class FfmpegPreviewRenderer:
         from .stage import set_stage
 
         if not layers:
-            return self._render_base(project_id, timeline, output, cancel, progress)
+            self._render_base(project_id, timeline, output, cancel, progress)
+            self._lift_loudness(project_id, timeline, output, cancel)
+            return
         from clipen.editing.production_media import mix_audio_layers
 
         output.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
@@ -78,6 +80,22 @@ class FfmpegPreviewRenderer:
             set_stage("混合配樂與原音")
             mix_audio_layers(self.media, project_id, timeline, base, output, cancel)
             progress(1.0)
+
+    def _lift_loudness(self, project_id, timeline, output, cancel):
+        """An AI film without music is still raised to its Skill's loudness floor, as a mixed one is."""
+        if timeline.production_session_id is None:
+            return
+        from clipen.editing.program_audio import lift_loudness, loudness_standard
+
+        standard = loudness_standard(getattr(self.media, "projects", None), project_id, timeline.production_session_id)
+        if not standard:
+            return
+        codec = (
+            ["-c:a", "pcm_s16le"]
+            if self.master
+            else ["-c:a", "aac", "-b:a", "320k" if self.quality is not None else "160k"]
+        )
+        lift_loudness(output, standard, cancel, codec)
 
     def _render_base(
         self,

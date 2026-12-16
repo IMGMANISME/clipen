@@ -229,6 +229,23 @@ _SHOWN = """
 """
 
 
+# The words a viewer can read right now: text that is displayed, visible and not fully transparent.
+_VISIBLE_TEXT = """
+() => {
+  const seen = [];
+  const walk = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+  for (let node = walk.nextNode(); node; node = walk.nextNode()) {
+    const text = node.textContent.trim();
+    const el = node.parentElement;
+    if (!text || !el || ['SCRIPT', 'STYLE', 'TEMPLATE'].includes(el.tagName)) continue;
+    if (!el.checkVisibility({ opacityProperty: true, visibilityProperty: true })) continue;
+    seen.push(text);
+  }
+  return seen.join(' ');
+}
+"""
+
+
 def one_face_per_role(page, plan, duration, fps, sample=False):
     """Give each look role one face for the Chinese and Japanese it shows anywhere in the graphic, before drawing.
 
@@ -411,6 +428,19 @@ def _draw_page(context, job, one):
         target = out / f"f{int(frame):05d}.png"
         temporary = target.with_suffix(".part")
         temporary.write_bytes(data)
+        os.replace(temporary, target)
+    if one.get("shown_frame") is not None:
+        # A caption's line as the viewer reads it, which a page may draw from other text than it was given.
+        try:
+            page.evaluate(_SEEK, [int(one["shown_frame"]), fps])
+            text = page.evaluate(_VISIBLE_TEXT)
+        except TimeoutError:
+            fail("custom_component_frame_timeout", "shown text")
+        except Error as error:
+            fail("custom_component_script_error", problems[0] if problems else str(error))
+        target = out / "shown.json"
+        temporary = target.with_suffix(".part")
+        temporary.write_text(json.dumps({"text": text}, ensure_ascii=False), encoding="utf-8")
         os.replace(temporary, target)
     page.close()
 

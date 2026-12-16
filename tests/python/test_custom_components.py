@@ -316,6 +316,41 @@ class CaptionTests(unittest.TestCase):
         self.assertGreater(pictures[1].getbbox()[3], pictures[0].getbbox()[3])
 
 
+class CaptionShownTests(unittest.TestCase):
+    @unittest.skipUnless(CHROME, "needs Chrome and Playwright")
+    def test_a_caption_page_records_the_line_a_viewer_reads_even_when_it_swaps_the_words(self):
+        plain = {"html": "<p data-clipen-caption></p>", "look": None, "entry_frames": 0, "exit_frames": 0}
+        # Hides the words Clipen gives it and shows a line of its own, as a translation table does.
+        swapping = {
+            "html": "<style>[data-clipen-caption]{display:none}</style><p data-clipen-caption></p>"
+            "<p id=shown></p><script>document.getElementById('shown').textContent='為了趕這班飛機 我很早就起床'</script>",
+            "look": None,
+            "entry_frames": 0,
+            "exit_frames": 0,
+        }
+        first = SimpleNamespace(start_frame=0, duration_frames=20, text="I woke up very")
+        second = SimpleNamespace(start_frame=20, duration_frames=20, text="early to catch")
+        with tempfile.TemporaryDirectory() as folder, patch.dict(os.environ, {"CLIPEN_CUSTOM_COMPONENT_CACHE": folder}):
+            self.assertIsNone(custom_components.caption_shown(TIMELINE, first, plain, {}))
+            custom_components.draw_captions(TIMELINE, [(first, plain, {}), (second, swapping, {})])
+            self.assertEqual(custom_components.caption_shown(TIMELINE, first, plain, {}), "I woke up very")
+            self.assertEqual(
+                custom_components.caption_shown(TIMELINE, second, swapping, {}), "為了趕這班飛機 我很早就起床"
+            )
+            # A page drawn before Clipen read what it shows is opened once to read it; after that it is not.
+            for shown in Path(folder).glob("*/shown.json"):
+                shown.unlink()
+            runs = []
+            original = custom_components._run
+            with patch.object(
+                custom_components, "_run", side_effect=lambda *a, **k: runs.append(1) or original(*a, **k)
+            ):
+                custom_components.draw_captions(TIMELINE, [(first, plain, {})])
+                custom_components.draw_captions(TIMELINE, [(first, plain, {})])
+            self.assertEqual(len(runs), 1)
+            self.assertEqual(custom_components.caption_shown(TIMELINE, first, plain, {}), "I woke up very")
+
+
 class LivePageTests(unittest.TestCase):
     """A free design also plays in the person's own browser while they edit it."""
 

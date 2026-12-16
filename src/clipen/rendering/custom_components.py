@@ -801,6 +801,25 @@ def draw_caption(draw_, timeline, item, design, profile, relative_frame):
     return draw(draw_, timeline, item, page, caption_frame(design, item.duration_frames, relative_frame or 0))
 
 
+# What a drawn caption's page showed a viewer, read off the page itself.
+SHOWN_FILE = "shown.json"
+
+
+def _shown_frame(design, duration):
+    """The frame a caption rests on, where the line it shows is read."""
+    return caption_frame(design, duration, duration // 2)
+
+
+def caption_shown(timeline, item, design, profile):
+    """The text a drawn caption's page showed, or None when it has not been drawn since Clipen started reading it."""
+    page = caption_profile(design, item.text, profile.get("emphasis", ()), profile.get("delivery", "dialogue"))
+    path = cache_root() / _key(page, timeline, item.duration_frames) / SHOWN_FILE
+    try:
+        return str(json.loads(path.read_text(encoding="utf-8"))["text"])
+    except (OSError, ValueError, KeyError, TypeError):
+        return None
+
+
 def draw_captions(timeline, captions, cancel=None, progress=None):
     """Draw every caption's frames ahead, many captions to a Chrome run and a few runs at once.
 
@@ -817,7 +836,9 @@ def draw_captions(timeline, captions, cancel=None, progress=None):
         _use(folder)
         wanted = {caption_frame(design, duration, n) for n in range(duration)}
         missing = sorted(n for n in wanted if not (folder / f"f{n:05d}.png").is_file())
-        if missing and key not in pages:
+        # Pages drawn before Clipen read what they show are opened once more, to read it.
+        unread = not (folder / SHOWN_FILE).is_file()
+        if (missing or unread) and key not in pages:
             folder.mkdir(parents=True, exist_ok=True)
             pages[key] = (
                 design,
@@ -828,6 +849,7 @@ def draw_captions(timeline, captions, cancel=None, progress=None):
                     "faces": face_plan(page),
                     "face_rules": face_rules(page),
                     "frames": missing,
+                    "shown_frame": _shown_frame(design, duration),
                 },
             )
     designs = {}

@@ -14,12 +14,24 @@ import re
 import shutil
 import subprocess
 import tempfile
+import unicodedata
 from pathlib import Path
 
 from clipen.domain import MediaClip, TrackKind
 
 # Which kinds of finding hurt a first cut most; fixes go in this order.
-_ORDER = ("duration", "opening", "ending", "invisible", "gap", "black", "long_shot")
+_ORDER = (
+    "duration",
+    "uncaptioned_speech",
+    "caption_repeat",
+    "opening",
+    "ending",
+    "invisible",
+    "gap",
+    "black",
+    "long_shot",
+    "loudness",
+)
 # Motion the cut itself adds that a viewer reads as a designed moment.
 _DESIGNED_MOTION = {"video.punch_in", "video.speed_ramp"}
 # A built-in transition marks a moment this long around its cut.
@@ -367,7 +379,117 @@ def render_findings(path: Path, standard: dict | None, film_seconds: float, plan
                     "message": f"結尾暗到全片中間亮度的 {ratio:.0%}，收尾沉進黑暗裡，不像落點。",
                 }
             )
+    floor = (standard.get("loudness") or {}).get("min_lufs")
+    if floor is not None:
+        from .program_audio import integrated_loudness
+
+        measured = integrated_loudness(path)
+        # Rendering already lifts a quiet film; what is still under the floor is what the lift could not reach.
+        if measured is not None and measured < float(floor):
+            found.append(
+                {
+                    "check": "loudness",
+                    "range_seconds": [0, round(film_seconds, 2)],
+                    "loudness_lufs": measured,
+                    "min_lufs": float(floor),
+                    "message": f"整支片的響度是 {measured:.1f} LUFS，低於下限 {float(floor):g} LUFS，觀眾要把音量轉大才聽得清楚。",
+                }
+            )
     return _with_declared(found, plan)
+
+
+def _spoken(text: str) -> str:
+    """Words only: case, width, spacing and punctuation do not make two captions different."""
+    return "".join(c.casefold() for c in unicodedata.normalize("NFKC", text) if unicodedata.category(c)[0] not in "PZC")
+
+
+def _merged(spans, slack=0.0):
+    out: list[list[float]] = []
+    for start, end in sorted(spans):
+        if end <= start:
+            continue
+        if out and start <= out[-1][1] + slack:
+            out[-1][1] = max(out[-1][1], end)
+        else:
+            out.append([start, end])
+    return out
+
+
+# Uncaptioned pieces of speech closer than this, with no caption between them, are one stretch to a viewer.
+_SPEECH_PAUSE_SECONDS = 1.5
+
+
+def caption_findings(
+    captions: list[dict], speech: list[tuple[float, float]], standard: dict | None, *, required: bool
+) -> list[dict]:
+    """Speech the viewer hears with no caption on screen, and caption lines that come back.
+
+    captions: {start, end, shown, spoken, source} per caption on screen, where shown is the line a viewer reads
+    and spoken the words it stands for. speech: (start, end) seconds where a kept shot's sound has speech.
+    A stretch of speech longer than max_uncaptioned_speech_seconds with no caption counts when the film must
+    be captioned. A line counts as repeated when it is shown for different words, or when the same words of
+    the same footage are captioned at two places."""
+    if not standard:
+        return []
+    found = []
+    shown_spans = _merged([(c["start"], c["end"]) for c in captions])
+    limit = standard.get("max_uncaptioned_speech_seconds")
+    if required and limit is not None and speech:
+        pieces = []
+        for start, end in _merged(speech):
+            cursor = start
+            for a, b in shown_spans:
+                if b <= cursor or a >= end:
+                    continue
+                if a > cursor:
+                    pieces.append([cursor, a])
+                cursor = max(cursor, b)
+            if cursor < end:
+                pieces.append([cursor, end])
+        stretches: list[list[float]] = []
+        for start, end in pieces:
+            between = stretches and any(a < start and b > stretches[-1][1] for a, b in shown_spans)
+            if stretches and start - stretches[-1][1] < _SPEECH_PAUSE_SECONDS and not between:
+                stretches[-1][1] = end
+            else:
+                stretches.append([start, end])
+        for start, end in stretches:
+            if end - start > float(limit):
+                found.append(
+                    {
+                        "check": "uncaptioned_speech",
+                        "range_seconds": [round(start, 2), round(end, 2)],
+                        "seconds": round(end - start, 2),
+                        "message": f"{start:.1f}–{end:.1f} 秒有人在講話，連續 {end - start:.1f} 秒沒有字幕。",
+                    }
+                )
+    by_line: dict[str, list[dict]] = {}
+    by_words: dict[tuple, list[dict]] = {}
+    for caption in sorted(captions, key=lambda c: c["start"]):
+        line = _spoken(caption["shown"])
+        if line:
+            by_line.setdefault(line, []).append(caption)
+        if caption.get("source") is not None and _spoken(caption["spoken"]):
+            by_words.setdefault((caption["source"], _spoken(caption["spoken"])), []).append(caption)
+    repeats = [
+        group for group in by_line.values() if len(group) > 1 and len({_spoken(c["spoken"]) for c in group}) > 1
+    ] + [group for group in by_words.values() if len(group) > 1]
+    if repeats:
+        repeats.sort(key=lambda g: g[0]["start"])
+        extra = sum(len(g) - 1 for g in repeats)
+        named = "；".join(
+            f"「{g[0]['shown'].strip()}」在 " + "、".join(f"{c['start']:.1f}" for c in g) + " 秒" for g in repeats[:3]
+        )
+        found.append(
+            {
+                "check": "caption_repeat",
+                "range_seconds": [round(repeats[0][0]["start"], 2), round(repeats[0][-1]["end"], 2)],
+                "places": [[round(c["start"], 2) for c in g] for g in repeats],
+                "seconds": round(sum(c["end"] - c["start"] for g in repeats for c in g[1:]), 2),
+                "message": f"同一句字幕重複出現 {extra} 次：{named}。每句字幕只對應它那一段話。",
+            }
+        )
+    return found
 
 
 def _with_declared(found, plan):
@@ -414,11 +536,94 @@ def film_check_summary(tools) -> dict | None:
     if tools.repository.new_film_stage(tools.project_id, tools.run_id) in {"screen", "cut"}:
         # The graphics come in later turns: while cutting, only length and held shots are the cut's to fix.
         findings = [f for f in findings if f["check"] in _CUT_CHECKS]
+    else:
+        from .production_requirements import required_deliveries
+
+        findings += _with_declared(
+            caption_findings(
+                _captions_on_screen(tools, timeline),
+                heard_speech(tools.repository.projects, tools.project_id, timeline),
+                standard,
+                required="captions" in required_deliveries(tools),
+            ),
+            plan,
+        )
     result = summary(findings, standard)
     result["rendered"] = rendered is not None
     if seen:
         result["faint_graphics"] = [{"item_id": k, **v} for k, v in seen.items() if v["faint"]]
     return result
+
+
+def heard_speech(projects, project_id, timeline) -> list[tuple[float, float]]:
+    """(start, end) seconds of the film where a viewer hears someone speak.
+
+    Two sources, since either can miss words the other caught: the words the cut's own transcription placed,
+    and the speech the footage's screening heard, under every shot whose sound is kept. The screening hears
+    whole phrases, so a phrase counts where the shot keeps it. A shot whose speed changes is left out: its
+    sound no longer lines up with the footage's seconds."""
+    from fractions import Fraction
+
+    from .program_audio import dialogue_regions
+    from .source_cards import read_speech
+
+    fps = timeline.frame_rate.numerator / timeline.frame_rate.denominator
+    spans = list(dialogue_regions(projects, project_id, timeline))
+    for track in timeline.tracks:
+        if track.kind is not TrackKind.VIDEO:
+            continue
+        for item in track.items:
+            if not isinstance(item, MediaClip) or any(
+                (e.effect_id == "audio.source" and e.parameters.get("mode") == "mute")
+                or e.effect_id == "video.speed_ramp"
+                for e in item.effects
+            ):
+                continue
+            span = item.source.span
+            unit = Fraction(span.time_base.numerator, span.time_base.denominator)
+            left, right = float(int(span.start_pts) * unit), float(int(span.end_pts) * unit)
+            at = item.start_frame / fps
+            for start, end, _text, _unsure in (
+                read_speech(projects, project_id, span.version_id, span.stream_index) or ()
+            ):
+                if start < right and end > left:
+                    spans.append((max(start, left) - left + at, min(end, right) - left + at))
+    return [(a, b) for a, b in _merged(spans)]
+
+
+def _captions_on_screen(tools, timeline) -> list[dict]:
+    """Every caption with the line its design actually shows, as caption_findings takes them.
+
+    A design draws the words Clipen gives it, but a page can show other text instead; what the last render
+    read off the page is what the viewer saw. Captions not yet drawn count with their own words."""
+    from clipen.domain import TextClip
+    from clipen.rendering.custom_components import caption_shown
+
+    from .production_media import load_text_styles
+
+    styles = load_text_styles(tools.repository.projects, tools.project_id)
+    fps = timeline.frame_rate.numerator / timeline.frame_rate.denominator
+    found = []
+    for track in timeline.tracks:
+        for item in track.items:
+            if not isinstance(item, TextClip):
+                continue
+            profile = styles.get(item.style_id, {})
+            if track.track_id != "agent-subtitles" and profile.get("kind") != "program_subtitle":
+                continue
+            design = styles.get(profile.get("design") or "")
+            shown = caption_shown(timeline, item, design, profile) if design else None
+            source = profile.get("source")
+            found.append(
+                {
+                    "start": item.start_frame / fps,
+                    "end": (item.start_frame + item.duration_frames) / fps,
+                    "shown": shown or item.text,
+                    "spoken": item.text,
+                    "source": json.dumps(source, sort_keys=True) if source else None,
+                }
+            )
+    return found
 
 
 def _cached_visibility(tools, timeline, standard):

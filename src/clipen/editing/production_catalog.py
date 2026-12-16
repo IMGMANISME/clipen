@@ -127,15 +127,29 @@ EXTRA_TOOLS = (
                 },
             },
             "uncertainties": {"type": "array", "items": TEXT, "maxItems": 30},
-            "ending": {**TEXT, "description": "The picture the film ends on and why it stays with the viewer. A new film needs it."},
+            "ending": {
+                **TEXT,
+                "description": "The picture the film ends on and why it stays with the viewer. A new film needs it.",
+            },
             "deviations": {
                 "type": "array",
                 "maxItems": 10,
-                "description": "Defaults of the Skill this film departs from on purpose (film_checks names: duration, opening, ending, gap, black, long_shot), each with its reason.",
+                "description": "Defaults of the Skill this film departs from on purpose (film_checks names: duration, opening, ending, gap, black, long_shot, uncaptioned_speech), each with its reason.",
                 "items": {
                     "type": "object",
                     "properties": {
-                        "default": {"type": "string", "enum": ["duration", "opening", "ending", "gap", "black", "long_shot"]},
+                        "default": {
+                            "type": "string",
+                            "enum": [
+                                "duration",
+                                "opening",
+                                "ending",
+                                "gap",
+                                "black",
+                                "long_shot",
+                                "uncaptioned_speech",
+                            ],
+                        },
                         "reason": TEXT,
                     },
                     "required": ["default", "reason"],

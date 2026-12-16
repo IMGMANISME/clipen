@@ -342,6 +342,12 @@ class RefinementReferenceTests(unittest.TestCase):
 
         self.f.real_media()
         self.f.tools.preview_renderer._BATCH_SIZE = 1
+        # This compares one clip's own gain between two renders; the whole-film loudness lift has its own tests.
+        from unittest.mock import patch
+
+        unlifted = patch("clipen.editing.program_audio.loudness_standard", return_value=None)
+        unlifted.start()
+        self.addCleanup(unlifted.stop)
         original = self.f.root / "original.mp4"
         self.f.tools.preview_renderer.render(
             self.project, self.current().timeline, original, threading.Event(), lambda _: None

@@ -36,6 +36,109 @@ def dialogue_regions(projects, project_id, timeline):
     return merged
 
 
+def integrated_loudness(path, timeout=300):
+    """The whole film's loudness in LUFS (EBU R128 integrated), or None when it has no measurable sound."""
+    import re
+    import shutil
+    import subprocess
+
+    ffmpeg = shutil.which("ffmpeg")
+    if ffmpeg is None:
+        return None
+    run = subprocess.run(
+        [
+            ffmpeg,
+            "-hide_banner",
+            "-nostats",
+            "-i",
+            str(path),
+            "-vn",
+            "-af",
+            "ebur128=framelog=quiet",
+            "-f",
+            "null",
+            "-",
+        ],
+        capture_output=True,
+        text=True,
+        timeout=timeout,
+        check=False,
+    )
+    found = re.findall(r"I:\s+(-?[\d.]+) LUFS", run.stderr)
+    if run.returncode or not found:
+        return None
+    value = float(found[-1])
+    # Silence measures as -70: there is nothing to lift.
+    return value if value > -70 else None
+
+
+def loudness_standard(projects, project_id, run_id):
+    """The loudness floor the film's Skill sets ({min_lufs, target_lufs, peak_dbfs}), or None for none."""
+    import json
+
+    if projects is None or run_id is None:
+        return None
+    try:
+        with projects.connect(project_id) as db:
+            row = db.execute(
+                "SELECT json_extract(skill_json, '$.film_checks.loudness') FROM production_sessions WHERE run_id=?",
+                (run_id,),
+            ).fetchone()
+    except (ProjectError, OSError):
+        return None
+    value = json.loads(row[0]) if row and row[0] else None
+    return value if isinstance(value, dict) and value.get("min_lufs") is not None else None
+
+
+# A quiet film is raised at most this much: beyond it the limiter would flatten the sound.
+MAX_LIFT_DB = 12.0
+
+
+def lift_loudness(path, standard, cancel, audio_codec):
+    """Raise a film quieter than the Skill's floor to its target, in place; louder films are left alone.
+
+    The gain goes through a peak limiter at peak_dbfs, so the raise cannot clip. Returns what was measured
+    and done, for the mix evidence."""
+    from clipen.finishing.audio import run_process
+
+    floor = float(standard["min_lufs"])
+    target = float(standard.get("target_lufs", floor))
+    peak = 10 ** (float(standard.get("peak_dbfs", -1.5)) / 20)
+    before = integrated_loudness(path)
+    result = {"min_lufs": floor, "target_lufs": target, "measured_lufs": before, "gain_db": 0.0}
+    if before is None or before >= floor:
+        result["lufs"] = before
+        return result
+    gain = round(min(MAX_LIFT_DB, target - before), 2)
+    lifted = path.with_name(path.stem + ".lift" + path.suffix)
+    run_process(
+        [
+            "ffmpeg",
+            "-v",
+            "error",
+            "-nostdin",
+            "-y",
+            "-i",
+            str(path),
+            "-map",
+            "0",
+            "-c:v",
+            "copy",
+            "-af",
+            f"volume={gain}dB,alimiter=limit={peak:.6f}:level=0",
+            *audio_codec,
+            "-movflags",
+            "+faststart",
+            str(lifted),
+        ],
+        cancel,
+        timeout=300,
+    )
+    os.replace(lifted, path)
+    result.update({"gain_db": gain, "lufs": integrated_loudness(path)})
+    return result
+
+
 def duck_expression(regions, *, attenuation_db=7, attack=0.12, release=0.4):
     if not regions:
         return "1"
@@ -210,6 +313,9 @@ def mix_program_audio(media, project_id, timeline, base, output, cancel):
         cancel,
         timeout=300,
     )
+    # The mix keeps its own balance; a film still quieter than the Skill's floor is raised as a whole.
+    standard = loudness_standard(getattr(media, "projects", None), project_id, timeline.production_session_id)
+    loudness = lift_loudness(output, standard, cancel, ["-c:a", "aac", "-b:a", "256k"]) if standard else None
     for source, destination in ((base, camera), (output, final)):
         run_process(
             [
@@ -240,6 +346,7 @@ def mix_program_audio(media, project_id, timeline, base, output, cancel):
         output.with_suffix(".mix.json"),
         {
             "measurements": measured,
+            **({"loudness": loudness} if loudness else {}),
             "layers": settings,
             "dialogue_regions_seconds": regions,
             "duck_basis": "aligned_source_words" if regions else "unavailable_no_attenuation",

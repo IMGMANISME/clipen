@@ -13,6 +13,8 @@ render_preview 輸出一次、inspect_mix 之後，validate_sequence 的 film_ch
 invisible 是清理，不算在三件裡，每一個都要處理，也不用問使用者：
 
 - **duration（太長或太短）**：整段刪掉最弱的段落（remove_item），不要每段平均修短。
+- **uncaptioned_speech（有人講話卻沒字幕）**：那段的原音有話但沒有對應字幕。先用 list_transcripts 看那段有沒有字幕草稿；沒有就用 prepare_local_speech 轉寫那個範圍，再用 replace_subtitles 補上。原音是歌詞或聽不清楚的背景人聲時，把那段原音改成 mute 或剪短，不要編台詞。
+- **caption_repeat（同一句字幕重複出現）**：每句字幕要對應它自己那段話。訊息列出的地方，改成各自那段話的字幕。字幕設計自己換字時（例如翻譯對照表），每一頁都要對應那一頁的話：不同的話不能顯示成同一句，短的頁也不能被別處同樣開頭的句子對到。
 - **opening（開頭沒有設計）**：在前 3 秒放片名或地點，配這支片最強的畫面之一。
 - **ending（沒有收尾畫面，或結尾暗下去）**：在最後 3 秒放片尾字、回扣片頭或定格；結尾很暗時，換一個亮一點的收尾鏡頭，或拿掉淡出。
 - **gap（太久沒有設計過的視覺時刻）**：在那一段加一個適合它的畫面效果，或推近、變速、內建轉場；照 components/guide.md 挑做法。
@@ -20,6 +22,7 @@ invisible 是清理，不算在三件裡，每一個都要處理，也不用問�
 - **invisible（看不見的畫面效果）**：修一次到正常速度看得見（放大、加對比、停久一點，光或反光換成有形狀的東西）；再量還是看不見，就用 remove_program_component 刪掉，不要留著、也不要寫成 needs_you。
 - **black（黑畫面）**：找出是空隙、轉場還是素材造成的，補上或刪掉。
 - **long_shot（鏡頭停太久）**：剪短，或在停留的地方加推近、文字或特效。
+- **loudness（整支片太小聲）**：輸出時 Clipen 已經自動拉高過，還是不夠代表原音或配樂本身太小聲；用 inspect_mix 看哪一軌太小，把那一軌的 gain_db 拉高。
 
 read_effect_plan 裡沒做出來的效果也算一件。改過片子就再輸出一次、inspect_mix、validate_sequence，然後 finish_edit。
 計畫的 deviations 寫過理由的項目不會列進 fix_first。

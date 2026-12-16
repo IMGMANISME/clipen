@@ -12,6 +12,7 @@ import test_skill_production as fixtures
 from clipen.editing import EditAgentTools
 from clipen.editing.agent_models import ToolResult
 from clipen.editing.film_checks import (
+    caption_findings,
     designed_moments,
     duration_range,
     graphic_visibility,
@@ -249,6 +250,70 @@ class VisibilityTests(unittest.TestCase):
         self.assertEqual([f["check"] for f in fix_first], ["invisible"] * 4 + ["gap"] * 3)
 
 
+def caption(start, end, shown, spoken=None, source=None):
+    return {"start": start, "end": end, "shown": shown, "spoken": shown if spoken is None else spoken, "source": source}
+
+
+class CaptionFindingTests(unittest.TestCase):
+    """Speech a viewer hears with no caption, and caption lines that come back, measured against the core floor."""
+
+    def setUp(self):
+        self.standard = standards(compose_core())
+
+    def test_the_core_skill_sets_six_seconds_of_uncaptioned_speech_like_a_held_shot(self):
+        self.assertEqual(self.standard["max_uncaptioned_speech_seconds"], self.standard["max_shot_seconds"])
+
+    def test_a_long_stretch_of_speech_without_captions_is_found_and_a_short_one_is_not(self):
+        captions = [caption(0, 3, "大家好"), caption(12, 14, "然後")]
+        found = caption_findings(captions, [(0, 3), (3.2, 11.5), (12, 14), (20, 24)], self.standard, required=True)
+        self.assertEqual([f["check"] for f in found], ["uncaptioned_speech"])
+        self.assertEqual(found[0]["range_seconds"], [3.2, 11.5])
+        # A pause inside the speech does not split the stretch when no caption comes between.
+        joined = caption_findings([], [(0, 3.5), (4.5, 8)], self.standard, required=True)
+        self.assertEqual(joined[0]["range_seconds"], [0, 8])
+        # A film that is not captioned is not measured for it.
+        self.assertEqual(caption_findings([], [(0, 30)], self.standard, required=False), [])
+
+    def test_one_line_shown_for_different_words_is_a_repeat(self):
+        swapped = [
+            caption(0.1, 1.1, "為了趕這班飛機 我很早就起床", "I woke up very"),
+            caption(1.1, 1.7, "為了趕這班飛機 我很早就起床", "early to catch"),
+            caption(8.3, 8.7, "什麼時候都能看", "The day"),
+            caption(170.5, 170.9, "什麼時候都能看", "the day,"),
+        ]
+        found = caption_findings(swapped, [], self.standard, required=True)
+        self.assertEqual([f["check"] for f in found], ["caption_repeat"])
+        self.assertEqual(found[0]["places"], [[0.1, 1.1]])
+        self.assertIn("為了趕這班飛機", found[0]["message"])
+
+    def test_the_same_words_said_twice_are_not_a_repeat_but_the_same_footage_captioned_twice_is(self):
+        said_twice = [caption(10, 11, "So let's go.", source="a"), caption(60, 61, "So let's go.", source="b")]
+        self.assertEqual(caption_findings(said_twice, [], self.standard, required=True), [])
+        used_twice = [caption(10, 11, "So let's go.", source="a"), caption(60, 61, "So let's go.", source="a")]
+        found = caption_findings(used_twice, [], self.standard, required=True)
+        self.assertEqual(found[0]["places"], [[10, 60]])
+
+    def test_validate_sequence_names_speech_the_screening_heard_but_no_caption_covers(self):
+        from clipen.editing.source_cards import folder, name
+
+        f = fixtures.SkillProductionTests()
+        f.setUp()
+        self.addCleanup(f.tearDown)
+        f.cut()
+        span = f.tools._video().items[0].source.span
+        cards = folder(f.projects, f.project.project_id)
+        cards.mkdir(parents=True, exist_ok=True)
+        # What the footage's screening wrote: someone talks through the whole first eight seconds.
+        (cards / (name(span.version_id, span.stream_index) + ".speech-zh.json")).write_text(
+            '{"segments": [[0.0, 8.0, "我們今天來吃這家店，先看菜單", false]]}', encoding="utf-8"
+        )
+        checks = f.call("validate_sequence").payload["film_checks"]
+        uncaptioned = [x for x in checks["findings"] if x["check"] == "uncaptioned_speech"]
+        self.assertEqual(len(uncaptioned), 1)
+        self.assertGreater(uncaptioned[0]["seconds"], 6)
+        self.assertIn("uncaptioned_speech", [x["check"] for x in checks["fix_first"]])
+
+
 def replace_names(timeline, names):
     from dataclasses import replace
 
@@ -285,6 +350,101 @@ class RenderFindingTests(unittest.TestCase):
         black = next(f for f in found if f["check"] == "black")
         self.assertAlmostEqual(black["range_seconds"][0], 5.0, delta=0.2)
         self.assertIn("ending", kinds)
+
+
+@unittest.skipUnless(shutil.which("ffmpeg"), "needs ffmpeg")
+class LoudnessTests(unittest.TestCase):
+    """A film quieter than the core floor is raised when it is rendered; one still too quiet is named."""
+
+    def film(self, folder, volume):
+        path = Path(folder) / f"film{volume}.mp4"
+        subprocess.run(
+            [
+                "ffmpeg",
+                "-loglevel",
+                "error",
+                "-y",
+                "-f",
+                "lavfi",
+                "-i",
+                "color=c=gray:s=64x64:d=6:r=10",
+                "-f",
+                "lavfi",
+                "-i",
+                "sine=frequency=330:sample_rate=48000:duration=6",
+                "-af",
+                f"volume={volume}dB",
+                "-c:v",
+                "libx264",
+                "-pix_fmt",
+                "yuv420p",
+                "-c:a",
+                "aac",
+                "-shortest",
+                str(path),
+            ],
+            check=True,
+        )
+        return path
+
+    def test_a_quiet_film_is_named_and_lifted_to_the_target_without_clipping(self):
+        import threading
+
+        from clipen.editing.program_audio import integrated_loudness, lift_loudness
+
+        standard = standards(compose_core())
+        self.assertEqual(standard["loudness"]["min_lufs"], -16)
+        with tempfile.TemporaryDirectory() as folder:
+            # About -25 LUFS, as quiet as the first-cut films measured before the floor.
+            quiet = self.film(folder, -3)
+            found = render_findings(quiet, standard, 6.0, None)
+            self.assertEqual([f["check"] for f in found if f["check"] == "loudness"], ["loudness"])
+            done = lift_loudness(quiet, standard["loudness"], threading.Event(), ["-c:a", "aac", "-b:a", "256k"])
+            self.assertGreater(done["gain_db"], 0)
+            self.assertGreaterEqual(integrated_loudness(quiet), -16)
+            self.assertEqual(
+                [f["check"] for f in render_findings(quiet, standard, 6.0, None) if f["check"] == "loudness"], []
+            )
+            peak = subprocess.run(
+                ["ffmpeg", "-hide_banner", "-nostats", "-i", str(quiet), "-af", "volumedetect", "-f", "null", "-"],
+                capture_output=True,
+                text=True,
+                check=True,
+            ).stderr
+            self.assertLessEqual(float(peak.split("max_volume: ")[1].split(" dB")[0]), -1.0)
+            # A raise is capped so the limiter does not flatten the sound; what it cannot reach stays named.
+            whisper = self.film(folder, -12)
+            self.assertEqual(
+                lift_loudness(whisper, standard["loudness"], threading.Event(), ["-c:a", "aac"])["gain_db"], 12
+            )
+            self.assertIn("loudness", [f["check"] for f in render_findings(whisper, standard, 6.0, None)])
+            # A film already loud enough is left as it is.
+            loud = self.film(folder, 6)
+            before = integrated_loudness(loud)
+            self.assertEqual(
+                lift_loudness(loud, standard["loudness"], threading.Event(), ["-c:a", "aac"])["gain_db"], 0
+            )
+            self.assertAlmostEqual(integrated_loudness(loud), before, delta=0.05)
+
+    def test_an_ai_films_preview_comes_out_at_least_at_the_floor(self):
+        from clipen.editing.program_audio import integrated_loudness
+        from clipen.rendering import PreviewRenderRepository
+
+        f = fixtures.SkillProductionTests()
+        f.setUp()
+        self.addCleanup(f.tearDown)
+        f.real_media()
+        f.call("set_canvas", width=640, height=360, summary="測試畫布")
+        f.call(
+            "replace_sequence",
+            clips=[{"candidate_id": f.candidate, "start_offset_seconds": 0, "duration_seconds": 4}],
+            summary="一段",
+        )
+        render = f.call("render_preview").payload["render"]
+        shown = f.call("inspect_preview", render_id=render["render_id"], offsets_seconds=[1.0])
+        self.assertEqual(shown.payload["render"]["state"], "succeeded", shown.payload)
+        path = PreviewRenderRepository(f.projects).output_path(f.project.project_id, render["render_id"], prepare=False)
+        self.assertGreaterEqual(integrated_loudness(path), -16)
 
 
 def compose_core():
