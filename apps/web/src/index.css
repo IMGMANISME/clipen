@@ -2109,6 +2109,38 @@ body {
   flex-direction: column;
 }
 
+.app-viewport {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+@media (min-width: 900px) and (min-height: 640px) {
+  html, body {
+    height: 100%;
+    overflow: hidden;
+  }
+
+  .app-shell {
+    height: 100dvh;
+    min-height: 0;
+    overflow: hidden;
+  }
+
+  .app-viewport {
+    overflow-y: auto;
+  }
+
+  .workspace-bar {
+    top: 0;
+  }
+
+  html.is-reviewing .app-viewport {
+    overflow: hidden;
+  }
+}
+
 .home-main,
 .stage-view,
 .studio-screen,
@@ -2520,14 +2552,15 @@ input:focus, textarea:focus, select:focus,
 }
 
 .app-foot {
-  margin-top: auto;
+  flex: 0 0 auto;
+  margin-top: 0;
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   gap: 12px;
-  padding: 16px 32px;
+  padding: 8px 32px;
   border-top: 1px solid var(--line);
-  background: var(--bg);
+  background: var(--surface-1);
 }
 
 html.is-reviewing .app-foot {
@@ -2587,10 +2620,14 @@ button.version-label:hover {
   border: 1px solid var(--line-strong);
 }
 
-/* Wide-screen content widths (use 2560px monitors cleanly) */
+/* Wide-screen content widths (14-inch 1512×982 primary density, scales up cleanly to 2560px) */
 .home-main {
   width: min(1920px, calc(100% - 64px));
-  padding: 32px 0 64px;
+  padding: 20px 0 28px;
+}
+
+.home-templates {
+  margin-top: 24px;
 }
 
 .workspace-bar {
@@ -2633,7 +2670,7 @@ button.version-label:hover {
 
 /* Home page: header, contact-sheet project cards, aspect-preserving covers */
 .home-heading {
-  margin-bottom: 24px;
+  margin-bottom: 16px;
   align-items: center;
 }
 
@@ -2853,22 +2890,22 @@ button.version-label:hover {
 }
 
 .empty-projects {
-  max-width: 520px;
+  max-width: 640px;
   min-height: 0;
-  margin: 32px auto;
-  padding: 40px 32px;
+  margin: 0 auto 20px;
+  padding: 24px 28px;
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 16px;
+  gap: 12px;
   text-align: center;
 }
 
 .empty-logo {
   display: block;
-  width: 52px;
-  height: 52px;
-  border-radius: 10px;
+  width: 40px;
+  height: 40px;
+  border-radius: 8px;
 }
 
 .empty-projects h2 {
@@ -3105,22 +3142,32 @@ button.version-label:hover {
 
 /* Template cards: poster with dark bottom bar holding name + 1-line description, 2px gold selected border */
 .template-library {
-  padding-block: 8px;
+  padding-block: 4px;
 }
 
 .template-library-heading {
-  margin-bottom: 16px;
+  margin-bottom: 12px;
 }
 
 .template-toolbar {
-  gap: 12px;
+  justify-content: flex-start;
+  gap: 8px 12px;
+  margin-bottom: 14px;
 }
 
 .template-toolbar > input {
-  max-width: 300px;
+  width: 240px;
+  max-width: 100%;
   min-height: 36px;
   height: 36px;
   font-size: 14px;
+}
+
+.template-result-count {
+  margin: 0;
+  font-size: 13px;
+  color: var(--text-2);
+  white-space: nowrap;
 }
 
 .template-categories button {

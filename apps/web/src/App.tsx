@@ -303,7 +303,7 @@ function ProjectHome({
 
       {!creating && projects.length === 0 && (
         <section className="empty-projects" aria-labelledby="empty-title">
-          <img className="empty-logo" src="/favicon.svg" alt="Clipen" width={52} height={52} />
+          <img className="empty-logo" src="/favicon.svg" alt="Clipen" width={40} height={40} />
           <h2 id="empty-title">{t('把毛片丟進來，AI 幫你剪第一版', 'Drop your footage in, and AI cuts your first version')}</h2>
           <button className="button primary" onClick={() => create(null)}>{t('建立第一個作品', 'Create your first project')}</button>
           <ol className="empty-steps" aria-label={t('建立步驟', 'Steps')}>
@@ -1515,32 +1515,34 @@ function App() {
         </div>
       </header>
 
-      {application.kind === 'connecting' && (
-        <main className="system-main"><section className="system-card"><div className="spinner" /><div><p className="eyebrow">{t('正在準備', 'Starting')}</p><h1>{t('連接本機工作台…', 'Connecting to Clipen…')}</h1><p>{t('正在載入你的作品與 AI 狀態。', 'Loading your projects and AI status.')}</p></div></section></main>
-      )}
+      <div className="app-viewport">
+        {application.kind === 'connecting' && (
+          <main className="system-main"><section className="system-card"><div className="spinner" /><div><p className="eyebrow">{t('正在準備', 'Starting')}</p><h1>{t('連接本機工作台…', 'Connecting to Clipen…')}</h1><p>{t('正在載入你的作品與 AI 狀態。', 'Loading your projects and AI status.')}</p></div></section></main>
+        )}
 
-      {application.kind === 'failed' && (
-        <main className="system-main"><section className="system-card warning" role="alert"><span className="notice-symbol">!</span><div><p className="eyebrow">{t('無法連線', 'Cannot connect')}</p><h1>{application.serverUnavailable ? t('Clipen 本機服務未啟動', 'Clipen isn\'t running') : t('本機工作台拒絕連線', 'Clipen refused the connection')}</h1><p>{application.message}</p>{application.serverUnavailable && <code>{t('clipen codex、clipen claude 或 clipen antigravity', 'clipen codex, clipen claude, or clipen antigravity')}</code>}</div></section></main>
-      )}
+        {application.kind === 'failed' && (
+          <main className="system-main"><section className="system-card warning" role="alert"><span className="notice-symbol">!</span><div><p className="eyebrow">{t('無法連線', 'Cannot connect')}</p><h1>{application.serverUnavailable ? t('Clipen 本機服務未啟動', 'Clipen isn\'t running') : t('本機工作台拒絕連線', 'Clipen refused the connection')}</h1><p>{application.message}</p>{application.serverUnavailable && <code>{t('clipen codex、clipen claude 或 clipen antigravity', 'clipen codex, clipen claude, or clipen antigravity')}</code>}</div></section></main>
+        )}
 
-      {ready && (
-        <ProviderContext.Provider value={{ name: application.status.provider.name, id: application.status.provider.id }}>
-          <ProviderNotice status={application.status} />
-          <UpdateBanner status={updates} />
-          {selectedProjectId && !selectedProject ? (
-            <main className="system-main"><section className="system-card warning"><span className="notice-symbol">!</span><div><p className="eyebrow">{t('找不到作品', 'Project not found')}</p><h1>{t('這個作品不存在或無法讀取', 'This project does not exist or cannot be read')}</h1><button className="button primary" onClick={() => navigate(null)}>{t('回到作品首頁', 'Back to home')}</button></div></section></main>
-          ) : selectedProject ? (
-            <MaterialsWorkspace key={selectedProject.project_id} project={selectedProject} csrf={application.status.session.csrf_token} onProject={replaceProject} onBack={() => navigate(null)} onDeleted={removeProject} />
-          ) : (
-            <ProjectHome
-              projects={application.projects}
-              csrf={application.status.session.csrf_token}
-              onProjects={(projects) => setApplication({ ...application, projects })}
-              onOpen={(project) => navigate(project)}
-            />
-          )}
-        </ProviderContext.Provider>
-      )}
+        {ready && (
+          <ProviderContext.Provider value={{ name: application.status.provider.name, id: application.status.provider.id }}>
+            <ProviderNotice status={application.status} />
+            <UpdateBanner status={updates} />
+            {selectedProjectId && !selectedProject ? (
+              <main className="system-main"><section className="system-card warning"><span className="notice-symbol">!</span><div><p className="eyebrow">{t('找不到作品', 'Project not found')}</p><h1>{t('這個作品不存在或無法讀取', 'This project does not exist or cannot be read')}</h1><button className="button primary" onClick={() => navigate(null)}>{t('回到作品首頁', 'Back to home')}</button></div></section></main>
+            ) : selectedProject ? (
+              <MaterialsWorkspace key={selectedProject.project_id} project={selectedProject} csrf={application.status.session.csrf_token} onProject={replaceProject} onBack={() => navigate(null)} onDeleted={removeProject} />
+            ) : (
+              <ProjectHome
+                projects={application.projects}
+                csrf={application.status.session.csrf_token}
+                onProjects={(projects) => setApplication({ ...application, projects })}
+                onOpen={(project) => navigate(project)}
+              />
+            )}
+          </ProviderContext.Provider>
+        )}
+      </div>
       <footer className="app-foot" aria-label={t('版本與語言', 'Version and language')}>
         <WhatsNewButton status={updates} />
         <GitHubLink />
