@@ -554,6 +554,7 @@ class PreparationRepository:
         limit: int = 25,
         trip_day: int | None = None,
         review_state: str = "all",
+        query: str = "",
     ) -> dict[str, object]:
         """Return a bounded, path-free page of transcription result summaries."""
         validate_project_id(project_id)
@@ -564,6 +565,9 @@ class PreparationRepository:
             raise ProjectError("analysis_filter_invalid", "旅行日篩選無效。", status_code=422)
         if review_state not in {"all", "pending", "reviewed"}:
             raise ProjectError("analysis_filter_invalid", "處理狀態篩選無效。", status_code=422)
+        query = query.strip()
+        if len(query) > 100:
+            raise ProjectError("analysis_filter_invalid", "搜尋字太長。", status_code=422)
         with self.projects.connect(project_id) as connection:
             run = self._read_run(connection, run_id)
             if run.project_id != project_id:
@@ -606,6 +610,17 @@ class PreparationRepository:
                 where.append("ma.version_id IS NULL AND ta.version_id IS NULL")
             elif review_state == "reviewed":
                 where.append("(ma.version_id IS NOT NULL OR ta.version_id IS NOT NULL)")
+            if query:
+                pattern = "%" + query.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_") + "%"
+                where.append(
+                    "(EXISTS (SELECT 1 FROM preparation_runs qpr "
+                    " JOIN asset_versions qav ON qav.version_id = pi.version_id "
+                    " JOIN inventory_items qii ON qii.run_id = qpr.inventory_run_id AND qii.asset_id = qav.asset_id "
+                    " WHERE qpr.run_id = pi.run_id AND qii.display_name LIKE ? ESCAPE '\\') "
+                    "OR (COALESCE(ta.discarded, 0) = 0 AND EXISTS (SELECT 1 FROM transcript_segments qts "
+                    " WHERE qts.revision_id = pi.transcript_revision_id AND qts.text LIKE ? ESCAPE '\\')))"
+                )
+                parameters.extend([pattern, pattern])
             joins = (
                 " LEFT JOIN material_annotations ma ON ma.version_id=pi.version_id "
                 "LEFT JOIN transcript_annotations ta ON ta.version_id=pi.version_id "
@@ -717,6 +732,7 @@ class PreparationRepository:
                     "trip_days": [{"day": day, "count": count} for day, count in sorted(day_counts.items())],
                     "review_state": review_state,
                     "trip_day": trip_day,
+                    "query": query,
                 },
             }
         except (json.JSONDecodeError, KeyError, TypeError, ValueError) as error:

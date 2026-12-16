@@ -36,10 +36,10 @@ export function AddFootage({ csrf, projectId, disabled, onAdded }: { csrf: strin
 
   return <div className={`add-footage${over ? ' is-over' : ''}`} onDragOver={(event) => { event.preventDefault(); setOver(true) }} onDragLeave={() => setOver(false)} onDrop={drop}>
     <div className="add-footage-body">
-      <StudioIcon name="plus" size={18} />
-      <div>
-        <strong>{t('加入素材', 'Add footage')}</strong>
-        <p>{t('把影片或聲音檔拖到這裡，或從任何資料夾挑選。檔案會複製一份進這個作品，加入後會自動檢查；交給 AI 修改時，AI 會看到新素材並決定怎麼用。', 'Drop video or sound files here, or pick them from any folder. They are copied into this project and checked; when you hand the film to the AI, it sees the new footage and decides how to use it.')}</p>
+      <div className="add-footage-icon" aria-hidden="true"><StudioIcon name="plus" size={22} /></div>
+      <div className="add-footage-copy">
+        <strong>{t('拖放加入更多影片或音樂', 'Drop more videos or music here')}</strong>
+        <p>{t('把影片、照片或配樂拖到這裡，或點按鈕挑選。檔案會複製進作品並自動檢查，交給 AI 修改時會一併納入。', 'Drop clips, photos or music here, or pick files from any folder. They are copied into this project and checked automatically for the AI.')}</p>
       </div>
       <button type="button" className="button secondary" disabled={disabled || busy} onClick={() => picker.current?.click()}>{t('選擇檔案', 'Choose files')}</button>
       <input ref={picker} type="file" multiple hidden accept="video/*,audio/*,.mov,.mp4,.m4v,.mts,.m2ts,.mkv,.avi,.webm,.mxf,.braw,.r3d,.wav,.mp3,.m4a,.aac,.aif,.aiff,.flac,.ogg,.opus"

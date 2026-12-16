@@ -62,6 +62,8 @@ def _shots(repository, project_id, run_id, timeline):
             "earlier": earlier,
             "later": later,
             "source_start_seconds": round(int(span.start_pts) * unit, 3),
+            "source_end_seconds": round(int(span.end_pts) * unit, 3),
+            "version_id": span.version_id,
         }
     return result
 

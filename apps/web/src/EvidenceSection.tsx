@@ -72,15 +72,17 @@ export function EvidenceSection({ projectId, csrf, inventoryId }: { projectId: s
   }
   const latest = summary?.latest
   const availableCalls = Math.max(0, (summary?.limits.ai_calls_per_run ?? 3) - (latest?.observations.length ?? 0))
-  return <section className="analysis-section evidence-section" aria-labelledby="evidence-title">
-    <div className="analysis-heading"><div><p className="eyebrow">{t('畫面與聲音取樣', 'Picture and sound samples')}</p><h2 id="evidence-title">{t('先看取樣，再決定是否交給 AI', 'See the samples, then decide whether to show the AI')}</h2></div></div>
-    <p>{t('在本機取樣代表畫面與音量，不花 AI 額度，也不改動毛片。這一頁可以跳過：AI 剪片時會自己看素材，這裡只是讓你先看一眼。', 'Samples key frames and loudness on this Mac; no AI usage, and your footage is untouched. You can skip this page: the AI looks at the footage itself when it edits; this is only for you to see first.')}</p>
+  return <details className="evidence-drawer" open={running}>
+    <summary>{t('進階：畫面與聲音取樣', 'Advanced: picture & sound sampling')}{latest ? ` · ${states[latest.state] ?? latest.state}` : ''}</summary>
+    <section className="analysis-section evidence-section" aria-labelledby="evidence-title">
+    <h3 id="evidence-title" className="sr-only">{t('畫面與聲音取樣', 'Picture and sound samples')}</h3>
+    <p>{t('在本機擷取代表畫面與音量，不花 AI 額度，也不改動毛片。', 'Samples key frames and loudness locally without AI usage or touching your footage.')}</p>
     {error && <div role="alert"><p>{error}</p><button className="button secondary" type="button" onClick={() => setRetry(v => v + 1)}>{t('重新讀取狀態', 'Read the status again')}</button></div>}
     {!summary && !error && <p role="status">{t('正在讀取取樣狀態…', 'Reading the sampling status…')}</p>}
     {summary?.blocked_reason && <p>{summary.blocked_reason}</p>}
     {summary?.scope && <div className="evidence-actions">
       <span>{t(`${summary.scope.total} 段影音`, `${summary.scope.total} clips`)}</span>
-      <button className="button primary" type="button" disabled={busy || running} onClick={() => void act('start')}>{latest ? t('重新取樣', 'Sample again') : t('開始取樣', 'Take samples')}</button>
+      <button className="button secondary" type="button" disabled={busy || running} onClick={() => void act('start')}>{latest ? t('重新取樣', 'Sample again') : t('開始取樣', 'Take samples')}</button>
       {running && <button className="button secondary" type="button" disabled={busy} onClick={() => void act('cancel')}>{t('停止取樣', 'Stop')}</button>}
       {latest && !latest.stale && ['interrupted', 'cancelled'].includes(latest.state) && <button className="button secondary" type="button" disabled={busy || running} onClick={() => void act('resume')}>{t('接著取樣', 'Continue sampling')}</button>}
     </div>}
@@ -149,4 +151,5 @@ export function EvidenceSection({ projectId, csrf, inventoryId }: { projectId: s
       </details>
     </>}
   </section>
+  </details>
 }

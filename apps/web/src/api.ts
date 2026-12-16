@@ -460,7 +460,7 @@ export type EditAgentStatus = {
 
 export type VisualStyle = { visual_style_id: string; name: string; description: string; preview_resource?: string }
 export type FontStyle = { font_style_id: string; name: string; description: string; preview_resource?: string }
-export type VideoTemplate = { template_id: string; name: string; category: string; description: string; default_brief?: string; visual_style_id: string; font_style_id: string; editorial_direction: string; skill_resource?: string; skill?: { skill_id: string; version: string; resource: string; content_hash: string; duration_seconds?: Partial<Record<AspectRatio, [number, number]>> }; design_direction?: string; references?: { creator: string; title: string; url: string; takeaway: string }[]; sample_duration_seconds?: number; aspect_ratio?: AspectRatio; sample_title: string; sample_detail: string; music_direction: string; preview_resource: string; sample_resource: string; tags: string[] }
+export type VideoTemplate = { template_id: string; name: string; category: string; description: string; default_brief?: string; verified?: boolean; visual_style_id: string; font_style_id: string; editorial_direction: string; skill_resource?: string; skill?: { skill_id: string; version: string; resource: string; content_hash: string; duration_seconds?: Partial<Record<AspectRatio, [number, number]>> }; design_direction?: string; references?: { creator: string; title: string; url: string; takeaway: string }[]; sample_duration_seconds?: number; aspect_ratio?: AspectRatio; sample_title: string; sample_detail: string; music_direction: string; preview_resource: string; sample_resource: string; tags: string[] }
 export type ProductionSkill = { kind?: 'genre' | 'template' | 'custom'; source?: 'builtin' | 'custom'; chain?: string[]; default_duration_seconds?: number; duration_seconds?: Partial<Record<AspectRatio, [number, number]>>; custom?: { binding: SkillBinding; ignored: string[] }; templates?: VideoTemplate[]; skill_id: string; name: string; description?: string; version: string; content_hash: string; visual_styles?: VisualStyle[]; selected_visual_style_id?: string; font_styles?: FontStyle[]; selected_font_style_id?: string }
 
 export type SkillBinding = { kind?: 'template' | 'editing'; delivery?: string[]; extends?: string; visual_style_id?: string; font_style_id?: string; components?: string[]; default_duration_seconds?: number }
@@ -827,10 +827,11 @@ export async function getAnalysisResults(
   projectId: string,
   runId: string,
   offset = 0,
-  filters: { tripDay?: number | null; reviewState?: 'all' | 'pending' | 'reviewed' } = {},
+  filters: { tripDay?: number | null; reviewState?: 'all' | 'pending' | 'reviewed'; query?: string } = {},
 ): Promise<AnalysisResultsPage> {
   const query = new URLSearchParams({ offset: String(offset), limit: '12' })
   if (filters.tripDay) query.set('trip_day', String(filters.tripDay))
+  if (filters.query?.trim()) query.set('q', filters.query.trim())
   if (filters.reviewState && filters.reviewState !== 'all') query.set('review_state', filters.reviewState)
   return (
     await request<{ results: AnalysisResultsPage }>(
@@ -1024,7 +1025,7 @@ export type ProductionWorkbenchState = { ai_usage?: TokenUsage | null; ai_second
   /** Captions drawn by the AI's design, which the review page can play live. */
   captions?: Record<string, { delivery: string; emphasis: string[]; live: boolean }>
   /** How far each shot can slip in its footage, in frames, and where its footage starts now. */
-  shots?: Record<string, { earlier: number; later: number; source_start_seconds: number }>
+  shots?: Record<string, { earlier: number; later: number; source_start_seconds: number; source_end_seconds?: number; version_id?: string }>
   revision: { revision_id: string; ordinal: number; summary: string; timeline: EditAgentTimeline }
   references?: ReferenceState
   sent_notes?: { instruction: string | null; base_revision_id?: string | null; created_at: string | null; items: RefinementReference[] } | null

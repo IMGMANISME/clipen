@@ -100,7 +100,9 @@ export function TemplateLibrary({ skillId, templates, selectedId, disabled, onSe
   const sampleVideo = useRef<HTMLVideoElement>(null)
   const categories = [ALL, ...new Set(templates.map((template) => template.category))]
   const chosen = selectedId ? templates.find((template) => template.template_id === selectedId) : undefined
-  const matches = templates.filter((template) => (category === ALL || template.category === category) && [template.name, template.description, template.category, template.editorial_direction, template.design_direction ?? '', ...template.tags].join(' ').toLocaleLowerCase().includes(query.trim().toLocaleLowerCase()))
+  // Verified templates stay ahead of experimental ones purely from each template's `verified` data field.
+  const ordered = [...templates].sort((a, b) => Number(a.verified === false) - Number(b.verified === false))
+  const matches = ordered.filter((template) => (category === ALL || template.category === category) && [template.name, template.description, template.category, template.editorial_direction, template.design_direction ?? '', ...template.tags].join(' ').toLocaleLowerCase().includes(query.trim().toLocaleLowerCase()))
   const preview = (template: VideoTemplate) => `/api/production/skills/${encodeURIComponent(skillId)}/styles/${encodeURIComponent(template.visual_style_id)}/preview`
   useEffect(() => {
     if (sample) dialog.current?.showModal()
@@ -124,7 +126,7 @@ export function TemplateLibrary({ skillId, templates, selectedId, disabled, onSe
           <span>{t('由 AI 依你的需求決定影片類型與風格。', 'The AI decides the kind of film and its style from your request.')}</span>
         </span>
       </button>
-    </article>}{matches.map((template) => <article key={template.template_id} className={`template-card ${selectedId === template.template_id ? 'is-selected' : ''}`}>
+    </article>}{matches.map((template) => <article key={template.template_id} className={`template-card ${selectedId === template.template_id ? 'is-selected' : ''}${template.verified === false ? ' is-experimental' : ''}`}>
       <button type="button" className="template-cover" disabled={onSelect && disabled} onClick={() => onSelect ? chooseTemplate(template) : openSample(template)} aria-pressed={onSelect ? selectedId === template.template_id : undefined} aria-label={onSelect ? t(`選用${template.name}`, `Use ${template.name}`) : t(`查看${template.name}示例`, `See the ${template.name} sample`)}>
         <img src={preview(template)} alt={t(`${template.name}畫面設計預覽`, `${template.name} graphics preview`)} loading="lazy" />
         {!onSelect && <span className="template-play"><StudioIcon name="play" size={13} />{t('示例', 'Sample')}</span>}
@@ -136,7 +138,10 @@ export function TemplateLibrary({ skillId, templates, selectedId, disabled, onSe
       </button>
       <div className="template-card-body">
         <div className="template-card-meta">
-          <span className="template-category">{template.category}</span>
+          <span className="template-card-badges">
+            <span className="template-category">{template.category}</span>
+            {template.verified === false && <span className="template-experimental">{t('實驗中', 'Experimental')}</span>}
+          </span>
           <div className="template-tags">{template.tags.map((tag) => <span key={tag}>{tag}</span>)}</div>
         </div>
         <div className="template-card-actions">
@@ -153,6 +158,7 @@ export function TemplateLibrary({ skillId, templates, selectedId, disabled, onSe
         <div className="template-dialog-heading">
           <div>
             <span className="studio-section-number">{sample.category}</span>
+            {sample.verified === false && <span className="template-experimental">{t('實驗中', 'Experimental')}</span>}
             <h3 id={`${id}-sample-title`}>{sample.name}</h3>
           </div>
           <button type="button" className="button ghost" onClick={() => setSample(null)} aria-label={t('關閉樣板示例', 'Close the sample')}>{t('關閉 ×', 'Close ×')}</button>
@@ -184,6 +190,7 @@ export function TemplateLibrary({ skillId, templates, selectedId, disabled, onSe
             <p>{sample.editorial_direction}</p>
             <p>{t('配樂方向：', 'Music: ')}{sample.music_direction}</p>
             <div className="template-tags">{sample.tags.map((tag) => <span key={tag}>{tag}</span>)}</div>
+            {sample.verified === false && <p className="prompt-draft-hint">{t('這個樣板還在打磨，第一版可能需要多一點注記調整。', 'This template is still being refined; the first cut may need a few more review notes.')}</p>}
             <p className="prompt-draft-hint">{t(`${sample.sample_duration_seconds ?? 8} 秒無聲設計示例，正式影片會依你的內容安排。`, `A ${sample.sample_duration_seconds ?? 8}-second silent design sample; your film follows your own footage.`)}</p>
           </div>
           {onSelect && <button type="button" className="button primary" disabled={disabled} onClick={() => chooseTemplate(sample)}><StudioIcon name="check" />{t('使用這套樣板', 'Use this template')}</button>}

@@ -1,4 +1,6 @@
 :root {
+  /* One type scale for the whole studio: 14-inch stays as designed, larger screens read larger instead of
+     only getting wider. Every px font size is multiplied by it. */
   color-scheme: dark;
   --bg: #101012;
   --surface-0: #0B0B0D;
@@ -490,10 +492,10 @@ input:focus, textarea:focus { border-color: var(--line-strong); box-shadow: 0 0 
 .analysis-results p + p { margin-top: 6px; }
 .analysis-results .analysis-replace-note { color: var(--text-3); font-size: 11px; }
 .transcript-results {
-  --material-xs: clamp(10px, calc(8px + .18vw), 12px);
-  --material-sm: clamp(11px, calc(8px + .24vw), 14px);
-  --material-md: clamp(13px, calc(9px + .28vw), 16px);
-  --material-lg: clamp(15px, calc(10px + .32vw), 19px);
+  --material-xs: 11px;
+  --material-sm: 13px;
+  --material-md: 14px;
+  --material-lg: 16px;
   container-name: material-results;
   container-type: inline-size;
   margin-top: 16px;
@@ -4933,5 +4935,3762 @@ button.version-label:hover {
   .project-search {
     flex: 1;
     width: auto;
+  }
+}
+
+
+/* ==========================================================================
+   Clipen 1.1 UI Round 2 — Single-Screen Finished Film, Resizable &
+   Portrait-Friendly Review Studio, and Large-Monitor Proportional Scaling
+   ========================================================================== */
+
+/* 1. Finished Film (Overview) Page: single-screen desktop lock, zero outer scroll,
+      video fills height for both 16:9 and 9:16, AI notes scroll internally, actions pinned. */
+.overview-body {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 14px;
+  min-width: 0;
+}
+
+.overview-media {
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.overview-empty {
+  flex: 1;
+  display: grid;
+  place-items: center;
+  min-height: 240px;
+  padding: 24px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-card);
+  background: var(--surface-0);
+  color: var(--text-2);
+}
+
+.overview-side {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  min-width: 0;
+  min-height: 0;
+}
+
+.overview-head {
+  flex: 0 0 auto;
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 6px;
+  padding: 10px 14px;
+}
+
+.overview-head-row {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.overview-head-sub {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.overview-head-sub .button {
+  min-height: 28px;
+  padding: 2px 10px;
+  font-size: 13px;
+}
+
+.overview-scroll {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  min-width: 0;
+  min-height: 0;
+}
+
+.overview-ai-notes,
+.overview-meta-card {
+  display: grid;
+  gap: 8px;
+  padding: 14px 16px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-card);
+  background: var(--surface-2);
+}
+
+.overview-section-title {
+  margin: 0;
+  font-size: 13px;
+  font-weight: 600;
+  letter-spacing: .04em;
+  color: var(--text-2);
+}
+
+.overview-summary-text,
+.overview-meta-summary {
+  margin: 0;
+  font-size: 14px;
+  line-height: 1.65;
+  color: var(--text);
+}
+
+.overview-meta-line,
+.overview-cost-line {
+  margin: 0;
+  font-size: 13px;
+  line-height: 1.5;
+  color: var(--text-2);
+}
+
+.overview-meta-links {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+}
+
+.overview-meta-links .button {
+  min-height: 30px;
+  padding: 3px 10px;
+  font-size: 13px;
+}
+
+.overview-previous {
+  padding: 10px 14px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-card);
+  background: var(--surface-1);
+  display: grid;
+  gap: 8px;
+}
+
+.overview-previous summary {
+  cursor: pointer;
+}
+
+.overview-previous video {
+  width: 100%;
+  max-height: 220px;
+  border-radius: var(--radius-control);
+  background: var(--surface-0);
+}
+
+.overview-actions {
+  flex: 0 0 auto;
+  display: grid;
+  gap: 8px;
+  padding-top: 10px;
+  border-top: 1px solid var(--line);
+}
+
+.overview-actions .production-hint {
+  margin: 0;
+}
+
+.overview-export-btn {
+  width: 100%;
+  justify-content: center;
+  min-height: 40px;
+}
+
+.overview-actions-secondary {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.overview-actions-secondary .button {
+  justify-content: center;
+  padding: 7px 10px;
+  font-size: 13px;
+  white-space: nowrap;
+}
+
+@media (min-width: 1001px) and (min-height: 640px) {
+  html.is-overview .app-viewport {
+    flex: 1;
+    min-height: 0;
+    overflow: hidden;
+  }
+
+  html.is-overview .workspace-main {
+    flex: 1;
+    display: flex;
+    flex-direction: column;
+    min-height: 0;
+    padding-bottom: 0;
+  }
+
+  html.is-overview .workspace-layout {
+    flex: 1;
+    display: flex;
+    align-items: stretch;
+    min-height: 0;
+    width: 100%;
+    padding: 12px clamp(20px, 2vw, 44px);
+  }
+
+  html.is-overview .materials-panel,
+  html.is-overview .production-workspace {
+    flex: 1;
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    min-width: 0;
+    min-height: 0;
+  }
+
+  html.is-overview .production-status-line {
+    flex: 0 0 auto;
+    padding: 6px 14px;
+  }
+
+  html.is-overview .production-output {
+    flex: 1;
+    display: flex;
+    flex-direction: column;
+    min-height: 0;
+    overflow: hidden;
+    padding: 14px;
+    gap: 0;
+  }
+
+  html.is-overview .overview-body {
+    flex: 1;
+    min-height: 0;
+    height: 100%;
+    grid-template-columns: minmax(0, 1fr) clamp(360px, 27vw, 540px);
+    gap: 16px;
+    align-items: stretch;
+  }
+
+  /* Portrait / square films on Finished Film page: size left stage to match vertical video height,
+     giving the right side generous room for AI notes, film info, and pinned actions. */
+  html.is-overview .production-workspace[data-upright] .overview-body {
+    grid-template-columns: clamp(320px, calc((100dvh - 210px) * var(--film-ratio, 0.5625) + 48px), 46%) minmax(400px, 1fr);
+  }
+
+  html.is-overview .overview-media,
+  html.is-overview .overview-stage {
+    flex: 1;
+    height: 100%;
+    min-height: 0;
+    max-height: 100%;
+  }
+
+  html.is-overview .overview-stage video {
+    width: 100%;
+    height: 100%;
+    max-height: 100%;
+    min-height: 0;
+    aspect-ratio: auto;
+    object-fit: contain;
+  }
+
+  html.is-overview .overview-side {
+    height: 100%;
+    min-height: 0;
+    overflow: hidden;
+  }
+
+  html.is-overview .overview-scroll {
+    flex: 1 1 auto;
+    min-height: 0;
+    overflow-y: auto;
+    padding-right: 4px;
+  }
+}
+
+/* On wide external monitors with portrait films, arrange AI notes and film metadata side-by-side
+   inside the scrollable pane so text lines never stretch across 1400px. */
+@media (min-width: 1920px) and (min-height: 1050px) {
+  html.is-overview .production-workspace[data-upright] .overview-scroll {
+    display: grid;
+    grid-template-columns: minmax(0, 1.15fr) minmax(0, 0.85fr);
+    align-content: start;
+    align-items: start;
+    gap: 16px;
+  }
+
+  html.is-overview .production-workspace[data-upright] .overview-previous {
+    grid-column: 1 / -1;
+  }
+}
+
+/* 2 & 3. Review Studio: Visible Resizable Splitters + Portrait-Friendly Auto-Adapting Grid */
+.rv-splitter {
+  display: none;
+}
+
+.rv-layout-reset {
+  display: none;
+}
+
+@media (min-width: 1001px) and (min-height: 640px) {
+  .rv-layout-reset {
+    display: inline-flex;
+  }
+
+  .rv-layout-reset:disabled {
+    opacity: .42;
+    cursor: default;
+  }
+
+  html.is-reviewing .workspace-layout {
+    width: 100%;
+    max-width: none;
+    padding: 10px clamp(20px, 2vw, 44px) 12px;
+  }
+
+  html.is-reviewing .rv-studio {
+    flex: 1;
+    min-height: 0;
+    height: 100%;
+    overflow: hidden;
+    gap: 0;
+    grid-template-columns: minmax(320px, 1fr) 10px var(--rv-panel-w, clamp(320px, 24vw, 480px));
+    grid-template-rows: minmax(160px, 1fr) 10px var(--rv-composer-h, auto) 10px var(--rv-timeline-h, clamp(176px, 23dvh, 276px));
+    grid-template-areas:
+      'stage split panel'
+      'split-composer split-composer split-composer'
+      'composer composer composer'
+      'split-timeline split-timeline split-timeline'
+      'timeline timeline timeline';
+  }
+
+  html.is-reviewing .rv-studio.is-wide {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: minmax(160px, 1fr) 10px var(--rv-composer-h, auto) 10px var(--rv-timeline-h, clamp(176px, 23dvh, 276px));
+    grid-template-areas:
+      'stage'
+      'split-composer'
+      'composer'
+      'split-timeline'
+      'timeline';
+  }
+
+  /* Portrait / square films: video claims the full studio height on the left (narrow & tall),
+     while notes, composer, and timeline stack cleanly on the right inside one screen. */
+  html.is-reviewing .rv-studio[data-orientation='portrait'],
+  html.is-reviewing .production-workspace[data-upright] .rv-studio {
+    grid-template-columns: var(--rv-stage-w, clamp(300px, calc((100dvh - 128px) * var(--film-ratio, 0.5625) + 18px), 46%)) 10px minmax(380px, 1fr);
+    grid-template-rows: minmax(160px, 1fr) 10px var(--rv-composer-h, auto) 10px var(--rv-timeline-h, clamp(190px, 25dvh, 296px));
+    grid-template-areas:
+      'stage split panel'
+      'stage split split-composer'
+      'stage split composer'
+      'stage split split-timeline'
+      'stage split timeline';
+  }
+
+  html.is-reviewing .rv-studio[data-orientation='portrait'].is-wide,
+  html.is-reviewing .production-workspace[data-upright] .rv-studio.is-wide {
+    grid-template-columns: var(--rv-stage-w, clamp(300px, calc((100dvh - 128px) * var(--film-ratio, 0.5625) + 18px), 46%)) 10px minmax(380px, 1fr);
+    grid-template-rows: var(--rv-composer-h, auto) 10px minmax(180px, 1fr);
+    grid-template-areas:
+      'stage split composer'
+      'stage split split-timeline'
+      'stage split timeline';
+  }
+
+  html.is-reviewing .rv-stage > .rv-compare,
+  html.is-reviewing .rv-stage > .rv-compare video,
+  html.is-reviewing .rv-stage > .rv-live-fallback {
+    width: 100%;
+    height: 100%;
+    max-height: 100%;
+    min-height: 0;
+  }
+
+  /* Drag handles: visible pill grip at rest, warm grease-pencil gold on hover/focus/drag */
+  html.is-reviewing .rv-splitter {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    position: relative;
+    z-index: 6;
+    touch-action: none;
+    user-select: none;
+    border-radius: 4px;
+    transition: background-color 120ms ease;
+  }
+
+  html.is-reviewing .rv-splitter.is-vertical {
+    grid-area: split;
+    cursor: col-resize;
+    width: 10px;
+    height: 100%;
+  }
+
+  html.is-reviewing .rv-splitter.is-composer-split {
+    grid-area: split-composer;
+    cursor: row-resize;
+    width: 100%;
+    height: 10px;
+  }
+
+  html.is-reviewing .rv-splitter.is-timeline-split {
+    grid-area: split-timeline;
+    cursor: row-resize;
+    width: 100%;
+    height: 10px;
+  }
+
+  html.is-reviewing .rv-splitter > span {
+    display: block;
+    border-radius: 999px;
+    background: var(--line-strong);
+    transition: background-color 120ms ease, transform 120ms ease, opacity 120ms ease;
+    opacity: .78;
+  }
+
+  html.is-reviewing .rv-splitter.is-vertical > span {
+    width: 3px;
+    height: 44px;
+  }
+
+  html.is-reviewing .rv-splitter.is-horizontal > span {
+    width: 48px;
+    height: 3px;
+  }
+
+  html.is-reviewing .rv-splitter:hover,
+  html.is-reviewing .rv-splitter:focus-visible,
+  html.is-reviewing .rv-splitter.is-active {
+    background: var(--accent-soft);
+    outline: none;
+  }
+
+  html.is-reviewing .rv-splitter:hover > span,
+  html.is-reviewing .rv-splitter:focus-visible > span,
+  html.is-reviewing .rv-splitter.is-active > span {
+    background: var(--accent);
+    opacity: 1;
+  }
+
+  html.is-reviewing .rv-splitter.is-vertical:hover > span,
+  html.is-reviewing .rv-splitter.is-vertical.is-active > span {
+    transform: scaleY(1.25);
+  }
+
+  html.is-reviewing .rv-splitter.is-horizontal:hover > span,
+  html.is-reviewing .rv-splitter.is-horizontal.is-active > span {
+    transform: scaleX(1.25);
+  }
+
+  /* Keep pointer tracking smooth over video and live-frame iframes during drag */
+  html.is-reviewing .rv-studio.is-dragging {
+    user-select: none;
+  }
+
+  html.is-reviewing .rv-studio.is-dragging-col {
+    cursor: col-resize;
+  }
+
+  html.is-reviewing .rv-studio.is-dragging-row {
+    cursor: row-resize;
+  }
+
+  html.is-reviewing .rv-studio.is-dragging video,
+  html.is-reviewing .rv-studio.is-dragging iframe {
+    pointer-events: none;
+  }
+
+  /* Composer responds directly to user-dragged height */
+  html.is-reviewing .rv-composer {
+    min-height: 52px;
+    padding: 8px 12px;
+    overflow: hidden;
+  }
+
+  html.is-reviewing .rv-studio[data-custom-composer='1'] .rv-composer {
+    height: 100%;
+    align-items: stretch;
+    align-content: space-between;
+  }
+
+  html.is-reviewing .rv-studio[data-custom-composer='1'] .rv-composer textarea {
+    max-height: none;
+    min-height: 32px;
+    height: calc(100% - 26px);
+    overflow-y: auto;
+  }
+
+  html.is-reviewing .rv-studio[data-custom-composer='1'] .rv-composer > .button,
+  html.is-reviewing .rv-studio[data-custom-composer='1'] .rv-composer > .rv-menu {
+    align-self: center;
+  }
+
+  /* Timeline fills its resizable grid track cleanly */
+  html.is-reviewing .rv-studio > .nle {
+    display: flex;
+    flex-direction: column;
+    height: 100%;
+    min-height: 0;
+    overflow: hidden;
+  }
+
+  html.is-reviewing .rv-studio > .nle .nle-toolbar {
+    flex: 0 0 auto;
+  }
+
+  html.is-reviewing .rv-studio > .nle .nle-scroll {
+    flex: 1 1 auto;
+    min-height: 0;
+    max-height: none;
+    overflow: auto;
+  }
+}
+
+/* 4. Large External Monitor Proportional Scaling (1920px+ and 2560×1440):
+      Fill the display cleanly without "small food on a giant plate" margins or tiny text. */
+@media (min-width: 1680px) {
+  .home-main {
+    width: calc(100% - clamp(64px, 4vw, 112px));
+    max-width: 2440px;
+  }
+
+  .workspace-layout {
+    width: 100%;
+    max-width: 2440px;
+    padding-inline: clamp(24px, 2.2vw, 48px);
+  }
+}
+
+@media (min-width: 1920px) and (min-height: 1050px) {
+  :root,
+  body {
+  }
+
+  .topbar {
+    height: 58px;
+    padding-inline: clamp(32px, 2.2vw, 48px);
+  }
+
+  .workspace-bar {
+    height: 50px;
+    padding-inline: clamp(32px, 2.2vw, 48px);
+  }
+
+  .app-foot {
+    padding: 10px clamp(32px, 2.2vw, 48px);
+  }
+
+  h1, .home-heading h1, .panel-heading h1, .system-card h1 {
+  }
+
+  h2, .section-title-row h2, .inventory-heading h2, .analysis-heading h2,
+  .template-library-heading h3, .skill-picker-heading h3, .create-panel h2, .empty-projects h2,
+  h3, h4, .screen-heading h3, .rv-bar h3, .rv-title h3, .rv-panel-head h4,
+  .production-editor > summary, .directory-title-row h3 {
+  }
+
+  .button {
+    min-height: 40px;
+  }
+
+  .workspace-steps button,
+  .workspace-tool,
+  .workspace-views .studio-view-nav button {
+    height: 32px;
+    padding-inline: 16px;
+  }
+
+  .workspace-page-tools .rv-tools .button,
+  .workspace-page-tools .rv-menu > .button {
+    min-height: 34px;
+    height: 34px;
+    padding: 0 12px;
+  }
+
+  /* Home grid: proportionally larger contact-sheet cards filling large displays */
+  .project-grid {
+    grid-template-columns: repeat(auto-fill, minmax(380px, 1fr));
+    gap: 14px 16px;
+  }
+
+  .project-card {
+    height: 124px;
+    min-height: 124px;
+  }
+
+  .project-cover {
+    flex: 0 0 120px;
+    width: 120px;
+    height: 122px;
+    max-height: 122px;
+  }
+
+  .project-cover img {
+    max-height: 122px;
+  }
+
+  .project-card-body {
+    padding: 12px 16px;
+    gap: 8px;
+  }
+
+  .project-card-head > strong {
+  }
+
+  .project-template-tag,
+  .project-next,
+  .project-time,
+  .home-location,
+  .home-templates-note {
+  }
+
+  .project-search {
+    width: 280px;
+    height: 36px;
+  }
+
+  .project-sort {
+    height: 36px;
+  }
+
+  /* Setup desk: balanced spacing and controls on large monitors */
+  .production-columns {
+    gap: 32px;
+  }
+
+  .production-step {
+  }
+
+  .production-col-left .aspect-layout {
+    grid-template-columns: minmax(0, 1fr) 210px;
+    gap: 14px;
+  }
+
+  .production-col-left .aspect-crop-frame,
+  .production-col-left .aspect-crop-stage,
+  .production-col-left .aspect-crop-stage img {
+    max-height: 136px;
+    min-height: 112px;
+  }
+
+  .production-col-right .length-choices button,
+  .production-col-right .music-way,
+  .production-col-right .production-estimate {
+  }
+
+  .workspace-main:has(.production-editor[open]:not([hidden])) .production-editor[open]:not([hidden]) > .production-brief {
+    height: calc(100dvh - 252px);
+    max-height: calc(100dvh - 252px);
+  }
+
+  /* Finished film & Review typography & timeline track scale-up */
+  .overview-summary-text,
+  .overview-meta-summary,
+  .rv-report-summary,
+  .rv-composer textarea {
+  }
+
+  .overview-section-title,
+  .overview-meta-line,
+  .overview-cost-line,
+  .rv-report-body,
+  .rv-empty,
+  .rv-send-why,
+  .rv-tabs button {
+  }
+
+  .overview-actions-secondary .button {
+    min-height: 40px;
+  }
+
+  .nle-corner,
+  .nle-heads {
+    flex: 0 0 132px;
+  }
+
+  .nle-heads strong {
+  }
+
+  .nle-toolbar {
+    height: 42px;
+  }
+
+  .nle-clock {
+  }
+
+  .nle-track,
+  .rv-studio > .nle .nle-track {
+    height: 34px;
+    margin-top: 5px;
+  }
+
+  .nle-track.is-caption,
+  .rv-studio > .nle .nle-track.is-caption {
+    height: 32px;
+  }
+
+  .nle-track.is-shot,
+  .rv-studio > .nle .nle-track.is-shot {
+    height: 56px;
+  }
+
+  .nle-track.is-music,
+  .rv-studio > .nle .nle-track.is-music {
+    height: 28px;
+  }
+
+  .nle-clip span {
+  }
+}
+
+@media (min-width: 2300px) and (min-height: 1250px) {
+  :root,
+  body {
+  }
+
+  h1, .home-heading h1, .panel-heading h1, .system-card h1 {
+  }
+
+  h2, .section-title-row h2, .inventory-heading h2, .analysis-heading h2,
+  .template-library-heading h3, .skill-picker-heading h3, .create-panel h2, .empty-projects h2,
+  h3, h4, .screen-heading h3, .rv-bar h3, .rv-title h3, .rv-panel-head h4,
+  .production-editor > summary, .directory-title-row h3 {
+  }
+
+  .project-grid {
+    grid-template-columns: repeat(auto-fill, minmax(440px, 1fr));
+    gap: 16px 20px;
+  }
+
+  .project-card {
+    height: 138px;
+    min-height: 138px;
+  }
+
+  .project-cover {
+    flex: 0 0 134px;
+    width: 134px;
+    height: 136px;
+    max-height: 136px;
+  }
+
+  .project-cover img {
+    max-height: 136px;
+  }
+
+  .project-card-head > strong {
+  }
+
+  .overview-summary-text,
+  .overview-meta-summary,
+  .rv-report-summary,
+  .rv-composer textarea {
+  }
+
+  .overview-meta-line,
+  .overview-cost-line,
+  .rv-report-body,
+  .rv-empty,
+  .rv-tabs button {
+  }
+
+  .nle-corner,
+  .nle-heads {
+    flex: 0 0 142px;
+  }
+
+  .nle-track,
+  .rv-studio > .nle .nle-track {
+    height: 38px;
+  }
+
+  .nle-track.is-caption,
+  .rv-studio > .nle .nle-track.is-caption {
+    height: 34px;
+  }
+
+  .nle-track.is-shot,
+  .rv-studio > .nle .nle-track.is-shot {
+    height: 64px;
+  }
+}
+
+
+/* Template tiering: understated "Experimental" pill (neutral, never warning-colored) */
+.template-card-badges {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.template-experimental {
+  display: inline-flex;
+  align-items: center;
+  padding: 1px 7px;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-tag);
+  background: var(--surface-2);
+  color: var(--text-2);
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 1.45;
+  letter-spacing: .02em;
+  white-space: nowrap;
+}
+
+.skill-picker-current .template-experimental {
+  margin-left: 8px;
+  vertical-align: 1px;
+}
+
+.template-dialog-heading .template-experimental {
+  margin-left: 8px;
+  vertical-align: 1px;
+}
+
+.production-brief-note.is-experimental {
+  color: var(--text-2);
+}
+
+/* ==========================================================================
+   ROUND 2 STUDIO POLISH:
+   - Home full-bleed covers, scannable status pills, large-screen template fill
+   - Finished film decision callout & cleaner AI notes
+   - Slim single-row Review composer bar
+   - Materials full-width 2-column visual media bin, music audition & dropzone
+   - Transcript 2-column workflow, searchable timestamp jumps & preview
+   - Viewport-locked single-screen shells (14" & 2560×1440) with internal scroll
+   ========================================================================== */
+
+/* 1. Home: full-bleed cover thumbnails (no empty side bars on 9:16), scannable status pills */
+.project-cover img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  object-position: center;
+}
+
+.project-next {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 2px 8px;
+  border-radius: 999px;
+  border: 1px solid var(--line);
+  background: var(--surface-2);
+  color: var(--text-2);
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 1.35;
+  white-space: nowrap;
+}
+
+.project-next i {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  flex: none;
+}
+
+.project-next.is-done {
+  border-color: rgba(82, 196, 134, .34);
+  background: rgba(82, 196, 134, .11);
+  color: #8ee0b2;
+}
+
+.project-next.is-done i {
+  background: var(--ok);
+}
+
+.project-next.is-active {
+  border-color: rgba(233, 180, 76, .42);
+  background: rgba(233, 180, 76, .13);
+  color: var(--accent);
+}
+
+.project-next.is-active i {
+  background: var(--accent);
+}
+
+.project-next.is-ready-start {
+  border-color: rgba(233, 180, 76, .28);
+  background: rgba(233, 180, 76, .08);
+  color: var(--text);
+}
+
+.project-next.is-ready-start i {
+  background: var(--accent);
+}
+
+.project-next.is-next {
+  border-color: var(--line-strong);
+  background: var(--surface-2);
+  color: var(--text-2);
+}
+
+.project-next.is-next i {
+  background: var(--text-3);
+}
+
+.project-next.is-idle {
+  border-color: var(--line);
+  background: rgba(255, 255, 255, .03);
+  color: var(--text-3);
+}
+
+.project-next.is-idle i {
+  background: var(--text-3);
+}
+
+.project-next.is-problem {
+  border-color: rgba(232, 106, 98, .38);
+  background: rgba(232, 106, 98, .12);
+  color: #f39b95;
+}
+
+.project-next.is-problem i {
+  background: var(--danger);
+}
+
+@media (min-width: 1120px) and (min-height: 700px) {
+  .home-main {
+    justify-content: flex-start;
+  }
+
+  .home-main .project-section {
+    flex: 0 1 auto;
+    min-height: 0;
+  }
+
+  .home-main:has(.home-templates.is-open) .project-section {
+    flex: 0 1 auto;
+    max-height: 62%;
+  }
+
+  .home-main:has(.home-templates.is-open) .home-templates.is-open {
+    flex: 1 1 auto;
+    min-height: 240px;
+  }
+}
+
+/* 2. Finished film: lifted "Needs your decision" callout & breathable AI notes */
+.overview-decisions {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 12px 14px;
+  border: 1px solid rgba(233, 180, 76, .42);
+  border-radius: var(--radius-card);
+  background: rgba(233, 180, 76, .08);
+}
+
+.overview-decisions-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.overview-decisions-head .overview-section-title {
+  color: var(--accent);
+  margin: 0;
+}
+
+.overview-decisions-head .button {
+  min-height: 28px;
+  height: 28px;
+  padding: 0 10px;
+  font-size: 12px;
+  color: var(--accent);
+  border-color: rgba(233, 180, 76, .36);
+}
+
+.overview-decisions-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.overview-decisions-list li {
+  position: relative;
+  padding-left: 14px;
+  color: var(--text);
+  font-size: 13px;
+  line-height: 1.5;
+}
+
+.overview-decisions-list li::before {
+  content: '';
+  position: absolute;
+  left: 0;
+  top: 8px;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--accent);
+}
+
+.overview-ai-notes .rv-report-details {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin-top: 8px;
+}
+
+.overview-ai-notes .rv-report-body {
+  white-space: pre-line;
+  line-height: 1.62;
+  color: var(--text-2);
+}
+
+/* 3. Review slim composer bar (single-row bar with inline disabled reason) */
+.rv-composer {
+  display: flex;
+  align-items: center;
+  flex-wrap: nowrap;
+  gap: 10px;
+  min-height: 46px;
+  padding: 5px 8px 5px 12px;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-card);
+  background: var(--surface-2);
+}
+
+.rv-composer textarea {
+  flex: 1 1 auto;
+  flex-basis: auto;
+  min-width: 0;
+  min-height: 32px;
+  max-height: 54px;
+  padding: 5px 4px;
+  font-size: 13px;
+  line-height: 1.45;
+  overflow-y: auto;
+}
+
+.rv-composer-end {
+  display: inline-flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 10px;
+  flex: 0 0 auto;
+  min-width: 0;
+}
+
+.rv-composer-end .rv-send-why {
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--text-3);
+  font-size: 12px;
+  line-height: 1.3;
+  white-space: nowrap;
+  max-width: 240px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.rv-composer-end > .button.primary {
+  flex: none;
+  min-height: 34px;
+  height: 34px;
+  padding: 0 14px;
+  font-size: 13px;
+  white-space: nowrap;
+}
+
+.rv-composer .rv-working {
+  margin: 0;
+  padding: 4px 2px;
+  font-size: 13px;
+}
+
+@media (min-width: 960px) {
+  .rv-studio:not(.is-wide) > .rv-composer {
+    flex-wrap: nowrap;
+    align-items: center;
+    align-content: center;
+    padding: 5px 8px 5px 12px;
+  }
+
+  .rv-studio:not(.is-wide) > .rv-composer textarea {
+    flex-basis: auto;
+    min-height: 32px;
+    max-height: 54px;
+  }
+}
+
+@media (min-width: 1120px) and (min-height: 700px) {
+  html.is-reviewing .rv-composer {
+    min-height: 46px;
+    padding: 5px 8px 5px 12px;
+  }
+
+  html.is-reviewing .rv-studio[data-custom-composer='1'] .rv-composer {
+    height: 100%;
+    align-items: stretch;
+    padding: 8px 10px 8px 12px;
+  }
+
+  html.is-reviewing .rv-studio[data-custom-composer='1'] .rv-composer textarea {
+    height: 100%;
+    max-height: none;
+    min-height: 34px;
+    overflow-y: auto;
+  }
+
+  html.is-reviewing .rv-studio[data-custom-composer='1'] .rv-composer-end {
+    align-self: flex-end;
+  }
+}
+
+@media (max-width: 959px) {
+  .rv-composer {
+    flex-wrap: wrap;
+    padding: 8px 10px;
+  }
+
+  .rv-composer textarea {
+    flex-basis: 100%;
+  }
+
+  .rv-composer-end {
+    width: 100%;
+    justify-content: space-between;
+  }
+}
+
+/* 4. Materials page: full-width 2-column studio layout, visual media bin, music audition & dropzone */
+.materials-panel:has(.materials-stage),
+.materials-panel:has(.transcript-stage) {
+  max-width: none;
+  width: 100%;
+  margin: 0;
+}
+
+.materials-stage {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  width: 100%;
+  min-width: 0;
+}
+
+.materials-columns {
+  display: grid;
+  grid-template-columns: minmax(340px, 410px) minmax(0, 1fr);
+  gap: 18px;
+  align-items: start;
+  width: 100%;
+  min-width: 0;
+}
+
+.materials-left,
+.materials-right {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  min-width: 0;
+}
+
+.materials-left .directory-section,
+.materials-left .add-footage,
+.materials-left .materials-music,
+.materials-left .project-settings {
+  margin: 0;
+}
+
+.directory-consequence {
+  margin: 8px 0 0;
+  color: var(--text-3);
+  font-size: 12px;
+  line-height: 1.5;
+}
+
+/* Enlarged drag-and-drop zone */
+.add-footage {
+  padding: 18px 16px;
+  border: 1.5px dashed var(--line-strong);
+  border-radius: var(--radius-card);
+  background: rgba(255, 255, 255, .02);
+  transition: border-color 140ms ease, background-color 140ms ease;
+}
+
+.add-footage:hover,
+.add-footage.is-over {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+}
+
+.add-footage-body {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+}
+
+.add-footage-icon {
+  flex: none;
+  width: 42px;
+  height: 42px;
+  border-radius: 10px;
+  border: 1px solid var(--line-strong);
+  background: var(--surface-2);
+  color: var(--accent);
+  display: grid;
+  place-items: center;
+}
+
+.add-footage-copy {
+  flex: 1 1 auto;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.add-footage-copy strong {
+  font-size: 14px;
+  color: var(--text);
+}
+
+.add-footage-copy span {
+  font-size: 12px;
+  color: var(--text-2);
+  line-height: 1.45;
+}
+
+/* Dedicated Music section on Materials page */
+.materials-music {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 14px 16px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-card);
+  background: var(--surface-1);
+}
+
+.materials-music-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.materials-music-head h3 {
+  margin: 0;
+  font-size: 14px;
+  color: var(--text);
+}
+
+.materials-music-count {
+  padding: 1px 8px;
+  border-radius: 999px;
+  border: 1px solid var(--line);
+  background: var(--surface-2);
+  color: var(--text-2);
+  font-size: 12px;
+}
+
+.materials-music-hint {
+  margin: 0;
+  color: var(--text-2);
+  font-size: 12px;
+  line-height: 1.45;
+}
+
+.materials-music-list {
+  margin: 4px 0 0;
+  padding: 0;
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  max-height: 220px;
+  overflow-y: auto;
+}
+
+.materials-music-list li {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 8px 10px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--surface-2);
+}
+
+.materials-music-name {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+  min-width: 0;
+}
+
+.materials-music-name strong {
+  font-size: 13px;
+  color: var(--text);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.materials-music-name span {
+  flex: none;
+  font-size: 12px;
+  color: var(--text-2);
+  font-variant-numeric: tabular-nums;
+}
+
+.materials-music-list audio {
+  width: 100%;
+  height: 30px;
+}
+
+/* Visual Media Bin (Right column of Materials page) */
+.materials-right .inventory-section {
+  margin: 0;
+  padding: 16px 18px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-card);
+  background: var(--surface-1);
+}
+
+.media-bin {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  min-width: 0;
+}
+
+.media-bin-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.media-bin-tabs {
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.media-bin-tabs button {
+  height: 30px;
+  padding: 0 11px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: var(--surface-2);
+  color: var(--text-2);
+  font-size: 12px;
+  font-weight: 500;
+  cursor: pointer;
+  transition: border-color 120ms ease, background-color 120ms ease, color 120ms ease;
+}
+
+.media-bin-tabs button:hover {
+  border-color: var(--line-strong);
+  color: var(--text);
+}
+
+.media-bin-tabs button.is-active {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+
+.media-bin-count {
+  color: var(--text-3);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+
+.media-bin-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(186px, 1fr));
+  gap: 10px;
+  align-content: start;
+}
+
+.media-tile {
+  display: flex;
+  flex-direction: column;
+  border: 1px solid var(--line);
+  border-radius: 9px;
+  background: var(--surface-2);
+  overflow: hidden;
+  min-width: 0;
+  transition: border-color 120ms ease;
+}
+
+.media-tile:hover {
+  border-color: var(--line-strong);
+}
+
+.media-tile.is-needs_attention {
+  border-color: rgba(232, 106, 98, .45);
+}
+
+.media-tile-thumb {
+  position: relative;
+  width: 100%;
+  aspect-ratio: 16 / 9;
+  background: var(--surface-0);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
+}
+
+.media-tile-thumb img {
+  width: 100%;
+  height: 100%;
+  display: block;
+  object-fit: cover;
+  object-position: center;
+}
+
+.media-tile-placeholder {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  color: var(--text-2);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+
+.media-tile-duration {
+  position: absolute;
+  right: 6px;
+  bottom: 6px;
+  padding: 1px 6px;
+  border-radius: 4px;
+  background: rgba(16, 16, 18, .88);
+  border: 1px solid rgba(255, 255, 255, .12);
+  color: var(--text);
+  font-size: 11px;
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+}
+
+.media-tile-flag {
+  position: absolute;
+  left: 6px;
+  top: 6px;
+  padding: 1px 6px;
+  border-radius: 4px;
+  background: rgba(232, 106, 98, .9);
+  color: #101012;
+  font-size: 11px;
+  font-weight: 600;
+}
+
+.media-tile-body {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 8px 10px;
+  min-width: 0;
+}
+
+.media-tile-body strong {
+  font-size: 13px;
+  color: var(--text);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.media-tile-folder {
+  font-size: 11px;
+  color: var(--text-3);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.media-tile-specs {
+  font-size: 12px;
+  color: var(--text-2);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.media-bin-more {
+  align-self: center;
+  margin-top: 4px;
+}
+
+.skipped-files-drawer {
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: rgba(255, 255, 255, .02);
+  padding: 8px 12px;
+}
+
+.skipped-files-drawer summary {
+  cursor: pointer;
+  color: var(--text-2);
+  font-size: 13px;
+  font-weight: 500;
+}
+
+.skipped-files-list {
+  margin: 8px 0 0;
+  padding: 0;
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.skipped-files-list li {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto auto;
+  align-items: center;
+  gap: 10px;
+  padding: 7px 10px;
+  border: 1px solid var(--line);
+  border-radius: 7px;
+  background: var(--surface-2);
+  font-size: 12px;
+}
+
+.skipped-files-list li strong {
+  color: var(--text);
+  font-weight: 500;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.skipped-folder {
+  margin-left: 6px;
+  color: var(--text-3);
+  font-weight: 400;
+}
+
+.skipped-reason {
+  color: var(--text-2);
+  white-space: nowrap;
+}
+
+.skipped-size {
+  color: var(--text-3);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+/* 5. Transcript page: top nav return, 2-column workflow, preview & searchable jump results */
+.transcript-stage,
+.transcript-workspace {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  width: 100%;
+  min-width: 0;
+  margin: 0;
+}
+
+.transcript-top-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  padding-bottom: 10px;
+  border-bottom: 1px solid var(--line);
+}
+
+.transcript-top-bar h1 {
+  margin: 0;
+  font-size: 20px;
+}
+
+.transcript-top-sub {
+  margin: 4px 0 0;
+  color: var(--text-2);
+  font-size: 13px;
+}
+
+.transcript-columns {
+  display: grid;
+  grid-template-columns: minmax(340px, 420px) minmax(0, 1fr);
+  gap: 18px;
+  align-items: start;
+  width: 100%;
+  min-width: 0;
+}
+
+.transcript-left,
+.transcript-right {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  min-width: 0;
+}
+
+.transcript-control-card {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 16px 18px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-card);
+  background: var(--surface-1);
+}
+
+.transcript-control-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.transcript-control-head h2 {
+  margin: 0;
+  font-size: 15px;
+}
+
+.transcript-scope-facts {
+  margin: 0;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px 12px;
+  padding: 10px 12px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--surface-2);
+}
+
+.transcript-scope-facts div {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.transcript-scope-facts dt {
+  color: var(--text-3);
+  font-size: 12px;
+}
+
+.transcript-scope-facts dd {
+  margin: 0;
+  color: var(--text);
+  font-size: 14px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+.transcript-scope-explain {
+  margin: 0;
+  color: var(--text-2);
+  font-size: 13px;
+  line-height: 1.5;
+}
+
+.transcript-primary-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.transcript-rerun-note {
+  margin: 0;
+  color: var(--text-3);
+  font-size: 12px;
+  line-height: 1.5;
+}
+
+.evidence-drawer {
+  border: 1px solid var(--line);
+  border-radius: var(--radius-card);
+  background: var(--surface-1);
+  padding: 10px 14px;
+}
+
+.evidence-drawer > summary {
+  cursor: pointer;
+  color: var(--text-2);
+  font-size: 13px;
+  font-weight: 500;
+  list-style: none;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.evidence-drawer > summary::after {
+  content: '▾';
+  color: var(--text-3);
+  font-size: 12px;
+}
+
+.evidence-drawer[open] > summary::after {
+  transform: rotate(180deg);
+}
+
+.evidence-drawer .evidence-section {
+  margin-top: 10px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+}
+
+/* Transcript right column: preview when empty, searchable list when populated */
+.transcript-preview-card {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  padding: 18px 20px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-card);
+  background: var(--surface-1);
+}
+
+.transcript-preview-card h3 {
+  margin: 0;
+  font-size: 15px;
+  color: var(--text);
+}
+
+.transcript-preview-sub {
+  margin: 0;
+  color: var(--text-2);
+  font-size: 13px;
+  line-height: 1.5;
+}
+
+.transcript-thumb-strip {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(120px, 1fr));
+  gap: 8px;
+}
+
+.transcript-thumb-item {
+  position: relative;
+  border: 1px solid var(--line);
+  border-radius: 7px;
+  overflow: hidden;
+  background: var(--surface-0);
+  aspect-ratio: 16 / 9;
+}
+
+.transcript-thumb-item img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+
+.transcript-thumb-item span {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  padding: 3px 6px;
+  background: linear-gradient(transparent, rgba(16, 16, 18, .92));
+  color: var(--text);
+  font-size: 11px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.transcript-preview-mock {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 12px 14px;
+  border: 1px dashed var(--line-strong);
+  border-radius: 9px;
+  background: var(--surface-2);
+}
+
+.transcript-preview-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-size: 13px;
+  color: var(--text-2);
+  line-height: 1.45;
+}
+
+.transcript-preview-row.is-unsure {
+  color: var(--text);
+}
+
+.transcript-preview-time {
+  flex: none;
+  padding: 2px 7px;
+  border-radius: 5px;
+  border: 1px solid var(--line-strong);
+  background: var(--surface-1);
+  color: var(--accent);
+  font-size: 12px;
+  font-family: var(--mono);
+  font-variant-numeric: tabular-nums;
+}
+
+.transcript-results {
+  margin: 0;
+  padding: 16px 18px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-card);
+  background: var(--surface-1);
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.transcript-search-field {
+  flex: 1 1 220px;
+  min-width: 180px;
+}
+
+.transcript-search-field input {
+  width: 100%;
+  height: 34px;
+  padding: 0 10px;
+  border: 1px solid var(--line-strong);
+  border-radius: 8px;
+  background: var(--surface-2);
+  color: var(--text);
+  font-size: 13px;
+}
+
+.transcript-quick-lines {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-top: 8px;
+}
+
+.transcript-jump-row {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  font-size: 13px;
+  color: var(--text-2);
+  line-height: 1.45;
+}
+
+.transcript-time-jump {
+  flex: none;
+  padding: 2px 7px;
+  border: 1px solid rgba(233, 180, 76, .36);
+  border-radius: 5px;
+  background: var(--accent-soft);
+  color: var(--accent);
+  font-family: var(--mono);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  cursor: pointer;
+  transition: background-color 120ms ease, border-color 120ms ease;
+}
+
+.transcript-time-jump:hover {
+  border-color: var(--accent);
+  background: rgba(233, 180, 76, .22);
+}
+
+.transcript-unsure-tag {
+  flex: none;
+  padding: 1px 6px;
+  border-radius: 999px;
+  border: 1px solid rgba(233, 180, 76, .45);
+  background: rgba(233, 180, 76, .12);
+  color: var(--accent);
+  font-size: 11px;
+  font-weight: 500;
+  white-space: nowrap;
+}
+
+.transcript-segment.is-unsure {
+  border-left: 2px solid var(--accent);
+  padding-left: 8px;
+}
+
+/* 6. Desktop single-screen lock for Materials & Transcript pages (zero outer scroll, internal scroll) */
+@media (min-width: 1120px) and (min-height: 700px) {
+  .app-shell:has(.materials-stage),
+  .app-shell:has(.transcript-stage) {
+    height: 100dvh;
+    min-height: 0;
+    overflow: hidden;
+  }
+
+  .app-shell:has(.materials-stage) .workspace-main,
+  .app-shell:has(.transcript-stage) .workspace-main {
+    flex: 1 1 auto;
+    min-height: 0;
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+  }
+
+  .app-shell:has(.materials-stage) .workspace-layout,
+  .app-shell:has(.transcript-stage) .workspace-layout {
+    flex: 1 1 auto;
+    min-height: 0;
+    display: flex;
+    flex-direction: column;
+    padding-top: 12px;
+    padding-bottom: 12px;
+    overflow: hidden;
+  }
+
+  .app-shell:has(.materials-stage) .materials-panel,
+  .app-shell:has(.transcript-stage) .materials-panel {
+    flex: 1 1 auto;
+    min-height: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    overflow: hidden;
+  }
+
+  .app-shell:has(.materials-stage) .panel-heading {
+    flex: 0 0 auto;
+    margin: 0;
+  }
+
+  .app-shell:has(.materials-stage) .materials-stage {
+    flex: 1 1 auto;
+    min-height: 0;
+    overflow: hidden;
+  }
+
+  .app-shell:has(.materials-stage) .next-step {
+    flex: 0 0 auto;
+    margin: 0;
+  }
+
+  .app-shell:has(.materials-stage) .materials-columns {
+    flex: 1 1 auto;
+    min-height: 0;
+    align-items: stretch;
+    overflow: hidden;
+  }
+
+  .app-shell:has(.materials-stage) .materials-left {
+    min-height: 0;
+    overflow-y: auto;
+    padding-right: 4px;
+  }
+
+  .app-shell:has(.materials-stage) .materials-right {
+    min-height: 0;
+    overflow: hidden;
+  }
+
+  .app-shell:has(.materials-stage) .materials-right .inventory-section {
+    flex: 1 1 auto;
+    min-height: 0;
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+  }
+
+  .app-shell:has(.materials-stage) .media-bin {
+    flex: 1 1 auto;
+    min-height: 0;
+    overflow: hidden;
+  }
+
+  .app-shell:has(.materials-stage) .media-bin-grid {
+    flex: 1 1 auto;
+    min-height: 0;
+    overflow-y: auto;
+    padding-right: 4px;
+  }
+
+  .app-shell:has(.materials-stage) .media-bin > .skipped-files-list {
+    flex: 1 1 auto;
+    min-height: 0;
+    overflow-y: auto;
+    padding-right: 4px;
+  }
+
+  .app-shell:has(.transcript-stage) .transcript-stage,
+  .app-shell:has(.transcript-stage) .transcript-workspace {
+    flex: 1 1 auto;
+    min-height: 0;
+    overflow: hidden;
+  }
+
+  .app-shell:has(.transcript-stage) .transcript-columns {
+    flex: 1 1 auto;
+    min-height: 0;
+    align-items: stretch;
+    overflow: hidden;
+  }
+
+  .app-shell:has(.transcript-stage) .transcript-left {
+    min-height: 0;
+    overflow-y: auto;
+    padding-right: 4px;
+  }
+
+  .app-shell:has(.transcript-stage) .transcript-right {
+    min-height: 0;
+    overflow: hidden;
+  }
+
+  .app-shell:has(.transcript-stage) .transcript-results,
+  .app-shell:has(.transcript-stage) .transcript-preview-card {
+    flex: 1 1 auto;
+    min-height: 0;
+    overflow-y: auto;
+  }
+
+  .app-shell:has(.transcript-stage) .transcript-results .transcript-list {
+    flex: 1 1 auto;
+    min-height: 0;
+    overflow-y: auto;
+    padding-right: 4px;
+  }
+}
+
+@media (max-width: 1119px) {
+  .materials-columns,
+  .transcript-columns {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+/* 7. Large display proportional fill for Materials, Transcript, and Review composer */
+@media (min-width: 1920px) and (min-height: 1050px) {
+  .materials-columns {
+    grid-template-columns: minmax(400px, 480px) minmax(0, 1fr);
+    gap: 24px;
+  }
+
+  .transcript-columns {
+    grid-template-columns: minmax(420px, 500px) minmax(0, 1fr);
+    gap: 24px;
+  }
+
+  .media-bin-grid {
+    grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
+    gap: 14px;
+  }
+
+  .media-tile-body strong,
+  .materials-music-name strong,
+  .transcript-preview-row,
+  .transcript-jump-row,
+  .overview-decisions-list li {
+  }
+
+  .media-tile-specs,
+  .materials-music-hint,
+  .directory-consequence,
+  .transcript-rerun-note,
+  .rv-composer-end .rv-send-why {
+  }
+
+  .rv-composer-end > .button.primary {
+    min-height: 38px;
+    height: 38px;
+  }
+
+  .transcript-thumb-strip {
+    grid-template-columns: repeat(auto-fill, minmax(160px, 1fr));
+    gap: 10px;
+  }
+}
+
+/* ==========================================================================
+   ROUND 2.5 VISUAL REBALANCING & GENUINE VIEWPORT-RESPONSIVE SCALE
+   - Fix stretched add-footage icon & transcript-scope-facts wrapping
+   - Content-hugging containers on empty Transcript & New Film Setup (no empty half-screen boxes)
+   - Enlarged crop preview + compact 2x2 aspect ratio cards on New Film Setup
+   - Finished Film: full-span Decisions on top + wide AI notes beside compact Metadata (no empty middle column)
+   - Genuine typography, control & timeline scale-up on 1920px+ and 2560x1440
+   ========================================================================== */
+
+/* A. Base desktop fixes (applies to 1512x982 and scales up on 1920+/2560+) */
+.add-footage-body > .add-footage-icon {
+  flex: 0 0 46px;
+  width: 46px;
+  height: 46px;
+}
+
+.add-footage-body > .add-footage-copy {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.add-footage-body > .button {
+  flex: none;
+  white-space: nowrap;
+}
+
+.transcript-item-head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.transcript-item-head strong {
+  font-size: 14px;
+}
+
+.workspace-steps button,
+.workspace-tool,
+.workspace-views .studio-view-nav button {
+  white-space: nowrap;
+}
+
+/* Keep 14-inch Review top toolbar uncrowded so Material/Transcript tabs never wrap or collide */
+@media (max-width: 1680px) {
+  html.is-reviewing .workspace-bar {
+    gap: 10px;
+    padding-inline: 16px;
+  }
+
+  html.is-reviewing .rv-saved {
+    display: none;
+  }
+
+  html.is-reviewing .workspace-page-tools .rv-tools {
+    gap: 6px;
+  }
+
+  html.is-reviewing .workspace-page-tools .rv-tools .button,
+  html.is-reviewing .workspace-page-tools .rv-menu > .button {
+    padding: 0 9px;
+    font-size: 12px;
+  }
+}
+
+.transcript-jump-row {
+  width: 100%;
+  text-align: left;
+  padding: 8px 12px;
+  border: 1px solid var(--line);
+  border-radius: 7px;
+  background: var(--surface-2);
+  cursor: pointer;
+  transition: border-color 120ms ease, background-color 120ms ease;
+}
+
+.transcript-jump-row:hover {
+  border-color: var(--accent);
+  background: rgba(233, 180, 76, .08);
+}
+
+.transcript-jump-row.is-unsure {
+  border-color: rgba(233, 180, 76, .45);
+  background: rgba(233, 180, 76, .06);
+}
+
+.transcript-jump-row.is-match {
+  border-color: var(--accent);
+  box-shadow: inset 3px 0 0 var(--accent);
+}
+
+.transcript-scope-facts {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.transcript-scope-main,
+.transcript-scope-sub {
+  margin: 0;
+  line-height: 1.5;
+}
+
+.transcript-scope-main {
+  color: var(--text);
+  font-size: 14px;
+}
+
+.transcript-scope-sub {
+  color: var(--text-2);
+  font-size: 13px;
+}
+
+.transcript-primary-action {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 8px;
+}
+
+/* Materials: audio player generously sized and balanced columns */
+.materials-music-list audio,
+.production-music-picker audio {
+  width: 100%;
+  height: 36px;
+}
+
+/* New Film Setup: compact 2x2 aspect ratio cards + bigger live crop preview */
+@media (min-width: 1001px) {
+  .production-col-left .aspect-layout {
+    grid-template-columns: minmax(0, 1fr) 240px;
+    gap: 14px;
+    align-items: stretch;
+  }
+
+  .production-col-left .aspect-picker {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 8px;
+  }
+
+  .production-col-left .aspect-picker button {
+    display: grid;
+    grid-template-columns: 44px minmax(0, 1fr);
+    grid-template-rows: auto auto;
+    justify-items: start;
+    align-items: center;
+    align-content: center;
+    column-gap: 10px;
+    row-gap: 2px;
+    padding: 10px 12px;
+    text-align: left;
+  }
+
+  .production-col-left .aspect-picker button .aspect-frame {
+    grid-row: 1 / 3;
+    justify-self: center;
+    height: 36px;
+  }
+
+  .production-col-left .aspect-picker button small {
+    text-align: left;
+  }
+
+  .production-col-left .aspect-crop-frame {
+    min-height: 152px;
+    max-height: 184px;
+  }
+
+  .production-col-left .aspect-crop-stage,
+  .production-col-left .aspect-crop-stage img {
+    min-height: 120px;
+    max-height: 168px;
+  }
+
+  /* Setup card hugs its content up to one viewport — never an empty half-screen box */
+  .workspace-main:has(.production-editor[open]:not([hidden])) .production-editor[open]:not([hidden]) > .production-brief {
+    height: auto;
+    max-height: calc(100dvh - 208px);
+  }
+
+  .workspace-main:has(.production-editor[open]:not([hidden])) .production-brief-scroll {
+    flex: 0 1 auto;
+  }
+}
+
+/* Empty Transcript page: cards hug their content cleanly instead of stretching empty 1000px frames */
+@media (min-width: 1120px) and (min-height: 700px) {
+  .app-shell:has(.transcript-workspace:not(.has-results)) .transcript-stage,
+  .app-shell:has(.transcript-workspace:not(.has-results)) .transcript-workspace {
+    flex: 0 0 auto;
+    height: auto;
+  }
+
+  .app-shell:has(.transcript-workspace:not(.has-results)) .transcript-columns {
+    flex: 0 1 auto;
+    align-items: start;
+  }
+
+  .app-shell:has(.transcript-workspace:not(.has-results)) .transcript-right {
+    overflow: visible;
+  }
+
+  .app-shell:has(.transcript-workspace:not(.has-results)) .transcript-preview-card {
+    flex: 0 0 auto;
+    height: auto;
+  }
+
+  /* Populated Transcript page fills available height with internal scrollable transcript list */
+  .app-shell:has(.transcript-workspace.has-results) .transcript-columns {
+    flex: 1 1 auto;
+    min-height: 0;
+    align-items: stretch;
+  }
+
+  .app-shell:has(.transcript-workspace.has-results) .transcript-results {
+    flex: 1 1 auto;
+    min-height: 0;
+    overflow: hidden;
+  }
+}
+
+/* Review empty-notes state: centered, calm studio guide instead of tiny corner text */
+.rv-panel-body:has(> .rv-empty:only-child) {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  align-items: center;
+  text-align: center;
+  padding: 28px 32px;
+}
+
+.rv-panel-body > .rv-empty {
+  max-width: 44ch;
+  line-height: 1.6;
+}
+
+/* Finished Film: Decisions full-width on top, wide AI notes on left, compact Meta on right (no middle void) */
+@media (min-width: 1920px) and (min-height: 1050px) {
+  html.is-overview .production-workspace[data-upright] .overview-scroll {
+    display: grid;
+    grid-template-columns: minmax(0, 1.55fr) minmax(340px, 0.78fr);
+    align-content: start;
+    align-items: start;
+    gap: 18px 20px;
+  }
+
+  html.is-overview .production-workspace[data-upright] .overview-decisions,
+  html.is-overview .production-workspace[data-upright] .overview-previous {
+    grid-column: 1 / -1;
+  }
+
+  html.is-overview .overview-body {
+    grid-template-columns: minmax(0, 1.35fr) minmax(560px, 0.85fr);
+    gap: 24px;
+  }
+}
+
+/* B. Intermediate External Display Scale (1920x1080 – 2299px) */
+@media (min-width: 1920px) and (min-height: 1050px) {
+  :root,
+  body {
+  }
+
+  .topbar {
+    height: 58px;
+  }
+
+  .workspace-bar {
+    height: 52px;
+  }
+
+  .brand,
+  .workspace-name {
+  }
+
+  .provider-pill,
+  .quota-pill,
+  .language-switch button,
+  .app-foot {
+  }
+
+  h1, .home-heading h1, .panel-heading h1, .transcript-top-bar h1 {
+  }
+
+  h2, .section-title-row h2, .inventory-heading h2, .transcript-control-head h2,
+  .production-editor > summary, .production-step {
+  }
+
+  h3, .directory-title-row h3, .materials-music-head h3, .transcript-preview-card h3,
+  .overview-section-title {
+  }
+
+  .button {
+    min-height: 42px;
+    padding-inline: 18px;
+  }
+
+  .materials-columns {
+    grid-template-columns: minmax(460px, 35%) minmax(0, 1fr);
+    gap: 24px;
+  }
+
+  .transcript-columns {
+    grid-template-columns: minmax(440px, 36%) minmax(0, 1fr);
+    gap: 24px;
+  }
+
+  .media-bin-grid {
+    grid-template-columns: repeat(auto-fill, minmax(240px, 1fr));
+    gap: 14px;
+  }
+
+  .media-tile-body strong,
+  .materials-music-name strong,
+  .add-footage-copy strong,
+  .transcript-scope-main,
+  .transcript-preview-row,
+  .transcript-jump-row,
+  .overview-decisions-list li,
+  .overview-summary-text,
+  .overview-meta-summary,
+  .rv-report-summary,
+  .rv-report-body,
+  .rv-note-body,
+  .rv-empty,
+  .production-brief textarea,
+  .production-brief select,
+  .production-brief input {
+  }
+
+  .media-tile-specs,
+  .media-bin-tabs button,
+  .media-bin-count,
+  .materials-music-hint,
+  .add-footage-copy span,
+  .directory-consequence,
+  .transcript-top-bar p,
+  .transcript-scope-sub,
+  .transcript-rerun-note,
+  .transcript-preview-sub,
+  .transcript-preview-time,
+  .transcript-time-jump,
+  .rv-composer-end .rv-send-why,
+  .project-next,
+  .project-template-tag,
+  .project-time,
+  .overview-meta-line,
+  .overview-cost-line,
+  .finishing-music-credit,
+  .production-hint,
+  .production-estimate,
+  .aspect-picker small,
+  .aspect-crop-caption {
+  }
+
+  .media-bin-tabs button {
+    height: 36px;
+    padding: 0 14px;
+  }
+
+  .materials-music-list audio,
+  .production-music-picker audio {
+    height: 42px;
+  }
+
+  .home-templates-scroll .template-grid {
+    grid-template-columns: repeat(auto-fill, minmax(330px, 1fr));
+    gap: 16px;
+  }
+
+  .production-col-left .aspect-layout {
+    grid-template-columns: minmax(0, 1fr) 310px;
+    gap: 18px;
+  }
+
+  .production-col-left .aspect-crop-frame {
+    min-height: 190px;
+    max-height: 230px;
+  }
+
+  .production-col-left .aspect-crop-stage,
+  .production-col-left .aspect-crop-stage img {
+    min-height: 160px;
+    max-height: 210px;
+  }
+
+  .transcript-thumb-strip {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 12px;
+  }
+
+  .rv-composer {
+    min-height: 54px;
+    padding: 6px 10px 6px 14px;
+  }
+
+  .rv-composer textarea {
+  }
+
+  .rv-composer-end > .button.primary {
+    min-height: 40px;
+    height: 40px;
+  }
+
+  .nle-toolbar {
+    height: 44px;
+  }
+
+  .nle-clock {
+  }
+
+  .nle-corner,
+  .nle-heads {
+    flex: 0 0 156px;
+  }
+
+  .nle-heads strong {
+  }
+
+  .nle-ruler {
+    height: 26px;
+  }
+
+  .nle-clip span {
+  }
+}
+
+/* C. 2560x1440 QHD+ External Display Scale: unmistakably larger type, balanced density, zero cramped text */
+@media (min-width: 2300px) and (min-height: 1250px) {
+  :root,
+  body {
+  }
+
+  .topbar {
+    height: 64px;
+  }
+
+  .workspace-bar {
+    height: 56px;
+  }
+
+  .brand,
+  .workspace-name {
+  }
+
+  .provider-pill,
+  .quota-pill,
+  .language-switch button,
+  .app-foot {
+  }
+
+  .workspace-steps button,
+  .workspace-tool,
+  .workspace-views .studio-view-nav button {
+    height: 38px;
+    padding-inline: 18px;
+  }
+
+  .workspace-page-tools .rv-tools .button,
+  .workspace-page-tools .rv-menu > .button {
+    min-height: 38px;
+    height: 38px;
+    padding: 0 14px;
+  }
+
+  h1, .home-heading h1, .panel-heading h1, .transcript-top-bar h1, .system-card h1 {
+  }
+
+  h2, .section-title-row h2, .inventory-heading h2, .analysis-heading h2,
+  .transcript-control-head h2, .create-panel h2, .empty-projects h2,
+  .production-editor > summary, .production-step {
+  }
+
+  h3, h4, .directory-title-row h3, .materials-music-head h3,
+  .transcript-preview-card h3, .overview-section-title,
+  .home-templates-meta strong, .next-step h2, .next-step strong {
+  }
+
+  .button {
+    min-height: 46px;
+    padding-inline: 20px;
+  }
+
+  /* Home: templates closed by default; pack cards cleanly with zero mid-page void and generous 4-col scale on 2560 */
+  .home-main {
+    justify-content: flex-start;
+    gap: 18px;
+  }
+
+  .home-main .project-section {
+    flex: 0 1 auto;
+    min-height: 0;
+  }
+
+  .home-main:has(.home-templates.is-open) .project-section {
+    flex: 0 1 auto;
+    max-height: 52%;
+  }
+
+  .home-main:has(.home-templates.is-open) .home-templates.is-open {
+    flex: 1 1 auto;
+    min-height: 380px;
+  }
+
+  .project-grid {
+    grid-template-columns: repeat(auto-fill, minmax(540px, 1fr));
+    gap: 18px 22px;
+  }
+
+  .project-card {
+    height: 192px;
+    min-height: 192px;
+  }
+
+  .project-cover {
+    flex: 0 0 212px;
+    width: 212px;
+    height: 190px;
+    max-height: 190px;
+  }
+
+  .project-cover img {
+    max-height: 190px;
+  }
+
+  .project-card-body {
+    padding: 18px 22px;
+    gap: 12px;
+  }
+
+  .project-card-head > strong {
+  }
+
+  .project-template-tag,
+  .project-next,
+  .project-time,
+  .project-count,
+  .home-location,
+  .home-templates-count,
+  .home-templates-note {
+  }
+
+  .project-duration {
+    padding: 2px 8px;
+  }
+
+  .project-search {
+    width: 340px;
+    height: 42px;
+  }
+
+  .project-sort {
+    height: 42px;
+  }
+
+  .home-templates-bar {
+    padding: 12px 20px;
+  }
+
+  .home-templates-scroll {
+    padding: 16px 20px;
+  }
+
+  .home-templates-scroll .template-grid {
+    grid-template-columns: repeat(auto-fill, minmax(380px, 1fr));
+    gap: 18px;
+  }
+
+  .template-card strong {
+  }
+
+  .template-card p,
+  .template-tags span,
+  .template-experimental,
+  .template-toolbar button,
+  .template-toolbar input {
+  }
+
+  /* Materials: balanced 34%/66% density, bigger dropzone & audio player, 4-5 generous tiles/row */
+  .materials-columns {
+    grid-template-columns: minmax(620px, 34%) minmax(0, 1fr);
+    gap: 28px;
+  }
+
+  .materials-left {
+    gap: 18px;
+  }
+
+  .directory-card,
+  .materials-music,
+  .materials-right .inventory-section {
+    padding: 20px 22px;
+  }
+
+  .add-footage {
+    padding: 26px 22px;
+  }
+
+  .add-footage-body {
+    gap: 18px;
+    padding: 0;
+  }
+
+  .add-footage-body > .add-footage-icon {
+    flex: 0 0 56px;
+    width: 56px;
+    height: 56px;
+  }
+
+  .add-footage-copy strong,
+  .selected-path strong,
+  .materials-music-name strong,
+  .inventory-sentence {
+  }
+
+  .add-footage-copy span,
+  .directory-content p,
+  .directory-consequence,
+  .materials-music-hint,
+  .materials-music-name span,
+  .materials-music-count,
+  .inventory-heading p,
+  .text-button {
+  }
+
+  .materials-music-list audio,
+  .production-music-picker audio {
+    height: 46px;
+  }
+
+  .media-bin-tabs button {
+    height: 38px;
+    padding: 0 16px;
+  }
+
+  .media-bin-count {
+  }
+
+  .media-bin-grid {
+    grid-template-columns: repeat(auto-fill, minmax(300px, 1fr));
+    gap: 16px;
+  }
+
+  .media-tile-body {
+    padding: 12px 14px;
+    gap: 4px;
+  }
+
+  .media-tile-body strong {
+  }
+
+  .media-tile-specs,
+  .media-tile-folder,
+  .skipped-files-list li {
+  }
+
+  .media-tile-duration,
+  .media-tile-flag {
+    padding: 2px 8px;
+  }
+
+  /* Transcript: content-hugging when empty, full-height scrollable list when populated, 17-18px body */
+  .transcript-top-bar {
+    padding-bottom: 14px;
+  }
+
+  .transcript-top-bar p,
+  .transcript-preview-sub {
+  }
+
+  .transcript-columns {
+    grid-template-columns: minmax(580px, 36%) minmax(0, 1fr);
+    gap: 28px;
+  }
+
+  .transcript-control-card,
+  .transcript-preview-card,
+  .transcript-results {
+    padding: 24px 26px;
+    gap: 16px;
+  }
+
+  .transcript-scope-facts {
+    padding: 14px 16px;
+    gap: 8px;
+  }
+
+  .transcript-scope-main {
+  }
+
+  .transcript-scope-sub,
+  .transcript-summary-stats,
+  .transcript-rerun-note,
+  .evidence-drawer > summary,
+  .runtime-settings > summary {
+  }
+
+  .transcript-preview-mock {
+    padding: 18px 20px;
+    gap: 12px;
+  }
+
+  .transcript-preview-row,
+  .transcript-jump-row,
+  .transcript-segment {
+    line-height: 1.55;
+  }
+
+  .transcript-preview-time,
+  .transcript-time-jump {
+    padding: 3px 10px;
+  }
+
+  .transcript-unsure-tag {
+    padding: 2px 9px;
+  }
+
+  .transcript-search-field input {
+    height: 44px;
+    padding: 0 14px;
+  }
+
+  .transcript-results-heading h3 {
+  }
+
+  .transcript-results-heading p,
+  .transcript-results-heading span,
+  .review-filters label span {
+  }
+
+  .review-filters select {
+    height: 44px;
+  }
+
+  .transcript-item-head strong {
+  }
+
+  .transcript-item-main > p,
+  .transcript-item-body > p,
+  .transcript-issue {
+    line-height: 1.55;
+  }
+
+  .transcript-status,
+  .transcript-origin,
+  .trip-day-badge,
+  .user-state {
+  }
+
+  .transcript-thumb-strip {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 14px;
+  }
+
+  .transcript-thumb-item span {
+    padding: 5px 8px;
+  }
+
+  /* New Film Setup: content-hugging card, big legible crop preview, 17-18px inputs */
+  .production-editor {
+    padding: 0 28px 18px;
+  }
+
+  .production-columns {
+    gap: 40px;
+  }
+
+  .production-brief textarea {
+    min-height: 148px;
+    line-height: 1.6;
+  }
+
+  .production-brief select,
+  .production-brief input[type='number'],
+  .skill-picker-current,
+  .production-summary,
+  .production-estimate,
+  .production-col-right .length-choices button,
+  .production-col-right .music-way {
+  }
+
+  .production-col-right .length-choices button {
+    padding: 8px 14px;
+  }
+
+  .production-col-right .music-way {
+    padding: 10px 14px;
+  }
+
+  .production-col-right .production-start select {
+    height: 46px;
+  }
+
+  .production-hint,
+  .production-brief-note,
+  .production-start-note,
+  .aspect-picker small,
+  .aspect-crop-caption {
+  }
+
+  .production-col-left .aspect-layout {
+    grid-template-columns: minmax(0, 1fr) 410px;
+    gap: 20px;
+  }
+
+  .production-col-left .aspect-picker {
+    gap: 12px;
+  }
+
+  .production-col-left .aspect-picker button {
+    padding: 14px 16px;
+  }
+
+  .production-col-left .aspect-crop-frame {
+    min-height: 244px;
+    max-height: 296px;
+  }
+
+  .production-col-left .aspect-crop-stage,
+  .production-col-left .aspect-crop-stage img {
+    min-height: 210px;
+    max-height: 276px;
+  }
+
+  .production-start-bar {
+    padding: 14px 28px;
+  }
+
+  /* Finished Film: wide AI reading column at 18px, zero empty middle column */
+  html.is-overview .overview-body {
+    grid-template-columns: minmax(0, 1.3fr) minmax(640px, 0.9fr);
+    gap: 26px;
+  }
+
+  html.is-overview .production-workspace[data-upright] .overview-scroll {
+    grid-template-columns: minmax(0, 1.55fr) minmax(420px, 0.78fr);
+    gap: 20px 24px;
+  }
+
+  .overview-decisions,
+  .overview-ai-notes,
+  .overview-meta-card {
+    padding: 18px 22px;
+  }
+
+  .overview-summary-text,
+  .overview-meta-summary,
+  .overview-decisions-list li,
+  .overview-ai-notes .rv-report-summary,
+  .overview-ai-notes .rv-report-body {
+    line-height: 1.66;
+  }
+
+  .overview-meta-line,
+  .overview-cost-line,
+  .finishing-music-credit,
+  .overview-head-sub {
+    line-height: 1.55;
+  }
+
+  .overview-export-btn {
+    min-height: 50px;
+  }
+
+  .overview-actions-secondary .button {
+    min-height: 46px;
+  }
+
+  /* Review Studio: big crisp timeline labels, comfortable 17-18px notes & report */
+  html.is-reviewing .rv-studio {
+    grid-template-rows: minmax(180px, 1fr) 10px var(--rv-composer-h, auto) 10px var(--rv-timeline-h, clamp(280px, 27dvh, 370px));
+  }
+
+  html.is-reviewing .rv-studio[data-orientation='portrait'],
+  html.is-reviewing .production-workspace[data-upright] .rv-studio {
+    grid-template-rows: minmax(180px, 1fr) 10px var(--rv-composer-h, auto) 10px var(--rv-timeline-h, clamp(300px, 28dvh, 390px));
+  }
+
+  .rv-tabs button {
+    height: 46px;
+  }
+
+  .rv-panel-body {
+    padding: 20px 24px;
+  }
+
+  .rv-report-summary,
+  .rv-report-body,
+  .rv-note-body,
+  .rv-empty {
+    line-height: 1.66;
+  }
+
+  .rv-report-meta,
+  .rv-note-target,
+  .rv-hint {
+  }
+
+  .rv-composer {
+    min-height: 58px;
+    padding: 8px 12px 8px 16px;
+  }
+
+  .rv-composer textarea {
+    min-height: 38px;
+  }
+
+  .rv-composer-end .rv-send-why {
+    max-width: 340px;
+  }
+
+  .rv-composer-end > .button.primary {
+    min-height: 44px;
+    height: 44px;
+    padding: 0 20px;
+  }
+
+  .nle-toolbar {
+    height: 50px;
+    padding: 0 16px;
+  }
+
+  .nle-clock {
+  }
+
+  .nle-zoom button,
+  .nle-toolbar .button {
+    min-height: 34px;
+    padding: 0 12px;
+  }
+
+  .nle-corner,
+  .nle-heads {
+    flex: 0 0 184px;
+  }
+
+  .nle-heads strong {
+  }
+
+  .nle-ruler {
+    height: 30px;
+  }
+
+  .nle-track,
+  .rv-studio > .nle .nle-track {
+    height: 44px;
+    margin-top: 6px;
+  }
+
+  .nle-track.is-caption,
+  .rv-studio > .nle .nle-track.is-caption {
+    height: 40px;
+  }
+
+  .nle-track.is-shot,
+  .rv-studio > .nle .nle-track.is-shot {
+    height: 76px;
+  }
+
+  .nle-track.is-music,
+  .rv-studio > .nle .nle-track.is-music {
+    height: 36px;
+  }
+
+  .nle-clip span {
+  }
+}
+
+/* Larger screens read larger: text and the space it takes grow with the screen, not just the containers. */
+/* Footage page: the left column fills its height with the drop zone instead of ending in empty space, and on
+   large screens it narrows so the media grid gets the width. */
+.materials-left .add-footage { flex: 1 0 auto; display: flex; flex-direction: column; justify-content: center; min-height: 120px; }
+.materials-music-list audio { height: 36px; }
+@media (min-width: 1800px) and (min-height: 1000px) {
+  .materials-columns { grid-template-columns: minmax(420px, 28%) minmax(0, 1fr); }
+}
+
+/* Transcript page: no full-height frame around both columns. The left cards follow their content and the
+   transcript list fills the height, so a short left column never leaves an empty framed area. */
+.materials-panel:has(.transcript-stage) { border-color: transparent; background: transparent; }
+.transcript-workspace { border-color: transparent; }
+@media (min-width: 1800px) and (min-height: 1000px) {
+  .transcript-columns { grid-template-columns: minmax(400px, 27%) minmax(0, 1fr); }
+}
+
+/* Transcript with results: the summary becomes a strip above the list, so no column runs empty under a short card
+   and the list takes the rest of the height. */
+@media (min-width: 1120px) {
+  .app-shell .transcript-workspace.has-results .transcript-columns {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: auto minmax(0, 1fr);
+  }
+  .app-shell .transcript-workspace.has-results .transcript-left {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto auto;
+    align-items: start;
+    gap: 12px 16px;
+    overflow: visible;
+    padding-right: 0;
+  }
+  .app-shell .transcript-workspace.has-results .transcript-control-card {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr) auto minmax(0, 360px);
+    align-items: center;
+    gap: 8px 28px;
+  }
+  .app-shell .transcript-workspace.has-results .transcript-control-head { justify-content: flex-start; }
+  .app-shell .transcript-workspace.has-results .transcript-primary-action { display: flex; align-items: center; gap: 12px; }
+  .app-shell .transcript-workspace.has-results .transcript-primary-action p { margin: 0; }
+  .app-shell .transcript-workspace.has-results .transcript-left > details { margin-top: 0; }
+  .app-shell .transcript-workspace.has-results .transcript-control-card { padding: 12px 18px; }
+  .app-shell .transcript-workspace.has-results .transcript-scope-facts { padding: 0; border: 0; background: none; }
+  .app-shell .transcript-workspace.has-results .transcript-rerun-note { max-width: 300px; }
+  /* List heading and filters share one row, so the list itself gets the height. */
+  .app-shell .transcript-workspace.has-results .transcript-results {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr);
+    grid-template-rows: auto minmax(0, 1fr) auto;
+    align-items: end;
+  }
+  .app-shell .transcript-workspace.has-results .transcript-results > :not(.transcript-results-heading, .review-filters) { grid-column: 1 / -1; }
+  .app-shell .transcript-workspace.has-results .transcript-results > .transcript-list { align-self: stretch; }
+  .app-shell .transcript-workspace.has-results .transcript-results-heading { padding-bottom: 12px; }
+  .app-shell .transcript-workspace.has-results .review-filters { padding-top: 12px; border-top: 0; }
+  .app-shell .transcript-workspace.has-results .transcript-pagination { padding-block: 8px; }
+}
+
+/* New film setup: compact ratio cards, crop preview large enough to judge the framing. */
+@media (min-width: 1001px) {
+  .production-col-left .aspect-layout {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    gap: 14px;
+    align-items: stretch;
+  }
+  .production-col-left .aspect-picker {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    grid-auto-rows: auto;
+    align-self: center;
+    align-content: start;
+    gap: 8px;
+  }
+  .production-col-left .aspect-picker button {
+    display: grid;
+    grid-template-columns: 30px minmax(0, 1fr);
+    grid-template-rows: auto auto;
+    column-gap: 10px;
+    row-gap: 2px;
+    justify-items: start;
+    align-content: center;
+    min-height: 0;
+    padding: 10px 12px;
+    text-align: left;
+  }
+  .production-col-left .aspect-picker button .aspect-frame {
+    grid-row: 1 / span 2;
+    height: 30px;
+    width: 30px;
+  }
+  .production-col-left .aspect-picker button .aspect-shape { max-width: 24px; max-height: 24px; }
+  .production-col-left .aspect-picker button small { text-align: left; }
+  .production-col-left .aspect-crop-demo { padding: 10px; }
+  .production-col-left .aspect-crop-frame {
+    min-height: max(170px, 19vh);
+    max-height: none;
+  }
+  .production-col-left .aspect-crop-stage,
+  .production-col-left .aspect-crop-stage img {
+    min-height: 0;
+    max-height: max(170px, 19vh);
+  }
+}
+@media (min-width: 1800px) and (min-height: 1000px) {
+  .production-col-left .aspect-crop-frame { min-height: 28vh; }
+  .production-col-left .aspect-crop-stage,
+  .production-col-left .aspect-crop-stage img { max-height: 28vh; }
+}
+/* Film page on large screens: comfortable spacing while keeping unified readable type baseline. */
+@media (min-width: 1800px) and (min-height: 1000px) {
+  html.is-overview .overview-ai-notes .rv-report-body { gap: 14px; }
+  html.is-overview .overview-ai-notes .rv-report-changes { gap: 10px; }
+}
+/* Film page: the actions follow the notes instead of leaving an empty band above them; long notes still scroll. */
+@media (min-width: 1001px) {
+  html.is-overview .overview-scroll { flex: 0 1 auto; }
+}
+
+/* Footage page: mirror Transcript's top-strip layout so controls sit in one horizontal bar and the media bin spans full width. */
+@media (min-width: 1120px) and (min-height: 700px) {
+  .materials-panel:has(.materials-stage) {
+    border-color: transparent;
+    background: transparent;
+  }
+
+  .app-shell:has(.materials-stage) .materials-columns {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+    flex: 1 1 auto;
+    min-height: 0;
+    overflow: hidden;
+  }
+
+  .app-shell:has(.materials-stage) .materials-left {
+    flex: 0 0 auto;
+    overflow: visible;
+    padding-right: 0;
+    display: grid;
+    grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr);
+    gap: 12px;
+    align-items: stretch;
+  }
+
+  .app-shell:has(.materials-stage) .materials-left:has(.materials-music) {
+    grid-template-columns: minmax(0, 1.05fr) minmax(0, 1fr) minmax(0, 0.95fr);
+  }
+
+  .app-shell:has(.materials-stage) .materials-left .directory-section {
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+  }
+
+  .app-shell:has(.materials-stage) .materials-left .directory-section > .section-title-row {
+    display: none;
+  }
+
+  .app-shell:has(.materials-stage) .materials-left .directory-card {
+    flex: 1 1 auto;
+    grid-template-columns: minmax(0, 1fr);
+    padding: 12px 14px;
+    margin: 0;
+  }
+
+  .app-shell:has(.materials-stage) .materials-left .directory-icon {
+    display: none;
+  }
+
+  .app-shell:has(.materials-stage) .materials-left .directory-consequence {
+    margin-top: 6px;
+  }
+
+  .app-shell:has(.materials-stage) .materials-left .add-footage {
+    flex: none;
+    min-height: 0;
+    padding: 12px 14px;
+    display: flex;
+    flex-direction: column;
+    justify-content: center;
+  }
+
+  .app-shell:has(.materials-stage) .materials-left .add-footage-body {
+    padding: 0;
+    gap: 12px;
+  }
+
+  .app-shell:has(.materials-stage) .materials-left .materials-music {
+    padding: 12px 14px;
+    justify-content: center;
+  }
+
+  .app-shell:has(.materials-stage) .materials-left .materials-music-list {
+    max-height: 112px;
+  }
+
+  .app-shell:has(.materials-stage) .materials-left .project-settings {
+    grid-column: 1 / -1;
+    padding: 0;
+    border: 0;
+    background: transparent;
+  }
+
+  .app-shell:has(.materials-stage) .materials-left .project-settings > summary {
+    padding: 2px 4px;
+    font-size: 13px;
+    color: var(--text-3);
+  }
+
+  .app-shell:has(.materials-stage) .materials-right {
+    flex: 1 1 auto;
+    min-height: 0;
+    width: 100%;
+    overflow: hidden;
+  }
+
+  .app-shell:has(.materials-stage) .media-bin-grid {
+    grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
+    gap: 12px;
+  }
+}
+
+@media (min-width: 1800px) and (min-height: 1000px) {
+  .app-shell:has(.materials-stage) .materials-columns {
+    gap: 16px;
+  }
+
+  .app-shell:has(.materials-stage) .materials-left {
+    gap: 16px;
+  }
+
+  .app-shell:has(.materials-stage) .materials-left .directory-card,
+  .app-shell:has(.materials-stage) .materials-left .add-footage,
+  .app-shell:has(.materials-stage) .materials-left .materials-music {
+    padding: 16px 18px;
+  }
+
+  .app-shell:has(.materials-stage) .materials-left .materials-music-list {
+    max-height: 148px;
+  }
+
+  .app-shell:has(.materials-stage) .media-bin-grid {
+    grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
+    gap: 14px;
+  }
+}
+
+/* ==========================================================================
+   FINAL RESPONSIVE REFLOW & UNIFIED 16PX TYPE BASELINE (NO PROPORTIONAL SCALING)
+   - Identical readable typography at 1512x982 AND 2560x1440:
+     body/primary = 16px, card titles = 17px, auxiliary = 14px (strict 13px floor),
+     timeline >= 13px, section h2/h3 = 18px, page h1 = 24px
+   - Large screens absorb space via MORE COLUMNS & WIDER PANELS, never scaling
+   ========================================================================== */
+
+:root,
+body {
+  font-size: 16px;
+}
+
+h1, .home-heading h1, .panel-heading h1, .transcript-top-bar h1 {
+  font-size: 24px;
+}
+
+h2, h3, .section-title-row h2, .inventory-heading h2, .transcript-control-head h2,
+.production-editor > summary, .production-step,
+.directory-title-row h3, .materials-music-head h3, .transcript-preview-card h3,
+.overview-section-title, .home-templates-meta strong {
+  font-size: 18px;
+}
+
+.button,
+.production-brief textarea,
+.production-brief select,
+.production-brief input,
+.overview-summary-text,
+.overview-meta-summary,
+.overview-decisions-list li,
+.overview-ai-notes .rv-report-summary,
+.overview-ai-notes .rv-report-body,
+.rv-report-summary,
+.rv-report-body,
+.rv-note-body,
+.rv-empty,
+.rv-composer textarea,
+.transcript-scope-main,
+.transcript-preview-row,
+.transcript-jump-row,
+.transcript-item-main > p,
+.transcript-search-field input,
+.project-search,
+.project-sort,
+.inventory-sentence,
+.add-footage-copy strong,
+.materials-music-name strong,
+.selected-path strong,
+.next-step strong,
+.next-step h2 {
+  font-size: 16px;
+}
+
+.project-card-head > strong,
+.media-tile-body strong,
+.transcript-item-head strong,
+.template-card strong {
+  font-size: 17px;
+}
+
+.project-next,
+.project-template-tag,
+.project-time,
+.project-duration,
+.project-count,
+.home-location,
+.home-templates-count,
+.home-templates-note,
+.template-card p,
+.template-tags span,
+.template-experimental,
+.media-tile-specs,
+.media-tile-folder,
+.media-tile-duration,
+.media-tile-flag,
+.media-bin-tabs button,
+.media-bin-count,
+.skipped-summary-line,
+.skipped-files-list li,
+.add-footage-copy span,
+.directory-content p,
+.directory-consequence,
+.materials-music-hint,
+.materials-music-name span,
+.materials-music-count,
+.transcript-top-bar p,
+.transcript-scope-sub,
+.transcript-summary-stats,
+.transcript-rerun-note,
+.transcript-status,
+.transcript-origin,
+.transcript-time-jump,
+.transcript-preview-time,
+.transcript-unsure-tag,
+.overview-meta-line,
+.overview-cost-line,
+.finishing-music-credit,
+.overview-head-sub,
+.production-hint,
+.production-estimate,
+.production-brief-note,
+.aspect-picker small,
+.aspect-crop-caption,
+.rv-tabs button,
+.rv-report-meta,
+.rv-note-target,
+.rv-hint,
+.rv-composer-end .rv-send-why,
+.workspace-steps button,
+.workspace-tool,
+.workspace-views .studio-view-nav button,
+.workspace-page-tools .rv-tools .button,
+.workspace-page-tools .rv-menu > .button,
+.provider-pill,
+.quota-pill,
+.language-switch button,
+.app-foot,
+.next-step p {
+  font-size: 14px;
+}
+
+.nle-clock {
+  font-size: 15px;
+}
+
+.nle-heads strong {
+  font-size: 14px;
+}
+
+.nle-clip span,
+.nle-ruler,
+.nle-tick,
+.nle-zoom button,
+.nle-toolbar .button {
+  font-size: 13px;
+}
+
+/* 1. Home: 14" 3-col spacious cards with ZERO title truncation; 2560 5-col; templates collapsed cleanly below */
+.project-grid {
+  grid-template-columns: repeat(auto-fill, minmax(420px, 1fr));
+  gap: 14px 16px;
+}
+
+.project-card {
+  height: auto;
+  min-height: 132px;
+}
+
+.project-cover {
+  flex: 0 0 132px;
+  width: 132px;
+  height: auto;
+  min-height: 130px;
+  max-height: none;
+  align-self: stretch;
+}
+
+.project-cover img {
+  max-height: none;
+  height: 100%;
+}
+
+.project-card-body {
+  padding: 12px 14px;
+  gap: 8px;
+}
+
+.project-card-head {
+  align-items: flex-start;
+  flex-wrap: wrap;
+  gap: 6px 8px;
+}
+
+.project-card-head > strong {
+  white-space: normal;
+  display: block;
+  overflow: visible;
+  text-overflow: unset;
+  line-height: 1.35;
+}
+
+.home-templates-scroll .template-grid {
+  grid-template-columns: repeat(auto-fill, minmax(310px, 1fr));
+  gap: 14px;
+}
+
+@media (min-width: 1120px) and (min-height: 700px) {
+  /* Let Home flow naturally with comfortable spacing and no dead-black voids */
+  .home-main {
+    height: auto;
+    min-height: 0;
+    overflow: visible;
+    gap: 18px;
+    padding: 18px 0 24px;
+  }
+
+  .home-main .project-section,
+  .home-main:has(.home-templates.is-open) .project-section {
+    flex: 0 0 auto;
+    max-height: none;
+  }
+
+  .home-main .project-grid {
+    overflow: visible;
+    padding-right: 0;
+  }
+
+  .home-main .home-templates.is-open,
+  .home-main:has(.home-templates.is-open) .home-templates.is-open {
+    flex: 1 1 auto;
+    min-height: 260px;
+  }
+
+  .home-main .home-templates-scroll {
+    overflow: visible;
+  }
+}
+
+@media (min-width: 2200px) {
+  .project-grid {
+    grid-template-columns: repeat(auto-fill, minmax(440px, 1fr));
+    gap: 16px 18px;
+  }
+
+  .project-card {
+    min-height: 148px;
+  }
+
+  .project-cover {
+    flex: 0 0 156px;
+    width: 156px;
+    min-height: 146px;
+  }
+
+  .home-templates-scroll .template-grid {
+    grid-template-columns: repeat(auto-fill, minmax(360px, 1fr));
+    gap: 16px;
+  }
+}
+
+/* 2. Empty state on Materials: centered onboarding card hugging content, zero dead-black lower half */
+@media (min-width: 1120px) and (min-height: 700px) {
+  .app-shell:has(.materials-stage .inventory-empty) {
+    height: auto;
+    min-height: 100dvh;
+    overflow: visible;
+  }
+
+  .app-shell:has(.materials-stage .inventory-empty) .workspace-main {
+    flex: 1 1 auto;
+    display: flex;
+    flex-direction: column;
+    overflow: visible;
+  }
+
+  .app-shell:has(.materials-stage .inventory-empty) .workspace-layout {
+    flex: 1 1 auto;
+    display: flex;
+    flex-direction: column;
+    justify-content: center;
+    overflow: visible;
+  }
+
+  .app-shell:has(.materials-stage .inventory-empty) .materials-panel {
+    width: 100%;
+    max-width: 960px;
+    margin: 0 auto;
+    flex: 0 0 auto;
+    height: auto;
+    overflow: visible;
+  }
+
+  .app-shell:has(.materials-stage .inventory-empty) .materials-stage,
+  .app-shell:has(.materials-stage .inventory-empty) .materials-columns,
+  .app-shell:has(.materials-stage .inventory-empty) .materials-right,
+  .app-shell:has(.materials-stage .inventory-empty) .inventory-section {
+    flex: 0 0 auto;
+    height: auto;
+    overflow: visible;
+  }
+
+  .app-shell:has(.materials-stage .inventory-empty) .materials-left:not(:has(.add-footage)):not(:has(.materials-music)) {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+.inventory-empty {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+  gap: 8px;
+  padding: 36px 24px;
+}
+
+/* 3. Materials banner & skipped system files line: eliminate 1800px empty middle gulf */
+.next-step {
+  justify-content: flex-start;
+  gap: 24px;
+}
+
+.next-step-body {
+  flex: 0 1 auto;
+}
+
+.next-step-actions {
+  margin-left: 0;
+}
+
+.skipped-summary-line {
+  margin: 4px 0 0;
+  color: var(--text-3);
+  line-height: 1.45;
+}
+
+.skipped-system-row {
+  color: var(--text-3);
+  grid-template-columns: minmax(0, 1fr);
+}
+
+/* 4. Transcript rows: keep status pill near text + 2-column reflow on wide screens (zero 1800px gulf) */
+.transcript-item > summary {
+  justify-content: flex-start;
+  gap: 14px;
+}
+
+.transcript-item-main {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.transcript-item-meta {
+  flex: 0 0 auto;
+}
+
+@media (min-width: 1900px) {
+  .transcript-list {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 10px 14px;
+    align-items: start;
+    align-content: start;
+  }
+
+  .transcript-list > .transcript-item[open],
+  .transcript-list > .transcript-list-state {
+    grid-column: 1 / -1;
+  }
+}
+
+/* 5. Finished Film: wider right column for landscape 16:9, preserve clean portrait layout */
+@media (min-width: 1120px) {
+  html.is-overview .overview-body {
+    grid-template-columns: minmax(0, 1.15fr) minmax(440px, 0.85fr);
+    gap: 20px;
+  }
+}
+
+@media (min-width: 1920px) {
+  html.is-overview .overview-body {
+    grid-template-columns: minmax(0, 1.2fr) minmax(560px, 0.8fr);
+    gap: 24px;
+  }
+
+  html.is-overview .production-workspace[data-upright] .overview-scroll {
+    grid-template-columns: minmax(0, 1.55fr) minmax(380px, 0.78fr);
+    gap: 18px 20px;
+  }
+}
+
+/* 6. Review Studio: full-width timeline for BOTH landscape & portrait, exact zero-black-bar portrait stage, visible handles */
+@media (min-width: 1001px) and (min-height: 640px) {
+  html.is-reviewing .rv-studio {
+    grid-template-columns: minmax(360px, 1fr) 10px var(--rv-panel-w, clamp(320px, 24vw, 440px));
+    grid-template-rows: minmax(200px, 1fr) 10px var(--rv-composer-h, auto) 10px var(--rv-timeline-h, clamp(220px, 26dvh, 320px));
+  }
+
+  /* Portrait films: FULL-WIDTH timeline & composer across the bottom so labels never get crushed;
+     top row pairs an aspect-exact 9:16 video stage (zero side black bars) beside AI notes / review notes. */
+  html.is-reviewing .rv-studio[data-orientation='portrait'],
+  html.is-reviewing .production-workspace[data-upright] .rv-studio {
+    grid-template-columns: var(--rv-stage-w, clamp(260px, calc((100dvh - 176px - clamp(220px, 26dvh, 320px)) * var(--film-ratio, 0.5625)), 40%)) 10px minmax(380px, 1fr);
+    grid-template-rows: minmax(220px, 1fr) 10px var(--rv-composer-h, auto) 10px var(--rv-timeline-h, clamp(220px, 26dvh, 320px));
+    grid-template-areas:
+      'stage split panel'
+      'split-composer split-composer split-composer'
+      'composer composer composer'
+      'split-timeline split-timeline split-timeline'
+      'timeline timeline timeline';
+  }
+
+  html.is-reviewing .rv-studio[data-orientation='portrait'].is-wide,
+  html.is-reviewing .production-workspace[data-upright] .rv-studio.is-wide {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: minmax(220px, 1fr) 10px var(--rv-composer-h, auto) 10px var(--rv-timeline-h, clamp(220px, 26dvh, 320px));
+    grid-template-areas:
+      'stage'
+      'split-composer'
+      'composer'
+      'split-timeline'
+      'timeline';
+  }
+
+  html.is-reviewing .rv-stage {
+    padding: 0;
+  }
+
+  html.is-reviewing .rv-splitter > span {
+    background: rgba(255, 255, 255, .34);
+    opacity: 1;
+  }
+
+  html.is-reviewing .rv-splitter.is-vertical > span {
+    width: 4px;
+    height: 56px;
+  }
+
+  html.is-reviewing .rv-splitter.is-horizontal > span {
+    width: 56px;
+    height: 4px;
+  }
+
+  .nle-corner,
+  .nle-heads {
+    flex: 0 0 164px;
+  }
+
+  .nle-ruler {
+    height: 28px;
+  }
+
+  .nle-track,
+  .rv-studio > .nle .nle-track {
+    height: 38px;
+  }
+
+  .nle-track.is-caption,
+  .rv-studio > .nle .nle-track.is-caption {
+    height: 34px;
+  }
+
+  .nle-track.is-shot,
+  .rv-studio > .nle .nle-track.is-shot {
+    height: 62px;
+  }
+
+  .nle-track.is-music,
+  .rv-studio > .nle .nle-track.is-music {
+    height: 32px;
+  }
+}
+
+/* Wide-screen portrait Review: arrange AI change items in 2 readable columns inside the right panel */
+@media (min-width: 1900px) {
+  html.is-reviewing .rv-studio[data-orientation='portrait'] .rv-report-changes {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 12px 24px;
   }
 }
