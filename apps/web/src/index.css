@@ -8234,30 +8234,27 @@ button.version-label:hover {
 }
 
 /* ==========================================================================
-   FINAL RESPONSIVE REFLOW & UNIFIED TYPE BASELINE (NO PROPORTIONAL SCALING)
+   FINAL RESPONSIVE REFLOW & UNIFIED 16PX TYPE BASELINE (NO PROPORTIONAL SCALING)
    - Identical readable typography at 1512x982 AND 2560x1440:
-     body/primary = 14px, auxiliary/timeline/pills = 13px (strict 13px floor)
+     body/primary = 16px, card titles = 17px, auxiliary = 14px (strict 13px floor),
+     timeline >= 13px, section h2/h3 = 18px, page h1 = 24px
    - Large screens absorb space via MORE COLUMNS & WIDER PANELS, never scaling
    ========================================================================== */
 
 :root,
 body {
-  font-size: 14px;
-}
-
-/* Enforce strict 14px body / 13px auxiliary floor across both 1512 and 2560 */
-h1, .home-heading h1, .panel-heading h1, .transcript-top-bar h1 {
-  font-size: 22px;
-}
-
-h2, .section-title-row h2, .inventory-heading h2, .transcript-control-head h2,
-.production-editor > summary, .production-step {
   font-size: 16px;
 }
 
-h3, .directory-title-row h3, .materials-music-head h3, .transcript-preview-card h3,
+h1, .home-heading h1, .panel-heading h1, .transcript-top-bar h1 {
+  font-size: 24px;
+}
+
+h2, h3, .section-title-row h2, .inventory-heading h2, .transcript-control-head h2,
+.production-editor > summary, .production-step,
+.directory-title-row h3, .materials-music-head h3, .transcript-preview-card h3,
 .overview-section-title, .home-templates-meta strong {
-  font-size: 15px;
+  font-size: 18px;
 }
 
 .button,
@@ -8284,15 +8281,17 @@ h3, .directory-title-row h3, .materials-music-head h3, .transcript-preview-card 
 .inventory-sentence,
 .add-footage-copy strong,
 .materials-music-name strong,
-.selected-path strong {
-  font-size: 14px;
+.selected-path strong,
+.next-step strong,
+.next-step h2 {
+  font-size: 16px;
 }
 
 .project-card-head > strong,
 .media-tile-body strong,
 .transcript-item-head strong,
 .template-card strong {
-  font-size: 15px;
+  font-size: 17px;
 }
 
 .project-next,
@@ -8343,12 +8342,6 @@ h3, .directory-title-row h3, .materials-music-head h3, .transcript-preview-card 
 .rv-note-target,
 .rv-hint,
 .rv-composer-end .rv-send-why,
-.nle-heads strong,
-.nle-clip span,
-.nle-ruler,
-.nle-tick,
-.nle-zoom button,
-.nle-toolbar .button,
 .workspace-steps button,
 .workspace-tool,
 .workspace-views .studio-view-nav button,
@@ -8357,67 +8350,84 @@ h3, .directory-title-row h3, .materials-music-head h3, .transcript-preview-card 
 .provider-pill,
 .quota-pill,
 .language-switch button,
-.app-foot {
-  font-size: 13px;
-}
-
-.nle-clock {
+.app-foot,
+.next-step p {
   font-size: 14px;
 }
 
-/* 1. Home: 14" 4-col unclipped titles; 2560 adds columns (6-col compact cards) + expanded templates fill bottom */
+.nle-clock {
+  font-size: 15px;
+}
+
+.nle-heads strong {
+  font-size: 14px;
+}
+
+.nle-clip span,
+.nle-ruler,
+.nle-tick,
+.nle-zoom button,
+.nle-toolbar .button {
+  font-size: 13px;
+}
+
+/* 1. Home: 14" 3-col spacious cards with ZERO title truncation; 2560 5-col; templates collapsed cleanly below */
 .project-grid {
-  grid-template-columns: repeat(auto-fill, minmax(330px, 1fr));
-  gap: 12px 14px;
+  grid-template-columns: repeat(auto-fill, minmax(420px, 1fr));
+  gap: 14px 16px;
 }
 
 .project-card {
-  height: 112px;
-  min-height: 112px;
+  height: auto;
+  min-height: 132px;
 }
 
 .project-cover {
-  flex: 0 0 112px;
-  width: 112px;
-  height: 110px;
-  max-height: 110px;
+  flex: 0 0 132px;
+  width: 132px;
+  height: auto;
+  min-height: 130px;
+  max-height: none;
+  align-self: stretch;
 }
 
 .project-cover img {
-  max-height: 110px;
+  max-height: none;
+  height: 100%;
 }
 
 .project-card-body {
-  padding: 10px 12px;
-  gap: 6px;
+  padding: 12px 14px;
+  gap: 8px;
 }
 
 .project-card-head {
   align-items: flex-start;
+  flex-wrap: wrap;
+  gap: 6px 8px;
 }
 
 .project-card-head > strong {
   white-space: normal;
-  display: -webkit-box;
-  -webkit-line-clamp: 2;
-  -webkit-box-orient: vertical;
-  overflow: hidden;
-  line-height: 1.32;
+  display: block;
+  overflow: visible;
+  text-overflow: unset;
+  line-height: 1.35;
 }
 
 .home-templates-scroll .template-grid {
-  grid-template-columns: repeat(auto-fill, minmax(290px, 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(310px, 1fr));
   gap: 14px;
 }
 
 @media (min-width: 1120px) and (min-height: 700px) {
-  /* Let 14" Home scroll naturally instead of shrinking cards or clipping rows; keep 2560 filled cleanly */
+  /* Let Home flow naturally with comfortable spacing and no dead-black voids */
   .home-main {
     height: auto;
-    min-height: calc(100dvh - 104px);
+    min-height: 0;
     overflow: visible;
-    gap: 16px;
-    padding: 16px 0 20px;
+    gap: 18px;
+    padding: 18px 0 24px;
   }
 
   .home-main .project-section,
@@ -8444,28 +8454,22 @@ h3, .directory-title-row h3, .materials-music-head h3, .transcript-preview-card 
 
 @media (min-width: 2200px) {
   .project-grid {
-    grid-template-columns: repeat(auto-fill, minmax(360px, 1fr));
-    gap: 14px 16px;
+    grid-template-columns: repeat(auto-fill, minmax(440px, 1fr));
+    gap: 16px 18px;
   }
 
   .project-card {
-    height: 116px;
-    min-height: 116px;
+    min-height: 148px;
   }
 
   .project-cover {
-    flex: 0 0 116px;
-    width: 116px;
-    height: 114px;
-    max-height: 114px;
-  }
-
-  .project-cover img {
-    max-height: 114px;
+    flex: 0 0 156px;
+    width: 156px;
+    min-height: 146px;
   }
 
   .home-templates-scroll .template-grid {
-    grid-template-columns: repeat(auto-fill, minmax(340px, 1fr));
+    grid-template-columns: repeat(auto-fill, minmax(360px, 1fr));
     gap: 16px;
   }
 }
@@ -8601,18 +8605,37 @@ h3, .directory-title-row h3, .materials-music-head h3, .transcript-preview-card 
   }
 }
 
-/* 6. Review Studio: readable timeline (no truncation), tight portrait stage (no side black bars), visible handles */
+/* 6. Review Studio: full-width timeline for BOTH landscape & portrait, exact zero-black-bar portrait stage, visible handles */
 @media (min-width: 1001px) and (min-height: 640px) {
   html.is-reviewing .rv-studio {
-    grid-template-columns: minmax(360px, 1fr) 10px var(--rv-panel-w, clamp(310px, 22vw, 410px));
-    grid-template-rows: minmax(160px, 1fr) 10px var(--rv-composer-h, auto) 10px var(--rv-timeline-h, clamp(210px, 26dvh, 320px));
+    grid-template-columns: minmax(360px, 1fr) 10px var(--rv-panel-w, clamp(320px, 24vw, 440px));
+    grid-template-rows: minmax(200px, 1fr) 10px var(--rv-composer-h, auto) 10px var(--rv-timeline-h, clamp(220px, 26dvh, 320px));
   }
 
-  /* Portrait stage matches exact 9:16 video aspect without extra side padding -> eliminates side black bars */
+  /* Portrait films: FULL-WIDTH timeline & composer across the bottom so labels never get crushed;
+     top row pairs an aspect-exact 9:16 video stage (zero side black bars) beside AI notes / review notes. */
   html.is-reviewing .rv-studio[data-orientation='portrait'],
   html.is-reviewing .production-workspace[data-upright] .rv-studio {
-    grid-template-columns: var(--rv-stage-w, clamp(280px, calc((100dvh - 144px) * var(--film-ratio, 0.5625)), 40%)) 10px minmax(380px, 1fr);
-    grid-template-rows: minmax(160px, 1fr) 10px var(--rv-composer-h, auto) 10px var(--rv-timeline-h, clamp(220px, 29dvh, 360px));
+    grid-template-columns: var(--rv-stage-w, clamp(260px, calc((100dvh - 176px - clamp(220px, 26dvh, 320px)) * var(--film-ratio, 0.5625)), 40%)) 10px minmax(380px, 1fr);
+    grid-template-rows: minmax(220px, 1fr) 10px var(--rv-composer-h, auto) 10px var(--rv-timeline-h, clamp(220px, 26dvh, 320px));
+    grid-template-areas:
+      'stage split panel'
+      'split-composer split-composer split-composer'
+      'composer composer composer'
+      'split-timeline split-timeline split-timeline'
+      'timeline timeline timeline';
+  }
+
+  html.is-reviewing .rv-studio[data-orientation='portrait'].is-wide,
+  html.is-reviewing .production-workspace[data-upright] .rv-studio.is-wide {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: minmax(220px, 1fr) 10px var(--rv-composer-h, auto) 10px var(--rv-timeline-h, clamp(220px, 26dvh, 320px));
+    grid-template-areas:
+      'stage'
+      'split-composer'
+      'composer'
+      'split-timeline'
+      'timeline';
   }
 
   html.is-reviewing .rv-stage {
@@ -8620,7 +8643,7 @@ h3, .directory-title-row h3, .materials-music-head h3, .transcript-preview-card 
   }
 
   html.is-reviewing .rv-splitter > span {
-    background: rgba(255, 255, 255, .32);
+    background: rgba(255, 255, 255, .34);
     opacity: 1;
   }
 
@@ -8636,30 +8659,38 @@ h3, .directory-title-row h3, .materials-music-head h3, .transcript-preview-card 
 
   .nle-corner,
   .nle-heads {
-    flex: 0 0 152px;
+    flex: 0 0 164px;
   }
 
   .nle-ruler {
-    height: 26px;
+    height: 28px;
   }
 
   .nle-track,
   .rv-studio > .nle .nle-track {
-    height: 36px;
+    height: 38px;
   }
 
   .nle-track.is-caption,
   .rv-studio > .nle .nle-track.is-caption {
-    height: 32px;
+    height: 34px;
   }
 
   .nle-track.is-shot,
   .rv-studio > .nle .nle-track.is-shot {
-    height: 60px;
+    height: 62px;
   }
 
   .nle-track.is-music,
   .rv-studio > .nle .nle-track.is-music {
-    height: 30px;
+    height: 32px;
+  }
+}
+
+/* Wide-screen portrait Review: arrange AI change items in 2 readable columns inside the right panel */
+@media (min-width: 1900px) {
+  html.is-reviewing .rv-studio[data-orientation='portrait'] .rv-report-changes {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 12px 24px;
   }
 }

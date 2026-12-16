@@ -609,7 +609,7 @@ function ProjectHome({
         )}
       </dialog>
 
-      {!creating && <BuiltInTemplates key={projects.length === 0 ? 'empty' : 'list'} defaultOpen onStart={create} />}
+      {!creating && <BuiltInTemplates key={projects.length === 0 ? 'empty' : 'list'} defaultOpen={projects.length === 0} onStart={create} />}
     </main>
   )
 }
