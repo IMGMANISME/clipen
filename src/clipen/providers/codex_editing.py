@@ -12,6 +12,7 @@ from .codex import (
     _permission_config,
     _provider_environment,
     _toml_string,
+    exec_yield_config,
     model_config,
 )
 from .editing_agent import (
@@ -85,6 +86,7 @@ class CodexEditingAgent(BoundedEditingAgent):
             'mcp_servers.clipen.default_tools_approval_mode="approve"',
             "-c",
             f"mcp_servers.clipen.enabled_tools={json.dumps(turn_tools(getattr(self, '_phase', None)))}",
+            *exec_yield_config(self.binary, self.environment),
             *model_config(self.binary, self.environment, model=selected_model(self.attempt_root, "codex")),
             "--cd",
             str(workspace),

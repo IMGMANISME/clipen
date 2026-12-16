@@ -541,6 +541,34 @@ class CodexEditingAgentTests(unittest.TestCase):
         self.assertIn("editrun_" + "b" * 32, joined)
         self.assertNotIn("dangerously-bypass", joined)
 
+    def test_command_lets_a_slow_tool_finish_in_one_call_only_when_codex_knows_the_setting(self):
+        from clipen.providers import codex as codex_module
+
+        def command_for(binary):
+            codex_module._EXEC_YIELD.clear()
+            with tempfile.TemporaryDirectory() as temporary:
+                root = Path(temporary)
+                (root / "projects").mkdir()
+                workspace = root / "attempts" / "agent-test"
+                workspace.mkdir(parents=True)
+                agent = CodexEditingAgent(
+                    root / "projects",
+                    root / "attempts",
+                    FakeRepository(),
+                    binary=binary,
+                    python="/usr/bin/python3",
+                    environment={"PATH": "/usr/bin:/bin", "HOME": str(root)},
+                )
+                return agent.command("prj_" + "a" * 32, "editrun_" + "b" * 32, workspace, workspace / "final.txt")
+
+        self.addCleanup(codex_module._EXEC_YIELD.clear)
+        knows = command_for("/usr/bin/true")
+        self.assertIn(codex_module.EXEC_YIELD_SETTING, knows)
+        self.assertEqual(knows[knows.index(codex_module.EXEC_YIELD_SETTING) - 1], "-c")
+        self.assertLess(knows.index(codex_module.EXEC_YIELD_SETTING), knows.index("--cd"))
+        # An older Codex refuses unknown settings under --strict-config, so it must not get one.
+        self.assertNotIn(codex_module.EXEC_YIELD_SETTING, command_for("/usr/bin/false"))
+
     def test_command_preserves_virtual_environment_python_entrypoint(self):
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)

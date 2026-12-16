@@ -151,6 +151,36 @@ def codex_preferences(environment: Mapping[str, str] | None = None) -> tuple[str
     return (model if model and _MODEL.fullmatch(model) else None, effort if effort in _EFFORTS else None)
 
 
+# Code mode hands a tool call back to the model after 10 s by default, and the model then
+# re-asks with `wait`, re-sending the whole conversation each time: one 89 s mix check cost
+# 29 waits. Letting `exec` itself wait up to 5 minutes keeps a slow Clipen tool to one call.
+EXEC_YIELD_SETTING = "features.code_mode.default_exec_yield_time_ms=300000"
+_EXEC_YIELD: dict[str, bool] = {}
+
+
+def exec_yield_config(binary: str | Path, environment: Mapping[str, str] | None = None) -> tuple[str, ...]:
+    """The long `exec` wait, kept only when this Codex knows the setting (older ones refuse to start)."""
+    key = str(binary)
+    if key not in _EXEC_YIELD:
+        try:
+            known = (
+                subprocess.run(
+                    (key, "-c", EXEC_YIELD_SETTING, "features", "list"),
+                    env=_provider_environment(environment),
+                    stdin=subprocess.DEVNULL,
+                    stdout=subprocess.DEVNULL,
+                    stderr=subprocess.DEVNULL,
+                    timeout=20,
+                    check=False,
+                ).returncode
+                == 0
+            )
+        except (OSError, subprocess.SubprocessError):
+            known = False
+        _EXEC_YIELD[key] = known
+    return ("-c", EXEC_YIELD_SETTING) if _EXEC_YIELD[key] else ()
+
+
 def model_config(
     binary: str | Path, environment: Mapping[str, str] | None = None, *, model: str | None = None
 ) -> tuple[str, ...]:
