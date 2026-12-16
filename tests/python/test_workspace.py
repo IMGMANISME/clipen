@@ -7,6 +7,7 @@ from clipen.projects import ProjectRepository
 from clipen.workspace import (
     WorkspaceError,
     inspect_workspace_projects,
+    other_workspaces,
     prepare_workspace,
     remember_workspace,
 )
@@ -42,6 +43,24 @@ class WorkspaceTests(unittest.TestCase):
             self.assertEqual(record["workspace_id"], workspace.workspace_id)
             self.assertEqual(record["path"], str(root.resolve()))
             self.assertIn("last_opened_at", record)
+
+    def test_starting_elsewhere_points_to_the_folders_that_hold_projects(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            data = Path(temporary) / "data"
+            here, there, empty = (Path(temporary) / name for name in ("here", "there", "empty"))
+            for folder in (here, there, empty):
+                folder.mkdir()
+                workspace = prepare_workspace(folder)
+                remember_workspace(data / "workspace-instances" / workspace.workspace_id, workspace)
+            (there.resolve() / ".clipen" / "projects" / ("prj_" + "a" * 32)).mkdir()
+            gone = prepare_workspace(Path(temporary) / "empty")
+            remember_workspace(data / "workspace-instances" / ("wsp_" + "b" * 32), gone)
+
+            others = other_workspaces(data, here.resolve())
+
+            # Only the folder with projects is named, with how many; nothing in it is touched.
+            self.assertEqual([(item["path"], item["project_count"]) for item in others], [(str(there.resolve()), 1)])
+            self.assertTrue((there.resolve() / ".clipen" / "projects" / ("prj_" + "a" * 32)).is_dir())
 
     def test_remember_workspace_never_stops_clipen(self) -> None:
         with tempfile.TemporaryDirectory() as temporary:

@@ -641,6 +641,11 @@ export async function getStatus(): Promise<StatusPayload> {
 export async function listProjects(): Promise<Project[]> {
   return (await request<{ projects: Project[] }>('/api/projects')).projects
 }
+export type WorkspaceLocation = { path: string; others: Array<{ path: string; project_count: number; last_opened_at?: string | null }> }
+/** Which folder's projects this Clipen shows, and other folders it was started from that hold projects. */
+export async function getWorkspaceLocation(): Promise<WorkspaceLocation | null> {
+  return (await request<{ workspace?: WorkspaceLocation }>('/api/projects')).workspace ?? null
+}
 
 export async function getProject(projectId: string): Promise<Project> {
   return (await request<{ project: Project }>(`/api/projects/${projectId}`)).project

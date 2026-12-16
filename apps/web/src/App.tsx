@@ -18,6 +18,7 @@ import {
   getProject,
   getStatus,
   listProjects,
+  getWorkspaceLocation,
   removeDirectory,
   removeASR,
   resumeAnalysis,
@@ -28,6 +29,7 @@ import {
   updateProjectDetails,
 } from './api'
 import type {
+  WorkspaceLocation,
   DirectoryAvailability,
   DirectoryReference,
   DirectoryRole,
@@ -265,6 +267,14 @@ function ProjectHome({
 }) {
   const [creating, setCreating] = useState(false)
   const [template, setTemplate] = useState<(TemplateChoice & { name: string }) | null>(null)
+  // Projects belong to the folder Clipen was started from; say which, and where else projects are.
+  const [location, setLocation] = useState<WorkspaceLocation | null>(null)
+  useEffect(() => {
+    let disposed = false
+    void getWorkspaceLocation().then((value) => { if (!disposed) setLocation(value) }).catch(() => { /* The list still shows. */ })
+    return () => { disposed = true }
+  }, [])
+  const folderName = (path: string) => path.split('/').filter(Boolean).pop() ?? path
 
   function create(choice: (TemplateChoice & { name: string }) | null) {
     setTemplate(choice)
@@ -283,6 +293,7 @@ function ProjectHome({
       <section className="home-heading">
         <div>
           <h1>{t('你的作品', 'Your projects')}</h1>
+          {location && <p className="home-location" title={location.path}>{t(`資料位置：${folderName(location.path)}`, `Data location: ${folderName(location.path)}`)}</p>}
         </div>
         {/* With no projects yet, the empty state below holds the one way to start. */}
         {!creating && projects.length > 0 && (
@@ -301,6 +312,13 @@ function ProjectHome({
         />
       )}
 
+      {!creating && projects.length === 0 && location && location.others.length > 0 && (
+        <section className="home-other-locations" role="status">
+          <p>{t(`這裡（${location.path}）還沒有作品，但其他資料位置有：`, `No projects here (${location.path}), but other data locations have some:`)}</p>
+          <ul>{location.others.slice(0, 3).map((other) => <li key={other.path}><strong>{other.path}</strong>{t(`：${other.project_count} 個作品`, `: ${other.project_count} ${other.project_count === 1 ? 'project' : 'projects'}`)}</li>)}</ul>
+          <p>{t('Clipen 讀的是啟動時所在資料夾裡的作品。要看那些作品，請關掉 Clipen，在終端機切到那個資料夾（cd）後再啟動。資料都還在，沒有被移動或刪除。', 'Clipen shows the projects of the folder it was started from. To see those, quit Clipen, change to that folder in Terminal (cd) and start it again. Nothing was moved or deleted.')}</p>
+        </section>
+      )}
       {!creating && projects.length === 0 && (
         <section className="empty-projects" aria-labelledby="empty-title">
           <img className="empty-logo" src="/favicon.svg" alt="Clipen" width={40} height={40} />

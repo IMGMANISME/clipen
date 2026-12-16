@@ -9,6 +9,12 @@ type Props = { projectId: string; csrf: string; value: string; onChange: (value:
   onInUse?: (label: string) => void }
 type Way = 'ai' | 'footage' | 'upload' | 'earlier'
 
+/** A track's length as people read it: 2:05. */
+function length(seconds: number) {
+  const whole = Math.round(seconds)
+  return `${Math.floor(whole / 60)}:${String(whole % 60).padStart(2, '0')}`
+}
+
 /** Where the film's music comes from, one way at a time, with the track in use always named. */
 export function ProductionMusicPicker({ projectId, csrf, value, onChange, disabled, defaultLabel, onInUse }: Props) {
   const id = useId()
@@ -76,8 +82,9 @@ export function ProductionMusicPicker({ projectId, csrf, value, onChange, disabl
     {way === 'footage' && <ul className="music-list">{footage.map((track) => {
       const used = source === 'user_footage' && chosen?.name === track.name
       return <li key={track.version_id} className={used ? 'is-chosen' : ''}>
-        <span><strong>{track.name}</strong>{track.duration_seconds ? t(` · ${Math.round(track.duration_seconds)} 秒`, ` · ${Math.round(track.duration_seconds)} s`) : ''}</span>
-        <audio controls preload="none" src={track.media_url} aria-label={t(`試聽 ${track.name}`, `Listen to ${track.name}`)} />
+        {/* The name has its own line so a narrow form never squeezes it away; the player loads the length up front. */}
+        <span className="music-track-name"><strong>{track.name}</strong>{track.duration_seconds ? ` · ${length(track.duration_seconds)}` : ''}</span>
+        <audio controls preload="metadata" src={track.media_url} aria-label={t(`試聽 ${track.name}`, `Listen to ${track.name}`)} />
         <button type="button" className="button secondary" disabled={used} onClick={() => void fromFootage(track)}>{busy === track.version_id ? t('正在使用…', 'Using…') : used ? t('使用中', 'In use') : t('用這首', 'Use this')}</button>
       </li>
     })}</ul>}
@@ -87,13 +94,13 @@ export function ProductionMusicPicker({ projectId, csrf, value, onChange, disabl
       <div className="music-upload"><button type="button" className="button secondary" onClick={() => file.current?.click()}>{busy === 'upload' ? t('正在匯入音樂…', 'Importing music…') : t('選擇音樂檔…', 'Choose a music file…')}</button>
         <span>{source === 'user_upload' && chosen ? chosen.name : t('還沒有選檔案（MP3、WAV、M4A 等，最大 128 MB）', 'No file chosen yet (MP3, WAV, M4A and more, up to 128 MB)')}</span></div>
       {uploads.length > 1 && <ul className="music-list">{uploads.map(({ asset, label }) => <li key={asset.asset_id} className={asset.asset_id === value ? 'is-chosen' : ''}>
-        <span><strong>{label}</strong></span><audio controls preload="none" src={musicListenUrl(projectId, asset.asset_id)} aria-label={t(`試聽 ${asset.name}`, `Listen to ${asset.name}`)} />
+        <span><strong>{label}</strong></span><audio controls preload="metadata" src={musicListenUrl(projectId, asset.asset_id)} aria-label={t(`試聽 ${asset.name}`, `Listen to ${asset.name}`)} />
         <button type="button" className="button secondary" disabled={asset.asset_id === value} onClick={() => { onChange(asset.asset_id); setPicked(null) }}>{asset.asset_id === value ? t('使用中', 'In use') : t('用這首', 'Use this')}</button></li>)}</ul>}
-      {source === 'user_upload' && chosen && uploads.length <= 1 && <audio controls preload="none" src={musicListenUrl(projectId, chosen.asset_id)} aria-label={t(`試聽 ${chosen.name}`, `Listen to ${chosen.name}`)} />}
+      {source === 'user_upload' && chosen && uploads.length <= 1 && <audio controls preload="metadata" src={musicListenUrl(projectId, chosen.asset_id)} aria-label={t(`試聽 ${chosen.name}`, `Listen to ${chosen.name}`)} />}
       <p className="production-hint">{t('請確認你有權使用這首音樂，例如自己做的或已買授權。', 'Make sure you have the right to use this music, for example your own track or one you have licensed.')}</p>
     </>}
     {way === 'earlier' && <ul className="music-list">{earlier.map(({ asset, label }) => <li key={asset.asset_id} className={asset.asset_id === value ? 'is-chosen' : ''}>
-      <span><strong>{label}</strong></span><audio controls preload="none" src={musicListenUrl(projectId, asset.asset_id)} aria-label={t(`試聽 ${asset.name}`, `Listen to ${asset.name}`)} />
+      <span><strong>{label}</strong></span><audio controls preload="metadata" src={musicListenUrl(projectId, asset.asset_id)} aria-label={t(`試聽 ${asset.name}`, `Listen to ${asset.name}`)} />
       <button type="button" className="button secondary" disabled={asset.asset_id === value} onClick={() => { onChange(asset.asset_id); setPicked(null) }}>{asset.asset_id === value ? t('使用中', 'In use') : t('用這首', 'Use this')}</button></li>)}</ul>}
     {error && <p role="alert" className="inline-message error">{error}</p>}
   </fieldset>

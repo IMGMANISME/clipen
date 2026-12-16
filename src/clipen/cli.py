@@ -18,6 +18,7 @@ from clipen.updates import start_update_check, update_notice
 from clipen.workspace import (
     WorkspaceError,
     inspect_workspace_projects,
+    other_workspaces,
     prepare_workspace,
     remember_workspace,
 )
@@ -85,6 +86,17 @@ def _main(arguments: Sequence[str] | None) -> int:
                 else tr("還沒有作品", "no projects yet")
             )
             spinner.done(f"{folder} {terminal.dim(f'· {count}')}")
+        # Projects belong to the folder Clipen starts from; say so when other folders hold some.
+        for other in other_workspaces(data_root, workspace.root)[:3]:
+            place = other["path"].replace(str(Path.home()), "~", 1)
+            terminal.write(
+                terminal.dim(
+                    tr(
+                        f"   另一個資料位置也有 {other['project_count']} 個作品：{place}（在那個資料夾啟動 Clipen 才會看到）",
+                        f"   {other['project_count']} more projects are in {place} (start Clipen from that folder to see them)",
+                    )
+                )
+            )
         update_notice(terminal, newer)
         return run_server(
             ServerPaths(

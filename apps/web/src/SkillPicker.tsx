@@ -13,7 +13,9 @@ export function SkillPicker({ skills, skillId, templateId, disabled, onChoose }:
   const gallery = skills.find((skill) => skill.templates?.length)
   const basic = skills.find((skill) => skill.kind === 'genre')
   const mine = skills.filter((skill) => skill.source === 'custom' && !isEditingSkill(skill))
-  const template = templateId ? gallery?.templates?.find((item) => item.template_id === templateId) : undefined
+  // A template's own Skill chosen without its card id still marks that card, so the name and the tick agree.
+  const template = templateId ? gallery?.templates?.find((item) => item.template_id === templateId)
+    : gallery?.templates?.find((item) => item.skill?.skill_id === skillId)
   const chosen = template ?? skills.find((skill) => skill.skill_id === skillId)
   const selected = !template && basic && skillId === basic.skill_id ? t('不使用樣板', 'No template') : chosen?.name
   // Collapsed by default so all setup steps stay visible on a 14-inch screen; opens in a scrollable drawer.

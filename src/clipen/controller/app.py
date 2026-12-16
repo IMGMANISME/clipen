@@ -305,6 +305,7 @@ def create_app(
     edit_agents: EditAgentCoordinator | None = None,
     provider_account=None,
     provider_model_root: Path | None = None,
+    workspace_location: dict | None = None,
 ) -> ASGIApp:
     static_root = config.static_root.resolve(strict=True)
     session_cookie = _session_cookie(config.origin)
@@ -612,7 +613,12 @@ def create_app(
     async def list_projects(_: Request) -> Response:
         try:
             projects = await run_in_threadpool(require_workspace().list_projects)
-            return JSONResponse({"projects": [project.to_public() for project in projects]})
+            body = {"projects": [project.to_public() for project in projects]}
+            # Where these projects live, and other folders Clipen was started from that hold projects,
+            # so an empty list from the wrong folder never looks like lost work.
+            if workspace_location is not None:
+                body["workspace"] = workspace_location
+            return JSONResponse(body)
         except ProjectError as error:
             return await project_error_response(error)
 

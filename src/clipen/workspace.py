@@ -269,3 +269,31 @@ def inspect_workspace_projects(workspace: WorkspacePaths) -> WorkspaceInspection
         project_count += 1
 
     return WorkspaceInspection(project_count)
+
+
+def other_workspaces(data_root: Path, current_root: Path) -> list[dict]:
+    """Other folders Clipen was started from that hold projects, newest first.
+
+    Projects live in `.clipen` under the folder Clipen is started from, so starting it elsewhere shows none of
+    them. This only reads the notes `remember_workspace` left and counts project folders; nothing is moved or
+    opened, and a folder on a disk that is not connected is skipped."""
+    found = []
+    try:
+        records = sorted((data_root / "workspace-instances").glob("wsp_*/workspace.json"))
+    except OSError:
+        return []
+    for record in records:
+        try:
+            value = json.loads(record.read_text(encoding="utf-8"))
+            root = Path(value["path"])
+            if root == current_root:
+                continue
+            projects = root / ".clipen" / "projects"
+            count = sum(
+                1 for entry in projects.iterdir() if _PROJECT_DIRECTORY.fullmatch(entry.name) and entry.is_dir()
+            )
+        except (OSError, ValueError, KeyError, TypeError):
+            continue
+        if count:
+            found.append({"path": str(root), "project_count": count, "last_opened_at": value.get("last_opened_at")})
+    return sorted(found, key=lambda item: item.get("last_opened_at") or "", reverse=True)

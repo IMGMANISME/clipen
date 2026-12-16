@@ -134,6 +134,16 @@ class _InstanceLease:
                 self._lock_file.close()
 
 
+def _workspace_location(paths: "ServerPaths") -> dict | None:
+    """Which folder's projects this Clipen shows, and other folders it was started from that hold projects."""
+    if paths.projects_root is None:
+        return None
+    from clipen.workspace import other_workspaces
+
+    root = paths.projects_root.parent.parent
+    return {"path": str(root), "others": other_workspaces(paths.attempt_root.parent, root)}
+
+
 @dataclass(frozen=True)
 class ServerPaths:
     static_root: Path
@@ -500,6 +510,7 @@ async def _serve(
             edit_agents=edit_agents,
             provider_account=provider_account(provider.provider_id, paths.attempt_root),
             provider_model_root=paths.attempt_root,
+            workspace_location=_workspace_location(paths),
         )
         config = uvicorn.Config(
             app,

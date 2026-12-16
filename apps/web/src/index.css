@@ -4693,3 +4693,20 @@ button.version-label:hover {
   z-index: 3;
   border-color: var(--accent);
 }
+
+/* A footage-folder track: its name on a line of its own, then the player and the button, so neither hides the name. */
+.music-list li { grid-template-columns: minmax(0, 1fr) auto; }
+.music-list li .music-track-name { grid-column: 1 / -1; min-width: 0; overflow-wrap: anywhere; }
+.music-list li audio { width: 100%; max-width: none; }
+
+/* The setup form packs its rows at the top: a fixed-height grid otherwise shares spare height between them,
+   leaving a gap above the form and stretching the 沿用目前影片的設定 button into a tall block. */
+.production-brief-scroll { align-content: start; }
+.production-reuse { align-items: center; }
+.production-reuse .button { align-self: center; height: auto; }
+
+/* Which folder's projects are shown, and where else projects are when this one has none. */
+.home-location { margin: 2px 0 0; font-size: 13px; color: var(--text-2); }
+.home-other-locations { display: grid; gap: 6px; padding: 12px 16px; border: 1px solid var(--line); border-radius: var(--radius-card, 12px); background: var(--surface-1); font-size: 14px; }
+.home-other-locations p, .home-other-locations ul { margin: 0; }
+.home-other-locations strong { overflow-wrap: anywhere; }

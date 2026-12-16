@@ -225,10 +225,15 @@ export function ProductionSection({ projectId, projectName, requestedView, csrf,
   function reuseSettings(keepTyped = false) {
     if (!production) return
     const style = production.skill.selected_visual_style_id ?? 'open'
-    const owner = skills.find((s) => s.skill_id === production.skill.skill_id) ?? skills.find((s) => s.visual_styles?.some((v) => v.visual_style_id === style))
+    // A film made from a gallery template records the template's own Skill; pick the gallery card for it, so the
+    // name shown and the ticked card always agree.
+    const gallery = skills.find((s) => s.templates?.length)
+    const card = gallery?.templates?.find((item) => item.skill?.skill_id === production.skill.skill_id)
+      ?? gallery?.templates?.find((item) => item.visual_style_id === style)
+    const owner = card ? gallery : skills.find((s) => s.skill_id === production.skill.skill_id) ?? skills.find((s) => s.visual_styles?.some((v) => v.visual_style_id === style))
     if (!owner) { setError(t('目前影片的樣板已無法用於新製作，請選擇其他樣板。', "This film's template cannot be used for a new film. Choose another.")); return }
     setSkillId(owner.skill_id); setVisualStyleId(style)
-    setTemplateId(owner.templates?.find((t) => t.visual_style_id === style)?.template_id ?? '')
+    setTemplateId(card?.template_id ?? '')
     setFontStyleId(production.skill.selected_font_style_id ?? 'default')
     setTargetSeconds(production.intent.target_duration_seconds ? String(production.intent.target_duration_seconds) : '')
     setCustomLength(Boolean(production.intent.target_duration_seconds && !LENGTH_CHOICES.includes(production.intent.target_duration_seconds)))
@@ -251,7 +256,13 @@ export function ProductionSection({ projectId, projectName, requestedView, csrf,
   const chosenTemplate = templateId ? gallery?.templates?.find((item) => item.template_id === templateId) : undefined
   const basicSkill = skills.find((skill) => skill.kind === 'genre')
   const templateName = chosenTemplate?.name ?? (basicSkill && skillId === basicSkill.skill_id ? t('不使用樣板', 'No template') : skills.find((skill) => skill.skill_id === skillId)?.name ?? '')
-  const suggestedAspect = chosenTemplate?.aspect_ratio
+  // A template suggests a shape only through the shapes its own Skill is made for: food reviews list every shape,
+  // so 9:16 gets no hint; a template made for 16:9 alone suggests 16:9 when another shape is chosen.
+  // A template whose Skill lists no shapes speaks only through a default that differs from the usual 16:9 (a vertical reel).
+  const declared = Object.keys(chosenTemplate?.skill?.duration_seconds ?? {}) as AspectRatio[]
+  const madeFor: AspectRatio[] = declared.length ? declared : chosenTemplate?.aspect_ratio && chosenTemplate.aspect_ratio !== '16:9' ? [chosenTemplate.aspect_ratio] : []
+  const suggestedAspect = madeFor.length && !madeFor.includes(aspect)
+    ? (chosenTemplate?.aspect_ratio && madeFor.includes(chosenTemplate.aspect_ratio) ? chosenTemplate.aspect_ratio : madeFor[0]) : undefined
   const autoRange = autoLength(skills, skillId, templateId, aspect)
   const quotaWindow = mainWindow(quota)
   const windowName = quotaWindow?.kind === 'weekly' ? t('每週額度', 'weekly limit') : t('5 小時額度', '5-hour limit')
