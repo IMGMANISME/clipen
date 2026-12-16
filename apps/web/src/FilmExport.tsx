@@ -100,7 +100,7 @@ export function FilmExport({ projectId, runId, csrf, revisionId, onClose }: { pr
               <strong>{QUALITY_NAMES[choice][0]()}</strong><small>{QUALITY_NAMES[choice][1]()}{estimate?.[choice] ? t(` · 約 ${fileSize(estimate[choice])}`, ` · about ${fileSize(estimate[choice])}`) : ''}</small></button>)}
           </div>
         </fieldset>
-        {estimate?.[quality] && <p className="rv-export-estimate">{t(`預估檔案大小：${sizeRange(estimate[quality])}。畫面動得多的片會大一些。`, `Estimated file size: ${sizeRange(estimate[quality])}. Films with a lot of motion come out larger.`)}</p>}
+        {estimate?.[quality] && <p className="rv-export-estimate">{t(`預估約 ${fileSize(estimate[quality])}（視畫面動態 ${sizeRange(estimate[quality])}）。`, `Estimated around ${fileSize(estimate[quality])} (${sizeRange(estimate[quality])} depending on motion).`)}</p>}
       </>}
       <div className="rv-row rv-dialog-actions">
         <button type="button" className="button ghost" onClick={onClose}>{t('取消', 'Cancel')}</button>

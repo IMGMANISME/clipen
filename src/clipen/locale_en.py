@@ -552,6 +552,7 @@ MESSAGES = {
     # rendering/cover.py
     "這個作品還沒有可用的封面。": "This project has no cover yet.",
     "Clipen 無法安全建立封面資料夾。": "Clipen could not safely create the cover folder.",
+    "Clipen 無法安全建立縮圖資料夾。": "Clipen could not safely create the thumbnail folder.",
     # rendering/production_effects.py
     "馬賽克參數必須是有限數字。": "Mosaic parameters must be finite numbers.",
     "馬賽克區域或時間超出範圍。": "The mosaic area or time is out of range.",

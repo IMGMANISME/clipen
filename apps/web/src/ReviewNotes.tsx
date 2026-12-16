@@ -47,10 +47,12 @@ type Props = {
   /** User-adjusted panel, composer and timeline sizes per film orientation. */
   layout?: StoredReviewLayout
   onLayoutChange?: (patch: Partial<OrientationLayout>, commit: boolean) => void
+  /** Jump the playhead to a specific second when arriving from transcripts. */
+  jumpTo?: { seconds: number; nonce: number } | null
 }
 
 /** Watch the film, note what to change, and edit its graphics: player, side panel and timeline. */
-export function ReviewNotes({ visible, projectId, csrf, runId, data, video, disabled, locked, onChanged, onDirty, onSaveComponent, onSaveCaption, onRemoveComponent, onSaveSlip, stage, loading, unreviewed = [], side = true, report, composer, ai = null, onStopAi, layout, onLayoutChange }: Props) {
+export function ReviewNotes({ visible, projectId, csrf, runId, data, video, disabled, locked, onChanged, onDirty, onSaveComponent, onSaveCaption, onRemoveComponent, onSaveSlip, stage, loading, unreviewed = [], side = true, report, composer, ai = null, onStopAi, layout, onLayoutChange, jumpTo = null }: Props) {
   const timeline = data.revision.timeline
   const fps = timeline.frame_rate.num / timeline.frame_rate.den
   const state = data.references ?? { version: 0, items: [] }
@@ -103,6 +105,15 @@ export function ReviewNotes({ visible, projectId, csrf, runId, data, video, disa
   const layers = (clips(timeline).find((clip) => clip.item_id === shot?.id)?.effects ?? []).filter((effect) => effect.effect_id === 'audio.layers').flatMap((effect) => (effect.parameters.layers ?? []) as Array<Record<string, unknown>>)
   useEffect(() => { onDirty(Boolean(busy || draft)) }, [busy, draft, onDirty])
   useEffect(() => { if (!visible) player.current?.pause() }, [visible])
+  const lastJump = useRef<number | null>(null)
+  useEffect(() => {
+    if (!visible || !jumpTo || lastJump.current === jumpTo.nonce) return
+    lastJump.current = jumpTo.nonce
+    const maxSec = Math.max(0, (timeline.duration_frames - 1) / fps)
+    const clamped = Math.max(0, Math.min(maxSec, jumpTo.seconds))
+    setNow(clamped)
+    if (player.current) player.current.currentTime = clamped
+  }, [visible, jumpTo, timeline.duration_frames, fps])
   // While the AI edits, the picture shows what it just changed, from the version it just saved, like an editor at work.
   const follow = ai?.focus ?? null
   useEffect(() => { if (ai) player.current?.pause() }, [Boolean(ai)]) // eslint-disable-line react-hooks/exhaustive-deps

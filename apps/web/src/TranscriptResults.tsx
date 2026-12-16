@@ -106,20 +106,31 @@ function formatSourceTime(pts: string, timeBase: { num: number; den: number }): 
   }
 }
 
+function ptsToSeconds(pts: string, timeBase: { num: number; den: number }): number | null {
+  try {
+    return Number(BigInt(pts) * BigInt(timeBase.num)) / timeBase.den
+  } catch {
+    return null
+  }
+}
+
 export function TranscriptResults({
   csrf,
   projectId,
   run,
   refreshToken = 0,
+  onJumpToReview,
 }: {
   csrf: string
   projectId: string
   run: AnalysisRun
   refreshToken?: number
+  onJumpToReview?: (seconds: number) => void
 }) {
   const [offset, setOffset] = useState(0)
   const [tripDay, setTripDay] = useState<number | null>(null)
   const [reviewState, setReviewState] = useState<'all' | 'pending' | 'reviewed'>('all')
+  const [search, setSearch] = useState('')
   const [listRevision, setListRevision] = useState(0)
   const [results, setResults] = useState<ResultsView | null>(null)
   const [transcripts, setTranscripts] = useState<Record<string, TranscriptView>>({})
@@ -232,6 +243,11 @@ export function TranscriptResults({
 
       {page && (
         <div className="review-filters" aria-label={t('篩選素材', 'Filter clips')}>
+          <label className="transcript-search-field">
+            <span>{t('搜尋', 'Search')}</span>
+            <input type="search" value={search} placeholder={t('搜尋逐字稿關鍵字或檔名…', 'Search transcript text or clip…')}
+              onChange={(event) => setSearch(event.target.value)} />
+          </label>
           <label>
             <span>{t('旅行日', 'Trip day')}</span>
             <select value={tripDay ?? ''} onChange={(event) => { setOffset(0); setTripDay(event.target.value ? Number(event.target.value) : null) }}>
@@ -247,30 +263,34 @@ export function TranscriptResults({
               <option value="reviewed">{t('已處理', 'Done')}</option>
             </select>
           </label>
-          {(tripDay !== null || reviewState !== 'all') && <span>{t(`符合條件：${page.total.toLocaleString()} 支`, `${page.total.toLocaleString()} match`)}</span>}
+          {(tripDay !== null || reviewState !== 'all' || search.trim()) && <span>{t(`符合條件：${page.items.filter((it) => !search.trim() || `${it.display_name} ${it.preview_text ?? ''}`.toLocaleLowerCase().includes(search.trim().toLocaleLowerCase())).length.toLocaleString()} 支`, `${page.items.filter((it) => !search.trim() || `${it.display_name} ${it.preview_text ?? ''}`.toLocaleLowerCase().includes(search.trim().toLocaleLowerCase())).length.toLocaleString()} match`)}</span>}
         </div>
       )}
 
       {loading && <p className="transcript-list-state" role="status">{t('正在讀取分析結果…', 'Reading the results…')}</p>}
       {error && <p className="transcript-list-state has-error" role="alert">{error}</p>}
 
-      {page && !loading && (
-        <>
+      {page && !loading && (() => {
+        const needle = search.trim().toLocaleLowerCase()
+        const visibleItems = needle
+          ? page.items.filter((it) => `${it.display_name} ${it.preview_text ?? ''}`.toLocaleLowerCase().includes(needle))
+          : page.items
+        return <>
           <div className="transcript-list">
-            {page.items.length === 0 && (
-              <p className="transcript-list-state">{t('這次分析沒有可顯示的項目。', 'Nothing to show from this analysis.')}</p>
+            {visibleItems.length === 0 && (
+              <p className="transcript-list-state">{needle ? t('沒有符合關鍵字的逐字稿。', 'No transcript matches your search.') : t('這次分析沒有可顯示的項目。', 'Nothing to show from this analysis.')}</p>
             )}
-            {page.items.map((item) => {
+            {visibleItems.map((item) => {
               const key = itemKey(item)
               const transcript = transcripts[key]
               const annotation = annotations[key]
               const hasTranscript = ['transcribed', 'needs_review'].includes(item.status)
               const userState = item.user_state ?? 'pending'
-              // Most clips speak from their first frame, so only a later start is worth showing.
+              const startSec = item.source && item.preview_start_pts ? ptsToSeconds(item.preview_start_pts, item.source.time_base) : 0
               const startTime = item.source && item.preview_start_pts
                 ? formatSourceTime(item.preview_start_pts, item.source.time_base)
                 : null
-              const sourceTime = startTime === '0:00.000' ? null : startTime
+              const sourceTime = startTime === '0:00.000' ? '0:00' : startTime?.replace(/\.\d+$/, '') ?? null
               const origin = [
                 item.role === 'reference' ? t('參考作品', 'Reference') : null,
                 item.stream_index > 1 ? t(`音軌 ${item.stream_index}`, `Track ${item.stream_index}`) : null,
@@ -283,8 +303,14 @@ export function TranscriptResults({
                 >
                   <summary>
                     <div className="transcript-item-main">
-                      <strong>{item.display_name}</strong>
-                      {origin && <span>{origin}</span>}
+                      <div className="transcript-item-head">
+                        {sourceTime && (onJumpToReview ? (
+                          <button type="button" className="transcript-time-jump" title={t('點一下跳到審片這個時間點', 'Jump to this time in Review')}
+                            onClick={(e) => { e.preventDefault(); e.stopPropagation(); onJumpToReview(startSec ?? 0) }}>{sourceTime}</button>
+                        ) : <span className="transcript-time-tag">{sourceTime}</span>)}
+                        <strong>{item.display_name}</strong>
+                        {origin && <span className="transcript-origin">{origin}</span>}
+                      </div>
                       {annotation?.state === 'ready' && annotation.annotation && (
                         <div className="annotation-summary">
                           {annotation.annotation.material.usage !== 'normal' && <span>{usageCopy[annotation.annotation.material.usage]}</span>}
@@ -298,15 +324,32 @@ export function TranscriptResults({
                       {item.preview_text && <p>{item.preview_text}{item.preview_truncated ? '…' : ''}</p>}
                     </div>
                     <div className="transcript-item-meta">
-                      {sourceTime && <span>{t(`${sourceTime} 起`, `from ${sourceTime}`)}</span>}
                       {item.trip_day && <span className="trip-day-badge">{t(`第 ${item.trip_day} 天`, `Day ${item.trip_day}`)}</span>}
                       {item.transcript_discarded && <span className="user-state state-discarded">{t('逐字稿已移除', 'Transcript removed')}</span>}
                       {userState !== 'pending' && <span className={`user-state state-${userState}`}>{userStateCopy[userState]}</span>}
-                      <span className="transcript-status">{statusCopy[item.status]}</span>
+                      <span className={`transcript-status is-${item.status}`}>{statusCopy[item.status]}</span>
                     </div>
                   </summary>
 
                   <div className="transcript-item-body">
+                    {hasTranscript && transcript?.state === 'ready' && transcript.page && transcript.page.segments.length > 0 && onJumpToReview && (
+                      <div className="transcript-quick-lines" aria-label={t('快速跳轉時間點', 'Jump to timestamps')}>
+                        {transcript.page.segments.slice(0, 12).map((seg) => {
+                          const sec = ptsToSeconds(seg.start_pts, transcript.page!.time_base)
+                          const label = formatSourceTime(seg.start_pts, transcript.page!.time_base).replace(/\.\d+$/, '')
+                          const confNum = seg.confidence !== null ? Number(seg.confidence) : NaN
+                          const unsure = seg.confidence === 'low' || (Number.isFinite(confNum) && confNum < 0.6)
+                          return (
+                            <button key={seg.ordinal} type="button" className={`transcript-jump-row${unsure ? ' is-unsure' : ''}`}
+                              onClick={() => { if (sec !== null) onJumpToReview(sec) }}>
+                              <span className="transcript-time-tag">{label}</span>
+                              <span>{seg.text}</span>
+                              {unsure && <em className="transcript-unsure-tag">{t('可能聽錯', 'Unsure')}</em>}
+                            </button>
+                          )
+                        })}
+                      </div>
+                    )}
                     {item.status === 'failed' && (
                       <p className="transcript-issue">{item.issue_code ? issueCopy[item.issue_code] ?? t('這個項目沒有產生可靠逐字稿，可以重新分析後再確認。', 'No reliable transcript came out of this; analyse it again to check.') : t('這個項目沒有產生可靠逐字稿。', 'No reliable transcript came out of this.')}</p>
                     )}
@@ -360,7 +403,7 @@ export function TranscriptResults({
             >{t('下一頁', 'Next')}</button>
           </nav>
         </>
-      )}
+      })()}
     </section>
   )
 }

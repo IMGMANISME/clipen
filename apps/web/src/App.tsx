@@ -13,6 +13,7 @@ import {
   cancelInventory,
   cancelAnalysis,
   getAnalysis,
+  getFootageMusic,
   getInventory,
   getInventoryItems,
   getProject,
@@ -33,6 +34,7 @@ import type {
   DirectoryAvailability,
   DirectoryReference,
   DirectoryRole,
+  FootageMusic,
   InventoryItem,
   InventoryItemsPage,
   InventoryRun,
@@ -622,15 +624,15 @@ function filmStanding(project: Project): 'none' | 'working' | 'ready' {
 /** One line on a project card: what is happening, or what to do next. */
 function ProjectStanding({ project, hasSource }: { project: Project; hasSource: boolean }) {
   const run = project.standing?.production
-  const [tone, text] = !hasSource ? ['next', t('下一步：選擇毛片資料夾', 'Next: choose the footage folder')]
-    : !run && !project.standing?.footage_checked ? ['next', t('下一步：檢查素材', 'Next: check the footage')]
-      : !run ? ['next', t('下一步：開始 AI 製作', 'Next: start the AI')]
+  const [tone, text] = !hasSource ? ['next', t('待選毛片資料夾', 'Choose footage')]
+    : !run && !project.standing?.footage_checked ? ['next', t('待檢查素材', 'Check footage')]
+      : !run ? ['ready-start', t('可開始製作', 'Ready to cut')]
         : ['queued', 'running'].includes(run.state) ? ['active', t('AI 製作中', 'AI at work')]
-          : run.state === 'succeeded' ? ['done', t('影片好了，可以審片', 'Film ready to review')]
-            : run.state === 'cancelled' ? ['idle', t('已停止製作，草稿還在', 'Stopped; draft kept')]
-              : run.error_code === 'provider_usage_limit' ? ['problem', t('AI 額度不足，恢復後可繼續', 'Out of AI usage; continue later')]
-                : ['delivery_blocked', 'provider_stopped_early'].includes(run.error_code ?? '') ? ['problem', t('需要你看一下', 'Needs a look')]
-                  : ['problem', t('製作沒有完成，草稿還在', 'Not finished; draft kept')]
+          : run.state === 'succeeded' ? ['done', t('可審片', 'Ready to review')]
+            : run.state === 'cancelled' ? ['idle', t('已停止 · 有草稿', 'Stopped · draft')]
+              : run.error_code === 'provider_usage_limit' ? ['problem', t('額度不足 · 可續剪', 'Quota · resume')]
+                : ['delivery_blocked', 'provider_stopped_early'].includes(run.error_code ?? '') ? ['problem', t('需確認細節', 'Needs a look')]
+                  : ['problem', t('未完成 · 有草稿', 'Incomplete · draft')]
   return <span className={`project-next is-${tone}`}><i aria-hidden="true" />{text}</span>
 }
 
@@ -688,6 +690,7 @@ function DirectoryCard({
               {busy && <button className="text-button" onClick={onCancel}>{t('取消', 'Cancel')}</button>}
               <button className="text-button danger" onClick={onRemove} disabled={busy}>{t('不用這個資料夾', 'Stop using this folder')}</button>
             </div>
+            <p className="directory-consequence">{t('不用只會取消連結、不刪原始檔；未重選前無法新剪影片，已完成的影片會保留。', 'Stopping only unlinks the folder without deleting files; you cannot start a new film until another folder is chosen, while finished films stay.')}</p>
           </>
         ) : (
           <p className="directory-help">{t('還沒有選資料夾，用上方的「選擇毛片資料夾」選。', 'No folder yet; use “Choose footage folder” above.')}</p>
@@ -766,7 +769,105 @@ function footageSentence(counts: { usable: number; issues: number; ignored: numb
   return t(zh, en)
 }
 
+function resolutionLabel(item: InventoryItem): string | null {
+  const video = item.streams.find((stream) => stream.kind === 'video')
+  const width = Number(video?.details?.width)
+  const height = Number(video?.details?.height)
+  if (!Number.isFinite(width) || !Number.isFinite(height) || width <= 0 || height <= 0) return null
+  const shortSide = Math.min(width, height)
+  const tier = shortSide >= 2160 ? '4K' : shortSide >= 1080 ? '1080p' : shortSide >= 720 ? '720p' : `${Math.round(width)}×${Math.round(height)}`
+  const shape = height > width ? t('直式', 'Vertical') : width > height ? t('橫式', 'Landscape') : t('方形', 'Square')
+  return `${tier} · ${shape}`
+}
+
+function subfolderOf(relativePath: string, displayName: string): string | null {
+  if (!relativePath || relativePath === displayName) return null
+  const slash = relativePath.lastIndexOf('/')
+  return slash > 0 ? relativePath.slice(0, slash) : null
+}
+
+function AssetCard({ projectId, item }: { projectId: string; item: InventoryItem }) {
+  const [thumbFailed, setThumbFailed] = useState(false)
+  const durationRaw = item.probe?.duration_seconds
+  const duration = typeof durationRaw === 'string' || typeof durationRaw === 'number' ? Number(durationRaw) : NaN
+  const hasDuration = Number.isFinite(duration) && duration > 0
+  const hasAudio = item.streams.some((stream) => stream.kind === 'audio')
+  const res = resolutionLabel(item)
+  const folder = subfolderOf(item.relative_path, item.display_name)
+  const canThumb = (item.kind === 'video' || item.kind === 'image') && item.status === 'usable' && !thumbFailed
+  const specs = item.status === 'needs_attention'
+    ? [item.issue_code ? itemIssueCopy[item.issue_code] ?? t('需要確認', 'Needs checking') : t('需要確認', 'Needs checking')]
+    : [
+        res,
+        item.kind === 'video' ? (hasAudio ? t('有聲', 'Audio') : t('無聲', 'Silent')) : null,
+        item.kind === 'audio' && hasDuration ? clock(Math.round(duration)) : null,
+        formatBytes(item.size_bytes),
+      ].filter(Boolean) as string[]
+
+  return (
+    <article className={`media-tile is-${item.kind} is-${item.status}`}>
+      <div className="media-tile-thumb">
+        {canThumb ? (
+          <img
+            src={`/api/projects/${encodeURIComponent(projectId)}/inventory/assets/${encodeURIComponent(item.asset_id)}/thumb`}
+            alt={item.display_name}
+            loading="lazy"
+            onError={() => setThumbFailed(true)}
+          />
+        ) : (
+          <span className="media-tile-placeholder" aria-hidden="true">
+            {item.kind === 'video' ? <StudioIcon name="film" size={26} /> : item.kind === 'audio' ? <StudioIcon name="play" size={22} /> : <StudioIcon name="folder" size={24} />}
+          </span>
+        )}
+        {hasDuration && item.kind === 'video' && <span className="media-tile-duration">{clock(Math.round(duration))}</span>}
+        {item.status === 'needs_attention' && <span className="media-tile-flag">{t('需確認', 'Check')}</span>}
+      </div>
+      <div className="media-tile-body">
+        <strong title={item.relative_path}>{item.display_name}</strong>
+        {folder && <span className="media-tile-folder" title={item.relative_path}>{folder}</span>}
+        <span className="media-tile-specs">{specs.join(' · ')}</span>
+      </div>
+    </article>
+  )
+}
+
+function FootageMusicBin({ projectId, inventoryId, sourceReady }: { projectId: string; inventoryId: string | null; sourceReady: boolean }) {
+  const [tracks, setTracks] = useState<FootageMusic[]>([])
+  const [loadedKey, setLoadedKey] = useState<string | null>(null)
+  const key = sourceReady && inventoryId ? `${projectId}:${inventoryId}` : null
+  useEffect(() => {
+    if (!key) return
+    let active = true
+    void getFootageMusic(projectId)
+      .then((files) => { if (active) { setTracks(files); setLoadedKey(key) } })
+      .catch(() => { if (active) { setTracks([]); setLoadedKey(key) } })
+    return () => { active = false }
+  }, [key, projectId])
+  if (!key || loadedKey !== key || tracks.length === 0) return null
+  return (
+    <section className="materials-music" aria-labelledby="materials-music-title">
+      <div className="materials-music-head">
+        <h2 id="materials-music-title">{t('素材資料夾裡的音樂', 'Music in the footage folder')}</h2>
+        <span className="materials-music-count">{t(`${tracks.length} 首`, `${tracks.length} ${plural(tracks.length, 'track', 'tracks')}`)}</span>
+      </div>
+      <p className="materials-music-hint">{t('可以直接先試聽；到新片設定時能直接選用，不用再上傳。', 'Listen here first; you can pick any of these directly in New Film Setup without uploading again.')}</p>
+      <ul className="materials-music-list">
+        {tracks.map((track) => (
+          <li key={track.version_id}>
+            <div className="materials-music-name">
+              <strong title={track.name}>{track.name}</strong>
+              {track.duration_seconds != null && <span>{clock(Math.round(track.duration_seconds))}</span>}
+            </div>
+            <audio controls preload="metadata" src={track.media_url} aria-label={t(`試聽 ${track.name}`, `Listen to ${track.name}`)} />
+          </li>
+        ))}
+      </ul>
+    </section>
+  )
+}
+
 function InventorySection({
+  projectId,
   summary,
   page,
   loading,
@@ -778,6 +879,7 @@ function InventorySection({
   loadingMore,
   loadMoreError,
 }: {
+  projectId: string
   summary: InventorySummary | null
   page: InventoryItemsPage | null
   loading: boolean
@@ -789,21 +891,27 @@ function InventorySection({
   loadingMore: boolean
   loadMoreError: string | null
 }) {
+  const [group, setGroup] = useState<'all' | 'video' | 'audio' | 'image' | 'ignored'>('all')
   const latest = summary?.latest ?? null
   const current = summary?.current ?? null
   const active = latest !== null && ['queued', 'running', 'cancelling'].includes(latest.state)
   const failed = latest !== null && ['failed', 'cancelled', 'interrupted'].includes(latest.state)
-  const resultItems: InventoryItem[] = page?.items.filter((item) => item.status !== 'ignored') ?? []
+  const allItems: InventoryItem[] = page?.items ?? []
+  const mediaItems = allItems.filter((item) => item.status !== 'ignored')
+  const videoItems = mediaItems.filter((item) => item.kind === 'video')
+  const audioItems = mediaItems.filter((item) => item.kind === 'audio')
+  const imageItems = mediaItems.filter((item) => item.kind === 'image')
+  const ignoredItems = allItems.filter((item) => item.status === 'ignored')
+  const shownMedia = group === 'video' ? videoItems : group === 'audio' ? audioItems : group === 'image' ? imageItems : mediaItems
   const canStart = sourceReady && !actionBusy && !active
 
   return (
     <section className="inventory-section" aria-labelledby="inventory-title">
       <div className="inventory-heading">
         <div>
-          <h2 id="inventory-title">{t('檢查素材', 'Check footage')}</h2>
-          <p>{t('讀取每段影片的格式與長度，不用 AI、不改檔案。', 'Reads each clip\'s format and length; no AI, no changes to your files.')}</p>
+          <h2 id="inventory-title">{t('素材媒體庫', 'Media bin')}</h2>
+          <p>{t('依類型整理所有可用影片、音訊與略過檔案；不改動任何原始檔。', 'Grouped by type with thumbnails and skipped files; your originals stay untouched.')}</p>
         </div>
-        {/* The first check starts from the next-step card above; here it can be run again. */}
         {!active && latest && (
           <button className="button secondary" onClick={onStart} disabled={!canStart}>
             {actionBusy ? t('正在準備…', 'Getting ready…') : t('重新檢查素材', 'Check again')}
@@ -866,32 +974,61 @@ function InventorySection({
           <p className="inventory-sentence">{footageSentence(current.counts)}</p>
 
           {page && page.total > 0 && (
-            <details className="asset-list">
-              <summary className="asset-list-heading">
-                <div><strong>{t('查看媒體清單', 'See the media list')}</strong></div>
-                <span>{t(`顯示 ${resultItems.length.toLocaleString()} 個媒體 · 已讀取 ${page.items.length.toLocaleString()} / ${page.total.toLocaleString()} 筆`, `${resultItems.length.toLocaleString()} media shown · ${page.items.length.toLocaleString()} of ${page.total.toLocaleString()} read`)}</span>
-              </summary>
-              <div className="asset-list-content">
-              {resultItems.map((item) => {
-                const duration = item.probe?.duration_seconds
-                const codecs = [...new Set(item.streams.map((stream) => stream.codec))].join(' · ')
-                return (
-                  <div className={`asset-row ${item.status}`} key={item.asset_id}>
-                    <span className={`asset-kind ${item.kind}`} aria-hidden="true">{item.kind === 'video' ? 'V' : item.kind === 'audio' ? 'A' : 'I'}</span>
-                    <div className="asset-name"><strong>{item.display_name}</strong><span title={item.relative_path}>{item.relative_path}</span></div>
-                    <div className="asset-detail">
-                      {item.status === 'needs_attention'
-                        ? <strong>{item.issue_code ? itemIssueCopy[item.issue_code] ?? t('需要確認', 'Needs checking') : t('需要確認', 'Needs checking')}</strong>
-                        : <><span>{typeof duration === 'string' && Number.isFinite(Number(duration)) ? t(`${Math.max(1, Math.round(Number(duration)))} 秒`, `${Math.max(1, Math.round(Number(duration)))} s`) : formatBytes(item.size_bytes)}</span>{codecs && <span>{codecs}</span>}</>}
-                    </div>
-                  </div>
-                )
-              })}
-              {page.next_offset !== null && <button type="button" className="button secondary" disabled={loadingMore} onClick={onLoadMore}>{loadingMore ? t('正在載入…', 'Loading…') : t('載入更多素材', 'Load more')}</button>}
-              {loadMoreError && <p role="alert" className="inline-message error">{loadMoreError}</p>}
-              <p className="asset-limit">{t('略過的其他檔案不列入媒體清單。', 'Skipped files are not listed.')}</p>
+            <div className="media-bin">
+              <div className="media-bin-bar">
+                <div className="media-bin-tabs" role="tablist" aria-label={t('依類型篩選素材', 'Filter media by type')}>
+                  <button type="button" role="tab" aria-selected={group === 'all'} onClick={() => setGroup('all')}>{t(`全部媒體（${mediaItems.length}）`, `All media (${mediaItems.length})`)}</button>
+                  {videoItems.length > 0 && <button type="button" role="tab" aria-selected={group === 'video'} onClick={() => setGroup('video')}>{t(`影片（${videoItems.length}）`, `Video (${videoItems.length})`)}</button>}
+                  {audioItems.length > 0 && <button type="button" role="tab" aria-selected={group === 'audio'} onClick={() => setGroup('audio')}>{t(`音訊（${audioItems.length}）`, `Audio (${audioItems.length})`)}</button>}
+                  {imageItems.length > 0 && <button type="button" role="tab" aria-selected={group === 'image'} onClick={() => setGroup('image')}>{t(`圖片（${imageItems.length}）`, `Photos (${imageItems.length})`)}</button>}
+                  {ignoredItems.length > 0 && <button type="button" role="tab" aria-selected={group === 'ignored'} onClick={() => setGroup('ignored')}>{t(`略過的檔案（${ignoredItems.length}）`, `Skipped (${ignoredItems.length})`)}</button>}
+                </div>
+                <span className="media-bin-count">{t(`已載入 ${page.items.length.toLocaleString()} / ${page.total.toLocaleString()} 筆`, `${page.items.length.toLocaleString()} of ${page.total.toLocaleString()} loaded`)}</span>
               </div>
-            </details>
+
+              {group === 'ignored' ? (
+                <ul className="skipped-files-list">
+                  {ignoredItems.map((item) => {
+                    const folder = subfolderOf(item.relative_path, item.display_name)
+                    return (
+                      <li key={item.asset_id}>
+                        <strong title={item.relative_path}>{item.display_name}</strong>
+                        {folder && <span className="skipped-folder">{folder}</span>}
+                        <span className="skipped-reason">{t('非影音檔，已略過', 'Not video or audio; skipped')}</span>
+                        <span className="skipped-size">{formatBytes(item.size_bytes)}</span>
+                      </li>
+                    )
+                  })}
+                </ul>
+              ) : (
+                <>
+                  <div className="media-bin-grid">
+                    {shownMedia.map((item) => <AssetCard key={item.asset_id} projectId={projectId} item={item} />)}
+                  </div>
+                  {group === 'all' && ignoredItems.length > 0 && (
+                    <details className="skipped-files-drawer">
+                      <summary>{t(`被略過的非影音檔（${ignoredItems.length} 個）`, `Skipped non-media files (${ignoredItems.length})`)}</summary>
+                      <ul className="skipped-files-list">
+                        {ignoredItems.map((item) => {
+                          const folder = subfolderOf(item.relative_path, item.display_name)
+                          return (
+                            <li key={item.asset_id}>
+                              <strong title={item.relative_path}>{item.display_name}</strong>
+                              {folder && <span className="skipped-folder">{folder}</span>}
+                              <span className="skipped-reason">{t('非影音檔', 'Not video or audio')}</span>
+                              <span className="skipped-size">{formatBytes(item.size_bytes)}</span>
+                            </li>
+                          )
+                        })}
+                      </ul>
+                    </details>
+                  )}
+                </>
+              )}
+
+              {page.next_offset !== null && <button type="button" className="button secondary media-bin-more" disabled={loadingMore} onClick={onLoadMore}>{loadingMore ? t('正在載入…', 'Loading…') : t('載入更多素材', 'Load more')}</button>}
+              {loadMoreError && <p role="alert" className="inline-message error">{loadMoreError}</p>}
+            </div>
           )}
         </div>
       )}
@@ -899,26 +1036,52 @@ function InventorySection({
   )
 }
 
+function humanAudioDuration(seconds: number): string {
+  const s = Math.max(1, Math.round(seconds))
+  if (s < 60) return t(`約 ${s} 秒音訊`, `about ${s} s of audio`)
+  const m = Math.max(1, Math.round(s / 60))
+  return t(`約 ${m} 分鐘音訊`, `about ${m} min of audio`)
+}
+
+function estimatedAnalysisTime(seconds: number): string {
+  const minSec = Math.max(10, Math.round(seconds / 10))
+  const maxSec = Math.max(25, Math.round(seconds / 4))
+  if (maxSec < 60) return t(`預計分析約 ${minSec}–${maxSec} 秒`, `about ${minSec}–${maxSec} s to analyse`)
+  const minM = Math.max(1, Math.floor(minSec / 60))
+  const maxM = Math.max(minM + 1, Math.ceil(maxSec / 60))
+  return t(`預計分析約 ${minM}–${maxM} 分鐘`, `about ${minM}–${maxM} min to analyse`)
+}
+
 function AnalysisSection({
   csrf,
   projectId,
+  inventoryId,
   summary,
   loading,
   actionBusy,
+  sampleAssets,
+  hasFilm,
   onStart,
   onCancel,
   onResume,
   onRemoveRuntime,
+  onBackToEdit,
+  onJumpToReview,
 }: {
   csrf: string
   projectId: string
+  inventoryId: string
   summary: AnalysisSummary | null
   loading: boolean
   actionBusy: boolean
+  sampleAssets: InventoryItem[]
+  hasFilm: boolean
   onStart: () => void
   onCancel: (run: AnalysisRun) => void
   onResume: (run: AnalysisRun) => void
   onRemoveRuntime: () => void
+  onBackToEdit: () => void
+  onJumpToReview?: (seconds: number) => void
 }) {
   const latest = summary?.latest ?? null
   const current = summary?.current ?? null
@@ -940,173 +1103,209 @@ function AnalysisSection({
     ? latest.counts.transcribed + latest.counts.no_audio + latest.counts.no_speech + latest.counts.issues
     : 0
   const runtime = summary?.runtime
+  const scopeSeconds = scope ? Number(scope.duration_seconds) : 0
+  const clipCount = scope ? scope.counts.audio_streams + scope.counts.no_audio : 0
+  const showResults = Boolean(current || (latest && processed > 0 && (active || ['failed', 'cancelled', 'interrupted'].includes(latest.state))))
+
   return (
-    <section className="analysis-section" aria-labelledby="analysis-title">
-      <div className="analysis-heading">
+    <section className="analysis-section transcript-workspace" aria-labelledby="analysis-title">
+      <div className="transcript-top-bar">
         <div>
-          <p className="eyebrow">{t('逐字稿（可以跳過）', 'Transcripts (optional)')}</p>
-          <h2 id="analysis-title">{t('產生繁體中文逐字稿', 'Make transcripts')}</h2>
-          <p>{t('在本機用原始收音辨識，不確定的段落會標出來讓你核對。這一步可以跳過：AI 剪片時需要的話會自己辨識。', 'Recognised on this Mac from the original sound; unsure parts are marked for you to check. You can skip this: the AI recognises speech itself when it needs to.')}</p>
+          <h1 id="analysis-title">{t('逐字稿（進階）', 'Transcripts (advanced)')}</h1>
+          <p>{t('在本機從原始收音辨識逐字稿，可搜尋、更正聽錯的字；AI 剪片需要時也會自動辨識。', 'Recognised locally from original audio so you can search and correct lines; the AI also transcribes on its own when needed.')}</p>
         </div>
-        {!active && !interrupted && (
-          <button
-            className="button primary"
-            onClick={onStart}
-            disabled={!canStart}
-          >
-            {actionBusy ? t('正在準備…', 'Getting ready…') : current ? t('重新分析並取代結果', 'Analyse again and replace') : t('開始分析', 'Start analysis')}
-          </button>
-        )}
+        <button className="button secondary" type="button" onClick={onBackToEdit}>
+          <StudioIcon name="arrow-left" size={14} />{t('回到剪輯', 'Back to Edit')}
+        </button>
       </div>
 
-      {loading && !summary && (
-        <div className="analysis-card" role="status">
-          <span className="small-spinner" aria-hidden="true" />
-          <div><strong>{t('正在讀取分析狀態', 'Reading the analysis status')}</strong><p>{t('尚未開始新的素材處理。', 'Nothing new has started.')}</p></div>
-        </div>
-      )}
-
-      {summary?.blocked_reason && (
-        <div className="analysis-outcome has-error" role="alert">
-          <span className="outcome-symbol" aria-hidden="true">!</span>
-          <div>
-            <strong>{t('目前不能開始逐字稿分析', 'Transcripts cannot start yet')}</strong>
-            <p>{analysisBlockedCopy[summary.blocked_reason] ?? t('請先確認素材狀態。', 'Check the footage first.')}</p>
-          </div>
-        </div>
-      )}
-
-      {runtime?.state === 'setup_required' && runtime.notice && (
-        <div className="analysis-card setup-required runtime-setup">
-          <span className="outcome-symbol" aria-hidden="true">↓</span>
-          <div className="runtime-setup-content">
-            <strong>{t('Clipen 完整設定尚未完成', 'Clipen\'s setup is not complete')}</strong>
-            <p>{t('請關閉 Clipen，回到 Terminal 執行 ', 'Close Clipen and run ')}<code>clipen install</code>{t('。設定會取得同意後一次完成語音辨識環境與模型下載。', ' in Terminal. With your OK it sets up speech recognition and downloads the model in one go.')}</p>
-            <dl className="runtime-facts">
-              <div><dt>{t('下載', 'Download')}</dt><dd>{t('約 ', 'about ')}{formatBytes(runtime.notice.download_bytes)}</dd></div>
-              <div><dt>{t('安裝後', 'Installed')}</dt><dd>{t('約 ', 'about ')}{formatBytes(runtime.notice.installed_bytes)}</dd></div>
-              <div><dt>{t('模型', 'Model')}</dt><dd>{runtime.notice.model.name} · {t('固定版本 ', 'pinned ')}{runtime.notice.model.revision.slice(0, 8)}</dd></div>
-              <div><dt>{t('位置', 'Location')}</dt><dd title={runtime.notice.install_location}>{runtime.notice.install_location}</dd></div>
-            </dl>
-            <p className="runtime-license">{t('MLX Speech 本機程式採用 ', 'MLX Speech is under the ')}<a href={runtime.notice.license.software_url} target="_blank" rel="noreferrer">{t(`${runtime.notice.license.software} 授權`, `${runtime.notice.license.software} license`)}</a>{t('；模型採用 ', '; the model under the ')}<a href={runtime.notice.license.model_url} target="_blank" rel="noreferrer">{t(`${runtime.notice.license.model} 授權`, `${runtime.notice.license.model} license`)}</a>{t('。', '. ')}{runtime.notice.license.notice}</p>
-          </div>
-        </div>
-      )}
-
-      {runtime?.state === 'removing' && (
-        <div className="analysis-card" role="status">
-          <span className="small-spinner" aria-hidden="true" />
-          <div><strong>{runtime.message}</strong><p>{t('只會移除 Clipen 管理的模型與執行環境。', 'Removes only the model and runtime Clipen manages.')}</p></div>
-        </div>
-      )}
-
-      {runtime?.state === 'failed' && (
-        <div className="analysis-outcome has-error runtime-failed" role="alert">
-          <span className="outcome-symbol" aria-hidden="true">!</span>
-          <div><strong>{t('本機語音辨識設定沒有完成', 'Local speech recognition setup did not finish')}</strong><p>{runtime.error_code ? asrSetupErrorCopy[runtime.error_code] ?? runtime.message : runtime.message}</p></div>
-          <button className="button secondary" onClick={onRemoveRuntime} disabled={actionBusy}>{t('清除未完成安裝', 'Clear the unfinished install')}</button>
-        </div>
-      )}
-
-      {summary?.runtime.state === 'ready' && scope && !latest && (
-        <div className="analysis-card scope-preview">
-          <div>
-            <strong>{t('分析範圍已準備好', 'Ready to analyse')}</strong>
-            <p>{t(`${scope.counts.audio_streams} 條音軌，共約 ${Math.round(Number(scope.duration_seconds))} 秒；預計使用 ${formatBytes(scope.estimated_audio_bytes)} 暫存空間。`, `${scope.counts.audio_streams} audio tracks, about ${Math.round(Number(scope.duration_seconds))} seconds; uses about ${formatBytes(scope.estimated_audio_bytes)} of temporary space.`)}</p>
-          </div>
-          {scope.counts.no_audio > 0 && <span>{t(`${scope.counts.no_audio} 個素材沒有音軌，會清楚標記並略過`, `${scope.counts.no_audio} clips have no audio and are marked and skipped`)}</span>}
-        </div>
-      )}
-
-      {latest && active && (
-        <div className="analysis-progress" role="status" aria-live="polite">
-          <div className="progress-main">
-            <span className="small-spinner" aria-hidden="true" />
-            <div>
-              <strong>{latest.state === 'cancelling' ? t('正在保存進度並停止…', 'Saving a checkpoint and stopping…') : t('正在辨識人聲並產生繁體中文逐字稿…', 'Recognising speech and making transcripts…')}</strong>
-              <p>{t(`完成 ${progress}% · 已處理 ${processed.toLocaleString()} / ${latest.counts.total.toLocaleString()} 個項目 · ${latest.counts.issues} 個需要注意`, `${progress}% · ${processed.toLocaleString()} of ${latest.counts.total.toLocaleString()} done · ${latest.counts.issues} need a look`)}</p>
-              {progress === 0 && latest.state !== 'cancelling' && <small>{t('第一次辨識會先載入本機模型；弱收音只會有限度重試，避免整批素材雙跑造成過熱。', 'The first run loads the local model; faint sound is retried only a little, so the Mac does not overheat running everything twice.')}</small>}
-              <progress value={progress} max={100} aria-label={t('本機語音辨識進度', 'Speech recognition progress')} />
+      <div className="transcript-columns">
+        <div className="transcript-left">
+          <div className="transcript-control-card">
+            <div className="transcript-control-head">
+              <h2>{current ? t('逐字稿已就緒', 'Transcripts ready') : t('本機語音分析', 'Local speech analysis')}</h2>
+              {current && <span className="result-ready">{t('已完成', 'Done')}</span>}
             </div>
-          </div>
-          <button
-            className="button secondary"
-            onClick={() => onCancel(latest)}
-            disabled={actionBusy || latest.state === 'cancelling'}
-          >
-            {latest.state === 'cancelling' ? t('停止中…', 'Stopping…') : t('停止分析', 'Stop')}
-          </button>
-        </div>
-      )}
 
-      {latest && interrupted && (
-        <div className="analysis-outcome interrupted">
-          <span className="outcome-symbol" aria-hidden="true">↻</span>
-          <div>
-            <strong>{t('上次分析安全中斷', 'The last analysis stopped safely')}</strong>
-            <p>{latest.error_code ? analysisErrorCopy[latest.error_code] ?? t('已完成的部分都保留著。', 'What was finished is kept.') : t('已完成的部分都保留著。', 'What was finished is kept.')}</p>
-          </div>
-          <button className="button primary" onClick={() => onResume(latest)} disabled={actionBusy}>
-            {actionBusy ? t('正在接續…', 'Continuing…') : t('接續分析', 'Continue analysis')}
-          </button>
-        </div>
-      )}
+            {loading && !summary && (
+              <div className="analysis-card" role="status">
+                <span className="small-spinner" aria-hidden="true" />
+                <div><strong>{t('正在讀取分析狀態', 'Reading the analysis status')}</strong></div>
+              </div>
+            )}
 
-      {latest && ['failed', 'cancelled'].includes(latest.state) && (
-        <div className={`analysis-outcome ${latest.state === 'failed' ? 'has-error' : ''}`}>
-          <span className="outcome-symbol" aria-hidden="true">{latest.state === 'failed' ? '!' : '×'}</span>
-          <div>
-            <strong>{latest.state === 'failed' ? t('這次分析沒有完成', 'The analysis did not finish') : t('分析已取消', 'Analysis cancelled')}</strong>
-            <p>{latest.error_code ? analysisErrorCopy[latest.error_code] ?? t('請確認本機分析環境後再試一次。', 'Check local analysis is set up, then try again.') : t('毛片沒有被修改，可以重新開始分析。', 'Your footage was not changed; start the analysis again any time.')}</p>
-          </div>
-        </div>
-      )}
+            {summary?.blocked_reason && (
+              <div className="analysis-outcome has-error" role="alert">
+                <span className="outcome-symbol" aria-hidden="true">!</span>
+                <div>
+                  <strong>{t('目前不能開始逐字稿分析', 'Transcripts cannot start yet')}</strong>
+                  <p>{analysisBlockedCopy[summary.blocked_reason] ?? t('請先確認素材狀態。', 'Check the footage first.')}</p>
+                </div>
+              </div>
+            )}
 
-      {latest && processed > 0 && (active || ['failed', 'cancelled', 'interrupted'].includes(latest.state)) && (
-        <div className="analysis-live-results">
-          <strong>{active ? t('先抽查目前結果', 'Spot-check the results so far') : t('查看這次已保存的部分結果', 'See the partial results saved')}</strong>
-          <p>{active
-            ? t('不必等整批完成；若前幾支逐字稿明顯不對，可以立即停止分析。', 'No need to wait for all of it; if the first transcripts are clearly wrong, stop now.')
-            : t('即使分析停止，已完成的項目仍可用來判斷設定是否合適。', 'Even stopped, the finished items show whether the settings suit your footage.')}</p>
-          <TranscriptResults
-            csrf={csrf}
-            projectId={projectId}
-            run={latest}
-            refreshToken={processed}
-          />
-        </div>
-      )}
+            {runtime?.state === 'setup_required' && runtime.notice && (
+              <div className="analysis-card setup-required runtime-setup">
+                <span className="outcome-symbol" aria-hidden="true">↓</span>
+                <div className="runtime-setup-content">
+                  <strong>{t('Clipen 完整設定尚未完成', 'Clipen\'s setup is not complete')}</strong>
+                  <p>{t('請關閉 Clipen，回到 Terminal 執行 ', 'Close Clipen and run ')}<code>clipen install</code>{t('。設定會取得同意後一次完成語音辨識環境與模型下載。', ' in Terminal. With your OK it sets up speech recognition and downloads the model in one go.')}</p>
+                </div>
+              </div>
+            )}
 
-      {current && (
-        <>
-          <div className="analysis-results">
-            <div>
-              <strong>{current.counts.issues ? t('繁體中文逐字稿已完成，部分素材需要注意', 'Transcripts done; some clips need a look') : t('繁體中文逐字稿已準備好', 'Transcripts ready')}</strong>
-              <p>
+            {runtime?.state === 'removing' && (
+              <div className="analysis-card" role="status">
+                <span className="small-spinner" aria-hidden="true" />
+                <div><strong>{runtime.message}</strong></div>
+              </div>
+            )}
+
+            {runtime?.state === 'failed' && (
+              <div className="analysis-outcome has-error runtime-failed" role="alert">
+                <span className="outcome-symbol" aria-hidden="true">!</span>
+                <div><strong>{t('本機語音辨識設定沒有完成', 'Local speech recognition setup did not finish')}</strong><p>{runtime.error_code ? asrSetupErrorCopy[runtime.error_code] ?? runtime.message : runtime.message}</p></div>
+                <button className="button secondary" onClick={onRemoveRuntime} disabled={actionBusy}>{t('清除未完成安裝', 'Clear the unfinished install')}</button>
+              </div>
+            )}
+
+            {scope && (
+              <div className="transcript-scope-facts">
+                <p className="transcript-scope-main">
+                  <strong>{humanAudioDuration(scopeSeconds)}</strong> · {estimatedAnalysisTime(scopeSeconds)}
+                </p>
+                <p className="transcript-scope-sub">
+                  {t(
+                    `共 ${clipCount.toLocaleString()} 段素材對應 ${scope.counts.audio_streams.toLocaleString()} 條音軌${scope.counts.no_audio > 0 ? `（其中 ${scope.counts.no_audio} 段沒有音軌會自動略過）` : ''}；暫存約 ${formatBytes(scope.estimated_audio_bytes)}。`,
+                    `${clipCount.toLocaleString()} clips across ${scope.counts.audio_streams.toLocaleString()} audio tracks${scope.counts.no_audio > 0 ? ` (${scope.counts.no_audio} silent clips skipped automatically)` : ''}; uses about ${formatBytes(scope.estimated_audio_bytes)} temp space.`,
+                  )}
+                </p>
+              </div>
+            )}
+
+            {current && (
+              <p className="transcript-summary-stats">
                 {[
-                  t(`${current.counts.transcribed} 個有逐字稿`, `${current.counts.transcribed} transcribed`),
-                  current.counts.no_speech ? t(`${current.counts.no_speech} 個沒有人聲`, `${current.counts.no_speech} without speech`) : null,
-                  current.counts.no_audio ? t(`${current.counts.no_audio} 個沒有音軌`, `${current.counts.no_audio} without audio`) : null,
-                  current.counts.issues ? t(`${current.counts.issues} 個需要處理`, `${current.counts.issues} need attention`) : null,
+                  t(`${current.counts.transcribed} 段有逐字稿`, `${current.counts.transcribed} transcribed`),
+                  current.counts.no_speech ? t(`${current.counts.no_speech} 段沒有人聲`, `${current.counts.no_speech} without speech`) : null,
+                  current.counts.no_audio ? t(`${current.counts.no_audio} 段沒有音軌`, `${current.counts.no_audio} without audio`) : null,
+                  current.counts.issues ? t(`${current.counts.issues} 段需要注意`, `${current.counts.issues} need attention`) : null,
                 ].filter(Boolean).join(' · ')}
               </p>
-              <p className="analysis-replace-note">{t('重新分析會取代這份逐字稿，毛片不受影響。', 'Analysing again replaces these transcripts; your footage is not affected.')}</p>
-            </div>
-            <span className="result-ready">{t('分析完成', 'Done')}</span>
-          </div>
-          <TranscriptResults csrf={csrf} key={current.run_id} projectId={projectId} run={current} />
-        </>
-      )}
+            )}
 
-      {runtime?.state === 'ready' && !active && (
-        <details className="runtime-settings">
-          <summary>{t('本機語音辨識設定', 'Local speech recognition')}</summary>
-          <div>
-            <p>{runtime.message}{t('。移除只會刪除 Clipen 管理的模型與執行環境，不會碰素材或逐字稿。', ". Removing it deletes only the model and runtime Clipen manages, never your footage or transcripts.")}</p>
-            <button className="text-button danger" onClick={onRemoveRuntime} disabled={actionBusy}>{t('移除本機語音辨識', 'Remove local speech recognition')}</button>
+            {latest && active && (
+              <div className="analysis-progress" role="status" aria-live="polite">
+                <div className="progress-main">
+                  <span className="small-spinner" aria-hidden="true" />
+                  <div>
+                    <strong>{latest.state === 'cancelling' ? t('正在保存進度並停止…', 'Saving a checkpoint and stopping…') : t('正在辨識人聲並產生逐字稿…', 'Recognising speech and making transcripts…')}</strong>
+                    <p>{t(`完成 ${progress}% · 已處理 ${processed.toLocaleString()} / ${latest.counts.total.toLocaleString()} 段`, `${progress}% · ${processed.toLocaleString()} of ${latest.counts.total.toLocaleString()} done`)}</p>
+                    <progress value={progress} max={100} aria-label={t('本機語音辨識進度', 'Speech recognition progress')} />
+                  </div>
+                </div>
+                <button className="button secondary" onClick={() => onCancel(latest)} disabled={actionBusy || latest.state === 'cancelling'}>
+                  {latest.state === 'cancelling' ? t('停止中…', 'Stopping…') : t('停止分析', 'Stop')}
+                </button>
+              </div>
+            )}
+
+            {latest && interrupted && (
+              <div className="analysis-outcome interrupted">
+                <span className="outcome-symbol" aria-hidden="true">↻</span>
+                <div>
+                  <strong>{t('上次分析安全中斷', 'The last analysis stopped safely')}</strong>
+                  <p>{latest.error_code ? analysisErrorCopy[latest.error_code] ?? t('已完成的部分都保留著。', 'What was finished is kept.') : t('已完成的部分都保留著。', 'What was finished is kept.')}</p>
+                </div>
+                <button className="button primary" onClick={() => onResume(latest)} disabled={actionBusy}>
+                  {actionBusy ? t('正在接續…', 'Continuing…') : t('接續分析', 'Continue analysis')}
+                </button>
+              </div>
+            )}
+
+            {latest && ['failed', 'cancelled'].includes(latest.state) && (
+              <div className={`analysis-outcome ${latest.state === 'failed' ? 'has-error' : ''}`}>
+                <span className="outcome-symbol" aria-hidden="true">{latest.state === 'failed' ? '!' : '×'}</span>
+                <div>
+                  <strong>{latest.state === 'failed' ? t('這次分析沒有完成', 'The analysis did not finish') : t('分析已取消', 'Analysis cancelled')}</strong>
+                  <p>{latest.error_code ? analysisErrorCopy[latest.error_code] ?? t('請確認本機分析環境後再試一次。', 'Check local analysis is set up, then try again.') : t('毛片沒有被修改，可以重新開始分析。', 'Your footage was not changed; start the analysis again any time.')}</p>
+                </div>
+              </div>
+            )}
+
+            {!active && !interrupted && (
+              <div className="transcript-primary-action">
+                <button className={current ? 'button secondary' : 'button primary'} onClick={onStart} disabled={!canStart}>
+                  {actionBusy ? t('正在準備…', 'Getting ready…') : current ? t('重新分析逐字稿', 'Re-run transcript analysis') : t('開始本機語音分析', 'Start local speech analysis')}
+                </button>
+                <p className="transcript-rerun-note">
+                  {hasFilm
+                    ? t('重新分析只會更新這份逐字稿，不會改動毛片，也不會影響已經完成的影片。', 'Re-running only updates these transcripts; your footage and finished films are not affected.')
+                    : t('只在本機執行、不花 AI 額度，也不會改動任何毛片。', 'Runs locally with no AI usage and leaves your footage untouched.')}
+                </p>
+              </div>
+            )}
           </div>
-        </details>
-      )}
+
+          <EvidenceSection key={`${projectId}:${inventoryId}`} projectId={projectId} csrf={csrf} inventoryId={inventoryId} />
+
+          {runtime?.state === 'ready' && !active && (
+            <details className="runtime-settings">
+              <summary>{t('本機語音辨識設定', 'Local speech recognition')}</summary>
+              <div>
+                <p>{runtime.message}{t('。移除只會刪除 Clipen 管理的模型與執行環境，不會碰素材或逐字稿。', ". Removing it deletes only the model and runtime Clipen manages, never your footage or transcripts.")}</p>
+                <button className="text-button danger" onClick={onRemoveRuntime} disabled={actionBusy}>{t('移除本機語音辨識', 'Remove local speech recognition')}</button>
+              </div>
+            </details>
+          )}
+        </div>
+
+        <div className="transcript-right">
+          {showResults ? (
+            <TranscriptResults
+              csrf={csrf}
+              key={current ? current.run_id : latest!.run_id}
+              projectId={projectId}
+              run={current ?? latest!}
+              refreshToken={current ? 0 : processed}
+              onJumpToReview={hasFilm ? onJumpToReview : undefined}
+            />
+          ) : (
+            <div className="transcript-preview-card">
+              <h3>{t('分析完成後會看到什麼', 'What you will get here')}</h3>
+              <p>{t('每支有說話的素材都會整理成可搜尋的時間戳逐字稿，聽不清楚的句子會特別標記，點時間碼就能直接跳到審片確認。', 'Every spoken clip becomes a searchable timestamped transcript with uncertain lines highlighted; click any timestamp to jump straight into Review.')}</p>
+              <div className="transcript-preview-mock" aria-hidden="true">
+                <div className="transcript-preview-line">
+                  <span className="transcript-time-tag">0:04</span>
+                  <span>{t('「這家店的雙層牛肉起司堡一咬下去肉汁超多…」', '“The double cheeseburger here is super juicy on the first bite…”')}</span>
+                </div>
+                <div className="transcript-preview-line is-unsure">
+                  <span className="transcript-time-tag">0:19</span>
+                  <span>{t('「我們點的是套餐，旁邊附波浪薯條跟…」', '“We ordered the combo with crinkle fries and…”')}</span>
+                  <em className="transcript-unsure-tag">{t('可能聽錯', 'Unsure')}</em>
+                </div>
+                <div className="transcript-preview-line">
+                  <span className="transcript-time-tag">0:34</span>
+                  <span>{t('「醬料很香但不會膩，兩層剛剛好。」', '“The sauce is rich without being heavy — two patties is just right.”')}</span>
+                </div>
+              </div>
+              {sampleAssets.length > 0 && (
+                <div className="transcript-preview-thumbs">
+                  <span className="transcript-preview-thumbs-label">{t(`待分析的素材縮圖（顯示前 ${sampleAssets.length} 支）`, `Footage ready to analyse (first ${sampleAssets.length} clips)`)}</span>
+                  <div className="transcript-thumb-strip">
+                    {sampleAssets.map((asset) => (
+                      <div key={asset.asset_id} className="transcript-thumb-item">
+                        <img src={`/api/projects/${encodeURIComponent(projectId)}/inventory/assets/${encodeURIComponent(asset.asset_id)}/thumb`} alt={asset.display_name} loading="lazy" />
+                        <span>{asset.display_name}</span>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
+            </div>
+          )}
+        </div>
+      </div>
     </section>
   )
 }
@@ -1162,9 +1361,9 @@ function MaterialsWorkspace({
 
   const source = project.directories.find((directory) => directory.role === 'source')
   // Which production view to open, asked again each time a button here leads there.
-  const [productionView, setProductionView] = useState<{ view: 'overview' | 'new'; nonce: number }>({ view: 'overview', nonce: 0 })
-  function openProduction(view: 'overview' | 'new') {
-    setProductionView((current) => ({ view, nonce: current.nonce + 1 }))
+  const [productionView, setProductionView] = useState<{ view: 'overview' | 'edit' | 'new'; nonce: number; seekSeconds?: number }>({ view: 'overview', nonce: 0 })
+  function openProduction(view: 'overview' | 'edit' | 'new', seekSeconds?: number) {
+    setProductionView((current) => ({ view, nonce: current.nonce + 1, seekSeconds }))
     selectStage('production')
   }
   // The footage page reads where the project stands from the same place as its card on the home page.
@@ -1570,7 +1769,7 @@ function MaterialsWorkspace({
             </div>
           )}
 
-          {activeStage === 'materials' && <div className="stage-view">
+          {activeStage === 'materials' && <div className="stage-view materials-stage">
 
           <NextStep step={!source || source.availability !== 'available' ? 1 : currentInventoryId ? 3 : 2}
             usable={inventory?.current?.counts.usable ?? null} busy={Boolean(busyRole) || inventoryActionBusy}
@@ -1580,6 +1779,8 @@ function MaterialsWorkspace({
             onWatch={() => openProduction('overview')}
             onAnother={() => { if (window.confirm(t('重新剪一支會從頭做另一支新影片，大約再用掉一次製作的 AI 額度；目前的影片會保留。要繼續設定嗎？', 'Making another film starts a new one from scratch and uses about as much AI quota again; the current film is kept. Go on to set it up?'))) openProduction('new') }} />
 
+          <div className="materials-columns">
+          <div className="materials-left">
           <div className="directory-section">
             <div className="section-title-row">
               <div><h2>{t('素材位置', 'Footage')}</h2></div>
@@ -1593,21 +1794,12 @@ function MaterialsWorkspace({
             />
           </div>
 
-          <InventorySection
-            summary={inventory}
-            page={visibleInventoryPage}
-            loading={inventoryLoading}
-            sourceReady={source?.availability === 'available'}
-            actionBusy={inventoryActionBusy}
-            onStart={() => void inspectMedia()}
-            onCancel={(run) => void stopInventory(run)}
-            onLoadMore={() => void loadMoreInventory()}
-            loadingMore={inventoryMoreLoading}
-            loadMoreError={inventoryMoreError}
-          />
           {source?.availability === 'available' && <AddFootage csrf={csrf} projectId={project.project_id}
             disabled={inventoryActionBusy || Boolean(inventory?.latest && ['queued', 'running', 'cancelling'].includes(inventory.latest.state))}
             onAdded={() => void inspectMedia()} />}
+
+          <FootageMusicBin projectId={project.project_id} inventoryId={currentInventoryId ?? null} sourceReady={source?.availability === 'available'} />
+
           <details className="project-settings">
           <summary>{t('作品名稱與刪除', 'Name and delete')}</summary>
           <form className="project-form" aria-labelledby="project-details-title" onSubmit={(event) => event.preventDefault()}>
@@ -1650,23 +1842,43 @@ function MaterialsWorkspace({
                 {deleting ? t('正在刪除…', 'Deleting…') : t('永久刪除作品', 'Delete for good')}
               </button>
             </div>
-          </section></details></div>}
+          </section></details>
+          </div>
+          <div className="materials-right">
+          <InventorySection
+            projectId={project.project_id}
+            summary={inventory}
+            page={visibleInventoryPage}
+            loading={inventoryLoading}
+            sourceReady={source?.availability === 'available'}
+            actionBusy={inventoryActionBusy}
+            onStart={() => void inspectMedia()}
+            onCancel={(run) => void stopInventory(run)}
+            onLoadMore={() => void loadMoreInventory()}
+            loadingMore={inventoryMoreLoading}
+            loadMoreError={inventoryMoreError}
+          />
+          </div>
+          </div></div>}
           {activeStage === 'production' && currentInventoryId && <ProductionSection key={project.project_id} projectId={project.project_id} projectName={project.name} requestedView={productionView} csrf={csrf} brief={project.brief} sourceReady={source?.availability === 'available'} viewSlot={viewSlot} toolSlot={toolSlot}
             onAddFootage={() => { setSelectedStage('materials'); window.setTimeout(() => document.querySelector('.add-footage')?.scrollIntoView({ behavior: 'smooth', block: 'center' }), 60) }} />}
-          {activeStage === 'analysis' && currentInventoryId && <div className="stage-view">
-            <EvidenceSection key={`${project.project_id}:${currentInventoryId}`} projectId={project.project_id} csrf={csrf} inventoryId={currentInventoryId} />
+          {activeStage === 'analysis' && currentInventoryId && <div className="stage-view transcript-stage">
             <AnalysisSection
               csrf={csrf}
               projectId={project.project_id}
+              inventoryId={currentInventoryId}
               summary={visibleAnalysis}
               loading={!visibleAnalysis}
               actionBusy={analysisActionBusy}
+              sampleAssets={(visibleInventoryPage?.items ?? []).filter((item) => item.kind === 'video' && item.status === 'usable').slice(0, 6)}
+              hasFilm={filmStanding(project) !== 'none'}
               onStart={() => void analyzeMedia()}
               onCancel={(run) => void stopAnalysis(run)}
               onResume={(run) => void continueAnalysis(run)}
               onRemoveRuntime={() => void removeLocalASR()}
+              onBackToEdit={() => selectStage('production')}
+              onJumpToReview={(seconds) => openProduction('edit', seconds)}
             />
-            <div className="stage-next"><span>{t('AI 製作時會參考這裡的逐字稿', 'The AI reads these transcripts when it makes the film')}</span><button className="button primary" type="button" onClick={() => selectStage('production')}>{t('回到剪輯', 'Back to Edit')}</button></div>
           </div>}
         </section>
       </div>

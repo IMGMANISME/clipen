@@ -115,6 +115,24 @@ class CoverSourceTests(unittest.TestCase):
     def test_footage_missing_from_disk_is_skipped(self):
         self.assertIsNone(self.covers._source(self.project))
 
+    def test_asset_thumb_cuts_and_caches_video_thumbnail(self):
+        media = clip(self.f.root / "thumb_src.mp4", 2, "0x336699")
+        with self.f.projects.connect(self.project) as database:
+            row = database.execute(
+                "SELECT asset_id FROM inventory_items WHERE kind='video' LIMIT 1"
+            ).fetchone()
+        self.assertIsNotNone(row)
+        asset_id = row["asset_id"]
+        with patch("clipen.media.MediaPreviewRepository.locate", return_value=(media, {})):
+            first = self.covers.asset_thumb(self.project, asset_id)
+            self.assertEqual(first.read_bytes()[:2], b"\xff\xd8")
+            with patch("clipen.rendering.cover.subprocess.run") as run:
+                self.assertEqual(self.covers.asset_thumb(self.project, asset_id), first)
+            run.assert_not_called()
+        with self.assertRaises(ProjectError) as caught:
+            self.covers.asset_thumb(self.project, "../escape")
+        self.assertEqual(caught.exception.code, "cover_unavailable")
+
 
 class CoverApiTests(unittest.TestCase):
     def test_cover_is_a_private_jpeg(self):

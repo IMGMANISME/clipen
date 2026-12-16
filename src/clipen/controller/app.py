@@ -947,6 +947,20 @@ def create_app(
         except ProjectError as error:
             return await project_error_response(error)
 
+    async def inventory_asset_thumb(request: Request) -> Response:
+        # A cached small thumbnail for one clip or photo in the footage bin.
+        try:
+            from clipen.rendering import ProjectCoverRepository
+
+            path = await run_in_threadpool(
+                ProjectCoverRepository(require_workspace().repository).asset_thumb,
+                request.path_params["project_id"],
+                request.path_params["asset_id"],
+            )
+            return FileResponse(path, media_type="image/jpeg", headers={"Cache-Control": "private, max-age=3600"})
+        except ProjectError as error:
+            return await project_error_response(error)
+
     async def edit_agent_status(request: Request) -> Response:
         try:
             result = await run_in_threadpool(
@@ -1903,6 +1917,7 @@ def create_app(
                 methods=["POST"],
             ),
             Route("/api/projects/{project_id}/cover", project_cover, methods=["GET"]),
+            Route("/api/projects/{project_id}/inventory/assets/{asset_id}/thumb", inventory_asset_thumb, methods=["GET"]),
             Route(
                 "/api/projects/{project_id}/preview/{render_id}/media",
                 preview_render_media,

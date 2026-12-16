@@ -60,6 +60,47 @@ class ProjectCoverRepository:
             staging.unlink(missing_ok=True)
         return cached
 
+    def asset_thumb(self, project_id: str, asset_id: str) -> Path:
+        """A cached small thumbnail for one video or image asset in the footage bin."""
+        validate_project_id(project_id)
+        if not asset_id or "/" in asset_id or "\\" in asset_id or ".." in asset_id:
+            raise _unavailable()
+        with self.projects.connect(project_id) as database:
+            row = database.execute(
+                "SELECT items.version_id, items.kind FROM inventory_items AS items "
+                "JOIN assets ON assets.asset_id=items.asset_id "
+                "JOIN inventory_runs AS runs ON runs.run_id=items.run_id "
+                "WHERE assets.project_id=? AND items.asset_id=? AND items.version_id IS NOT NULL "
+                "ORDER BY runs.created_at DESC LIMIT 1",
+                (project_id, asset_id),
+            ).fetchone()
+        if row is None or row["kind"] not in ("video", "image"):
+            raise _unavailable()
+        version_id = row["version_id"]
+        directory = self._directory(project_id) / "assets"
+        directory.mkdir(mode=0o700, exist_ok=True)
+        if directory.is_symlink() or not directory.is_dir():
+            raise ProjectError("storage_corrupt", "Clipen 無法安全建立縮圖資料夾。", status_code=500)
+        cached = directory / f"{version_id}.jpg"
+        if cached.is_file() and not cached.is_symlink():
+            return cached
+        previews = MediaPreviewRepository(self.projects)
+        media, _ = previews.locate(project_id, version_id)
+        if not self.executable or not os.path.isabs(self.executable):
+            raise _unavailable()
+        staging = directory / f".{secrets.token_hex(8)}.partial.jpg"
+        try:
+            offsets = (0.0,) if row["kind"] == "image" else (1.0, 0.0)
+            for offset in offsets:
+                if self._cut(media, offset, staging, width=360):
+                    break
+            else:
+                raise _unavailable()
+            os.replace(staging, cached)
+        finally:
+            staging.unlink(missing_ok=True)
+        return cached
+
     def _source(self, project_id: str) -> tuple[str, Path] | None:
         renders = PreviewRenderRepository(self.projects)
         with self.projects.connect(project_id) as database:
@@ -101,7 +142,7 @@ class ProjectCoverRepository:
             raise ProjectError("storage_corrupt", "Clipen 無法安全建立封面資料夾。", status_code=500)
         return directory
 
-    def _cut(self, media: Path, offset: float, output: Path) -> bool:
+    def _cut(self, media: Path, offset: float, output: Path, *, width: int = 640) -> bool:
         command = (
             self.executable,
             "-nostdin",
@@ -115,7 +156,7 @@ class ProjectCoverRepository:
             "-frames:v",
             "1",
             "-vf",
-            "scale=640:-2",
+            f"scale={width}:-2",
             "-q:v",
             "4",
             "-y",
