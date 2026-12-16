@@ -10,8 +10,16 @@ from clipen.projects import ProjectError
 
 from .production_media import atomic_json, load_text_styles, text_style_path
 
+# A translated line may go by no faster than this many characters a second.
+_READ_CHARS_PER_SECOND = 8
 
-def make_subtitle_items(tools, cue, row):
+
+def make_subtitle_items(tools, cue, row, part=None):
+    """The caption pages for one row of replace_subtitles.
+
+    A row with a translation becomes one caption showing that line from the first word of its sentence to the
+    last, timed by the original's own pages; the original words stay on it for checks and edits. part names
+    the row among several rows of the same cue."""
     text = row["text"].strip()
     if not text:
         raise ProjectError("agent_input_invalid", "字幕不可空白。", status_code=422)
@@ -116,9 +124,11 @@ def make_subtitle_items(tools, cue, row):
         profile["skill_hash"] = tools._skill_value()["content_hash"]
         identifier = "agent.text." + digest(profile)[:24]
         styles[identifier] = profile
-        items.append(
-            TextClip("subtitle-" + cue["cue_id"] + "-" + str(n), start, end - start, text[left:right], identifier)
-        )
+        prefix = "subtitle-" + cue["cue_id"] + ("" if part is None else f"-x{part}")
+        items.append(TextClip(prefix + "-" + str(n), start, end - start, text[left:right], identifier))
+    translation = (row.get("translation") or "").strip()
+    if translation:
+        items = [_translated(tools, items, styles, translation, text, row)]
     from .production_limits import limits_for
 
     # The file is shared with graphics and earlier runs; only subtitle styles count here.
@@ -127,6 +137,53 @@ def make_subtitle_items(tools, cue, row):
         raise ProjectError("agent_input_invalid", "自訂字幕樣式索引超過上限。", status_code=422)
     atomic_json(text_style_path(tools.repository.projects, tools.project_id), styles)
     return items
+
+
+def _translated(tools, pages, styles, translation, text, row):
+    """One caption carrying the line's translation across all of its original pages' time."""
+    from dataclasses import replace
+
+    if "\n" in translation:
+        raise ProjectError("subtitle_translation_invalid", "譯文要是一行。", status_code=422)
+    first, last = pages[0], pages[-1]
+    start, end = first.start_frame, last.start_frame + last.duration_frames
+    frame_rate = tools._timeline().frame_rate
+    seconds = (end - start) * frame_rate.denominator / frame_rate.numerator
+    if _reading_load(translation) > max(6, seconds * _READ_CHARS_PER_SECOND):
+        raise ProjectError(
+            "subtitle_translation_too_long",
+            f"這句話只有 {seconds:.1f} 秒，譯文「{translation}」看不完；縮短譯文，或用 source_excerpt 把它拆成兩句各自翻譯。",
+            status_code=422,
+        )
+    profile = {
+        **styles[first.style_id],
+        "emphasis": [w for w in row.get("emphasis", []) if w in translation],
+        "original_text": text,
+        "translation": translation,
+    }
+    identifier = "agent.text." + digest(profile)[:24]
+    styles[identifier] = profile
+    atomic_json(text_style_path(tools.repository.projects, tools.project_id), styles)
+    return replace(
+        first,
+        item_id=first.item_id.rsplit("-", 1)[0] + "-t",
+        duration_frames=end - start,
+        text=translation,
+        style_id=identifier,
+    )
+
+
+def _reading_load(text):
+    """How long a line takes to read, in Chinese characters: a wide character is one, a letter or digit less."""
+    return sum(
+        1.0 if unicodedata.east_asian_width(c) in "WF" else 0.4 if c.isalnum() else 0.0
+        for c in unicodedata.normalize("NFC", text)
+    )
+
+
+def spoken_text(item, profile):
+    """The words a caption stands for: the original of a translated line, else its own text."""
+    return profile.get("original_text", item.text) if profile.get("translation") is not None else item.text
 
 
 def aligned_pages(cue, text, excerpt, pages, fps=30):

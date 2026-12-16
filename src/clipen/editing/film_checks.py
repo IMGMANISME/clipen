@@ -24,6 +24,7 @@ _ORDER = (
     "duration",
     "uncaptioned_speech",
     "caption_repeat",
+    "caption_swapped",
     "opening",
     "ending",
     "invisible",
@@ -37,8 +38,8 @@ _DESIGNED_MOTION = {"video.punch_in", "video.speed_ramp"}
 # A built-in transition marks a moment this long around its cut.
 _TRANSITION_SECONDS = 0.5
 FIX_AT_MOST = 3
-# Measured and listed, but not one of the few fixes: the AI has no faithful way to fix these yet.
-_RECORDED_ONLY = {"caption_repeat"}
+# Measured and listed, but not one of the few fixes.
+_RECORDED_ONLY: set[str] = set()
 # What the cut turn answers for; graphics, opening and ending design come after it.
 _CUT_CHECKS = {"duration", "long_shot"}
 
@@ -491,6 +492,19 @@ def caption_findings(
                 "message": f"同一句字幕重複出現 {extra} 次：{named}。每句字幕只對應它那一段話。",
             }
         )
+    swapped = [c for c in captions if c.get("given") is not None and _spoken(c["shown"]) != _spoken(c["given"])]
+    if swapped:
+        found.append(
+            {
+                "check": "caption_swapped",
+                "range_seconds": [round(swapped[0]["start"], 2), round(swapped[0]["end"], 2)],
+                "places": [round(c["start"], 2) for c in swapped],
+                "seconds": round(sum(c["end"] - c["start"] for c in swapped), 2),
+                "message": f"{len(swapped)} 句字幕顯示的不是 Clipen 放進去的字（例如 {swapped[0]['start']:.1f} 秒"
+                f"應該是「{swapped[0]['given'].strip()}」，畫面上是「{swapped[0]['shown'].strip()}」）。"
+                "字幕設計改成顯示給它的字；要翻譯就在 replace_subtitles 給 translation。",
+            }
+        )
     return found
 
 
@@ -602,6 +616,7 @@ def _captions_on_screen(tools, timeline) -> list[dict]:
     from clipen.rendering.custom_components import caption_shown
 
     from .production_media import load_text_styles
+    from .program_subtitles import spoken_text
 
     styles = load_text_styles(tools.repository.projects, tools.project_id)
     fps = timeline.frame_rate.numerator / timeline.frame_rate.denominator
@@ -621,7 +636,8 @@ def _captions_on_screen(tools, timeline) -> list[dict]:
                     "start": item.start_frame / fps,
                     "end": (item.start_frame + item.duration_frames) / fps,
                     "shown": shown or item.text,
-                    "spoken": item.text,
+                    "given": item.text,
+                    "spoken": spoken_text(item, profile),
                     "source": json.dumps(source, sort_keys=True) if source else None,
                 }
             )

@@ -546,17 +546,27 @@ class ProductionTools:
         from .program_subtitles import make_subtitle_items
 
         captions = []
-        seen = set()
+        # One cue may be split into sentences by non-overlapping excerpts, one row each.
+        taken = {}
         for row in args["captions"]:
             cue = available.get(row["cue_id"])
-            if cue is None or row["cue_id"] in seen:
+            if cue is None:
                 raise problem("字幕引用了不存在、不完整或重複的口語。")
-            seen.add(row["cue_id"])
+            excerpt = row.get("source_excerpt")
+            left, right = (excerpt["start"], excerpt["end"]) if excerpt else (0, len(cue["text"]))
+            if any(a < right and left < b for a, b in taken.get(row["cue_id"], ())):
+                raise problem("字幕引用了不存在、不完整或重複的口語。")
+            taken.setdefault(row["cue_id"], []).append((left, right))
             if len(row["text"]) > 80:
                 raise problem("單段字幕請分成可閱讀的句子，最多 80 字。")
-            if any(word not in row["text"] for word in row.get("emphasis", [])):
+            shown = row.get("translation") or row["text"]
+            if any(word not in shown for word in row.get("emphasis", [])):
                 raise problem("重點字必須實際存在於字幕句內。")
-            captions.extend(make_subtitle_items(self, cue, row))
+        rows_per_cue = {cue_id: len(ranges) for cue_id, ranges in taken.items()}
+        for row in args["captions"]:
+            excerpt = row.get("source_excerpt")
+            part = (excerpt["start"] if excerpt else 0) if rows_per_cue[row["cue_id"]] > 1 else None
+            captions.extend(make_subtitle_items(self, available[row["cue_id"]], row, part))
         from .production_limits import limits_for
 
         if len(captions) > limits_for(self).titles:

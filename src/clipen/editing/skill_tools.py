@@ -374,7 +374,10 @@ class SkillTools:
             raise ProjectError("caption_emphasis_invalid", "強調的字要是字串清單。", status_code=422)
         emphasis = [w.strip() for w in emphasis if w.strip() and w.strip() in text][:4]
         changed = {**profile, "delivery": delivery, "emphasis": emphasis}
-        if text != item.text:
+        if text != item.text and profile.get("translation") is not None:
+            # A person rewording a translated line changes the translation; the original words stay as heard.
+            changed.update({"translation": text, "translation_authority": "user"})
+        elif text != item.text:
             # A person's own wording: what they heard, taking over from the draft transcript.
             changed.update({"caption_text_edited": True, "wording_authority": "user", "verification": "user_corrected"})
         return replace(item, text=text, style_id="agent.text." + digest(changed)[:24]), changed

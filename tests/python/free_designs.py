@@ -22,7 +22,22 @@ PAGE = '<p data-clipen-text="title">{text}</p>'
 BOX = (20, 20, 140, 60)
 
 
+# The real Chrome run, for a test that needs a page actually read.
+REAL_RUN = custom_components._run
+
+
 def _draw(job, timeout, cancel=None):
+    if job.get("pages"):
+        # Captions: each page draws its frames and, like an honest design, shows the words it was given.
+        import re
+
+        for page in job["pages"]:
+            _draw({**job, **page, "pages": None}, timeout, cancel)
+            words = re.sub(r"<[^>]+>", "", ((page.get("edits") or {}).get("caption") or {}).get("html", ""))
+            (Path(page["out"]) / custom_components.SHOWN_FILE).write_text(
+                json.dumps({"text": words}, ensure_ascii=False), encoding="utf-8"
+            )
+        return
     out = Path(job["out"])
     if job.get("describe"):
         (out / "fields.json").write_text(json.dumps({"texts": [], "colors": [], "fonts": []}), encoding="utf-8")

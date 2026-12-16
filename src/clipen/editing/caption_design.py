@@ -102,6 +102,7 @@ def apply(tools, args):
         custom_components.check(timeline, item, page)
     except custom_components.CustomRenderError as error:
         raise ProjectError(error.code, _custom_problem(error), status_code=422) from error
+    _shows_its_words(timeline, design)
     styles = load_text_styles(tools.repository.projects, tools.project_id)
     styles[design_id] = design
     tracks, restyled = [], 0
@@ -132,3 +133,32 @@ def apply(tools, args):
         return ToolResult(result)
     saved = tools._save(replace(timeline, tracks=tuple(tracks)), args["summary"])
     return ToolResult({**saved.payload, **result})
+
+
+def _shows_its_words(timeline, design):
+    """A caption design shows the words Clipen gives it, not text of its own.
+
+    Checked with a line the page cannot know in advance. A translation goes in replace_subtitles' translation,
+    so a design never needs a table of its own lines."""
+    import secrets
+
+    from clipen.rendering import custom_components
+
+    from .film_checks import _spoken
+
+    words = "字幕要顯示這一句" + "".join(secrets.choice("零一二三四五六七八九") for _ in range(4))
+    probe = TextClip("caption-probe", 0, 60, words, "probe")
+    try:
+        custom_components.draw_captions(timeline, [(probe, design, {"delivery": "dialogue"})])
+    except custom_components.CustomRenderError as error:
+        from .skill_tools import _custom_problem
+
+        raise ProjectError(error.code, _custom_problem(error), status_code=422) from error
+    shown = custom_components.caption_shown(timeline, probe, design, {"delivery": "dialogue"})
+    if shown is not None and _spoken(shown) != _spoken(words):
+        raise ProjectError(
+            "caption_design_replaces_words",
+            "字幕設計要顯示 Clipen 放進 data-clipen-caption 的那句，不能藏起來或換成自己的字。"
+            "要翻譯時，在 replace_subtitles 每一列給 translation。",
+            status_code=422,
+        )

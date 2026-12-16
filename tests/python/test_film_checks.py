@@ -285,9 +285,17 @@ class CaptionFindingTests(unittest.TestCase):
         self.assertEqual([f["check"] for f in found], ["caption_repeat"])
         self.assertEqual(found[0]["places"], [[0.1, 1.1]])
         self.assertIn("為了趕這班飛機", found[0]["message"])
-        # Recorded for now, not one of the three fixes: captions cannot carry a translation yet.
-        self.assertEqual(summary(found, self.standard)["fix_first"], [])
-        self.assertEqual([f["check"] for f in summary(found, self.standard)["findings"]], ["caption_repeat"])
+        # Captions can carry a translation now, so a repeat is one of the fixes.
+        self.assertEqual([f["check"] for f in summary(found, self.standard)["fix_first"]], ["caption_repeat"])
+
+    def test_a_caption_showing_other_words_than_it_was_given_is_named(self):
+        table = [
+            {**caption(0.1, 1.1, "為了趕這班飛機 我很早就起床", "I woke up very"), "given": "I woke up very"},
+            {**caption(2.0, 3.0, "So good", "So good"), "given": "So good"},
+        ]
+        found = caption_findings(table, [], self.standard, required=True)
+        swapped = next(f for f in found if f["check"] == "caption_swapped")
+        self.assertEqual(swapped["places"], [0.1])
 
     def test_the_same_words_said_twice_are_not_a_repeat_but_the_same_footage_captioned_twice_is(self):
         said_twice = [caption(10, 11, "So let's go.", source="a"), caption(60, 61, "So let's go.", source="b")]

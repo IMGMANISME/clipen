@@ -442,6 +442,8 @@ MESSAGES = {
     "字幕設計檔案不安全。": "The caption design file is not safe.",
     "找不到這句字幕，影片可能已經更新，請重新讀取。": "This caption is gone; the film may have changed. Reload.",
     "字幕要是一行、1–80 個字。": "A caption is one line of 1 to 80 characters.",
+    "譯文要是一行。": "A translation is one line.",
+    "字幕設計要顯示 Clipen 放進 data-clipen-caption 的那句，不能藏起來或換成自己的字。要翻譯時，在 replace_subtitles 每一列給 translation。": "A caption design must show the line Clipen puts in data-clipen-caption, not hide it or show words of its own. To translate, give each replace_subtitles row a translation.",
     "語氣只能是一般對話、重點句或小聲帶過。": "Delivery is dialogue, punchline or quiet.",
     "強調的字要是字串清單。": "Emphasised words must be a list of text.",
     "字幕設定格式不正確。": "The caption settings are not valid.",
@@ -622,4 +624,10 @@ PATTERNS = (
         "This shot can move at most {0} s earlier and {1} s later; past that there is no footage.",
     ),
     (re.compile(r"這支影片是 (\S+)，畫布只能是 (\S+)。"), "This film is {0}; its canvas can only be {1}."),
+    (
+        re.compile(
+            r"這句話只有 ([0-9.]+) 秒，譯文「(.+)」看不完；縮短譯文，或用 source_excerpt 把它拆成兩句各自翻譯。"
+        ),
+        "This line lasts only {0} s, too short to read the translation “{1}”; shorten it, or split the line with source_excerpt and translate each part.",
+    ),
 )

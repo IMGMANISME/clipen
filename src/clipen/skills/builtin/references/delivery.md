@@ -14,7 +14,8 @@ invisible 是清理，不算在三件裡，每一個都要處理，也不用問�
 
 - **duration（太長或太短）**：整段刪掉最弱的段落（remove_item），不要每段平均修短。
 - **uncaptioned_speech（有人講話卻沒字幕）**：那段的原音有話但沒有對應字幕。先用 list_transcripts 看那段有沒有字幕草稿；沒有就用 prepare_local_speech 轉寫那個範圍，再用 replace_subtitles 補上。原音是歌詞或聽不清楚的背景人聲時，把那段原音改成 mute 或剪短，不要編台詞。
-- **caption_repeat（同一句字幕重複出現）**：每句字幕要對應它自己那段話。訊息列出的地方，改成各自那段話的字幕。字幕設計自己換字時（例如翻譯對照表），每一頁都要對應那一頁的話：不同的話不能顯示成同一句，短的頁也不能被別處同樣開頭的句子對到。
+- **caption_repeat（同一句字幕重複出現）**：每句字幕要對應它自己那段話。訊息列出的地方，改成各自那段話的字幕；翻譯的字幕用 replace_subtitles 的 translation，一句一列。
+- **caption_swapped（字幕顯示的不是給它的字）**：字幕設計把 Clipen 放進去的字藏起來或換掉了。用 set_caption_design 改成直接顯示 data-clipen-caption 的字；要翻譯就用 replace_subtitles 的 translation 重建字幕。
 - **opening（開頭沒有設計）**：在前 3 秒放片名或地點，配這支片最強的畫面之一。
 - **ending（沒有收尾畫面，或結尾暗下去）**：在最後 3 秒放片尾字、回扣片頭或定格；結尾很暗時，換一個亮一點的收尾鏡頭，或拿掉淡出。
 - **gap（太久沒有設計過的視覺時刻）**：在那一段加一個適合它的畫面效果，或推近、變速、內建轉場；照 components/guide.md 挑做法。

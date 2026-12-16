@@ -30,6 +30,8 @@ UNIT = {"type": "number", "minimum": 0, "maximum": 1}
 GAIN = {"type": "number", "minimum": -60, "maximum": 12}
 SPAN = {"start_frame": FRAME, "duration_frames": LENGTH}
 SUMMARY = {"summary": TEXT}
+# A translated caption is one line a viewer reads while the sentence is spoken.
+TRANSLATION_MAX_CHARS = 48
 RECT = {
     **SPAN,
     "x": UNIT,
@@ -452,7 +454,7 @@ EXTRA_TOOLS = (
     ),
     schema(
         "replace_subtitles",
-        "Replace the editable subtitle track using returned cue IDs and faithful text; [] removes subtitles. source_excerpt selects an exact character range [start,end) in the source cue, with estimated timing, to omit uncertain ASR without inventing replacement speech. Omit unreliable cues entirely when needed; original audio is preserved.",
+        "Replace the editable subtitle track using returned cue IDs and faithful text; [] removes subtitles. source_excerpt selects an exact character range [start,end) in the source cue, with estimated timing, to omit uncertain ASR without inventing replacement speech; one cue may take several rows whose excerpts do not overlap, one per sentence. A row with translation shows that one line for the whole sentence instead of the original. Omit unreliable cues entirely when needed; original audio is preserved.",
         {
             "captions": {
                 "type": "array",
@@ -471,6 +473,14 @@ EXTRA_TOOLS = (
                             "additionalProperties": False,
                         },
                         "delivery": {"enum": ["dialogue", "punchline", "quiet"]},
+                        "translation": {
+                            "type": "string",
+                            "minLength": 1,
+                            "maxLength": TRANSLATION_MAX_CHARS,
+                            "description": "What this line means in the caption language, as one line. text stays the "
+                            "faithful original; the caption shows the translation once, from the first word of the line "
+                            "to its last. One sentence per row: split a long cue with source_excerpt, one row each.",
+                        },
                         "design_id": {
                             "type": "string",
                             "maxLength": 80,
@@ -669,7 +679,8 @@ EXTRA_TOOLS = (
 CAPTION_DESIGN_HELP = (
     "Design how every caption of the film looks, as one self-contained web page (HTML, CSS, SVG, JS), before replace_subtitles; "
     "there is no built-in caption style. Put one element with data-clipen-caption where the words go: Clipen fills it with each "
-    "caption's words, its emphasis words wrapped in <em>, and sets data-delivery on <html> to dialogue, punchline or quiet, so "
+    "caption's words (its translation, when replace_subtitles gave one), and the page must show exactly those words: never hide them "
+    "or write its own text; a design that does is refused. Emphasis words come wrapped in <em>, and sets data-delivery on <html> to dialogue, punchline or quiet, so "
     "style em and [data-delivery=punchline] / [data-delivery=quiet] yourself. The page is the whole picture; draw only the caption "
     "and keep the rest transparent; place and style it however the film calls for. Any typeface works, as for graphics (installed, "
     "carried, or fetched with get_font); look_id is optional. Motion: by default Clipen draws the first entry_frames and the last "

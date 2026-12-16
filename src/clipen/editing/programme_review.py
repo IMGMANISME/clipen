@@ -52,6 +52,7 @@ def pacing(timeline):
 
 def caption_coverage(tools, speech):
     from .production_media import load_text_styles
+    from .program_subtitles import spoken_text
 
     timeline = tools._timeline()
     styles = load_text_styles(tools.repository.projects, tools.project_id)
@@ -75,7 +76,7 @@ def caption_coverage(tools, speech):
         if not expected:
             continue
         pages = sorted(rendered.get((cue["item_id"], cue["cue_id"]), []), key=lambda i: i.start_frame)
-        actual = words("".join(i.text for i in pages))
+        actual = words("".join(spoken_text(i, styles.get(i.style_id, {})) for i in pages))
         if actual != expected:
             missing.append(
                 {

@@ -1945,6 +1945,22 @@ class SkillProductionTests(unittest.TestCase):
                 fonts=[{"key": "main", "family": "PingFang TC"}],
                 summary="字幕外觀",
             )
+            # A design that hides the words it is given and shows its own (a translation table) is refused.
+            table = (
+                "<style>[data-clipen-caption]{display:none}</style><p data-clipen-caption></p><p id=t></p>"
+                "<script>const lines={'今天最期待的是吹冷氣':'What I look forward to most'};"
+                "addEventListener('load',()=>{const c=document.querySelector('[data-clipen-caption]');"
+                "document.getElementById('t').textContent=lines[c.textContent]||'字幕預覽'})</script>"
+            )
+            from free_designs import REAL_RUN
+            from test_custom_components import CHROME
+
+            from clipen.rendering import custom_components
+
+            if CHROME:
+                with patch.object(custom_components, "_run", REAL_RUN), self.assertRaises(ProjectError) as swapped:
+                    self.call("set_caption_design", html=table, look_id="captions", summary="對照表字幕")
+                self.assertEqual(swapped.exception.code, "caption_design_replaces_words")
             for html, code in (("<p>沒有位置</p>", "caption_design_invalid"),):
                 with self.assertRaises(ProjectError) as rejected:
                     self.call(
@@ -2286,6 +2302,93 @@ class SkillProductionTests(unittest.TestCase):
             self.assertEqual(cached["job"]["result"]["segments"][0]["text"], text)
         finally:
             following.close_production()
+
+    @unittest.skipUnless(shutil.which("ffmpeg"), "FFmpeg required")
+    def test_a_translated_caption_shows_one_line_for_its_whole_sentence_and_keeps_the_original(self):
+        from clipen.editing.production_media import load_text_styles
+
+        self.real_media()
+        self.cut()
+        text = "先等一下。真的好吃！"
+
+        class Transcriber:
+            def transcribe(self, audio, output, **kwargs):
+                return TranscriptionResult("zh", text, (TranscriptSegment(0, 64000, text, None, ()),))
+
+            def close(self):
+                pass
+
+        self.tools.transcriber_binding = lambda: (Transcriber, {"id": "test-local", "revision": "fixed"})
+        words = [
+            {
+                "text": c,
+                "start": (0.4 + 0.15 * n if n < 4 else 2.4 + 0.15 * (n - 4)),
+                "end": (0.55 + 0.15 * n if n < 4 else 2.55 + 0.15 * (n - 4)),
+            }
+            for n, c in enumerate("先等一下真的好吃")
+        ]
+        with patch("clipen.editing.alignment.run_alignment", return_value=words):
+            job = self.call("transcribe_source_range", candidate_id=self.candidate).payload["job"]
+            self.call("read_evidence_job", job_id=job["job_id"], wait_seconds=10)
+        cue = self.call("list_transcripts", include_drafts=True).payload["cues"][0]["cue_id"]
+        # One cue, two sentences: one row each, the original words kept and a translation shown.
+        self.call(
+            "replace_subtitles",
+            captions=[
+                {
+                    "cue_id": cue,
+                    "text": "先等一下。",
+                    "source_excerpt": {"start": 0, "end": 5},
+                    "translation": "Hold on",
+                },
+                {
+                    "cue_id": cue,
+                    "text": "真的好吃！",
+                    "source_excerpt": {"start": 5, "end": 10},
+                    "translation": "So good!",
+                },
+            ],
+            allow_asr_draft=True,
+            summary="翻譯字幕",
+        )
+        captions = [i for t in self.tools._timeline().tracks if t.track_id == "agent-subtitles" for i in t.items]
+        self.assertEqual([c.text for c in captions], ["Hold on", "So good!"])
+        # Each line runs from its sentence's first word to its last.
+        self.assertEqual((captions[0].start_frame, captions[0].start_frame + captions[0].duration_frames), (12, 30))
+        self.assertEqual(captions[1].start_frame, 72)
+        styles = load_text_styles(self.projects, self.project.project_id)
+        self.assertEqual(
+            [(styles[c.style_id]["original_text"], styles[c.style_id]["translation"]) for c in captions],
+            [("先等一下。", "Hold on"), ("真的好吃！", "So good!")],
+        )
+        # The original words still count as the cue's captions.
+        codes = {i["code"] for i in self.call("validate_sequence").payload["delivery_issues"]}
+        self.assertNotIn("subtitle_coverage_incomplete", codes)
+        with self.assertRaises(ProjectError) as long:
+            self.call(
+                "replace_subtitles",
+                captions=[
+                    {
+                        "cue_id": cue,
+                        "text": "先等一下。",
+                        "source_excerpt": {"start": 0, "end": 5},
+                        "translation": "請大家先等一下下我們馬上就要開始吃",
+                    }
+                ],
+                allow_asr_draft=True,
+                summary="太長",
+            )
+        self.assertEqual(long.exception.code, "subtitle_translation_too_long")
+        with self.assertRaises(ProjectError):
+            self.call(
+                "replace_subtitles",
+                captions=[
+                    {"cue_id": cue, "text": text, "translation": "Hold on. So good!"},
+                    {"cue_id": cue, "text": "真的好吃！", "source_excerpt": {"start": 5, "end": 10}},
+                ],
+                allow_asr_draft=True,
+                summary="重疊",
+            )
 
     @unittest.skipUnless(shutil.which("ffmpeg"), "FFmpeg required")
     def test_split_remaps_subtitles_and_can_read_partial_aligned_utterances(self):
