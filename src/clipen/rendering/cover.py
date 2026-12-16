@@ -6,10 +6,12 @@ import os
 import secrets
 import shutil
 import subprocess
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 
 from clipen.media import MediaPreviewRepository
-from clipen.projects import ProjectError, ProjectRepository
+from clipen.media.discovery import open_file_beneath
+from clipen.media.models import InventoryRoot
+from clipen.projects import DirectoryRole, ProjectError, ProjectRepository
 from clipen.projects.models import validate_project_id
 
 from .storage import PreviewRenderRepository
@@ -84,8 +86,11 @@ class ProjectCoverRepository:
         cached = directory / f"{version_id}.jpg"
         if cached.is_file() and not cached.is_symlink():
             return cached
-        previews = MediaPreviewRepository(self.projects)
-        media, _ = previews.locate(project_id, version_id)
+        if row["kind"] == "image":
+            media = self._locate_image(project_id, version_id)
+        else:
+            previews = MediaPreviewRepository(self.projects)
+            media, _ = previews.locate(project_id, version_id)
         if not self.executable or not os.path.isabs(self.executable):
             raise _unavailable()
         staging = directory / f".{secrets.token_hex(8)}.partial.jpg"
@@ -100,6 +105,39 @@ class ProjectCoverRepository:
         finally:
             staging.unlink(missing_ok=True)
         return cached
+
+    def _locate_image(self, project_id: str, version_id: str) -> Path:
+        with self.projects.connect(project_id) as database:
+            row = database.execute(
+                "SELECT assets.role,assets.relative_path,versions.size_bytes,versions.mtime_ns,"
+                "directories.canonical_path,directories.device,directories.inode,directories.saved_at "
+                "FROM asset_versions AS versions "
+                "JOIN assets ON assets.asset_id=versions.asset_id "
+                "JOIN project_directories AS directories ON directories.role=assets.role "
+                "WHERE versions.version_id=? AND assets.project_id=?",
+                (version_id, project_id),
+            ).fetchone()
+        if row is None:
+            raise _unavailable()
+        root = InventoryRoot(
+            DirectoryRole(row["role"]),
+            row["canonical_path"],
+            row["device"],
+            row["inode"],
+            row["saved_at"],
+        )
+        if root.role is DirectoryRole.ADDED:
+            folder = self.projects.added_footage_folder(project_id)
+            info = folder.stat()
+            root = InventoryRoot(DirectoryRole.ADDED, str(folder), info.st_dev, info.st_ino, row["saved_at"])
+        descriptor = open_file_beneath(root, row["relative_path"])
+        try:
+            details = os.fstat(descriptor)
+            if details.st_size != row["size_bytes"] or details.st_mtime_ns != row["mtime_ns"]:
+                raise _unavailable()
+        finally:
+            os.close(descriptor)
+        return Path(root.canonical_path).joinpath(*PurePosixPath(row["relative_path"]).parts)
 
     def _source(self, project_id: str) -> tuple[str, Path] | None:
         renders = PreviewRenderRepository(self.projects)

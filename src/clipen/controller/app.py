@@ -1692,6 +1692,7 @@ def create_app(
                 limit=_query_integer(request, "limit", 25, minimum=1, maximum=100),
                 trip_day=trip_day,
                 review_state=request.query_params.get("review_state", "all"),
+                query=request.query_params.get("q", ""),
             )
             return JSONResponse({"results": results})
         except ProjectError as error:

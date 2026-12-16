@@ -308,6 +308,8 @@ MESSAGES = {
     "混音片段超出影片或來源長度。": "An audio piece runs past the film or its source.",
     # controller/app.py: footage added later
     "只能加入影片或聲音檔。": "Only video or sound files can be added.",
+    # analysis/storage.py
+    "搜尋字太長。": "The search query is too long.",
     "檔名無效。": "The file name is invalid.",
     "檔案是空的。": "The file is empty.",
     "素材正在檢查，等檢查完成再加入。": "The footage is being checked; add files once it is done.",

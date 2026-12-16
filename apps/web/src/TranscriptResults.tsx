@@ -125,25 +125,33 @@ export function TranscriptResults({
   projectId: string
   run: AnalysisRun
   refreshToken?: number
-  onJumpToReview?: (seconds: number) => void
+  onJumpToReview?: (seconds: number, versionId: string) => void
 }) {
   const [offset, setOffset] = useState(0)
   const [tripDay, setTripDay] = useState<number | null>(null)
   const [reviewState, setReviewState] = useState<'all' | 'pending' | 'reviewed'>('all')
   const [search, setSearch] = useState('')
+  const [appliedSearch, setAppliedSearch] = useState('')
   const [listRevision, setListRevision] = useState(0)
   const [results, setResults] = useState<ResultsView | null>(null)
   const [transcripts, setTranscripts] = useState<Record<string, TranscriptView>>({})
   const [annotations, setAnnotations] = useState<Record<string, AnnotationView>>({})
-  const requestKey = `${run.run_id}:${offset}:${tripDay ?? 'all'}:${reviewState}:${refreshToken}:${listRevision}`
+  const requestKey = `${run.run_id}:${offset}:${tripDay ?? 'all'}:${reviewState}:${refreshToken}:${listRevision}:${appliedSearch}`
   const currentResults = results?.requestKey === requestKey ? results : null
   const page = currentResults?.state === 'ready' ? currentResults.page ?? null : null
   const loading = currentResults === null
   const error = currentResults?.state === 'failed' ? currentResults.message ?? t('無法讀取逐字稿清單。', 'Could not read the transcript list.') : null
 
   useEffect(() => {
+    const next = search.trim().slice(0, 100)
+    if (next === appliedSearch) return
+    const timer = window.setTimeout(() => { setOffset(0); setAppliedSearch(next) }, 300)
+    return () => window.clearTimeout(timer)
+  }, [appliedSearch, search])
+
+  useEffect(() => {
     let mounted = true
-    getAnalysisResults(projectId, run.run_id, offset, { tripDay, reviewState })
+    getAnalysisResults(projectId, run.run_id, offset, { tripDay, reviewState, query: appliedSearch })
       .then((result) => {
         if (mounted) setResults({ requestKey, state: 'ready', page: result })
       })
@@ -157,7 +165,7 @@ export function TranscriptResults({
         }
       })
     return () => { mounted = false }
-  }, [offset, projectId, requestKey, reviewState, run.run_id, tripDay])
+  }, [appliedSearch, offset, projectId, requestKey, reviewState, run.run_id, tripDay])
 
   function openTranscript(item: AnalysisResultItem, open: boolean) {
     if (!open) return
@@ -263,7 +271,7 @@ export function TranscriptResults({
               <option value="reviewed">{t('已處理', 'Done')}</option>
             </select>
           </label>
-          {(tripDay !== null || reviewState !== 'all' || search.trim()) && <span>{t(`符合條件：${page.items.filter((it) => !search.trim() || `${it.display_name} ${it.preview_text ?? ''}`.toLocaleLowerCase().includes(search.trim().toLocaleLowerCase())).length.toLocaleString()} 支`, `${page.items.filter((it) => !search.trim() || `${it.display_name} ${it.preview_text ?? ''}`.toLocaleLowerCase().includes(search.trim().toLocaleLowerCase())).length.toLocaleString()} match`)}</span>}
+          {(tripDay !== null || reviewState !== 'all' || appliedSearch) && <span>{t(`符合條件：${page.total.toLocaleString()} 支`, `${page.total.toLocaleString()} match`)}</span>}
         </div>
       )}
 
@@ -271,10 +279,8 @@ export function TranscriptResults({
       {error && <p className="transcript-list-state has-error" role="alert">{error}</p>}
 
       {page && !loading && (() => {
-        const needle = search.trim().toLocaleLowerCase()
-        const visibleItems = needle
-          ? page.items.filter((it) => `${it.display_name} ${it.preview_text ?? ''}`.toLocaleLowerCase().includes(needle))
-          : page.items
+        const needle = appliedSearch.toLocaleLowerCase()
+        const visibleItems = page.items
         return <>
           <div className="transcript-list">
             {visibleItems.length === 0 && (
@@ -306,7 +312,7 @@ export function TranscriptResults({
                       <div className="transcript-item-head">
                         {sourceTime && (onJumpToReview ? (
                           <button type="button" className="transcript-time-jump" title={t('點一下跳到審片這個時間點', 'Jump to this time in Review')}
-                            onClick={(e) => { e.preventDefault(); e.stopPropagation(); onJumpToReview(startSec ?? 0) }}>{sourceTime}</button>
+                            onClick={(e) => { e.preventDefault(); e.stopPropagation(); onJumpToReview(startSec ?? 0, item.version_id) }}>{sourceTime}</button>
                         ) : <span className="transcript-time-tag">{sourceTime}</span>)}
                         <strong>{item.display_name}</strong>
                         {origin && <span className="transcript-origin">{origin}</span>}
@@ -338,10 +344,10 @@ export function TranscriptResults({
                           const sec = ptsToSeconds(seg.start_pts, transcript.page!.time_base)
                           const label = formatSourceTime(seg.start_pts, transcript.page!.time_base).replace(/\.\d+$/, '')
                           const confNum = seg.confidence !== null ? Number(seg.confidence) : NaN
-                          const unsure = seg.confidence === 'low' || (Number.isFinite(confNum) && confNum < 0.6)
+                          const unsure = seg.confidence === 'low' || (Number.isFinite(confNum) && confNum < 0.65)
                           return (
-                            <button key={seg.ordinal} type="button" className={`transcript-jump-row${unsure ? ' is-unsure' : ''}`}
-                              onClick={() => { if (sec !== null) onJumpToReview(sec) }}>
+                            <button key={seg.ordinal} type="button" className={`transcript-jump-row${unsure ? ' is-unsure' : ''}${needle && seg.text.toLocaleLowerCase().includes(needle) ? ' is-match' : ''}`}
+                              onClick={() => { if (sec !== null) onJumpToReview(sec, item.version_id) }}>
                               <span className="transcript-time-tag">{label}</span>
                               <span>{seg.text}</span>
                               {unsure && <em className="transcript-unsure-tag">{t('可能聽錯', 'Unsure')}</em>}

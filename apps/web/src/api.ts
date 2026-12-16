@@ -827,10 +827,11 @@ export async function getAnalysisResults(
   projectId: string,
   runId: string,
   offset = 0,
-  filters: { tripDay?: number | null; reviewState?: 'all' | 'pending' | 'reviewed' } = {},
+  filters: { tripDay?: number | null; reviewState?: 'all' | 'pending' | 'reviewed'; query?: string } = {},
 ): Promise<AnalysisResultsPage> {
   const query = new URLSearchParams({ offset: String(offset), limit: '12' })
   if (filters.tripDay) query.set('trip_day', String(filters.tripDay))
+  if (filters.query?.trim()) query.set('q', filters.query.trim())
   if (filters.reviewState && filters.reviewState !== 'all') query.set('review_state', filters.reviewState)
   return (
     await request<{ results: AnalysisResultsPage }>(
@@ -1024,7 +1025,7 @@ export type ProductionWorkbenchState = { ai_usage?: TokenUsage | null; ai_second
   /** Captions drawn by the AI's design, which the review page can play live. */
   captions?: Record<string, { delivery: string; emphasis: string[]; live: boolean }>
   /** How far each shot can slip in its footage, in frames, and where its footage starts now. */
-  shots?: Record<string, { earlier: number; later: number; source_start_seconds: number }>
+  shots?: Record<string, { earlier: number; later: number; source_start_seconds: number; source_end_seconds?: number; version_id?: string }>
   revision: { revision_id: string; ordinal: number; summary: string; timeline: EditAgentTimeline }
   references?: ReferenceState
   sent_notes?: { instruction: string | null; base_revision_id?: string | null; created_at: string | null; items: RefinementReference[] } | null

@@ -48,7 +48,7 @@ type Props = {
   layout?: StoredReviewLayout
   onLayoutChange?: (patch: Partial<OrientationLayout>, commit: boolean) => void
   /** Jump the playhead to a specific second when arriving from transcripts. */
-  jumpTo?: { seconds: number; nonce: number } | null
+  jumpTo?: { seconds: number; nonce: number; versionId?: string } | null
 }
 
 /** Watch the film, note what to change, and edit its graphics: player, side panel and timeline. */
@@ -110,10 +110,32 @@ export function ReviewNotes({ visible, projectId, csrf, runId, data, video, disa
     if (!visible || !jumpTo || lastJump.current === jumpTo.nonce) return
     lastJump.current = jumpTo.nonce
     const maxSec = Math.max(0, (timeline.duration_frames - 1) / fps)
-    const clamped = Math.max(0, Math.min(maxSec, jumpTo.seconds))
+    const target = jumpTo.versionId ? filmTimeOf(jumpTo.versionId, jumpTo.seconds) : { seconds: jumpTo.seconds, exact: true }
+    if (!target) {
+      setError(t('這支素材沒有用在目前這一版影片。', 'This clip is not used in the current version of the film.'))
+      return
+    }
+    const clamped = Math.max(0, Math.min(maxSec, target.seconds))
+    setError(target.exact ? '' : t('這句話沒有剪進影片，已跳到同一支素材最接近的畫面。', 'This line was not cut into the film; jumped to the nearest shot from the same clip.'))
     setNow(clamped)
     if (player.current) player.current.currentTime = clamped
-  }, [visible, jumpTo, timeline.duration_frames, fps])
+  }, [visible, jumpTo, timeline.duration_frames, fps]) // eslint-disable-line react-hooks/exhaustive-deps
+  /** Where a moment of one piece of footage plays in the film: the shot that holds it, or the nearest shot from that footage. */
+  function filmTimeOf(versionId: string, sourceSeconds: number): { seconds: number; exact: boolean } | null {
+    let best: { seconds: number; exact: boolean; distance: number } | null = null
+    for (const clip of clips(timeline)) {
+      const shot = data.shots?.[clip.item_id]
+      if (!shot || shot.version_id !== versionId) continue
+      const start = shot.source_start_seconds
+      const length = clip.duration_frames / fps
+      const end = shot.source_end_seconds ?? start + length
+      const at = clip.start_frame / fps
+      if (sourceSeconds >= start && sourceSeconds < end) return { seconds: at + Math.min(length, sourceSeconds - start), exact: true }
+      const distance = sourceSeconds < start ? start - sourceSeconds : sourceSeconds - end
+      if (!best || distance < best.distance) best = { seconds: sourceSeconds < start ? at : at + Math.max(0, length - 1 / fps), exact: false, distance }
+    }
+    return best && { seconds: best.seconds, exact: false }
+  }
   // While the AI edits, the picture shows what it just changed, from the version it just saved, like an editor at work.
   const follow = ai?.focus ?? null
   useEffect(() => { if (ai) player.current?.pause() }, [Boolean(ai)]) // eslint-disable-line react-hooks/exhaustive-deps

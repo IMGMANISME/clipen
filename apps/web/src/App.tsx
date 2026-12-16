@@ -1081,7 +1081,7 @@ function AnalysisSection({
   onResume: (run: AnalysisRun) => void
   onRemoveRuntime: () => void
   onBackToEdit: () => void
-  onJumpToReview?: (seconds: number) => void
+  onJumpToReview?: (seconds: number, versionId: string) => void
 }) {
   const latest = summary?.latest ?? null
   const current = summary?.current ?? null
@@ -1108,7 +1108,7 @@ function AnalysisSection({
   const showResults = Boolean(current || (latest && processed > 0 && (active || ['failed', 'cancelled', 'interrupted'].includes(latest.state))))
 
   return (
-    <section className="analysis-section transcript-workspace" aria-labelledby="analysis-title">
+    <section className={`analysis-section transcript-workspace${showResults ? ' has-results' : ''}`} aria-labelledby="analysis-title">
       <div className="transcript-top-bar">
         <div>
           <h1 id="analysis-title">{t('逐字稿（進階）', 'Transcripts (advanced)')}</h1>
@@ -1361,9 +1361,9 @@ function MaterialsWorkspace({
 
   const source = project.directories.find((directory) => directory.role === 'source')
   // Which production view to open, asked again each time a button here leads there.
-  const [productionView, setProductionView] = useState<{ view: 'overview' | 'edit' | 'new'; nonce: number; seekSeconds?: number }>({ view: 'overview', nonce: 0 })
-  function openProduction(view: 'overview' | 'edit' | 'new', seekSeconds?: number) {
-    setProductionView((current) => ({ view, nonce: current.nonce + 1, seekSeconds }))
+  const [productionView, setProductionView] = useState<{ view: 'overview' | 'edit' | 'new'; nonce: number; seekSeconds?: number; seekVersionId?: string }>({ view: 'overview', nonce: 0 })
+  function openProduction(view: 'overview' | 'edit' | 'new', seekSeconds?: number, seekVersionId?: string) {
+    setProductionView((current) => ({ view, nonce: current.nonce + 1, seekSeconds, seekVersionId }))
     selectStage('production')
   }
   // The footage page reads where the project stands from the same place as its card on the home page.
@@ -1877,7 +1877,7 @@ function MaterialsWorkspace({
               onResume={(run) => void continueAnalysis(run)}
               onRemoveRuntime={() => void removeLocalASR()}
               onBackToEdit={() => selectStage('production')}
-              onJumpToReview={(seconds) => openProduction('edit', seconds)}
+              onJumpToReview={(seconds, versionId) => openProduction('edit', seconds, versionId)}
             />
           </div>}
         </section>

@@ -33,7 +33,7 @@ type Props = { visible: boolean; projectName: string; toolSlot?: Element | null;
   /** A request to start from when the box is empty, such as what the delivery checks need. */
   suggestion?: string | null
   /** Jump to a specific second when arriving from the transcript list. */
-  jumpTo?: { seconds: number; nonce: number } | null
+  jumpTo?: { seconds: number; nonce: number; versionId?: string } | null
   /** The editing Skills on this film, and every Skill the person has, to add or take one off with a revision. */
   editingSkills?: Array<{ skill_id: string; name: string }>; skills?: ProductionSkill[] }
 const MAX_INSTRUCTION = 8000
