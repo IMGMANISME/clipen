@@ -1545,6 +1545,32 @@ class SkillProductionTests(unittest.TestCase):
         self.assertEqual(pages, [(0, len(text), words[0]["start_frame"], words[-1]["end_frame"])])
 
     @unittest.skipUnless(shutil.which("ffmpeg"), "FFmpeg required")
+    def test_reading_a_speech_job_waits_for_it_in_one_call(self):
+        self.real_media()
+        self.cut()
+        release = threading.Event()
+
+        class SlowTranscriber:
+            def transcribe(self, audio, output, **kwargs):
+                release.wait(10)
+                return TranscriptionResult("zh", "大家好。", (TranscriptSegment(0, 64000, "大家好。", None, ()),))
+
+            def close(self):
+                pass
+
+        self.tools.transcriber_binding = lambda: (SlowTranscriber, {"id": "test-local", "revision": "fixed"})
+        job = self.call("transcribe_source_range", candidate_id=self.candidate).payload["job"]
+        # Past the wait limit the job comes back as it stands, not after the work is done.
+        with patch("clipen.editing.evidence_jobs.EVIDENCE_WAIT_SECONDS", 0.3):
+            started = time.monotonic()
+            self.assertEqual(self.call("read_evidence_job", job_id=job["job_id"]).payload["job"]["state"], "running")
+            self.assertLess(time.monotonic() - started, 3)
+        threading.Timer(1.0, release.set).start()
+        # Asked once with no wait given, it answers with the finished job instead of "still running".
+        done = self.call("read_evidence_job", job_id=job["job_id"]).payload["job"]
+        self.assertEqual(done["state"], "succeeded", done)
+
+    @unittest.skipUnless(shutil.which("ffmpeg"), "FFmpeg required")
     def test_local_wording_correction_does_not_realign_unrelated_failed_segment(self):
         self.real_media()
         self.cut()
@@ -2472,6 +2498,38 @@ class SkillProductionTests(unittest.TestCase):
         # and reached the finished render (this cut has no music, so no mix was kept to measure).
         self.assertGreater(len(asked), 3)
         self.assertEqual(raised.exception.code, "mix_evidence_unavailable")
+
+    @unittest.skipUnless(shutil.which("ffmpeg") and shutil.which("ffprobe"), "FFmpeg required")
+    def test_inspect_preview_waits_through_a_render_in_one_call_and_says_when_to_ask_again(self):
+        from clipen.rendering import PreviewRenderRepository
+
+        self.real_media()
+        self.cut()
+        render = self.call("render_preview").payload["render"]
+        real, asked = PreviewRenderRepository.get, []
+
+        def running_for(times):
+            def get(store, project, render_id):
+                asked.append(render_id)
+                found = real(store, project, render_id)
+                return {**found, "state": "running"} if len(asked) <= times else found
+
+            return get
+
+        with patch.object(PreviewRenderRepository, "get", running_for(3)):
+            seen = self.call("inspect_preview", render_id=render["render_id"], offsets_seconds=[0.5])
+        self.assertEqual(seen.payload["render"]["state"], "succeeded")
+        self.assertEqual(len(seen.images), 1)
+        self.assertNotIn("next", seen.payload)
+
+        asked.clear()
+        with (
+            patch.object(PreviewRenderRepository, "get", running_for(10**6)),
+            patch("clipen.editing.production_preview.PREVIEW_WAIT_SECONDS", 0.3),
+        ):
+            waiting = self.call("inspect_preview", render_id=render["render_id"], offsets_seconds=[0.5])
+        self.assertEqual(waiting.payload["render"]["state"], "running")
+        self.assertIn("call inspect_preview once more", waiting.payload["next"])
 
     @unittest.skipUnless(shutil.which("ffmpeg") and shutil.which("ffprobe"), "FFmpeg required")
     def test_actual_music_stem_ducks_only_during_aligned_speech_and_reaches_final_mix(self):

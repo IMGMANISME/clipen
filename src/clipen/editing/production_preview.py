@@ -317,7 +317,7 @@ def render_preview(tools):
 
 
 # How long inspect_preview waits for a running render before reporting it unfinished.
-PREVIEW_WAIT_SECONDS = 300
+PREVIEW_WAIT_SECONDS = 240
 
 
 def frame_seek_seconds(offset, fps):
@@ -364,6 +364,10 @@ def inspect_preview(tools, args):
         "stale": entry["revision_id"] != current.revision_id or entry.get("recipe_id") != render_recipe_id(),
         "coverage": "selected instants only; audio not listened to",
     }
+    if render["state"] in {"queued", "running", "cancelling"}:
+        return ToolResult(
+            {**payload, "next": "still rendering after 4 minutes; call inspect_preview once more to keep waiting"}
+        )
     if render["state"] != "succeeded":
         return ToolResult(payload)
     path = store.output_path(tools.project_id, args["render_id"], prepare=False)

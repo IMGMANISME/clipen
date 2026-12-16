@@ -16,6 +16,9 @@ from clipen.projects.storage import utc_now
 
 from .agent_models import ToolResult, encoded, make_id
 
+# How long read_evidence_job waits for a local speech job; tool calls may block for ten minutes.
+EVIDENCE_WAIT_SECONDS = 240
+
 
 class EvidenceTools:
     def _production_prepare_local_speech(self, args):
@@ -397,9 +400,11 @@ class EvidenceTools:
                 transcriber.close()
 
     def _production_read_evidence_job(self, args):
-        deadline = time.monotonic() + args.get("wait_seconds", 0)
+        # Wait here until the job is done: each time the AI asks again it re-sends its whole conversation.
+        deadline = time.monotonic() + args.get("wait_seconds", EVIDENCE_WAIT_SECONDS)
         while (job := self._evidence_job(args["job_id"]))["state"] == "running" and time.monotonic() < deadline:
-            time.sleep(0.1)
+            if self._cancel_event().wait(min(0.1, max(0, deadline - time.monotonic()))):
+                break
         return ToolResult({"job": job})
 
     def _production_cancel_evidence_job(self, args):

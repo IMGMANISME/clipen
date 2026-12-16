@@ -644,7 +644,7 @@ EXTRA_TOOLS = (
     ),
     schema(
         "inspect_preview",
-        "Inspect a run-owned preview, waiting up to five minutes for it to finish rendering. Give offsets_seconds for up to eight exact output timestamps, or coverage_page (from 0, following next_page) for contact sheets of every shot and text still that finish_edit requires; a whole film takes a few pages. Does not claim audio listening or full-motion review.",
+        "Inspect a run-owned preview, waiting up to four minutes for it to finish rendering: call it once, do not poll. Give offsets_seconds for up to eight exact output timestamps, or coverage_page (from 0, following next_page) for contact sheets of every shot and text still that finish_edit requires; a whole film takes a few pages. Does not claim audio listening or full-motion review.",
         {
             "render_id": ID,
             "offsets_seconds": {"type": "array", "items": {"type": "number", "minimum": 0}, "maxItems": 8},
@@ -910,8 +910,9 @@ EXTRA_TOOLS += (
     ),
     schema(
         "read_evidence_job",
-        "Read a run-owned local evidence job. Wait up to 15 seconds; polling never repeats inference.",
-        {"job_id": ID, "wait_seconds": {"type": "number", "minimum": 0, "maximum": 15}},
+        "Read a run-owned local evidence job. Waits until it finishes, up to 240 seconds: call it once, do not poll. "
+        "If it is still running after that, it returns the job as it stands; call again only then.",
+        {"job_id": ID, "wait_seconds": {"type": "number", "minimum": 0, "maximum": 240}},
         ["job_id"],
     ),
     schema(

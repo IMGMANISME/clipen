@@ -1349,7 +1349,7 @@ class ProductionTools:
         store = PreviewRenderRepository(self.repository.projects)
         render = wait_for_render(self, store, args["render_id"])
         if render["state"] in {"queued", "running", "cancelling"}:
-            raise problem("預覽還沒做完，已等了 5 分鐘；稍後再呼叫一次 inspect_mix。")
+            raise problem("預覽還沒做完，已等了 4 分鐘；再呼叫一次 inspect_mix 繼續等。")
         if render["state"] != "succeeded":
             raise problem("這版預覽沒有做成，先用 render_preview 重新輸出，再檢查混音。")
         path = store.output_path(self.project_id, args["render_id"], prepare=False).with_suffix(".mix.json")
