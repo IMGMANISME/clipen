@@ -10944,15 +10944,22 @@ html.is-reviewing .rv-composer {
 }
 
 /* --- Transcripts (Advanced) page --- */
+.app-shell:has(.transcript-stage) .workspace-main {
+  padding-bottom: 0;
+}
+
 .app-shell:has(.transcript-stage) .workspace-layout {
-  padding: var(--sp-3) var(--sp-6) var(--sp-2);
+  padding: var(--sp-3) var(--sp-6);
 }
 
 .app-shell:has(.transcript-stage) .materials-panel {
   padding: 0;
 }
 
+.analysis-section.transcript-workspace,
 .transcript-workspace {
+  padding-top: 0;
+  border-top: 0;
   gap: var(--sp-3);
 }
 
