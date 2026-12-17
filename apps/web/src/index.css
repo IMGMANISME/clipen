@@ -9005,24 +9005,14 @@ html.is-reviewing .workspace-tool {
 }
 
 /* ==========================================================================
-   Setup Page Cleanup: Clear 3-Step Left Flow + Compact Right Launch Card
+   Setup Page Cleanup: Responsive 2-Col Zero-Scroll (14") / 3-Col Studio (2K/4K)
    ========================================================================== */
 
 .production-editor {
   width: 100%;
-  max-width: 1320px;
-  margin-inline: auto;
-}
-
-.production-editor > summary {
-  font-size: 20px;
-  font-weight: 600;
-  list-style: none;
-  cursor: default;
-}
-
-.production-editor > summary::-webkit-details-marker {
-  display: none;
+  max-width: none;
+  margin-inline: 0;
+  padding: 16px 22px 18px;
 }
 
 .setup-intro-bar {
@@ -9030,54 +9020,32 @@ html.is-reviewing .workspace-tool {
   flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
-  gap: 10px 16px;
-  max-width: 1320px;
-  margin-bottom: 6px;
+  gap: 8px 16px;
+  max-width: none;
+  margin-bottom: 10px;
+  padding-bottom: 10px;
+  border-bottom: 1px solid var(--line);
 }
 
-.setup-clean-grid .aspect-layout {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(220px, 300px);
-  gap: 16px;
-  align-items: start;
-  min-width: 0;
+.setup-intro-title-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 6px 14px;
 }
 
-.setup-clean-grid .aspect-crop-demo {
+.setup-intro-title-row h2 {
   margin: 0;
-  min-width: 0;
-  width: 100%;
-  overflow: hidden;
-}
-
-.setup-clean-grid .aspect-crop-frame {
-  flex: 0 0 auto;
-  width: 100%;
-  min-height: 0;
-  max-height: 180px;
-  aspect-ratio: 16 / 9;
-}
-
-.setup-clean-grid .aspect-crop-stage {
-  width: 100%;
-  height: 100%;
-  min-height: 0;
-  max-height: 180px;
-}
-
-.setup-clean-grid .aspect-crop-stage > img {
-  width: 100%;
-  height: 100%;
-  min-height: 0;
-  max-height: 180px;
-  object-fit: cover;
+  font-size: 20px;
+  font-weight: 600;
+  color: var(--text-1);
 }
 
 .setup-intro-lead {
   margin: 0;
   color: var(--text-2);
-  font-size: 15px;
-  line-height: 1.45;
+  font-size: 14px;
+  line-height: 1.4;
 }
 
 .setup-intro-end {
@@ -9091,7 +9059,7 @@ html.is-reviewing .workspace-tool {
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  padding: 5px 12px;
+  padding: 4px 12px;
   border-radius: 999px;
   border: 1px solid color-mix(in srgb, var(--ok, #4ade80) 38%, var(--line));
   background: color-mix(in srgb, var(--ok, #4ade80) 10%, var(--surface-1));
@@ -9100,34 +9068,66 @@ html.is-reviewing .workspace-tool {
   line-height: 1.35;
 }
 
+/* Default / 14-inch (1120px - 1899px): 2 columns, compact single-screen fit with ZERO vertical scroll */
 .production-columns.setup-clean-grid {
-  max-width: 1320px;
-  gap: 24px;
+  display: grid;
+  max-width: none;
+  gap: 16px 22px;
   align-items: start;
 }
 
 @media (min-width: 1120px) {
   .production-columns.setup-clean-grid {
-    grid-template-columns: minmax(0, 1.45fr) minmax(350px, 420px);
-    gap: 28px;
+    grid-template-columns: minmax(0, 1.55fr) minmax(350px, 410px);
+    grid-template-areas:
+      'creative launch'
+      'format launch';
+    gap: 12px 24px;
+  }
+
+  .setup-col-creative { grid-area: creative; }
+  .setup-col-format { grid-area: format; }
+  .setup-launch-col { grid-area: launch; }
+}
+
+/* 2K / 4K wide displays (>= 1900px): true responsive 3-column studio desk reflow (fills width cleanly) */
+@media (min-width: 1900px) {
+  .production-editor {
+    padding: 20px 28px 24px;
+  }
+
+  .production-columns.setup-clean-grid {
+    grid-template-columns: minmax(420px, 1.15fr) minmax(460px, 1.15fr) minmax(360px, 440px);
+    grid-template-areas: 'creative format launch';
+    gap: 24px 32px;
+  }
+
+  .setup-col-format > .production-step:first-child {
+    margin-top: 2px;
+  }
+
+  .setup-col-creative textarea {
+    min-height: 120px;
   }
 }
 
+/* Compact spacing inside 14-inch viewport so Steps 1, 2, 3 + Length all fit without scrolling */
 .setup-clean-grid .production-step {
-  margin: 18px 0 8px;
-  gap: 10px;
+  margin: 10px 0 6px;
+  gap: 8px;
 }
 
-.setup-clean-grid .production-col-left > .production-step:first-child {
-  margin-top: 4px;
+.setup-clean-grid .setup-col-creative > .production-step:first-child,
+.setup-clean-grid .setup-col-format > .production-step:first-child {
+  margin-top: 2px;
 }
 
 .setup-clean-grid .production-step > span {
   display: inline-grid;
   place-items: center;
-  width: 24px;
-  height: 24px;
-  flex: 0 0 24px;
+  width: 22px;
+  height: 22px;
+  flex: 0 0 22px;
   border-radius: 50%;
   background: var(--accent);
   color: var(--accent-ink);
@@ -9143,16 +9143,113 @@ html.is-reviewing .workspace-tool {
   margin-left: 2px;
 }
 
-.setup-length-block {
+.setup-col-creative textarea {
+  min-height: 68px;
+  padding: 10px 12px;
+  line-height: 1.45;
+}
+
+.setup-intent-foot {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px 14px;
+}
+
+.setup-intent-foot .production-hint {
+  margin: 0;
+}
+
+.setup-intent-foot .prompt-history {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin: 0;
+}
+
+.setup-clean-grid .aspect-layout {
   display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(200px, 270px);
+  gap: 14px;
+  align-items: start;
+  min-width: 0;
+}
+
+.setup-clean-grid .aspect-picker {
   gap: 8px;
-  margin-top: 10px;
+}
+
+.setup-clean-grid .aspect-picker button {
+  padding: 8px 10px;
+  min-height: 54px;
+}
+
+.setup-clean-grid .aspect-crop-demo {
+  margin: 0;
+  min-width: 0;
+  width: 100%;
+  padding: 8px;
+  gap: 6px;
+  overflow: hidden;
+}
+
+.setup-clean-grid .aspect-crop-frame {
+  flex: 0 0 auto;
+  width: 100%;
+  min-height: 0;
+  max-height: 136px;
+  aspect-ratio: 16 / 9;
+}
+
+.setup-clean-grid .aspect-crop-stage {
+  width: 100%;
+  height: 100%;
+  min-height: 0;
+  max-height: 136px;
+}
+
+.setup-clean-grid .aspect-crop-stage > img {
+  width: 100%;
+  height: 100%;
+  min-height: 0;
+  max-height: 136px;
+  object-fit: cover;
+}
+
+@media (min-width: 1900px) {
+  .setup-clean-grid .aspect-layout {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 14px;
+  }
+
+  .setup-clean-grid .aspect-crop-frame,
+  .setup-clean-grid .aspect-crop-stage,
+  .setup-clean-grid .aspect-crop-stage > img {
+    max-height: 240px;
+  }
+}
+
+.setup-col-format > .production-hint {
+  margin: 4px 0 0;
+}
+
+.setup-length-block {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 10px;
+  margin-top: 8px;
 }
 
 .setup-sub-label {
   font-size: 14px;
   font-weight: 600;
   color: var(--text-2);
+}
+
+.production-brief-scroll {
+  padding: 0;
 }
 
 .setup-launch-col {

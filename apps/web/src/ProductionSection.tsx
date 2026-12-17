@@ -439,11 +439,14 @@ export function ProductionSection({ projectId, projectName, requestedView, csrf,
     {production && run && timeline && timeline.duration_frames > 0 && <div hidden={view !== 'edit'}><ProductionWorkbench key={run.run_id} projectName={projectName} sourceFolderName={sourceFolderName} visible={view === 'edit'} onStop={() => void cancel()} toolSlot={toolSlot} onAddFootage={onAddFootage} runProvider={run.provider} runState={run.state} runCompletedAt={run.completed_at} providerAttemptId={run.provider_attempt_id} projectId={projectId} csrf={csrf} runId={run.run_id} revisionId={production.draft.revision_id} previews={[latestPreview, draft, finished, production.last_successful_preview]} editingSkills={production.skill.editing_skills ?? []} skills={skills} aiReview={production.ai_review ?? null} suggestion={blockedRequest} jumpTo={requestedView?.view === 'edit' && requestedView.seekSeconds !== undefined ? { seconds: requestedView.seekSeconds, nonce: requestedView.nonce, versionId: requestedView.seekVersionId } : null} active={active} onChanged={() => setRefreshKey((value) => value + 1)} musicId={musicId} onMusicChange={setMusicId} /></div>}
     {!loading && <details className="production-editor" hidden={Boolean(production) && view !== 'new'} open={!production || briefOpen}
       onToggle={(event) => setBriefOpen(event.currentTarget.open)}>
-      <summary>{production ? active ? t('本次製作需求', 'This production') : t('製作下一支影片', 'Make another film') : t('設定你的影片', 'Set up your film')}</summary>
+      <summary className="sr-only">{production ? active ? t('本次製作需求', 'This production') : t('製作下一支影片', 'Make another film') : t('設定你的影片', 'Set up your film')}</summary>
       <div className="production-brief">
       <div className="production-brief-scroll">
       <div className="setup-intro-bar">
-        <p className="setup-intro-lead">{t('照左邊 3 步填好，按右側「開始製作」即可；沒改的項目會用預設值。', 'Follow the 3 steps on the left, then click Start on the right. Defaults work out of the box.')}</p>
+        <div className="setup-intro-title-row">
+          <h2>{production ? active ? t('本次製作需求', 'This production') : t('製作下一支影片', 'Make another film') : t('設定你的影片', 'Set up your film')}</h2>
+          <p className="setup-intro-lead">{t('照 1 → 2 → 3 填好，按右側「開始製作」即可；沒改的項目會用預設值。', 'Follow steps 1 → 2 → 3, then click Start on the right. Defaults work out of the box.')}</p>
+        </div>
         <div className="setup-intro-end">
           {!production && usableClips !== null && <span className="setup-footage-pill" role="status">
             <StudioIcon name="check" size={14} />
@@ -455,7 +458,7 @@ export function ProductionSection({ projectId, projectName, requestedView, csrf,
         </div>
       </div>
       <div className="production-columns setup-clean-grid">
-      <div className="production-col-left">
+      <div className="production-col-left setup-col-creative">
       <h3 className="production-step"><span>1</span>{t('選剪輯樣板', 'Choose a template')}<em>{t('選填', 'Optional')}</em></h3>
       {active && production ? <p className="skill-picker-active">{t('本次使用的剪輯樣板：', 'Template for this film: ')}<strong>{production.skill.name}</strong></p>
         : skills.length > 0 && <SkillPicker skills={skills} skillId={skillId} templateId={templateId} disabled={busy} onChoose={(choice) => {
@@ -464,13 +467,17 @@ export function ProductionSection({ projectId, projectName, requestedView, csrf,
           if (choice.defaultDurationSeconds) { setTargetSeconds(String(choice.defaultDurationSeconds)); setCustomLength(!LENGTH_CHOICES.includes(choice.defaultDurationSeconds)) }
         }} />}
       <h3 className="production-step"><span>2</span>{t('想剪成什麼樣子？', 'What film do you want?')}</h3>
-      <textarea id="production-intent" aria-label={t('想剪成什麼樣子？', 'What film do you want?')} value={active ? production?.intent.brief ?? intent : intent} maxLength={8000} rows={3} disabled={Boolean(active) || busy} onChange={(event) => { setIntent(event.target.value); setReplaced(null) }} />
+      <textarea id="production-intent" aria-label={t('想剪成什麼樣子？', 'What film do you want?')} value={active ? production?.intent.brief ?? intent : intent} maxLength={8000} rows={2} disabled={Boolean(active) || busy} onChange={(event) => { setIntent(event.target.value); setReplaced(null) }} />
       {!active && chosenTemplate?.verified === false && <p className="production-brief-note is-experimental" role="status">{t('這個樣板還在打磨，第一版可能需要多一點注記調整。', 'This template is still being refined; the first cut may need a few more review notes.')}</p>}
       {!active && replaced && <p className="production-brief-note" role="status">{t(`需求已換成「${replaced.template}」的預設需求。`, `The request now reads ${replaced.template}'s default.`)}
         <button type="button" className="link-button" onClick={() => { setIntent(replaced.previous); setReplaced(null) }}>{t('復原', 'Undo')}</button></p>}
       {!active && !replaced && typedBrief && <p className="production-brief-note is-yours">{t('你寫的，切換樣板不會動它。', 'Written by you; switching templates leaves it alone.')}</p>}
-      <p className="production-hint">{t('可補充節奏或畫面風格（例：日系雜誌、手寫筆記、輕鬆快節奏）。', 'Add pacing or mood here (e.g. calm vlog, snappy highlights, editorial notes).')}</p>
-      <PromptHistory projectId={projectId} csrf={csrf} kind="production" text={intent} onUse={setIntent} disabled={active || busy} />
+      <div className="setup-intent-foot">
+        <p className="production-hint">{t('可補充節奏或風格（例：日系雜誌、手寫筆記、輕鬆快節奏）。', 'Add pacing or mood (e.g. calm vlog, snappy highlights).')}</p>
+        <PromptHistory projectId={projectId} csrf={csrf} kind="production" text={intent} onUse={setIntent} disabled={active || busy} />
+      </div>
+      </div>
+      <div className="production-col-left setup-col-format">
       <h3 className="production-step"><span>3</span>{t('畫面比例與片長', 'Shape & length')}</h3>
       <AspectPicker value={active ? production?.intent.aspect_ratio ?? '16:9' : aspect} disabled={active || busy} projectId={projectId} onChange={setAspect} />
       {!active && suggestedAspect && suggestedAspect !== aspect && <p className="production-brief-note" role="status">{t(`「${templateName}」預設為 ${suggestedAspect}，用 ${aspect} 也沒問題，AI 會自動重新構圖。`, `${templateName} defaults to ${suggestedAspect}; ${aspect} works too and AI will reframe.`)}
@@ -479,7 +486,7 @@ export function ProductionSection({ projectId, projectName, requestedView, csrf,
         <span className="setup-sub-label">{t('片長', 'Length')}</span>
         <div className="length-choices" role="radiogroup" aria-label={t('片長', 'Length')}>
           <button type="button" role="radio" aria-checked={autoDuration && !customLength} disabled={active || busy} onClick={() => { setTargetSeconds(''); setCustomLength(false) }}>
-            {autoRange ? (chosenTemplate ? t(`自動（約 ${rangeText(autoRange)}）`, `Auto (~${rangeText(autoRange)})`) : t(`自動（約 ${rangeText(autoRange)}）`, `Auto (~${rangeText(autoRange)})`)) : t('自動', 'Auto')}</button>
+            {autoRange ? t(`自動（約 ${rangeText(autoRange)}）`, `Auto (~${rangeText(autoRange)})`) : t('自動', 'Auto')}</button>
           {LENGTH_CHOICES.map((seconds) => <button key={seconds} type="button" role="radio" aria-checked={!customLength && targetDuration === seconds && !autoDuration} disabled={active || busy} onClick={() => { setTargetSeconds(String(seconds)); setCustomLength(false) }}>{lengthText(seconds)}</button>)}
           <button type="button" role="radio" aria-checked={customLength} disabled={active || busy} onClick={() => { setCustomLength(true); window.requestAnimationFrame(() => document.getElementById('production-duration')?.focus()) }}>{t('自訂', 'Custom')}</button>
         </div>
