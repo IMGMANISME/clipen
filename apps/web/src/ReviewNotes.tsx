@@ -92,11 +92,11 @@ export function ReviewNotes({ visible, projectId, csrf, runId, data, video, disa
     } catch { /* The mounted form remains usable when storage is unavailable. */ }
   }
   const [busy, setBusy] = useState(false)
-  // A new report from the AI opens on its tab; once read or dismissed the notes come back.
+  // Default to Notes so first-time reviewers immediately see how to leave timestamped notes; AI report stays one click away with an indicator dot.
   const hasReport = Boolean(report)
-  const [tab, setTab] = useState<'report' | 'notes'>(hasReport ? 'report' : 'notes')
+  const [tab, setTab] = useState<'report' | 'notes'>('notes')
   const [reportSeen, setReportSeen] = useState(hasReport)
-  if (reportSeen !== hasReport) { setReportSeen(hasReport); setTab(hasReport ? 'report' : 'notes') }
+  if (reportSeen !== hasReport) { setReportSeen(hasReport); if (!hasReport) setTab('notes') }
   const [error, setError] = useState('')
   const frame = Math.max(0, Math.min(timeline.duration_frames - 1, Math.round(now * fps)))
   const formFrame = form ? Math.round(form.at * fps) : frame
@@ -159,7 +159,7 @@ export function ReviewNotes({ visible, projectId, csrf, runId, data, video, disa
   function mark() {
     player.current?.pause()
     const at = player.current ? player.current.currentTime : now
-    setSelection(null); setNow(at); setError('')
+    setSelection(null); setTab('notes'); setNow(at); setError('')
     setForm({ referenceId: '', at, end: '', kind: outdated?.kind ?? 'change', target: '', note: outdated?.note ?? '', gain: outdated?.gain ?? -12, fill: outdated?.fill ?? true, layer: '' })
   }
   function watchCaption(id: string) {
@@ -295,6 +295,20 @@ export function ReviewNotes({ visible, projectId, csrf, runId, data, video, disa
   }
   function save() {
     if (!form || !shot || problem) return
+    const trimmed = form.note.trim()
+    // Guard against accidentally saving an identical duplicate note at the same moment.
+    if (!form.referenceId) {
+      const duplicate = state.items.some((existing) =>
+        existing.item_id === shot.id
+        && existing.kind === form.kind
+        && existing.note.trim() === trimmed
+        && Math.abs(((existing.at_offset_frames ?? 0) - (formFrame - shot.start)) / fps) <= 0.25,
+      )
+      if (duplicate) {
+        setError(t('這個時間點已經有一筆相同的注記了。', 'The same note is already saved at this moment.'))
+        return
+      }
+    }
     // A plain mark covers the shot or element pointed at; an end time narrows it.
     let start: number, end: number
     if (endSeconds !== null) { start = formFrame; end = Math.min(shot.end, Math.round(endSeconds * fps)) }
@@ -302,7 +316,7 @@ export function ReviewNotes({ visible, projectId, csrf, runId, data, video, disa
     else { start = shot.start; end = shot.end }
     void mutate({ reference: {
       reference_id: form.referenceId || crypto.randomUUID(), kind: form.kind, item_id: shot.id,
-      start_offset_frames: start - shot.start, duration_frames: Math.max(1, end - start), note: form.note.trim(),
+      start_offset_frames: start - shot.start, duration_frames: Math.max(1, end - start), note: trimmed,
       at_offset_frames: formFrame - shot.start, explicit_range: endSeconds !== null, ...(target?.text ? { element_id: target.id } : {}),
       ...(form.kind === 'audio' ? { source_gain_db: form.gain, fill_music: form.fill, ...(form.layer ? { audio_layer_id: form.layer } : {}) } : {}),
     } })
@@ -387,7 +401,7 @@ export function ReviewNotes({ visible, projectId, csrf, runId, data, video, disa
       <div className="rv-row"><input aria-label={t('結束時間', 'End time')} value={form.end} placeholder={t('到 2:55', 'to 2:55')} onChange={(e) => setForm({ ...form, end: e.target.value })} />
         {video && <button type="button" className="button ghost" onClick={() => setForm({ ...form, end: clock(player.current?.currentTime ?? now, true) })}>{t('到目前時間', 'To now')}</button>}</div>
     </details>
-    {problem && form.note && <p className="rv-hint">{problem}</p>}
+    {problem && <p className="rv-hint">{problem}</p>}
     <div className="rv-row"><button type="button" className="button primary" disabled={Boolean(problem)} onClick={save}>{busy ? t('儲存中…', 'Saving…') : t('記下', 'Save note')}</button>
       <button type="button" className="button ghost" onClick={() => setForm(null)}>{t('取消', 'Cancel')}</button></div>
   </fieldset>
@@ -650,6 +664,8 @@ export function ReviewNotes({ visible, projectId, csrf, runId, data, video, disa
         // Scrubbing goes back to the film unless a slip is waiting to be saved.
         if (slip && slip.frames === 0) setSlip(null)
         seek(seconds); if (form) setForm({ ...form, at: seconds }) }}
+      onMark={ai ? undefined : mark}
+      markDisabled={disabled || busy || Boolean(form)}
       notes={notes.map(({ item, at, target: label }) => ({ id: item.reference_id, at, label: `${kindLabel[item.kind]} ${label}`, kind: item.kind }))} />
   </section>
 }

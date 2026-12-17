@@ -46,7 +46,7 @@ export function PowerNotice({ csrf, compact = false }: { csrf: string; compact?:
     </p>}
     <label htmlFor={`${id}-screen`}>{t('製作期間的螢幕', 'Screen during production')}</label>
     <select id={`${id}-screen`} value={power.screen_awake} disabled={saving} onChange={(event) => choose(event.target.value as ScreenAwake)}>{options}</select>
-    <p className="production-hint">{t('保持亮著時，製作期間不會進入睡眠或螢幕保護程式；製作途中也可以從狀態列改。', 'When kept on, the screen does not sleep or start the screen saver during production. You can change this from the status line while the AI works.')}</p>
+    <p className="production-hint">{t('保持亮著時，製作期間不會進入睡眠或螢幕保護程式；製作途中也可以從頁面上方的進度狀態列改。', 'When kept on, the screen does not sleep or start the screen saver during production. You can change this from the progress bar at the top while the AI works.')}</p>
     {failed && <p className="production-hint is-error" role="alert">{t('無法儲存這個設定，請再試一次。', 'Could not save this setting. Try again.')}</p>}
   </>
 }

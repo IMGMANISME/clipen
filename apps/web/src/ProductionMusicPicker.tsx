@@ -78,7 +78,7 @@ export function ProductionMusicPicker({ projectId, csrf, value, onChange, disabl
       {radio('upload', t('上傳自己的音樂', 'Upload your own music'))}
       {earlier.length > 0 && radio('earlier', t('這個作品用過的音樂', 'Music used in this project before'))}
     </div>
-    {way === 'ai' && !keeps && <p className="production-hint">{t('AI 只用有作者、來源與授權的公開音樂（例如 CC0、CC BY），作者與授權會列在「影片資訊與配樂來源」。', 'The AI uses only public music with a known creator, source and license (such as CC0 or CC BY); credits are listed under Film details and music credits.')}</p>}
+    {way === 'ai' && !keeps && <p className="production-hint">{t('AI 只會挑選可合法公開使用、附有作者與授權來源的免費音樂（免署名或標註作者即可發布），完整來源會列在「影片資訊與配樂來源」。', 'The AI uses only free public music with clear creator and license info (safe to publish with credit where required); full credits appear under Film details and music credits.')}</p>}
     {way === 'footage' && <ul className="music-list">{footage.map((track) => {
       const used = source === 'user_footage' && chosen?.name === track.name
       return <li key={track.version_id} className={used ? 'is-chosen' : ''}>

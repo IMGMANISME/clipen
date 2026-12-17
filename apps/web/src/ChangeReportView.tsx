@@ -20,6 +20,6 @@ export function ChangeReportView({ report, request, excludeNeedsYou = false }: {
         {item.reason_label && <span className="rv-report-reason">{item.reason_label}</span>}
         <strong>{item.what}</strong>{item.detail && <span>{item.detail}</span>}</li>)}</ul>
       {notDone.some((item) => item.reason === 'needs_you') && <p className="rv-hint">{t('回覆「需要你決定或提供」的項目後，下一次修改 AI 會接著做。', 'Answer the items marked “needs you” and the AI picks them up in the next revision.')}</p>}</section>}
-    {empty && <p className="rv-hint">{t('這一版是在 Clipen 要求修改說明之前做的，只有上面這句摘要。', 'This version was made before Clipen asked for change reports, so there is only the summary above.')}</p>}
+    {empty && !report.summary && <p className="rv-hint">{t('目前還沒有這一版的修改明細。', 'No detailed change notes for this version yet.')}</p>}
   </div>
 }

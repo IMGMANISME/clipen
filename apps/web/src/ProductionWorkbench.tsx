@@ -28,7 +28,7 @@ import { providerName, useProvider } from './providerContext'
 import { mainWindow, markRunStart, rememberRound, roundSpent, runSpent, useQuota } from './useQuota'
 import { rememberRevision, revisionEstimate } from './productionEstimate'
 
-type Props = { visible: boolean; projectName: string; toolSlot?: Element | null; onStop?: () => void; onAddFootage?: () => void; runProvider?: string; runState?: EditAgentRun['state']; runCompletedAt?: string | null; providerAttemptId?: string | null; projectId: string; csrf: string; runId: string; revisionId: string; active: boolean; onChanged: () => void; musicId: string; previews: Array<FilmPreview | null | undefined>; onMusicChange: (id: string) => void
+type Props = { visible: boolean; projectName: string; sourceFolderName?: string | null; toolSlot?: Element | null; onStop?: () => void; onAddFootage?: () => void; runProvider?: string; runState?: EditAgentRun['state']; runCompletedAt?: string | null; providerAttemptId?: string | null; projectId: string; csrf: string; runId: string; revisionId: string; active: boolean; onChanged: () => void; musicId: string; previews: Array<FilmPreview | null | undefined>; onMusicChange: (id: string) => void
   aiReview?: { revision_id: string; total: number; unreviewed_item_ids: string[] } | null
   /** A request to start from when the box is empty, such as what the delivery checks need. */
   suggestion?: string | null
@@ -41,7 +41,7 @@ const MAX_INSTRUCTION = 8000
 const RESOLVE_EXPORT = false
 
 /** Review the film: watch, note, reword graphics, and hand the notes to the AI. Everything else waits in menus. */
-export function ProductionWorkbench({ visible, projectName, toolSlot, onStop, onAddFootage, projectId, csrf, runId, revisionId, active, onChanged, musicId, onMusicChange, previews, runProvider, runState, runCompletedAt = null, providerAttemptId = null, aiReview = null, suggestion = null, jumpTo = null, editingSkills = [], skills = [] }: Props) {
+export function ProductionWorkbench({ visible, projectName, sourceFolderName = null, toolSlot, onStop, onAddFootage, projectId, csrf, runId, revisionId, active, onChanged, musicId, onMusicChange, previews, runProvider, runState, runCompletedAt = null, providerAttemptId = null, aiReview = null, suggestion = null, jumpTo = null, editingSkills = [], skills = [] }: Props) {
   const provider = useProvider()
   // A revision may hand the draft to the AI Clipen was started with.
   const switching = Boolean(runProvider && provider.id && runProvider !== provider.id)
@@ -298,15 +298,15 @@ export function ProductionWorkbench({ visible, projectName, toolSlot, onStop, on
       <div className="rv-title"><h3>{t('審片', 'Review')}</h3>{data && <span>{current ? t(`已儲存 · ${when(current.created_at)}`, `Saved · ${when(current.created_at)}`) : t('目前的影片', 'Current film')} · {clock(seconds)}</span>}</div>
       <div className="rv-tools">
         <button type="button" className="button secondary rv-side-toggle" aria-pressed={side} onClick={() => showSide(!side)}><StudioIcon name="sidebar" size={16} />{side ? t('收起側欄', 'Hide panel') : t(`顯示側欄${notes.length ? `（${notes.length}）` : ''}`, `Show panel${notes.length ? ` (${notes.length})` : ''}`)}</button>
-        <button type="button" className="button ghost rv-layout-reset" disabled={!data || !hasCustomLayout}
-          title={hasCustomLayout ? t('回到預設的審片區域大小', 'Restore default panel sizes') : t('目前已是預設版面', 'Already using the default layout')}
-          onClick={resetLayout}>{t('重設版面', 'Reset layout')}</button>
+        {hasCustomLayout && <button type="button" className="button ghost rv-layout-reset" disabled={!data}
+          title={t('回到預設的審片區域大小', 'Restore default panel sizes')}
+          onClick={resetLayout}>{t('重設版面', 'Reset layout')}</button>}
         {data && !video && !rendering && <button type="button" className="button primary" disabled={locked} onClick={render}>{t('更新預覽', 'Update the preview')}</button>}
-        <Menu label={t('畫面效果外觀', 'Graphic looks')} disabled={!data}>{() => <ComponentLooks looks={data?.component_editing?.looks ?? []} fonts={data?.component_editing?.font_choices ?? []} disabled={locked}
+        <Menu label={t('外觀', 'Looks')} disabled={!data}>{() => <ComponentLooks looks={data?.component_editing?.looks ?? []} fonts={data?.component_editing?.font_choices ?? []} disabled={locked}
           onSave={(lookId, change) => action(() => editComponentLook(csrf, projectId, runId, data!.revision.revision_id, { look_id: lookId, ...change }), t('外觀換好了，正在更新預覽。', 'Look changed; updating the preview.'))} />}</Menu>
         <Menu label={t('配樂', 'Music')} disabled={!data || locked}>{() => <div className="rv-music">
           <ProductionMusicPicker projectId={projectId} csrf={csrf} value={musicId} onChange={onMusicChange} disabled={locked} defaultLabel={t('沿用目前配樂', 'Keep the current music')} /></div>}</Menu>
-        {skillChoices.length > 0 && <Menu label={(editing ?? onFilm).length ? t(`剪輯技巧（${(editing ?? onFilm).length}）`, `Editing Skills (${(editing ?? onFilm).length})`) : t('剪輯技巧', 'Editing Skills')} disabled={!data || locked}>{() => <div className="rv-editing-skills">
+        {skillChoices.length > 0 && <Menu label={(editing ?? onFilm).length ? t(`技巧（${(editing ?? onFilm).length}）`, `Skills (${(editing ?? onFilm).length})`) : t('技巧', 'Skills')} disabled={!data || locked}>{() => <div className="rv-editing-skills">
           <EditingSkills skills={skillChoices} value={editing ?? onFilm} disabled={locked} onChange={setEditing} /></div>}</Menu>}
         {onAddFootage && <button type="button" className="button secondary" disabled={locked} title={t('加入新的影片或聲音，交給 AI 時它會看到', 'Add new video or sound; the AI sees it when you hand the film over')} onClick={onAddFootage}>{t('＋ 素材', '+ Footage')}</button>}
         <Menu label={t('修改紀錄', 'History')} disabled={!data}>{(close) => <>{(data?.ai_usage || data?.ai_seconds != null) && <p className="rv-usage-total">
@@ -335,8 +335,8 @@ export function ProductionWorkbench({ visible, projectName, toolSlot, onStop, on
             </div>
           </li>
         })}</ol></>}</Menu>
-        {/* The film leaves through one door: the same export dialog as on the film page. */}
-        <button type="button" className="button primary" disabled={!data || busy || active} onClick={() => setFilmExport(true)}><StudioIcon name="download" />{t('匯出影片', 'Export the film')}</button>
+        {/* Demote Export to secondary when unapplied review notes exist so Hand to AI is the single primary CTA. */}
+        <button type="button" className={`button ${newNotes.length > 0 ? 'secondary' : 'primary'}`} disabled={!data || busy || active} onClick={() => setFilmExport(true)}><StudioIcon name="download" />{t('匯出影片', 'Export the film')}</button>
         <Menu label={exporting ? t('匯出中…', 'Exporting…') : t('其他下載', 'More downloads')} disabled={!data || exporting}>{(close) => <div className="rv-menu-list">
           {data?.style_skill?.ready && <button type="button" disabled={busy || active} onClick={() => { close(); void action(() => addStyleSkill(csrf, projectId, runId), t('這支片的剪輯風格已加入「我的剪輯樣板」，下一支片就能選用。', "This film's editing style is in My templates; choose it for your next film.")) }}>
             <strong>{data.style_skill.in_library ? t('更新我的剪輯樣板', 'Update My templates') : t('把剪輯風格存成樣板', 'Save the editing style as a template')}</strong>
@@ -391,7 +391,7 @@ export function ProductionWorkbench({ visible, projectName, toolSlot, onStop, on
         `Roughly ${roundCost[0]}–${roundCost[1]}% of your ${provider.name} usage window${quotaWindow ? `; ${Math.max(0, Math.round(100 - quotaWindow.used_percent))}% left now` : ''}. More changes and longer films use more.`)}</p>}
       <PowerNotice csrf={csrf} />
       <div className="rv-row rv-dialog-actions"><button type="button" className="button ghost" onClick={() => setConfirming(false)}>{t('取消', 'Cancel')}</button>
-        <button type="button" className="button primary" disabled={busy} onClick={send}>{t(`使用 ${provider.name} 額度，開始修改`, `Use ${provider.name} usage and start`)}</button></div>
+        <button type="button" className="button primary" disabled={busy} onClick={send}>{t('開始修改', 'Start revision')}</button></div>
     </Dialog>
     <Dialog open={Boolean(reading)} label={t('AI 的修改說明', "The AI's report")} onClose={() => setReading(null)}>
       {reading?.report && <><h4>{versionTitle(reading)}<small> · {when(reading.created_at)}</small></h4>
@@ -408,7 +408,7 @@ export function ProductionWorkbench({ visible, projectName, toolSlot, onStop, on
       </>}
     </Dialog>
     <Dialog open={filmExport} label={t('匯出影片', 'Export the film')} onClose={() => setFilmExport(false)}>
-      {data && <FilmExport projectId={projectId} runId={runId} csrf={csrf} revisionId={data.revision.revision_id} onClose={() => setFilmExport(false)} />}
+      {data && <FilmExport projectId={projectId} runId={runId} csrf={csrf} revisionId={data.revision.revision_id} sourceFolderName={sourceFolderName} pendingNotesCount={newNotes.length} onClose={() => setFilmExport(false)} />}
     </Dialog>
     <Dialog open={Boolean(resolved)} label={t('到 DaVinci Resolve 繼續剪', 'Continue in DaVinci Resolve')} onClose={() => setResolved(null)}>
       {resolved && <>

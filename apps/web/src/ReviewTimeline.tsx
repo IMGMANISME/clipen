@@ -24,7 +24,10 @@ type Props = { timeline: EditAgentTimeline; now: number; notes: Note[]; video: s
   /** Graphics left from the retired built-in templates: kept in the film's data, never drawn, so not shown. */
   hidden?: string[]
   /** What the AI just added, drawn in from its start while it is added. */
-  fresh?: string[] }
+  fresh?: string[]
+  /** Quick button to drop a review note at the current playhead time. */
+  onMark?: () => void
+  markDisabled?: boolean }
 
 const HEAD = 116
 const EDGE = 7  // pixels at each end of a graphic that stretch it rather than move it
@@ -73,7 +76,7 @@ function useThumbnails(source: string | null, times: number[], ratio: number) {
 }
 
 /** An editing-app timeline under the review player: ruler, tracks, clips, note markers and a playhead. */
-export function ReviewTimeline({ timeline, now, notes, video, onSeek, selected = null, onSelect, draft = null, onPlace, looks = {}, unreviewed = [], liveCaptions = [], onSelectCaption, onSelectShot, hidden = [], fresh = [] }: Props) {
+export function ReviewTimeline({ timeline, now, notes, video, onSeek, selected = null, onSelect, draft = null, onPlace, looks = {}, unreviewed = [], liveCaptions = [], onSelectCaption, onSelectShot, hidden = [], fresh = [], onMark, markDisabled = false }: Props) {
   const unchecked = new Set(unreviewed)
   const fps = timeline.frame_rate.num / timeline.frame_rate.den
   const total = Math.max(1, timeline.duration_frames)
@@ -120,9 +123,9 @@ export function ReviewTimeline({ timeline, now, notes, video, onSeek, selected =
     while (graphics.length <= draft.lane) graphics.push([])
     graphics[draft.lane].push({ id: draft.id, start: draft.start, end: draft.end, label: label(item?.text) || looks[draft.id]?.name || t('畫面效果', 'Graphic'), selectable: true, ...look(draft.id) })
   }
-  // Keep graphic tracks tidy (typically 1–2 rows); a drop lane appears on top while dragging.
+  // Keep graphic tracks tidy: only show graphic rows when graphics exist or while dragging one.
   const used = lanes(timeline).length
-  while (onPlace && graphics.length < LANES) graphics.push([])
+  if (used > 0) while (onPlace && graphics.length < LANES) graphics.push([])
   if (moving && graphics.length <= used) graphics.push([])
   const free = (lane: number, place: Place) => !(graphics[lane] ?? []).some((span) => span.id !== place.id && overlaps(span, place))
   const music: Span[] = clips(timeline).flatMap((clip) => (clip.effects ?? []).filter((effect) => effect.effect_id === 'audio.layers')
@@ -227,6 +230,7 @@ export function ReviewTimeline({ timeline, now, notes, video, onSeek, selected =
     <div className="nle-toolbar">
       <span className="nle-clock">{clock(now, true)}</span>
       <span className="nle-duration">/ {clock(seconds)}</span>
+      {onMark && <button type="button" className="button secondary nle-mark-btn" disabled={markDisabled} onClick={onMark}>{t('＋ 記一筆', '+ Add note')}<kbd>M</kbd></button>}
       {unseen.length > 0 && <span className="nle-unseen" title={t('AI 這一版只看過部分畫面；虛線框的字幕與畫面效果它沒有看過，建議先檢查。', 'The AI looked at only part of this version; it never saw the dashed captions and graphics. Check them first.')}>
         <span className="nle-unseen-key" aria-hidden="true" />{t(`AI 沒看過 ${unseen.length} 處`, `${unseen.length} the AI did not see`)}
         <button type="button" className="button ghost" onClick={nextUnseen}>{t('跳到下一處', 'Next one')}</button></span>}

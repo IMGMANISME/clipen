@@ -8421,34 +8421,57 @@ h2, h3, .section-title-row h2, .inventory-heading h2, .transcript-control-head h
 }
 
 @media (min-width: 1120px) and (min-height: 700px) {
-  /* Let Home flow naturally with comfortable spacing and no dead-black voids */
-  .home-main {
-    height: auto;
-    min-height: 0;
-    overflow: visible;
-    gap: 18px;
-    padding: 18px 0 24px;
+  /* Home: locked 100dvh (zero page scroll); Projects and Built-in Templates each have fixed pane heights with independent internal scrolling */
+  .app-viewport:has(> .home-main) {
+    overflow: hidden;
   }
 
-  .home-main .project-section,
-  .home-main:has(.home-templates.is-open) .project-section {
-    flex: 0 0 auto;
+  .home-main {
+    flex: 1 1 auto;
+    height: 100%;
+    min-height: 0;
+    overflow: hidden;
+    gap: 14px;
+    padding: 16px 0 12px;
+  }
+
+  .home-main:has(> .create-panel) {
+    overflow-y: auto;
+  }
+
+  .home-main .project-section {
+    flex: 1 1 auto;
+    min-height: 0;
     max-height: none;
+    overflow: hidden;
+  }
+
+  .home-main:has(.home-templates.is-open) .project-section {
+    flex: 1 1 50%;
+    min-height: 0;
+    max-height: 50%;
+    overflow: hidden;
   }
 
   .home-main .project-grid {
-    overflow: visible;
-    padding-right: 0;
+    flex: 1 1 auto;
+    min-height: 0;
+    overflow-y: auto;
+    padding-right: 6px;
   }
 
   .home-main .home-templates.is-open,
   .home-main:has(.home-templates.is-open) .home-templates.is-open {
-    flex: 1 1 auto;
-    min-height: 260px;
+    flex: 1 1 50%;
+    min-height: 0;
+    max-height: 50%;
+    overflow: hidden;
   }
 
   .home-main .home-templates-scroll {
-    overflow: visible;
+    flex: 1 1 auto;
+    min-height: 0;
+    overflow-y: auto;
   }
 }
 
@@ -8637,6 +8660,35 @@ h2, h3, .section-title-row h2, .inventory-heading h2, .transcript-control-head h
       'split-timeline'
       'timeline';
   }
+}
+
+/* On wide external displays (>=1900px), restore full-height vertical video on the left
+   while the right column (~1500–1750px wide) comfortably fits Notes, Composer, and an untruncated Timeline. */
+@media (min-width: 1900px) and (min-height: 700px) {
+  html.is-reviewing .rv-studio[data-orientation='portrait'],
+  html.is-reviewing .production-workspace[data-upright] .rv-studio {
+    grid-template-columns: var(--rv-stage-w, clamp(380px, calc((100dvh - 156px) * var(--film-ratio, 0.5625)), 44%)) 10px minmax(640px, 1fr);
+    grid-template-rows: minmax(220px, 1fr) 10px var(--rv-composer-h, auto) 10px var(--rv-timeline-h, clamp(240px, 28dvh, 360px));
+    grid-template-areas:
+      'stage split panel'
+      'stage split split-composer'
+      'stage split composer'
+      'stage split split-timeline'
+      'stage split timeline';
+  }
+
+  html.is-reviewing .rv-studio[data-orientation='portrait'].is-wide,
+  html.is-reviewing .production-workspace[data-upright] .rv-studio.is-wide {
+    grid-template-columns: var(--rv-stage-w, clamp(380px, calc((100dvh - 156px) * var(--film-ratio, 0.5625)), 44%)) 10px minmax(640px, 1fr);
+    grid-template-rows: var(--rv-composer-h, auto) 10px minmax(220px, 1fr);
+    grid-template-areas:
+      'stage split composer'
+      'stage split split-timeline'
+      'stage split timeline';
+  }
+}
+
+@media (min-width: 1001px) and (min-height: 640px) {
 
   html.is-reviewing .rv-stage {
     padding: 0;
@@ -8693,4 +8745,261 @@ h2, h3, .section-title-row h2, .inventory-heading h2, .transcript-control-head h
     grid-template-columns: repeat(2, minmax(0, 1fr));
     gap: 12px 24px;
   }
+}
+
+/* ==========================================================================
+   Clipen 1.1.9 UX Audit Fixes (F01-F16 + Finished Film & Transcript polish)
+   ========================================================================== */
+
+/* F15: Prevent sticky topbar from obscuring focused controls on Shift+Tab */
+button, a, input, select, textarea, summary, [tabindex] {
+  scroll-margin-top: 76px;
+}
+
+/* F15: Control boundary contrast >= 3:1 and clear 2px focus ring */
+.project-search,
+.project-sort {
+  border-color: rgba(255, 255, 255, 0.36);
+}
+
+.project-search:focus-visible,
+.project-sort:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+  border-color: var(--accent);
+}
+
+/* F15: Duration badge on project cover >= 13px with readable tracking */
+.project-cover .project-duration {
+  font-size: 13px;
+  line-height: 1.25;
+  letter-spacing: 0.02em;
+  padding: 2px 7px;
+}
+
+/* F14: Keep Built-in Templates close beneath Recent Projects when few projects exist */
+@media (min-width: 1120px) and (min-height: 700px) {
+  .home-main .project-section {
+    flex: 0 1 auto;
+    max-height: calc(100dvh - 240px);
+  }
+
+  .home-main:has(.home-templates.is-open) .project-section {
+    flex: 0 1 46%;
+    max-height: 46%;
+  }
+
+  .home-main .home-templates.is-open,
+  .home-main:has(.home-templates.is-open) .home-templates.is-open {
+    flex: 1 1 54%;
+    max-height: 54%;
+  }
+}
+
+/* F03: Prevent template drawer cards and setup footer hints from clipping */
+.skill-picker-drawer {
+  max-height: min(64dvh, 560px);
+  padding: 14px 14px 18px;
+}
+
+.production-brief-scroll {
+  padding-bottom: 28px;
+}
+
+/* F05: Footage loaded confirmation banner inside Setup */
+.production-footage-banner {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 14px;
+  border: 1px solid color-mix(in srgb, var(--ok, #4ade80) 35%, var(--line));
+  border-radius: var(--radius-card);
+  background: color-mix(in srgb, var(--ok, #4ade80) 8%, var(--surface-1));
+  color: var(--text-1);
+  font-size: 14px;
+  line-height: 1.45;
+}
+
+/* F09: Consistent gold selection ring on all length radio buttons (including 30s, 45s, etc.) */
+.length-choices button[aria-checked='true'],
+.production-col-right .length-choices button[aria-checked='true'] {
+  border-color: var(--accent) !important;
+  background: color-mix(in srgb, var(--accent) 14%, transparent) !important;
+  color: var(--text-1) !important;
+}
+
+/* F01 / F16: Prevent 1512px Review toolbar overflow/collision with Transcripts button */
+@media (max-width: 1640px) {
+  html.is-reviewing .workspace-page-tools .rv-title {
+    display: none;
+  }
+
+  html.is-reviewing .workspace-name {
+    max-width: 150px;
+  }
+
+  html.is-reviewing .workspace-page-tools .rv-tools {
+    gap: 5px;
+  }
+
+  html.is-reviewing .workspace-page-tools .rv-tools .button,
+  html.is-reviewing .workspace-page-tools .rv-menu > .button {
+    padding: 0 9px;
+    font-size: 13px;
+  }
+}
+
+html.is-reviewing .workspace-bar {
+  overflow: visible;
+  gap: 8px;
+}
+
+html.is-reviewing .workspace-tool {
+  flex: 0 0 auto;
+  white-space: nowrap;
+}
+
+/* F07: Always keep Edit/Delete actions visible on saved review notes */
+.rv-note-actions {
+  opacity: 0.88;
+  background: color-mix(in srgb, var(--surface-2) 92%, transparent);
+}
+
+.rv-notes li:hover .rv-note-actions,
+.rv-note-actions:focus-within {
+  opacity: 1;
+}
+
+.rv-note-jump {
+  padding-right: 88px;
+}
+
+/* F02: Quick "+ Add note M" button in timeline toolbar */
+.nle-mark-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 28px;
+  height: 28px;
+  padding: 0 10px;
+  font-size: 13px;
+  margin-left: 6px;
+}
+
+.nle-mark-btn kbd {
+  font-size: 12px;
+  padding: 0 5px;
+  border-radius: 4px;
+  border: 1px solid var(--line);
+  background: var(--surface-0);
+}
+
+/* F11: Give timeline ruler room so 0:00.0 playhead badge never covers 0:00 tick or intro note pins */
+@media (min-width: 1001px) and (min-height: 640px) {
+  .nle-ruler {
+    height: 38px;
+  }
+}
+
+.nle-tick {
+  top: auto;
+  bottom: 4px;
+}
+
+.nle-marker {
+  top: auto;
+  bottom: 5px;
+  z-index: 4;
+}
+
+.nle-head > span,
+.nle-playhead-label {
+  top: 2px;
+}
+
+/* F04 / F13: Export modal unapplied-notes warning and explicit destination path */
+.rv-export-pending-warn {
+  margin: 0 0 12px;
+  padding: 12px 14px;
+  border: 1px solid color-mix(in srgb, var(--accent) 55%, var(--line));
+  border-radius: var(--radius-card);
+  background: color-mix(in srgb, var(--accent) 12%, var(--surface-1));
+}
+
+.rv-export-pending-warn strong {
+  display: block;
+  color: var(--accent);
+  font-size: 14px;
+  margin-bottom: 4px;
+}
+
+.rv-export-pending-warn p {
+  margin: 0;
+  font-size: 14px;
+  line-height: 1.45;
+  color: var(--text-1);
+}
+
+.rv-export-dest {
+  margin: 6px 0 12px;
+  padding: 8px 12px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--surface-0);
+  font-size: 14px;
+  color: var(--text-2);
+}
+
+.rv-export-dest strong {
+  color: var(--text-1);
+  word-break: break-all;
+}
+
+/* Finished Film: eliminate dead-black vertical letterboxing and let buttons wrap cleanly under text-spacing */
+@media (min-width: 1001px) and (min-height: 640px) {
+  html.is-overview .overview-body {
+    align-items: start;
+    height: auto;
+    max-height: 100%;
+  }
+
+  html.is-overview .overview-media {
+    flex: 0 0 auto;
+    height: auto;
+    max-height: calc(100dvh - 170px);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    background: transparent;
+  }
+
+  html.is-overview .overview-stage {
+    flex: 0 1 auto;
+    width: 100%;
+    height: auto;
+    aspect-ratio: var(--film-aspect, 16 / 9);
+    max-height: calc(100dvh - 170px);
+    background: var(--surface-1);
+  }
+
+  html.is-overview .production-workspace[data-upright] .overview-stage {
+    width: auto;
+    height: calc(100dvh - 180px);
+    max-width: 100%;
+  }
+
+  html.is-overview .overview-side {
+    height: auto;
+    max-height: calc(100dvh - 170px);
+  }
+}
+
+.overview-actions .button {
+  min-height: 40px;
+  height: auto;
+  white-space: normal;
+  text-align: center;
+  line-height: 1.35;
+  padding-top: 8px;
+  padding-bottom: 8px;
 }

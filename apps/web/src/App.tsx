@@ -227,16 +227,17 @@ function CreateProjectPanel({
       <div className="create-panel-head">
         <h2 id="create-title">{t('先替這次剪輯取個名字', 'Name this project first')}</h2>
         <ol className="create-steps" aria-label={t('建立步驟', 'Steps')}>
-          <li><span>1</span>{t('取名', 'Name')}</li>
-          <li><span>2</span>{t('選毛片資料夾', 'Footage folder')}</li>
-          <li><span>3</span>{t('選樣板', 'Template')}</li>
+          <li><span>1</span>{t('建立作品', 'Create project')}</li>
+          <li><span>2</span>{t('選素材資料夾', 'Choose footage')}</li>
+          <li><span>3</span>{t('設定並開始製作', 'Set up & start')}</li>
         </ol>
         {template && <p className="create-panel-template">{t('已選樣板：', 'Template: ')}<strong>{template}</strong></p>}
       </div>
       <form onSubmit={submit}>
-        <label htmlFor="project-name">{t('作品名稱', 'Project name')}</label>
+        <label htmlFor="create-project-name">{t('作品名稱', 'Project name')}</label>
         <input
-          id="project-name"
+          id="create-project-name"
+          type="text"
           autoFocus
           maxLength={120}
           placeholder={t('例如：手沖咖啡教學', 'For example: Tokyo trip 2026')}
@@ -457,9 +458,9 @@ function ProjectHome({
           <h2 id="empty-title">{t('把毛片丟進來，AI 幫你剪第一版', 'Drop your footage in, and AI cuts your first version')}</h2>
           <button className="button primary" onClick={() => create(null)}>{t('建立第一個作品', 'Create your first project')}</button>
           <ol className="empty-steps" aria-label={t('建立步驟', 'Steps')}>
-            <li><span>1</span>{t('取名', 'Name')}</li>
-            <li><span>2</span>{t('選毛片資料夾', 'Footage folder')}</li>
-            <li><span>3</span>{t('選樣板', 'Template')}</li>
+            <li><span>1</span>{t('建立作品', 'Create project')}</li>
+            <li><span>2</span>{t('選素材資料夾', 'Choose footage')}</li>
+            <li><span>3</span>{t('設定並開始製作', 'Set up & start')}</li>
           </ol>
         </section>
       )}
@@ -506,7 +507,8 @@ function ProjectHome({
             <div className="project-grid">
               {visibleProjects.map((project) => {
                 const source = project.directories.find((directory) => directory.role === 'source')
-                const templateTag = project.standing?.template_name
+                const rawTemplateTag = project.standing?.template_name
+                const templateTag = rawTemplateTag === '不使用樣板' ? t('不使用樣板', 'No template') : rawTemplateTag
                 const menuOpen = menuId === project.project_id
                 return (
                   <article className={`project-card${menuOpen ? ' is-menu-open' : ''}`} key={project.project_id}>
@@ -624,7 +626,7 @@ function filmStanding(project: Project): 'none' | 'working' | 'ready' {
 /** One line on a project card: what is happening, or what to do next. */
 function ProjectStanding({ project, hasSource }: { project: Project; hasSource: boolean }) {
   const run = project.standing?.production
-  const [tone, text] = !hasSource ? ['next', t('待選毛片資料夾', 'Choose footage')]
+  const [tone, text] = !hasSource ? ['next', t('待選素材資料夾', 'Choose footage')]
     : !run && !project.standing?.footage_checked ? ['next', t('待檢查素材', 'Check footage')]
       : !run ? ['ready-start', t('可開始製作', 'Ready to cut')]
         : ['queued', 'running'].includes(run.state) ? ['active', t('AI 製作中', 'AI at work')]
@@ -672,7 +674,7 @@ function DirectoryCard({
       <div className="directory-content">
         <div className="directory-title-row">
           <div>
-            <h3>{t('毛片資料夾', 'Footage folder')}</h3>
+            <h3>{t('素材資料夾', 'Footage folder')}</h3>
             <p>{t('剪輯會使用的原始影片與聲音', 'The original video and sound to edit')}</p>
           </div>
           {reference && <span className={`availability ${reference.availability}`}>{copy?.label}</span>}
@@ -693,14 +695,14 @@ function DirectoryCard({
             <p className="directory-consequence">{t('不用只會取消連結、不刪原始檔；未重選前無法新剪影片，已完成的影片會保留。', 'Stopping only unlinks the folder without deleting files; you cannot start a new film until another folder is chosen, while finished films stay.')}</p>
           </>
         ) : (
-          <p className="directory-help">{t('還沒有選資料夾，用上方的「選擇毛片資料夾」選。', 'No folder yet; use “Choose footage folder” above.')}</p>
+          <p className="directory-help">{t('還沒有選資料夾，用上方的「選擇素材資料夾」選。', 'No folder yet; use “Choose footage folder” above.')}</p>
         )}
       </div>
     </article>
   )
 }
 
-const nextSteps = [t('選毛片資料夾', 'Choose footage'), t('檢查素材', 'Check footage'), t('開始 AI 製作', 'Start the AI')]
+const nextSteps = [t('建立作品', 'Create project'), t('選素材資料夾', 'Choose footage'), t('設定並開始製作', 'Set up & start')]
 
 /** Three steps to a first film; the card names the one to do now and holds its button. Once a film
  * exists the same card leads to it, and making another is the quieter choice. */
@@ -733,16 +735,17 @@ function NextStep({ step, usable, busy, checking, film, choosing, onCancelChoose
     )
   }
   const [title, detail, button, act] = step === 1
-    ? [t('選擇放毛片的資料夾', 'Choose the folder with your footage'), t('例如旅行時手機、相機拍的那一整個資料夾。', 'For example, the whole folder from your phone or camera on a trip.'), t('選擇毛片資料夾', 'Choose footage folder'), onChoose]
+    ? [t('選擇放素材的資料夾', 'Choose the folder with your footage'), t('例如旅行時手機、相機拍的那一整個資料夾；選好後會自動檢查可用素材。', 'For example, the whole folder from your phone or camera; Clipen checks usable files automatically once chosen.'), t('選擇素材資料夾', 'Choose footage folder'), onChoose]
     : step === 2
-      ? [checking ? t('正在檢查素材…', 'Checking the footage…') : t('檢查素材', 'Check footage'), checking ? t('進度在下方，完成後就能開始製作。', 'Progress is below; you can start once it is done.') : t('大約幾十秒，看看哪些檔案能用。', 'Takes a few seconds to a minute and shows which files work.'), t('檢查素材', 'Check footage'), onInspect]
-      : [t('素材準備好了', 'Footage ready'), usable !== null ? t(`${usable.toLocaleString()} 段影音可以用，接著讓 AI 剪第一版。`, `${usable.toLocaleString()} usable clips. Next, let the AI cut a first version.`) : t('接著讓 AI 剪第一版。', 'Next, let the AI cut a first version.'), t('開始 AI 製作', 'Start the AI'), onStart]
+      ? [checking ? t('正在自動檢查素材…', 'Checking the footage…') : t('檢查素材', 'Check footage'), checking ? t('進度在下方，完成後會自動帶你去設定影片。', 'Progress is below; you will move on to film setup once it is done.') : t('大約幾十秒，看看哪些檔案能用。', 'Takes a few seconds to a minute and shows which files work.'), t('檢查素材', 'Check footage'), onInspect]
+      : [t('素材準備好了', 'Footage ready'), usable !== null ? t(`已讀入 ${usable.toLocaleString()} 段可用影音，接著設定樣板與片長並開始製作。`, `${usable.toLocaleString()} usable clips ready. Next, choose your settings and start.`) : t('接著設定樣板與片長並開始製作。', 'Next, choose your settings and start.'), t('前往設定與製作', 'Set up & start'), onStart]
+  const displayStep = step === 3 ? 3 : 2
   return (
     <section className={`next-step is-step-${step}`} aria-label={t('下一步', 'Next step')}>
       <ol className="next-step-track">
         {nextSteps.map((name, index) => (
-          <li key={name} className={index + 1 < step ? 'is-done' : index + 1 === step ? 'is-now' : ''} aria-current={index + 1 === step ? 'step' : undefined}>
-            <span aria-hidden="true">{index + 1 < step ? <StudioIcon name="check" size={12} /> : index + 1}</span>{name}
+          <li key={name} className={index + 1 < displayStep ? 'is-done' : index + 1 === displayStep ? 'is-now' : ''} aria-current={index + 1 === displayStep ? 'step' : undefined}>
+            <span aria-hidden="true">{index + 1 < displayStep ? <StudioIcon name="check" size={12} /> : index + 1}</span>{name}
           </li>
         ))}
       </ol>
@@ -935,7 +938,7 @@ function InventorySection({
 
       {!sourceReady && (
         <div className="inventory-empty muted-state">
-          <strong>{current ? t('重新確認毛片資料夾', 'Confirm the footage folder again') : t('先選擇毛片資料夾', 'Choose the footage folder first')}</strong>
+          <strong>{current ? t('重新確認素材資料夾', 'Confirm the footage folder again') : t('先選擇素材資料夾', 'Choose the footage folder first')}</strong>
         </div>
       )}
 
@@ -1713,7 +1716,7 @@ function MaterialsWorkspace({
       if (pick.current !== mine) return
       pick.current += 1
       setBusyRole(null)
-      setNotice(t('沒有收到選擇，可以再按一次「選擇毛片資料夾」。', 'No folder was chosen; press “Choose footage folder” again.'))
+      setNotice(t('沒有收到選擇，可以再按一次「選擇素材資料夾」。', 'No folder was chosen; press “Choose footage folder” again.'))
     }, 5 * 60 * 1000 + 15_000)
     try {
       const selection = await selectDirectory(csrf, role)
@@ -1726,7 +1729,19 @@ function MaterialsWorkspace({
         selection.selection_token,
       )
       onProject(updated)
-      setNotice(t('毛片位置已保存', 'Footage folder saved'))
+      if (role === 'source') {
+        try {
+          const run = await startInventory(csrf, updated)
+          setInventory((previous) => ({ latest: run, current: previous?.current ?? null }))
+          const started = t('素材資料夾已選好，正在自動檢查可用素材…', 'Footage folder saved; checking usable files automatically…')
+          checkStartedNotice.current = started
+          setNotice(started)
+        } catch {
+          setNotice(t('素材資料夾已保存，請按「檢查素材」繼續。', 'Footage folder saved. Press “Check footage” to continue.'))
+        }
+      } else {
+        setNotice(t('資料夾位置已保存', 'Folder saved'))
+      }
     } catch (caught) {
       if (pick.current === mine) await recoverConflict(caught)
     } finally {
@@ -1810,6 +1825,7 @@ function MaterialsWorkspace({
           </div>
 
           {source?.availability === 'available' && <AddFootage csrf={csrf} projectId={project.project_id}
+            hasFilm={filmStanding(project) !== 'none'}
             disabled={inventoryActionBusy || Boolean(inventory?.latest && ['queued', 'running', 'cancelling'].includes(inventory.latest.state))}
             onAdded={() => void inspectMedia()} />}
 
@@ -1875,7 +1891,7 @@ function MaterialsWorkspace({
           />
           </div>
           </div></div>}
-          {activeStage === 'production' && currentInventoryId && <ProductionSection key={project.project_id} projectId={project.project_id} projectName={project.name} requestedView={productionView} csrf={csrf} brief={project.brief} sourceReady={source?.availability === 'available'} viewSlot={viewSlot} toolSlot={toolSlot}
+          {activeStage === 'production' && currentInventoryId && <ProductionSection key={project.project_id} projectId={project.project_id} projectName={project.name} requestedView={productionView} csrf={csrf} brief={project.brief} sourceReady={source?.availability === 'available'} sourceFolderName={source?.display_name ?? null} usableClips={inventory?.current?.counts.usable ?? null} skippedClips={(inventory?.current?.counts.issues ?? 0) + (inventory?.current?.counts.ignored ?? 0)} viewSlot={viewSlot} toolSlot={toolSlot}
             onAddFootage={() => { setSelectedStage('materials'); window.setTimeout(() => document.querySelector('.add-footage')?.scrollIntoView({ behavior: 'smooth', block: 'center' }), 60) }} />}
           {activeStage === 'analysis' && currentInventoryId && <div className="stage-view transcript-stage">
             <AnalysisSection

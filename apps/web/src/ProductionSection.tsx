@@ -29,7 +29,7 @@ import { estimate, minutesText, rememberSpent } from './productionEstimate'
 import { mainWindow, markRunStart, rememberRound, roundSpent, runSpent, useQuota } from './useQuota'
 
 /** viewSlot is where the film, review and new-film views are offered: the project bar when there is one. */
-type Props = { projectId: string; projectName: string; requestedView?: { view: 'overview' | 'edit' | 'new'; nonce: number; seekSeconds?: number; seekVersionId?: string }; csrf: string; brief: string; sourceReady: boolean; viewSlot?: Element | null; toolSlot?: Element | null; onAddFootage?: () => void }
+type Props = { projectId: string; projectName: string; requestedView?: { view: 'overview' | 'edit' | 'new'; nonce: number; seekSeconds?: number; seekVersionId?: string }; csrf: string; brief: string; sourceReady: boolean; sourceFolderName?: string | null; usableClips?: number | null; skippedClips?: number; viewSlot?: Element | null; toolSlot?: Element | null; onAddFootage?: () => void }
 
 type MusicCredit = NonNullable<NonNullable<NonNullable<EditAgentStatus['production']>['finished_preview']>['film_info']>['music'][number]
 
@@ -54,16 +54,17 @@ function groupMusicCredits(items: MusicCredit[]): Array<MusicCredit & { ranges: 
 }
 
 /** The latest AI round in people's terms: 「花了 X，額度約用掉 Y%」; tokens stay in the details. */
-function runCost(run: EditAgentRun): string {
+function runCost(run: EditAgentRun): string | null {
   const from = Date.parse(run.started_at ?? run.created_at), to = run.completed_at ? Date.parse(run.completed_at) : NaN
-  const time = Number.isFinite(from) && Number.isFinite(to) && to > from ? spentText((to - from) / 1000) : null
+  const elapsedSec = Number.isFinite(from) && Number.isFinite(to) && to > from ? (to - from) / 1000 : 0
+  const time = elapsedSec >= 1 ? spentText(elapsedSec) : null
   const share = run.completed_at ? roundSpent(run.run_id, run.completed_at) : null
   if (time && share !== null) return t(`最近一次 AI 製作花了 ${time}，額度約用掉 ${Math.round(share)}%。`, `The latest AI round took ${time} and used about ${Math.round(share)}% of the usage window.`)
   if (time) return t(`最近一次 AI 製作花了 ${time}。`, `The latest AI round took ${time}.`)
-  return run.usage ? t('最近一次 AI 製作的用量在詳細資訊裡。', 'The latest AI round’s usage is in the details.') : t('實際 AI 用量尚未取得，不代表零用量。', 'The actual AI usage is not known yet; that does not mean zero.')
+  return run.usage ? t('最近一次 AI 製作的用量在詳細資訊裡。', 'The latest AI round’s usage is in the details.') : null
 }
 
-export function ProductionSection({ projectId, projectName, requestedView, csrf, brief, sourceReady, viewSlot, toolSlot, onAddFootage }: Props) {
+export function ProductionSection({ projectId, projectName, requestedView, csrf, brief, sourceReady, sourceFolderName = null, usableClips = null, skippedClips = 0, viewSlot, toolSlot, onAddFootage }: Props) {
   const provider = useProvider()
   const [skills, setSkills] = useState<ProductionSkill[]>([])
   const [musicId, setMusicId] = useState('')
@@ -315,8 +316,10 @@ export function ProductionSection({ projectId, projectName, requestedView, csrf,
     <h2 id="production-heading" className="sr-only">{t('剪輯', 'Edit')}</h2>
     {production && (() => {
       const nav = <nav className="studio-view-nav" aria-label={t('製作工作區', 'Production')}>{([
-        ['overview', t('成品', 'Film'), 'play'], ['edit', t('審片修改', 'Review'), 'edit'], ['new', t('再剪一支', 'Make another'), 'plus'],
-      ] as const).map(([id, label, icon]) => <button key={id} type="button" aria-pressed={view === id} onClick={() => { setView(id); if (id === 'new') setBriefOpen(true) }}><StudioIcon name={icon as StudioIconName} />{label}</button>)}</nav>
+        ['overview', t('成品', 'Film'), 'play', undefined],
+        ['edit', t('審片修改', 'Review'), 'edit', undefined],
+        ['new', t('再剪一支', 'Make another'), 'plus', t('用同一批素材重設樣板另剪一支新版本，目前的成品會保留。', 'Cut a new version from the same footage; your current film stays.')],
+      ] as const).map(([id, label, icon, tip]) => <button key={id} type="button" title={tip} aria-pressed={view === id} onClick={() => { setView(id); if (id === 'new') setBriefOpen(true) }}><StudioIcon name={icon as StudioIconName} />{label}</button>)}</nav>
       return viewSlot ? createPortal(nav, viewSlot) : nav
     })()}
     {error && <p className="inline-message error" role="alert">{error}</p>}
@@ -386,7 +389,7 @@ export function ProductionSection({ projectId, projectName, requestedView, csrf,
             </section>}
             <section className="overview-meta-card" aria-label={t('影片資訊與配樂來源', 'Film details and music credits')}>
               <h4 className="overview-section-title">{t('影片資訊與配樂來源', 'Film details and music credits')}</h4>
-              <p className="overview-meta-line">{production.skill.name} · {production.skill.version}</p>
+              <p className="overview-meta-line">{production.skill.name === '不使用樣板' ? t('不使用樣板', 'No template') : production.skill.name}</p>
               {filmInfo && <p className="overview-meta-line">{t(`${Math.max(1, Math.round(filmInfo.duration_seconds))} 秒 · ${filmInfo.caption_count} 段字幕 · ${filmInfo.component_count} 個畫面效果`, `${Math.max(1, Math.round(filmInfo.duration_seconds))} s · ${filmInfo.caption_count} ${plural(filmInfo.caption_count, 'caption', 'captions')} · ${filmInfo.component_count} ${plural(filmInfo.component_count, 'graphic', 'graphics')}`)}</p>}
               {shownVersion?.report && filmInfo?.summary && filmInfo.summary.trim() !== shownVersion.report.summary.trim() && <p className="overview-meta-summary">{filmInfo.summary}</p>}
               {filmInfo?.music && groupMusicCredits(filmInfo.music).map((music, index) => <div className="finishing-music-credit" key={`${music.name}-${index}`}>
@@ -398,7 +401,7 @@ export function ProductionSection({ projectId, projectName, requestedView, csrf,
                 {music.provenance.source_url && <a href={music.provenance.source_url} target="_blank" rel="noreferrer">{t('曲目來源', 'Track source')}</a>}{' '}
                 {music.provenance.license_url && <a href={music.provenance.license_url} target="_blank" rel="noreferrer">{t('授權條件', 'License')}</a>}
               </div>)}
-              {run && <p className="overview-cost-line">{runCost(run)}</p>}
+              {run && runCost(run) && <p className="overview-cost-line">{runCost(run)}</p>}
               <div className="overview-meta-links">
                 {filmInfo?.export_url && <a className="button ghost" href={filmInfo.export_url} download>{t('下載剪輯資料', 'Download the edit data')}</a>}
                 {run?.usage && <details className="rv-usage-detail"><summary>{t('詳細資訊', 'Details')}</summary>{usageText(run.usage).detail}</details>}
@@ -417,7 +420,7 @@ export function ProductionSection({ projectId, projectName, requestedView, csrf,
               : t('若要匯出最新剪輯，請先到「審片修改」更新預覽。', 'Update the preview of the latest edit in Review before exporting it.')}</p>}
             <button type="button" className="button primary overview-export-btn" disabled={!run || active || busy || !previewMatchesDraft} onClick={() => setExportOpen(true)}><StudioIcon name="download" />{t('匯出影片', 'Export the film')}</button>
             <div className="overview-actions-secondary">
-              <button type="button" className="button secondary" onClick={() => setView('edit')}><StudioIcon name="edit" />{t('審片並交給 AI 修改', 'Review and have the AI change it')}</button>
+              <button type="button" className="button secondary" onClick={() => setView('edit')}><StudioIcon name="edit" />{t('進入審片修改', 'Open Review & notes')}</button>
               <a className="button secondary" href={preview.media_url} download={previewFileName(projectName)}><StudioIcon name="download" />{t('下載預覽版（畫質較低）', 'Download the preview (lower quality)')}</a>
             </div>
           </div>}
@@ -425,7 +428,7 @@ export function ProductionSection({ projectId, projectName, requestedView, csrf,
       </div>
     </div>}
     <dialog ref={exportDialog} className="rv-dialog" aria-label={t('匯出影片', 'Export the film')} onClose={() => setExportOpen(false)} onClick={(event) => { if (event.target === event.currentTarget) setExportOpen(false) }}>
-      <div className="rv-dialog-body">{exportOpen && run && production && <FilmExport projectId={projectId} runId={run.run_id} csrf={csrf} revisionId={production.draft.revision_id} onClose={() => setExportOpen(false)} />}</div>
+      <div className="rv-dialog-body">{exportOpen && run && production && <FilmExport projectId={projectId} runId={run.run_id} csrf={csrf} revisionId={production.draft.revision_id} sourceFolderName={sourceFolderName} onClose={() => setExportOpen(false)} />}</div>
     </dialog>
     {production && view === 'edit' && (!run || !timeline || timeline.duration_frames <= 0) && <section className="rv-pending" aria-label={t('審片修改', 'Review')}>
       <h3>{active ? t('正在準備第一版剪輯', 'Preparing the first cut') : t('尚未產生可審閱的剪輯', 'No cut to review yet')}</h3>
@@ -433,12 +436,18 @@ export function ProductionSection({ projectId, projectName, requestedView, csrf,
         ? t('AI 正在整理素材與編排影片。產生時間線後，這裡會自動顯示剪輯畫面。', 'The AI is organizing footage and assembling the film. The editing view will appear here once the timeline is ready.')
         : t('目前還沒有時間線。請依上方製作狀態繼續，或到「再剪一支」重新製作。', 'There is no timeline yet. Follow the production status above to continue, or start again in Make another.')}</p>
     </section>}
-    {production && run && timeline && timeline.duration_frames > 0 && <div hidden={view !== 'edit'}><ProductionWorkbench key={run.run_id} projectName={projectName} visible={view === 'edit'} onStop={() => void cancel()} toolSlot={toolSlot} onAddFootage={onAddFootage} runProvider={run.provider} runState={run.state} runCompletedAt={run.completed_at} providerAttemptId={run.provider_attempt_id} projectId={projectId} csrf={csrf} runId={run.run_id} revisionId={production.draft.revision_id} previews={[latestPreview, draft, finished, production.last_successful_preview]} editingSkills={production.skill.editing_skills ?? []} skills={skills} aiReview={production.ai_review ?? null} suggestion={blockedRequest} jumpTo={requestedView?.view === 'edit' && requestedView.seekSeconds !== undefined ? { seconds: requestedView.seekSeconds, nonce: requestedView.nonce, versionId: requestedView.seekVersionId } : null} active={active} onChanged={() => setRefreshKey((value) => value + 1)} musicId={musicId} onMusicChange={setMusicId} /></div>}
+    {production && run && timeline && timeline.duration_frames > 0 && <div hidden={view !== 'edit'}><ProductionWorkbench key={run.run_id} projectName={projectName} sourceFolderName={sourceFolderName} visible={view === 'edit'} onStop={() => void cancel()} toolSlot={toolSlot} onAddFootage={onAddFootage} runProvider={run.provider} runState={run.state} runCompletedAt={run.completed_at} providerAttemptId={run.provider_attempt_id} projectId={projectId} csrf={csrf} runId={run.run_id} revisionId={production.draft.revision_id} previews={[latestPreview, draft, finished, production.last_successful_preview]} editingSkills={production.skill.editing_skills ?? []} skills={skills} aiReview={production.ai_review ?? null} suggestion={blockedRequest} jumpTo={requestedView?.view === 'edit' && requestedView.seekSeconds !== undefined ? { seconds: requestedView.seekSeconds, nonce: requestedView.nonce, versionId: requestedView.seekVersionId } : null} active={active} onChanged={() => setRefreshKey((value) => value + 1)} musicId={musicId} onMusicChange={setMusicId} /></div>}
     {!loading && <details className="production-editor" hidden={Boolean(production) && view !== 'new'} open={!production || briefOpen}
       onToggle={(event) => setBriefOpen(event.currentTarget.open)}>
       <summary>{production ? active ? t('本次製作需求', 'This production') : t('製作下一支影片', 'Make another film') : t('設定你的影片', 'Set up your film')}</summary>
       <div className="production-brief">
       <div className="production-brief-scroll">
+      {!production && usableClips !== null && <div className="production-footage-banner" role="status">
+        <StudioIcon name="check" size={14} />
+        <span>{sourceFolderName
+          ? t(`已從「${sourceFolderName}」讀入 ${usableClips.toLocaleString()} 段可用素材${skippedClips > 0 ? `（另略過 ${skippedClips} 個非影音檔）` : ''}，可隨時回「素材」頁查看。`, `Loaded ${usableClips.toLocaleString()} usable clips from “${sourceFolderName}”${skippedClips > 0 ? ` (${skippedClips} non-media skipped)` : ''}; review any time on Footage.`)
+          : t(`已讀入 ${usableClips.toLocaleString()} 段可用素材，可隨時回「素材」頁查看。`, `Loaded ${usableClips.toLocaleString()} usable clips; review any time on Footage.`)}</span>
+      </div>}
       {production && !active && <div className="production-reuse"><button type="button" className="button secondary" disabled={busy} onClick={() => reuseSettings()}>{t('沿用目前影片的設定', "Use this film's settings")}</button></div>}
       <div className="production-columns">
       <div className="production-col-left">
@@ -467,7 +476,7 @@ export function ProductionSection({ projectId, projectName, requestedView, csrf,
       <h3 className="production-step">{t('片長與配樂', 'Length and music')}</h3>
       <div className="length-choices" role="radiogroup" aria-label={t('片長', 'Length')}>
         <button type="button" role="radio" aria-checked={autoDuration && !customLength} disabled={active || busy} onClick={() => { setTargetSeconds(''); setCustomLength(false) }}>
-          {autoRange ? t(`自動（依樣板約 ${rangeText(autoRange)}）`, `Auto (about ${rangeText(autoRange)} for this template)`) : t('自動', 'Auto')}</button>
+          {autoRange ? (chosenTemplate ? t(`自動（依樣板約 ${rangeText(autoRange)}）`, `Auto (about ${rangeText(autoRange)} for this template)`) : t(`自動（約 ${rangeText(autoRange)}）`, `Auto (about ${rangeText(autoRange)})`)) : t('自動', 'Auto')}</button>
         {LENGTH_CHOICES.map((seconds) => <button key={seconds} type="button" role="radio" aria-checked={!customLength && targetDuration === seconds && !autoDuration} disabled={active || busy} onClick={() => { setTargetSeconds(String(seconds)); setCustomLength(false) }}>{lengthText(seconds)}</button>)}
         <button type="button" role="radio" aria-checked={customLength} disabled={active || busy} onClick={() => { setCustomLength(true); window.requestAnimationFrame(() => document.getElementById('production-duration')?.focus()) }}>{t('自訂', 'Custom')}</button>
       </div>
@@ -478,21 +487,22 @@ export function ProductionSection({ projectId, projectName, requestedView, csrf,
           onChange={(event) => setTargetSeconds(event.target.value)} /></>}
       <p id="production-duration-hint" className={!active && !durationValid ? 'production-hint is-error' : 'production-hint'} role={!active && !durationValid ? 'alert' : undefined}>
         {!active && !durationValid ? t('請輸入 30–1200 秒，或選「自動」。', 'Enter 30 to 1200 seconds, or choose Auto.')
-          : autoDuration ? t('自動會依樣板和畫面比例決定片長。', 'Auto fits the length to the template and the shape.')
+          : autoDuration ? (chosenTemplate ? t('自動會依樣板和畫面比例決定片長。', 'Auto fits the length to the template and the shape.') : t('自動會依素材內容和畫面比例決定片長。', 'Auto fits the length to your footage and the shape.'))
             : t(`片長約 ${lengthText(targetDuration)}，前後差一成都算對。`, `About ${lengthText(targetDuration)}; within a tenth either way counts.`)}</p>
       <ProductionMusicPicker projectId={projectId} csrf={csrf} value={musicId} onChange={setMusicId} disabled={active || busy} onInUse={setMusicLabel} />
-      {!sourceReady && <p className="inline-message" role="status">{t('讀不到毛片資料夾。回到「素材」確認磁碟有接上，再開始製作。', 'The footage folder cannot be read. Check the drive is connected on the Footage page, then start.')}</p>}
+      {!sourceReady && <p className="inline-message" role="status">{t('讀不到素材資料夾。回到「素材」確認磁碟有接上，再開始製作。', 'The footage folder cannot be read. Check the drive is connected on the Footage page, then start.')}</p>}
       {!active && <div className="production-start">
         <h3 className="production-step">{t('開始製作', 'Start')}</h3>
         <dl className="production-summary" aria-label={t('這次的設定', 'Your settings')}>
+          {usableClips !== null && <div><dt>{t('素材', 'Footage')}</dt><dd>{t(`${usableClips.toLocaleString()} 段可用`, `${usableClips.toLocaleString()} usable`)}{sourceFolderName ? ` · ${sourceFolderName}` : ''}</dd></div>}
           <div><dt>{t('樣板', 'Template')}</dt><dd>{templateName}</dd></div>
           <div><dt>{t('比例', 'Shape')}</dt><dd>{aspect}</dd></div>
           <div><dt>{t('片長', 'Length')}</dt><dd>{autoDuration ? (autoRange ? t(`自動，約 ${rangeText(autoRange)}`, `Auto, about ${rangeText(autoRange)}`) : t('自動', 'Auto')) : durationValid ? lengthText(targetDuration) : t('還沒填好', 'Not set yet')}</dd></div>
           <div><dt>{t('配樂', 'Music')}</dt><dd>{musicLabel || t('讓 AI 找配樂', 'Let the AI find music')}</dd></div>
         </dl>
         {plan && <p className="production-estimate">{t('粗估：', 'Rough estimate: ')}{minutesText(plan.minutes)}
-          {plan.percent ? t(`，用掉${windowName}約 ${plan.percent[0]}–${plan.percent[1]}%`, `, about ${plan.percent[0]}–${plan.percent[1]}% of your ${windowName}`) : t(`，會用到 ${provider.name} 的額度`, `, using your ${provider.name} plan`)}
-          {quotaWindow ? t(`（目前剩 ${Math.max(0, 100 - quotaWindow.used_percent)}%）`, ` (${Math.max(0, 100 - quotaWindow.used_percent)}% left now)`) : ''}{t('。', '.')}
+          {plan.percent ? t(`，用掉${windowName}約 ${plan.percent[0]}–${plan.percent[1]}%`, `, about ${plan.percent[0]}–${plan.percent[1]}% of your ${windowName}`) : t(`，使用你的本機 ${provider.name} 帳號額度`, `, uses your local ${provider.name} account quota`)}
+          {quotaWindow ? t(`（目前剩 ${Math.max(0, 100 - quotaWindow.used_percent)}%）`, ` (${Math.max(0, 100 - quotaWindow.used_percent)}% left now)`) : t(`（可點右上角「${provider.name}」查看目前額度與模型）`, ` (click “${provider.name}” top-right to check quota & model)`)}{t('。', '.')}
           <small>{plan.learned ? t('依這台電腦之前做過的片推算。', 'Based on films made on this Mac before.') : t('依實測推算，方案不同會有差距。', 'Based on test runs; plans differ.')}{production ? t(' 會另外做一支新影片，目前這支會保留。', ' This makes a separate new film; the current one is kept.') : ''}</small></p>}
         {plan?.percent && quotaWindow && plan.percent[1] > 100 - quotaWindow.used_percent && <p className="production-hint is-error" role="status">{t('剩下的額度可能不夠一次做完。用完時草稿會保留，額度恢復後可以接著做。', 'What is left may not be enough to finish in one go. If it runs out, the draft is kept and you can continue once the quota resets.')}</p>}
         <PowerNotice csrf={csrf} />
@@ -503,8 +513,8 @@ export function ProductionSection({ projectId, projectName, requestedView, csrf,
       </div>
       {/* The start button stays in reach at the bottom of the form, whatever is scrolled. */}
       {!active && <div className="production-start-bar">
-        <span>{templateName} · {aspect} · {autoDuration ? t('片長自動', 'auto length') : durationValid ? lengthText(targetDuration) : t('片長未填好', 'length not set')}</span>
-        <button className="button primary" disabled={busy || loading || connectionError || !sourceReady || !intent.trim() || !durationValid || skills.length === 0} onClick={() => void start()}>{busy ? t('正在啟動…', 'Starting…') : t(`使用 ${provider.name} 額度，開始製作`, `Start, using my ${provider.name} plan`)}</button>
+        <span>{templateName} · {aspect} · {autoDuration ? t('片長自動', 'auto length') : durationValid ? lengthText(targetDuration) : t('片長未填好', 'length not set')} · {musicLabel || t('讓 AI 找配樂', 'AI music')}</span>
+        <button className="button primary" disabled={busy || loading || connectionError || !sourceReady || !intent.trim() || !durationValid || skills.length === 0} onClick={() => void start()}>{busy ? t('正在啟動…', 'Starting…') : t('開始製作', 'Start production')}</button>
       </div>}
     </div></details>}
     {!production && status?.result && status.result.run_id !== status.latest_run?.run_id && <details className="production-output">
