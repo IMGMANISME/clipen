@@ -1662,11 +1662,11 @@ function App() {
 
       <div className="app-viewport">
         {application.kind === 'connecting' && (
-          <main className="system-main"><section className="system-card is-connecting" aria-busy="true"><div className="system-card-body"><p className="eyebrow">{t('正在準備', 'Starting')}</p><h1>{t('連接本機工作台…', 'Connecting to Clipen…')}</h1><p>{t('正在載入你的作品與 AI 狀態。', 'Loading your projects and AI status.')}</p><div className="ai-progress-track system-progress-track" aria-hidden="true"><span className="ai-progress-runner" /></div></div></section></main>
+          <main className="system-main"><section className="system-card is-connecting" aria-busy="true"><div className="system-card-body"><h1>{t('連接本機工作台…', 'Connecting to Clipen…')}</h1><p>{t('正在載入你的作品與 AI 狀態。', 'Loading your projects and AI status.')}</p><div className="ai-progress-track system-progress-track" aria-hidden="true"><span className="ai-progress-runner" /></div></div></section></main>
         )}
 
         {application.kind === 'failed' && (
-          <main className="system-main"><section className="system-card warning" role="alert"><span className="notice-symbol">!</span><div><p className="eyebrow">{t('無法連線', 'Cannot connect')}</p><h1>{application.serverUnavailable ? t('Clipen 本機服務未啟動', 'Clipen isn\'t running') : t('本機工作台拒絕連線', 'Clipen refused the connection')}</h1><p>{application.message}</p>{application.serverUnavailable && <code>{t('clipen codex、clipen claude 或 clipen antigravity', 'clipen codex, clipen claude, or clipen antigravity')}</code>}</div></section></main>
+          <main className="system-main"><section className="system-card warning" role="alert"><span className="notice-symbol">!</span><div><h1>{application.serverUnavailable ? t('Clipen 本機服務未啟動', 'Clipen isn\'t running') : t('本機工作台拒絕連線', 'Clipen refused the connection')}</h1><p>{application.message}</p>{application.serverUnavailable && <code>{t('clipen codex、clipen claude 或 clipen antigravity', 'clipen codex, clipen claude, or clipen antigravity')}</code>}</div></section></main>
         )}
 
         {ready && (
@@ -1674,7 +1674,7 @@ function App() {
             <ProviderNotice status={application.status} />
             <UpdateBanner status={updates} />
             {selectedProjectId && !selectedProject ? (
-              <main className="system-main"><section className="system-card warning"><span className="notice-symbol">!</span><div><p className="eyebrow">{t('找不到作品', 'Project not found')}</p><h1>{t('這個作品不存在或無法讀取', 'This project does not exist or cannot be read')}</h1><button className="button primary" onClick={() => navigate(null)}>{t('回到作品首頁', 'Back to home')}</button></div></section></main>
+              <main className="system-main"><section className="system-card warning"><span className="notice-symbol">!</span><div><h1>{t('這個作品不存在或無法讀取', 'This project does not exist or cannot be read')}</h1><button className="button primary" onClick={() => navigate(null)}>{t('回到作品首頁', 'Back to home')}</button></div></section></main>
             ) : selectedProject ? (
               <MaterialsWorkspace key={selectedProject.project_id} project={selectedProject} csrf={application.status.session.csrf_token} onProject={replaceProject} onBack={() => navigate(null)} onDeleted={removeProject} />
             ) : (

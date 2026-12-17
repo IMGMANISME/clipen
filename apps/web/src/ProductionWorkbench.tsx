@@ -154,6 +154,8 @@ export function ProductionWorkbench({ visible, projectName, sourceFolderName = n
   const notes = data?.references?.items ?? []
   // Places handed over in earlier rounds stay with the film as facts; they are not asked for again.
   const newNotes = notes.filter((item) => !item.handed_over)
+  // The one gold button on the review screen: handing to the AI once there is a note or a request, Export otherwise.
+  const handFirst = newNotes.length > 0 || instruction.trim().length > 0
   const prompt = data ? composePrompt(instruction, newNotes, data.revision.timeline) : ''
   // Why the AI cannot be handed the film yet: shown compactly beside the button so the composer stays one slim row.
   const waiting = noteOpen ? t('先存下或取消注記', 'Finish the open note first')
@@ -302,7 +304,7 @@ export function ProductionWorkbench({ visible, projectName, sourceFolderName = n
           label={side ? t('收起側欄', 'Hide panel') : t(`顯示側欄${notes.length ? `（${notes.length}）` : ''}`, `Show panel${notes.length ? ` (${notes.length})` : ''}`)} />
         {hasCustomLayout && <IconButton tone="ghost" className="rv-layout-reset" icon="layout" disabled={!data}
           label={t('重設版面：回到預設的審片區域大小', 'Reset layout: restore default panel sizes')} onClick={resetLayout} />}
-        {data && !video && !rendering && <IconButton tone="primary" icon="refresh" disabled={locked} label={t('更新預覽', 'Update the preview')} onClick={render} />}
+        {data && !video && !rendering && <IconButton tone="secondary" icon="refresh" disabled={locked} label={t('更新預覽', 'Update the preview')} onClick={render} />}
         <Menu label={t('外觀', 'Looks')} icon="palette" iconOnly disabled={!data}>{() => <ComponentLooks looks={data?.component_editing?.looks ?? []} fonts={data?.component_editing?.font_choices ?? []} disabled={locked}
           onSave={(lookId, change) => action(() => editComponentLook(csrf, projectId, runId, data!.revision.revision_id, { look_id: lookId, ...change }), t('已儲存 · 更新預覽中', 'Saved · updating the preview'))} />}</Menu>
         <Menu label={t('配樂', 'Music')} icon="music" iconOnly disabled={!data || locked}>{() => <div className="rv-music">
@@ -335,8 +337,8 @@ export function ProductionWorkbench({ visible, projectName, sourceFolderName = n
             </div>
           </li>
         })}</ol></>}</Menu>
-        {/* Demote Export to secondary when unapplied review notes exist so Hand to AI is the single primary CTA. */}
-        <button type="button" className={`button ${newNotes.length > 0 ? 'secondary' : 'primary'}`} disabled={!data || busy || active} onClick={() => setFilmExport(true)}><StudioIcon name="download" />{t('匯出影片', 'Export the film')}</button>
+        {/* One gold button per screen: Export leads until there is something to hand to the AI. */}
+        <button type="button" className={`button ${handFirst || active ? 'secondary' : 'primary'}`} disabled={!data || busy || active} onClick={() => setFilmExport(true)}><StudioIcon name="download" />{t('匯出影片', 'Export the film')}</button>
         <Menu label={exporting ? t('匯出中…', 'Exporting…') : t('其他下載', 'More downloads')} icon="more" iconOnly disabled={!data || exporting}>{(close) => <div className="rv-menu-list">
           {data?.style_skill?.ready && <button type="button" disabled={busy || active} onClick={() => { close(); void action(() => addStyleSkill(csrf, projectId, runId), t('這支片的剪輯風格已加入「我的剪輯樣板」，下一支片就能選用。', "This film's editing style is in My templates; choose it for your next film.")) }}>
             <strong>{data.style_skill.in_library ? t('更新我的剪輯樣板', 'Update My templates') : t('把剪輯風格存成樣板', 'Save the editing style as a template')}</strong>
@@ -370,7 +372,7 @@ export function ProductionWorkbench({ visible, projectName, sourceFolderName = n
         <div className="rv-composer-end">
           {waiting && <span className="rv-send-why" title={waitingDetail}>{waiting}</span>}
           <span className="tip-wrap" data-tip={waitingDetail ?? (roundCost ? t(`預估用掉約 ${roundCost[0]}–${roundCost[1]}% 額度`, `About ${roundCost[0]}–${roundCost[1]}% of usage`) : undefined)}>
-            <button type="button" className="button primary" disabled={busy || Boolean(waiting)} onClick={() => setConfirming(true)}>
+            <button type="button" className={`button ${handFirst ? 'primary' : 'secondary'}`} disabled={busy || Boolean(waiting)} onClick={() => setConfirming(true)}>
               {newNotes.length ? t(`交給 AI 修改 · ${newNotes.length}`, `Hand to the AI · ${newNotes.length}`) : t('交給 AI 修改', 'Hand to the AI')}
               {roundCost && <small className="rv-send-cost">{roundCost[0]}–{roundCost[1]}%</small>}</button></span>
         </div>

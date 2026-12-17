@@ -447,7 +447,7 @@ export function ProductionSection({ projectId, projectName, requestedView, csrf,
             {!previewMatchesDraft && <p className="production-hint">{draft?.revision_id === production.draft.revision_id
               ? t('若要匯出最新草稿，請先選「看草稿」。', 'Choose “Draft” to export the latest draft.')
               : t('若要匯出最新剪輯，請先到「審片修改」更新預覽。', 'Update the preview in Review before exporting.')}</p>}
-            <button type="button" className="button primary overview-export-btn" disabled={!run || active || busy || !previewMatchesDraft} onClick={() => setExportOpen(true)}><StudioIcon name="download" />{t('匯出影片', 'Export the film')}</button>
+            <button type="button" className={`button ${active ? 'secondary' : 'primary'} overview-export-btn`} disabled={!run || active || busy || !previewMatchesDraft} onClick={() => setExportOpen(true)}><StudioIcon name="download" />{t('匯出影片', 'Export the film')}</button>
             <div className="overview-actions-secondary">
               <button type="button" className="button secondary" onClick={() => setView('edit')}><StudioIcon name="edit" />{t('進入審片修改', 'Open Review & notes')}</button>
               <a className="button secondary icon-btn" href={preview.media_url} download={previewFileName(projectName)} data-tip={t('下載預覽版（畫質較低）', 'Download preview (lower quality)')} aria-label={t('下載預覽版（畫質較低）', 'Download preview (lower quality)')}><StudioIcon name="download" size={16} /></a>

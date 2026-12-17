@@ -34,5 +34,7 @@ const paths = {
 }
 export type StudioIconName = keyof typeof paths
 export function StudioIcon({ name, size = 18, style }: { name: StudioIconName; size?: number; style?: CSSProperties }) {
-  return <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={name === 'more' ? 3 : 1.6} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" style={style}><path d={paths[name]} /></svg>
+  return <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={name === 'more' ? 3 : 1.5} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" style={style}>
+    {/* Every line icon draws at 1.5px whatever its size; the card's … menu keeps its heavier dots. */}
+    <path d={paths[name]} vectorEffect={name === 'more' ? undefined : 'non-scaling-stroke'} /></svg>
 }

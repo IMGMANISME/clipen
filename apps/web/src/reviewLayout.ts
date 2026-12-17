@@ -114,19 +114,24 @@ export function clampSplitWidth(orientation: ReviewOrientation, value: number, s
   return Math.round(Math.max(min, Math.min(max, value)))
 }
 
-/** Clamp bottom composer height so video/notes and timeline always retain breathing room. */
+/** The picture keeps at least half of the studio's height, whatever sizes were saved on a taller screen. */
+function stageReserve(usable: number): number {
+  return Math.max(220, Math.round(usable * 0.5))
+}
+
+/** Clamp bottom composer height so the picture keeps its share and the timeline stays readable. */
 export function clampComposerHeight(value: number, studioHeight: number, timelineHeight: number): number {
-  const usable = Math.max(480, studioHeight - SPLITTER_SIZE * 2)
+  const usable = Math.max(0, studioHeight - SPLITTER_SIZE * 2)
   const min = 56
-  const max = Math.max(88, Math.min(280, Math.round(usable - timelineHeight - 160)))
+  const max = Math.max(min, Math.min(280, Math.round(usable - timelineHeight - stageReserve(usable))))
   return Math.round(Math.max(min, Math.min(max, value)))
 }
 
-/** Clamp bottom timeline total height so ruler + tracks stay readable while keeping the player visible. */
+/** Clamp bottom timeline total height so ruler + tracks stay readable while the picture keeps its share. */
 export function clampTimelineHeight(value: number, studioHeight: number, composerHeight: number): number {
-  const usable = Math.max(480, studioHeight - SPLITTER_SIZE * 2)
+  const usable = Math.max(0, studioHeight - SPLITTER_SIZE * 2)
   const min = 132
-  const max = Math.max(168, Math.min(Math.round(usable * 0.56), Math.round(usable - composerHeight - 160)))
+  const max = Math.max(min, Math.min(Math.round(usable * 0.4), Math.round(usable - composerHeight - stageReserve(usable))))
   return Math.round(Math.max(min, Math.min(max, value)))
 }
 

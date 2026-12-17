@@ -129,35 +129,34 @@ export function ProductionStatusPanel({ status, busy, onResume, onCancel, onEdit
           {finishedAt && <span className="production-status-time">{finishedAt}</span>}
           {active && elapsed && <span className="production-elapsed">{elapsed}</span>}
           {beat && <small>{beat.text}</small>}
-          {active && (left || spentText) && <small className="production-status-facts" data-tip={spentText ? t('額度：這支片已用的比例', 'Quota this film has used') : undefined}>{[left, spentText].filter(Boolean).join(' · ')}</small>}
+          {active && <small className="production-status-facts" data-tip={t('只要 Clipen 開著且 Mac 不睡著，AI 會在背景繼續並通知你。', 'As long as Clipen stays open and the Mac stays awake, the AI keeps running in the background.')}>{[left, spentText, t('可離開，完成會通知你', 'You can leave; you’ll be notified')].filter(Boolean).join(' · ')}</small>}
           {!active && spentText && <small className="production-status-facts" data-tip={t('額度：這支片已用的比例', 'Quota this film has used')}>{spentText}</small>}
         </p>
-        {active && <span className="production-status-hint" data-tip={t('只要 Clipen 開著且 Mac 不睡著，AI 會在背景繼續並通知你。', 'As long as Clipen stays open and the Mac stays awake, the AI keeps running in the background.')}>{t('可離開，完成會通知你', 'Feel free to leave; you’ll be notified when done')}</span>}
         {kept && <span className="production-status-hint">{t(`已完成的部分都保留著：${kept}。`, `What was done is kept: ${kept}.`)}</span>}
         {hint && <span className="production-status-hint">{hint}</span>}
       </div>
+      {active && stages.length > 0 && (
+        <ol className="production-stages" aria-label={t('製作階段', 'Production stages')}>
+          {stages.map((stage, index) => {
+            const state = index < reached ? 'is-done' : index === reached ? 'is-now' : ''
+            return <li key={stage} className={state} aria-current={index === reached ? 'step' : undefined}>
+              <span className="production-stage-mark" aria-hidden="true">
+                {index < reached ? <StudioIcon name="check" size={12} /> : index + 1}
+              </span>
+              <span className="production-stage-name">{STAGE_NAMES[stage]?.() ?? stage}</span>
+            </li>
+          })}
+        </ol>
+      )}
       <div className="production-status-actions">
         {active && csrf && <PowerNotice csrf={csrf} compact />}
         {active && onWatch && <button className="button primary production-watch" type="button" onClick={onWatch}>{t('看 AI 剪輯 →', 'Watch the AI edit →')}</button>}
-        {canRefine && onRefine && <button className="button primary" type="button" disabled={busy} onClick={onRefine}>{mismatch ? t(`審片後用 ${provider.name} 修改`, `Review, then revise with ${provider.name}`) : t('審片並交給 AI 修改', 'Review and hand to the AI')}</button>}
+        {canRefine && onRefine && <button className="button secondary" type="button" disabled={busy} onClick={onRefine}>{mismatch ? t(`審片後用 ${provider.name} 修改`, `Review, then revise with ${provider.name}`) : t('審片並交給 AI 修改', 'Review and hand to the AI')}</button>}
         {canResume && <button className="button secondary" type="button" disabled={busy} onClick={onResume}>{t('繼續這份草稿', 'Continue this draft')}</button>}
         {(failed || stopped) && <IconButton tone="ghost" icon="refresh" label={t('重新製作', 'Make it again')} disabled={busy} onClick={onEdit} />}
         {active && <IconButton tone="ghost" icon="stop" label={t('停止製作', 'Stop production')} disabled={busy} onClick={onCancel} />}
       </div>
     </div>
-    {active && stages.length > 0 && (
-      <ol className="production-stages" aria-label={t('製作階段', 'Production stages')}>
-        {stages.map((stage, index) => {
-          const state = index < reached ? 'is-done' : index === reached ? 'is-now' : ''
-          return <li key={stage} className={state} aria-current={index === reached ? 'step' : undefined}>
-            <span className="production-stage-mark" aria-hidden="true">
-              {index < reached ? <StudioIcon name="check" size={12} /> : index + 1}
-            </span>
-            <span>{STAGE_NAMES[stage]?.() ?? stage}</span>
-          </li>
-        })}
-      </ol>
-    )}
     {active && (
       <div className="ai-progress-track" aria-hidden="true">
         <span className="ai-progress-runner" />

@@ -478,7 +478,9 @@ export function ReviewNotes({ visible, projectId, csrf, runId, data, video, disa
     observer.observe(element)
     return () => observer.disconnect()
   }, [visible])
-  const resolvedLayout = resolveReviewLayout(layout ?? emptyReviewLayout(), orientation, studioBounds)
+  // While the AI is editing, the saved sizes stay stored but are not applied: the default split keeps the
+  // picture at its full share, and the panes can't be dragged until the AI hands the film back.
+  const resolvedLayout = resolveReviewLayout(ai ? emptyReviewLayout() : layout ?? emptyReviewLayout(), orientation, studioBounds)
   type ResizeAxis = 'split' | 'composer' | 'timeline'
   const [dragAxis, setDragAxis] = useState<ResizeAxis | null>(null)
   const dragState = useRef<{ axis: ResizeAxis; startX: number; startY: number; startSize: number; composerH: number; timelineH: number; latest: Partial<OrientationLayout> } | null>(null)
@@ -594,21 +596,16 @@ export function ReviewNotes({ visible, projectId, csrf, runId, data, video, disa
     ...(resolvedLayout.timelineHeight !== undefined ? { ['--rv-timeline-h' as string]: `${resolvedLayout.timelineHeight}px` } : {}),
   }
 
-  const showVerticalSplitter = Boolean(onLayoutChange) && (panelShown || upright)
-  const showComposerSplitter = Boolean(onLayoutChange) && (!upright || panelShown)
-  const showTimelineSplitter = Boolean(onLayoutChange)
+  const resizable = Boolean(onLayoutChange) && !ai
+  const showVerticalSplitter = resizable && (panelShown || upright)
+  const showComposerSplitter = resizable && (!upright || panelShown)
+  const showTimelineSplitter = resizable
 
   return <section ref={studio} style={studioStyle} data-orientation={orientation} data-custom-composer={resolvedLayout.composerHeight !== undefined ? '1' : undefined}
     className={`rv-studio${panelShown ? '' : ' is-wide'}${ai ? ' is-ai-live' : ''}${dragAxis ? ` is-dragging is-dragging-${dragAxis === 'split' ? 'col' : 'row'}` : ''}`}
     aria-label={t('審片', 'Review')}>
     {ai && <AiCursor studio={studio} target={ai.changed[0] ?? null} step={ai.step} drawing={ai.fresh.includes(ai.changed[0] ?? '')} />}
     <div className="rv-stage">
-      {ai && <div className="rv-ai-overlay">
-        <span className="rv-ai-badge"><span className="rv-pulse" aria-hidden="true" />{t('AI 正在剪輯', 'AI is editing')}</span>
-        {onStopAi && <button type="button" className="rv-ai-stop" onClick={onStopAi}><span aria-hidden="true">■</span>{t('停止 AI', 'Stop the AI')}</button>}
-        {live ? <Typing key={live.call_id} text={live.name ? t(`正在畫「${live.name}」`, `Drawing “${live.name}”`) : t('正在製作畫面效果', 'Drawing a graphic')} />
-          : ai.summary && <Typing key={ai.step} text={ai.summary} />}
-      </div>}
       {ai && live && <AiDrawing key={live.call_id} over projectId={projectId} csrf={csrf} runId={runId} timeline={ai.timeline ?? timeline} drafting={live} upto={live.length ?? 0} />}
       {ai && ai.revisionId ? <AiStage projectId={projectId} csrf={csrf} runId={runId} ai={ai} drawn={drawn.current} onShown={setStageStep} />
         : stage ?? (slip && slipped
@@ -665,7 +662,13 @@ export function ReviewNotes({ visible, projectId, csrf, runId, data, video, disa
       data-resize="composer" className={`rv-splitter is-horizontal is-composer-split${dragAxis === 'composer' ? ' is-active' : ''}`}
       onPointerDown={(e) => startResize('composer', e)} onPointerMove={moveResize} onPointerUp={endResize} onPointerCancel={endResize}
       onDoubleClick={() => resetAxis('composer')} onKeyDown={(e) => keyResize('composer', e)}><span aria-hidden="true" /></div>}
-    {composer}
+    {ai ? <footer className="rv-composer rv-ai-desk">
+      <span className="rv-ai-badge"><span className="rv-pulse" aria-hidden="true" />{t('AI 正在剪輯', 'AI is editing')}</span>
+      {live ? <Typing key={live.call_id} text={live.name ? t(`正在畫「${live.name}」`, `Drawing “${live.name}”`) : t('正在製作畫面效果', 'Drawing a graphic')} />
+        : ai.summary ? <Typing key={ai.step} text={ai.summary} />
+        : <p className="rv-ai-say">{t('暫不能手動修改', 'Manual edits wait until the AI is done')}</p>}
+      {onStopAi && <button type="button" className="button secondary rv-ai-stop" onClick={onStopAi}>{t('停止 AI', 'Stop the AI')}</button>}
+    </footer> : composer}
     {showTimelineSplitter && <div role="separator" tabIndex={0} aria-orientation="horizontal"
       aria-label={t('調整時間線高度', 'Resize timeline height')}
       title={t('拖拉調整時間線高度（雙擊回到預設）', 'Drag to resize timeline height (double-click to reset)')}
