@@ -23,9 +23,9 @@ export function AspectPicker({ value, disabled, projectId, onChange }: { value: 
   return <>
     <div className={`aspect-layout${coverUrl ? '' : ' no-preview'}`}>
       <div className="aspect-picker" role="radiogroup" aria-label={t('畫面比例', 'Shape')}>
-        {SHAPES.map(([ratio, across, down, use]) => <button key={ratio} type="button" role="radio" aria-checked={value === ratio} disabled={disabled} onClick={() => onChange(ratio)}>
+        {SHAPES.map(([ratio, across, down, use]) => <button key={ratio} type="button" role="radio" aria-checked={value === ratio} data-tip={use()} aria-label={`${ratio} · ${use()}`} disabled={disabled} onClick={() => onChange(ratio)}>
           <span className="aspect-frame" aria-hidden="true"><span className="aspect-shape" style={{ aspectRatio: `${across} / ${down}`, [across >= down ? 'width' : 'height']: '36px' }} /></span>
-          <strong>{ratio}</strong><small>{use()}</small>
+          <strong>{ratio}</strong>
         </button>)}
       </div>
       {coverUrl && <figure className="aspect-crop-demo" aria-label={t(`以素材縮圖示範 ${value} 裁切範圍`, `Crop preview for ${value} on your footage`)}>
@@ -51,6 +51,5 @@ export function AspectPicker({ value, disabled, projectId, onChange }: { value: 
         </figcaption>
       </figure>}
     </div>
-    <p className="production-hint">{t('橫直素材都能混剪，AI 會自動對準畫面主角；這支片與後續修改會沿用這個比例。', 'Landscape and vertical clips mix smoothly—AI keeps the subject framed and keeps this ratio for revisions.')}</p>
   </>
 }

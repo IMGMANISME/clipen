@@ -5,6 +5,7 @@ import { deliveryHint, productionProblem } from './productionMessages'
 import { providerName, useProvider } from './providerContext'
 import { PowerNotice } from './PowerNotice'
 import { StudioIcon } from './StudioIcon'
+import { IconButton } from './Tip'
 import { when } from './reviewModel'
 import { mainWindow, markRunStart, runSpent, useQuota } from './useQuota'
 
@@ -43,10 +44,9 @@ function pulse(signals: Array<string | null | undefined>, now: number): Pulse | 
   const seconds = Math.max(0, Math.floor((now - last) / 1000))
   const ago = seconds < 60 ? t(`${seconds} 秒前`, `${seconds}s ago`) : t(`${Math.floor(seconds / 60)} 分鐘前`, `${Math.floor(seconds / 60)} min ago`)
   if (seconds < THINKING_SECONDS) return { tone: 'working', text: t(`AI 正在工作 · ${ago}有動作`, `The AI is working · last move ${ago}`) }
-  if (seconds < QUIET_SECONDS) return { tone: 'thinking', text: t(`AI 正在想下一步 · ${ago}有動作`, `The AI is thinking about its next step · last move ${ago}`),
-    hint: t('複雜的步驟可能要想好幾分鐘，這是正常的。', 'A hard step can take a few minutes of thinking. That is normal.') }
-  return { tone: 'quiet', text: t(`已經 ${Math.floor(seconds / 60)} 分鐘沒有新動作`, `Nothing new for ${Math.floor(seconds / 60)} minutes`),
-    hint: t('可以再等一下。如果一直沒變化，按「停止製作」：草稿會保留，之後在「審片修改」交給 AI 接著改。', 'You can wait a little longer. If nothing changes, press “Stop”: the draft is kept, and you can hand it back to the AI from “Review”.') }
+  if (seconds < QUIET_SECONDS) return { tone: 'thinking', text: t(`AI 正在想下一步 · ${ago}有動作`, `The AI is thinking · last move ${ago}`) }
+  return { tone: 'quiet', text: t(`已經 ${Math.floor(seconds / 60)} 分鐘沒有新動作`, `Nothing new for ${Math.floor(seconds / 60)} min`),
+    hint: t('一直沒變化可按停止，草稿會保留，之後可在審片頁接著改。', 'If nothing changes, stop it; the draft is kept to continue from Review.') }
 }
 
 /** One light line above the film, so the film keeps the screen: what the AI is doing, and what to do next. */
@@ -132,7 +132,7 @@ export function ProductionStatusPanel({ status, busy, onResume, onCancel, onEdit
           {active && (left || spentText) && <small className="production-status-facts" data-tip={spentText ? t('額度：這支片已用的比例', 'Quota this film has used') : undefined}>{[left, spentText].filter(Boolean).join(' · ')}</small>}
           {!active && spentText && <small className="production-status-facts" data-tip={t('額度：這支片已用的比例', 'Quota this film has used')}>{spentText}</small>}
         </p>
-        {active && <span className="production-status-hint">{t('可以關掉這個分頁或做別的事，AI 會在背景繼續，做完會通知你；只要 Clipen 開著、Mac 不睡著就好。', 'You can close this tab or do something else: the AI keeps going and tells you when it is done, as long as Clipen stays open and the Mac stays awake.')}</span>}
+        {active && <span className="production-status-hint" data-tip={t('只要 Clipen 開著且 Mac 不睡著，AI 會在背景繼續並通知你。', 'As long as Clipen stays open and the Mac stays awake, the AI keeps running in the background.')}>{t('可離開，完成會通知你', 'Feel free to leave; you’ll be notified when done')}</span>}
         {kept && <span className="production-status-hint">{t(`已完成的部分都保留著：${kept}。`, `What was done is kept: ${kept}.`)}</span>}
         {hint && <span className="production-status-hint">{hint}</span>}
       </div>
@@ -141,8 +141,8 @@ export function ProductionStatusPanel({ status, busy, onResume, onCancel, onEdit
         {active && onWatch && <button className="button primary production-watch" type="button" onClick={onWatch}>{t('看 AI 剪輯 →', 'Watch the AI edit →')}</button>}
         {canRefine && onRefine && <button className="button primary" type="button" disabled={busy} onClick={onRefine}>{mismatch ? t(`審片後用 ${provider.name} 修改`, `Review, then revise with ${provider.name}`) : t('審片並交給 AI 修改', 'Review and hand to the AI')}</button>}
         {canResume && <button className="button secondary" type="button" disabled={busy} onClick={onResume}>{t('繼續這份草稿', 'Continue this draft')}</button>}
-        {(failed || stopped) && <button className="button ghost" type="button" disabled={busy} onClick={onEdit}>{t('重新製作', 'Make it again')}</button>}
-        {active && <button className="button ghost" type="button" disabled={busy} onClick={onCancel}>{t('停止製作', 'Stop')}</button>}
+        {(failed || stopped) && <IconButton tone="ghost" icon="refresh" label={t('重新製作', 'Make it again')} disabled={busy} onClick={onEdit} />}
+        {active && <IconButton tone="ghost" icon="stop" label={t('停止製作', 'Stop production')} disabled={busy} onClick={onCancel} />}
       </div>
     </div>
     {active && stages.length > 0 && (

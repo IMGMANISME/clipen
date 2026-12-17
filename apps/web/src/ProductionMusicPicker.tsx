@@ -1,5 +1,6 @@
 import { t } from './i18n'
 import { useEffect, useId, useRef, useState } from 'react'
+import { HelpPopover } from './HelpPopover'
 import { getFootageMusic, getProductionMusic, musicListenUrl, uploadProductionMusic, chooseFootageMusic } from './api'
 import type { FootageMusic, MusicAsset } from './api'
 import { musicChoices } from './musicChoices'
@@ -71,14 +72,19 @@ export function ProductionMusicPicker({ projectId, csrf, value, onChange, disabl
 
   return <fieldset className="production-music-picker" disabled={disabled || Boolean(busy)}>
     <legend>{t('配樂', 'Music')}</legend>
-    <p className="music-in-use" role="status">{t('目前使用：', 'In use: ')}<strong>{inUse}</strong></p>
+    <div className="inline-title-help">
+      <p className="music-in-use" role="status">{t('目前使用：', 'In use: ')}<strong>{inUse}</strong></p>
+      <HelpPopover label={t('配樂授權與來源說明', 'About music licensing')}>
+        {!keeps && <p>{t('AI 只挑選可合法公開使用、附有作者與授權來源的免費音樂，完整來源列於「影片資訊與配樂來源」。', 'The AI uses only free public music with clear creator and license info; full credits appear under Film details.')}</p>}
+        <p>{t('使用自己的素材或上傳音樂時，請確認擁有合法使用權；原始檔不會被移動或修改。', 'When using your own files, make sure you have the right to use them. Originals are never moved or changed.')}</p>
+      </HelpPopover>
+    </div>
     <div className="music-ways" role="radiogroup" aria-label={t('配樂從哪裡來', 'Where the music comes from')}>
       {radio('ai', emptyLabel)}
       {radio('footage', footage.length ? t(`用素材資料夾裡的音樂（${footage.length} 首）`, `Use music from the footage folder (${footage.length})`) : t('用素材資料夾裡的音樂（沒有找到音樂檔）', 'Use music from the footage folder (none found)'), footage.length > 0)}
       {radio('upload', t('上傳自己的音樂', 'Upload your own music'))}
       {earlier.length > 0 && radio('earlier', t('這個作品用過的音樂', 'Music used in this project before'))}
     </div>
-    {way === 'ai' && !keeps && <p className="production-hint">{t('AI 只會挑選可合法公開使用、附有作者與授權來源的免費音樂（免署名或標註作者即可發布），完整來源會列在「影片資訊與配樂來源」。', 'The AI uses only free public music with clear creator and license info (safe to publish with credit where required); full credits appear under Film details and music credits.')}</p>}
     {way === 'footage' && <ul className="music-list">{footage.map((track) => {
       const used = source === 'user_footage' && chosen?.name === track.name
       return <li key={track.version_id} className={used ? 'is-chosen' : ''}>
@@ -88,16 +94,14 @@ export function ProductionMusicPicker({ projectId, csrf, value, onChange, disabl
         <button type="button" className="button secondary" disabled={used} onClick={() => void fromFootage(track)}>{busy === track.version_id ? t('正在使用…', 'Using…') : used ? t('使用中', 'In use') : t('用這首', 'Use this')}</button>
       </li>
     })}</ul>}
-    {way === 'footage' && <p className="production-hint">{t('這是你自己的檔案：請確認你有權使用這首音樂。原檔不會被移動或修改。', 'This is your own file: make sure you have the right to use it. The original is not moved or changed.')}</p>}
     {way === 'upload' && <>
       <input ref={file} id={`${id}-file`} className="sr-only" type="file" accept=".mp3,.wav,.m4a,.aac,.flac,.ogg,.aiff,.aif" onChange={(e) => { void upload(e.target.files?.[0]); e.target.value = '' }} />
       <div className="music-upload"><button type="button" className="button secondary" onClick={() => file.current?.click()}>{busy === 'upload' ? t('正在匯入音樂…', 'Importing music…') : t('選擇音樂檔…', 'Choose a music file…')}</button>
-        <span>{source === 'user_upload' && chosen ? chosen.name : t('還沒有選檔案（MP3、WAV、M4A 等，最大 128 MB）', 'No file chosen yet (MP3, WAV, M4A and more, up to 128 MB)')}</span></div>
+        <span>{source === 'user_upload' && chosen ? chosen.name : t('MP3、WAV、M4A 等（上限 128 MB）', 'MP3, WAV, M4A, etc. (up to 128 MB)')}</span></div>
       {uploads.length > 1 && <ul className="music-list">{uploads.map(({ asset, label }) => <li key={asset.asset_id} className={asset.asset_id === value ? 'is-chosen' : ''}>
         <span><strong>{label}</strong></span><audio controls preload="metadata" src={musicListenUrl(projectId, asset.asset_id)} aria-label={t(`試聽 ${asset.name}`, `Listen to ${asset.name}`)} />
         <button type="button" className="button secondary" disabled={asset.asset_id === value} onClick={() => { onChange(asset.asset_id); setPicked(null) }}>{asset.asset_id === value ? t('使用中', 'In use') : t('用這首', 'Use this')}</button></li>)}</ul>}
       {source === 'user_upload' && chosen && uploads.length <= 1 && <audio controls preload="metadata" src={musicListenUrl(projectId, chosen.asset_id)} aria-label={t(`試聽 ${chosen.name}`, `Listen to ${chosen.name}`)} />}
-      <p className="production-hint">{t('請確認你有權使用這首音樂，例如自己做的或已買授權。', 'Make sure you have the right to use this music, for example your own track or one you have licensed.')}</p>
     </>}
     {way === 'earlier' && <ul className="music-list">{earlier.map(({ asset, label }) => <li key={asset.asset_id} className={asset.asset_id === value ? 'is-chosen' : ''}>
       <span><strong>{label}</strong></span><audio controls preload="metadata" src={musicListenUrl(projectId, asset.asset_id)} aria-label={t(`試聽 ${asset.name}`, `Listen to ${asset.name}`)} />

@@ -1,6 +1,8 @@
 import { intl, locale, plural, setLocale, t } from './i18n'
 import { AnimatedNumber } from './AnimatedNumber'
+import { HelpPopover } from './HelpPopover'
 import { ProviderBadge } from './ProviderBadge'
+import { IconButton } from './Tip'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { ProductionSection } from './ProductionSection'
@@ -637,9 +639,13 @@ function DirectoryCard({
       <div className="directory-icon" aria-hidden="true"><span /></div>
       <div className="directory-content">
         <div className="directory-title-row">
-          <div>
+          <div className="inline-title-help">
             <h3>{t('素材資料夾', 'Footage folder')}</h3>
-            <p>{t('剪輯會使用的原始影片與聲音', 'The original video and sound to edit')}</p>
+            {reference && (
+              <HelpPopover label={t('資料夾說明', 'About this folder')}>
+                <p>{t('只取消連結、不刪原始檔；未重選前無法新剪影片，已完成的影片會保留。', 'Unlinking never deletes original files. You cannot start a new film until another folder is chosen; finished films stay.')}</p>
+              </HelpPopover>
+            )}
           </div>
           {reference && <span className={`availability ${reference.availability}`}>{copy?.label}</span>}
         </div>
@@ -656,10 +662,9 @@ function DirectoryCard({
               {busy && <button className="text-button" onClick={onCancel}>{t('取消', 'Cancel')}</button>}
               <button className="text-button danger" onClick={onRemove} disabled={busy}>{t('不用這個資料夾', 'Stop using this folder')}</button>
             </div>
-            <p className="directory-consequence">{t('不用只會取消連結、不刪原始檔；未重選前無法新剪影片，已完成的影片會保留。', 'Stopping only unlinks the folder without deleting files; you cannot start a new film until another folder is chosen, while finished films stay.')}</p>
           </>
         ) : (
-          <p className="directory-help">{t('還沒有選資料夾，用上方的「選擇素材資料夾」選。', 'No folder yet; use “Choose footage folder” above.')}</p>
+          <p className="directory-help">{t('尚未選擇資料夾', 'No folder chosen yet')}</p>
         )}
       </div>
     </article>
@@ -817,7 +822,6 @@ function FootageMusicBin({ projectId, inventoryId, sourceReady }: { projectId: s
         <h2 id="materials-music-title">{t('素材資料夾裡的音樂', 'Music in the footage folder')}</h2>
         <span className="materials-music-count">{t(`${tracks.length} 首`, `${tracks.length} ${plural(tracks.length, 'track', 'tracks')}`)}</span>
       </div>
-      <p className="materials-music-hint">{t('可以直接先試聽；到新片設定時能直接選用，不用再上傳。', 'Listen here first; you can pick any of these directly in New Film Setup without uploading again.')}</p>
       <ul className="materials-music-list">
         {tracks.map((track) => (
           <li key={track.version_id}>
@@ -892,23 +896,33 @@ function InventorySection({
   return (
     <section className="inventory-section" aria-labelledby="inventory-title">
       <div className="inventory-heading">
-        <div>
+        <div className="inline-title-help">
           <h2 id="inventory-title">{t('素材媒體庫', 'Media bin')}</h2>
-          <p>{t('依類型整理所有可用影片、音訊與略過檔案；不改動任何原始檔。', 'Grouped by type with thumbnails and skipped files; your originals stay untouched.')}</p>
+          <HelpPopover label={t('素材媒體庫說明', 'About media bin')}>
+            <p>{t('依類型整理所有可用影片、音訊與略過檔案；不改動任何原始檔。', 'Grouped by type with thumbnails and skipped files; your originals stay untouched.')}</p>
+          </HelpPopover>
         </div>
         {!active && latest && (
-          <button className="button secondary" onClick={onStart} disabled={!canStart}>
-            {actionBusy ? t('正在準備…', 'Getting ready…') : t('重新檢查素材', 'Check again')}
-          </button>
+          <IconButton
+            icon="refresh"
+            label={actionBusy ? t('正在準備…', 'Getting ready…') : t('重新檢查素材', 'Check footage again')}
+            onClick={onStart}
+            disabled={!canStart}
+          />
         )}
       </div>
 
       {!sourceReady && (
         <div className="inventory-empty muted-state">
           <span className="inventory-empty-icon" aria-hidden="true"><StudioIcon name="folder" size={28} /></span>
-          <strong>{current ? t('重新確認素材資料夾', 'Confirm the footage folder again') : t('先選擇素材資料夾', 'Choose the footage folder first')}</strong>
-          <p>{t('選好資料夾後會自動整理影片、音訊與照片縮圖，支援 MP4、MOV、WAV、MP3、JPG 等格式。', 'Once chosen, Clipen automatically organizes video, audio, and photo thumbnails (MP4, MOV, WAV, MP3, JPG, etc.).')}</p>
-          <p className="inventory-empty-note">{t('只讀取素材資訊，不會移動、覆寫或刪除你的原始檔案。', 'Read-only scan — your original files are never moved, overwritten, or deleted.')}</p>
+          <div className="inline-title-help">
+            <strong>{current ? t('重新確認素材資料夾', 'Confirm the footage folder again') : t('先選擇素材資料夾', 'Choose the footage folder first')}</strong>
+            <HelpPopover label={t('支援格式與讀取說明', 'Supported formats and privacy')}>
+              <p>{t('支援 MP4、MOV、WAV、MP3、JPG 等常見影音與照片格式。', 'Supports MP4, MOV, WAV, MP3, JPG, and other common media formats.')}</p>
+              <p>{t('只讀取素材資訊，不會移動、覆寫或刪除你的原始檔案。', 'Read-only scan — your original files are never moved, overwritten, or deleted.')}</p>
+            </HelpPopover>
+          </div>
+          <p>{t('選好後自動整理縮圖，不改動原始檔。', 'Thumbnails are organized automatically; originals stay untouched.')}</p>
         </div>
       )}
 
@@ -935,13 +949,12 @@ function InventorySection({
               <p>{t(`已找到 ${latest.counts.discovered.toLocaleString()} 個檔案，已讀取 ${latest.counts.probed.toLocaleString()} 個媒體資訊。`, `Found ${latest.counts.discovered.toLocaleString()} files, read ${latest.counts.probed.toLocaleString()} of them.`)}</p>
             </div>
           </div>
-          <button
-            className="button secondary"
+          <IconButton
+            icon="stop"
+            label={latest.state === 'cancelling' ? t('停止中…', 'Stopping…') : t('停止檢查', 'Stop check')}
             onClick={() => onCancel(latest)}
             disabled={actionBusy || latest.state === 'cancelling'}
-          >
-            {latest.state === 'cancelling' ? t('停止中…', 'Stopping…') : t('停止檢查', 'Stop')}
-          </button>
+          />
         </div>
       )}
 
@@ -949,9 +962,14 @@ function InventorySection({
         <div className={`inventory-outcome ${latest.state === 'failed' ? 'has-error' : ''}`} role="status">
           <span className="outcome-symbol" aria-hidden="true">{latest.state === 'failed' ? '!' : '×'}</span>
           <div>
-            <strong>{latest.state === 'failed' ? t('這次檢查沒有完成', 'The check did not finish') : latest.state === 'cancelled' ? t('檢查已取消', 'Check cancelled') : t('檢查已安全中斷', 'Check stopped safely')}</strong>
-            <p>{latest.error_code ? inventoryErrorCopy[latest.error_code] ?? t('Clipen 無法完成這次素材檢查，請重新試一次。', 'Clipen could not finish the check. Try again.') : t('素材沒有被修改，你可以隨時重新檢查。', 'Your footage was not changed; check again any time.')}</p>
-            {current && current.run_id !== latest.run_id && <small>{t('下方仍保留上次成功的檢查結果。', 'The last successful check is still shown below.')}</small>}
+            <div className="inline-title-help">
+              <strong>{latest.state === 'failed' ? t('這次檢查沒有完成', 'The check did not finish') : latest.state === 'cancelled' ? t('檢查已取消', 'Check cancelled') : t('檢查已安全中斷', 'Check stopped safely')}</strong>
+              <HelpPopover label={t('檢查失敗說明', 'About failed check')}>
+                <p>{t('素材沒有被修改，你可以隨時重新檢查。', 'Your footage was not changed; check again any time.')}</p>
+                {current && current.run_id !== latest.run_id && <p>{t('下方仍保留上次成功的檢查結果。', 'The last successful check is still shown below.')}</p>}
+              </HelpPopover>
+            </div>
+            <p>{latest.error_code ? inventoryErrorCopy[latest.error_code] ?? t('請重新試一次。', 'Try checking again.') : t('可隨時重新檢查。', 'Check again any time.')}</p>
           </div>
         </div>
       )}
@@ -1015,7 +1033,19 @@ function InventorySection({
                 </>
               )}
 
-              {page.next_offset !== null && <button type="button" className="button secondary media-bin-more" disabled={loadingMore} onClick={onLoadMore}>{loadingMore ? t('正在載入…', 'Loading…') : t('載入更多素材', 'Load more')}</button>}
+              {page.next_offset !== null && (
+                <button
+                  type="button"
+                  className="button secondary media-bin-more"
+                  data-tip={t('載入更多素材', 'Load more media')}
+                  aria-label={t(`載入更多素材（尚餘 ${Math.max(0, page.total - page.items.length)} 項）`, `Load more media (${Math.max(0, page.total - page.items.length)} remaining)`)}
+                  disabled={loadingMore}
+                  onClick={onLoadMore}
+                >
+                  <StudioIcon name="plus" size={16} />
+                  <span>{loadingMore ? t('載入中…', 'Loading…') : Math.max(0, page.total - page.items.length)}</span>
+                </button>
+              )}
               {loadMoreError && <p role="alert" className="inline-message error">{loadMoreError}</p>}
             </div>
           )}
@@ -1320,7 +1350,7 @@ function MaterialsWorkspace({
 
   async function remove(role: DirectoryRole) {
     if (busyRole) return
-    if (!window.confirm(t('不再使用這個資料夾？Clipen 只會忘記它的位置，不會刪除或移動裡面的任何檔案；之後可以再選回來。', 'Stop using this folder? Clipen only forgets where it is; nothing in it is deleted or moved, and you can choose it again later.'))) return
+    if (!window.confirm(t('不再使用這個資料夾？只取消連結，不刪除檔案。', 'Stop using this folder? This only unlinks it; no files are deleted.'))) return
     setBusyRole(role)
     setError(null)
     setNotice(null)

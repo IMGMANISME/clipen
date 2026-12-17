@@ -457,98 +457,6 @@ textarea { padding: 13px 14px; resize: vertical; }
 .confirm-transcript { display: flex; flex: 0 0 auto; align-items: center; gap: 7px; color: var(--text-2); cursor: pointer; }
 .transcript-segments.editable li { grid-template-columns: 72px minmax(0, 1fr) 82px; align-items: start; }
 .transcript-segments.editable textarea { min-width: 0; }
-.transcript-segments.editable .corrected { color: var(--text-2); font-weight: 740; }
-.transcript-segments.editable .unsure { color: var(--warning); font-weight: 740; }
-.transcript-segments.editable li.is-removed { border-bottom-color: var(--accent); }
-
-.transcript-segment-actions { display: grid; justify-items: end; gap: 8px; }
-.transcript-segment-actions > span { min-height: 14px; }
-.transcript-segment-remove { padding: 2px 0; border: 0; color: var(--danger); background: transparent; font: inherit; font-size: var(--material-xs); cursor: pointer; }
-.transcript-segment-remove:hover { text-decoration: underline; }
-.transcript-segment-remove.restore { color: var(--text-2); font-weight: 700; }
-
-.unsaved-hint { color: var(--accent); font-weight: 700; }
-.annotation-current { color: var(--text-2); font-weight: 700; }
-.mark-reviewed { min-height: 30px; padding: 6px 10px; }
-.save-success { color: var(--text-2); }
-
-@media (max-width: 860px) {
-  
-  
-  
-  
-  .annotation-workbench { grid-template-columns: minmax(0, 1fr); }
-  .usage-options { grid-template-columns: minmax(0, 1fr); }
-  
-  
-  .transcript-review-heading{ align-items: stretch; flex-direction: column; }
-  
-}
-
-/* The stage sidebar can make this panel narrow even on a wide monitor, so the
-   editor responds to its own usable width instead of the browser viewport. */
-@container material-results (max-width: 720px) {
-  
-  
-  
-  
-  
-  
-  .annotation-workbench { grid-template-columns: minmax(0, 1fr); }
-  
-  .transcript-review-heading { align-items: stretch; flex-direction: column; }
-  .transcript-heading-actions { width: 100%; justify-content: space-between; flex-wrap: wrap; }
-}
-
-@container material-results (max-width: 500px) {
-  
-  
-  
-  
-  
-  .usage-options{ grid-template-columns: minmax(0, 1fr); }
-  .annotation-intro { flex-direction: column; }
-  .annotation-origin { justify-content: flex-start; }
-  .transcript-heading-actions { align-items: stretch; flex-direction: column; }
-  .confirm-transcript { min-height: 34px; }
-  .transcript-discard { align-self: flex-start; }
-  .transcript-segments.editable li { grid-template-columns: 62px minmax(0, 1fr); }
-  .transcript-segment-actions { grid-column: 2; grid-auto-flow: column; justify-content: space-between; justify-items: start; }
-  
-  
-}
-
-/* Fluid type keeps the dense review UI readable on large desktop displays
-   while preserving a compact hierarchy in smaller windows. */
-
-.annotation-intro strong { font-size: var(--material-lg); }
-.transcript-review-heading strong { font-size: var(--material-md); }
-
-.annotation-field input,
-.annotation-field select,
-.transcript-segments.editable textarea { font-size: var(--material-sm); }
-
-.annotation-intro p,
-.annotation-usage legend,
-.usage-options strong,
-.annotation-context-disclosure > summary strong,
-.annotation-field > span,
-.transcript-review-heading p,
-.confirm-transcript,
-.transcript-discarded-message strong{ font-size: var(--material-xs); }
-
-.usage-options small,
-.annotation-origin span,
-.annotation-context-disclosure > summary div span,
-.annotation-context-disclosure > summary > span,
-.annotation-field small,
-.material-player p,
-.transcript-seek,
-.transcript-segments span,
-.annotation-current,
-.mark-reviewed,
-.transcript-discard { font-size: var(--material-xs); }
-
 .inventory-results { border: 0; border-radius: 0; background: transparent; }
 
 .add-footage { margin-top: 18px; }
@@ -11475,6 +11383,12 @@ html.is-reviewing .workspace-page-tools .rv-menu > .button.icon-btn {
 .tip-wrap { display: inline-flex; flex: none; }
 .rv-send-cost { margin-left: var(--sp-2); font-size: var(--fs-aux); font-weight: 500; opacity: .85; font-variant-numeric: tabular-nums; white-space: nowrap; }
 .production-estimate .help-pop { margin-left: var(--sp-2); }
+.inline-title-help { display: inline-flex; align-items: center; gap: var(--sp-2); flex-wrap: nowrap; }
+.inline-title-help > h2,
+.inline-title-help > h3,
+.inline-title-help > p { margin: 0; }
+.inline-title-help .help-pop { margin-left: 0; }
+.media-bin-more { display: inline-flex; align-items: center; gap: var(--sp-2); font-variant-numeric: tabular-nums; }
 
 @media (prefers-reduced-motion: reduce) {
   .tip-bubble, .help-panel { animation: none; }

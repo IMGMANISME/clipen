@@ -333,7 +333,7 @@ export function ProductionSection({ projectId, projectName, requestedView, csrf,
         ['overview', t('成品', 'Film'), 'play', undefined],
         ['edit', t('審片修改', 'Review'), 'edit', undefined],
         ['new', t('再剪一支', 'Make another'), 'plus', t('用同一批素材重設樣板另剪一支新版本，目前的成品會保留。', 'Cut a new version from the same footage; your current film stays.')],
-      ] as const).map(([id, label, icon, tip]) => <button key={id} type="button" title={tip} aria-pressed={view === id} onClick={() => { setView(id); if (id === 'new') setBriefOpen(true) }}><StudioIcon name={icon as StudioIconName} />{label}</button>)}</nav>
+      ] as const).map(([id, label, icon, tip]) => <button key={id} type="button" data-tip={tip} aria-pressed={view === id} onClick={() => { setView(id); if (id === 'new') setBriefOpen(true) }}><StudioIcon name={icon as StudioIconName} />{label}</button>)}</nav>
       return viewSlot ? createPortal(nav, viewSlot) : nav
     })()}
     {error && <p className="inline-message error" role="alert">{error}</p>}
@@ -467,7 +467,6 @@ export function ProductionSection({ projectId, projectName, requestedView, csrf,
       <div className="setup-intro-bar">
         <div className="setup-intro-title-row">
           <h2>{production ? active ? t('本次製作需求', 'This production') : t('製作下一支影片', 'Make another film') : t('設定你的影片', 'Set up your film')}</h2>
-          <p className="setup-intro-lead">{t('照 1 → 2 → 3 填好，按右側「開始製作」即可；沒改的項目會用預設值。', 'Follow steps 1 → 2 → 3, then click Start on the right. Defaults work out of the box.')}</p>
         </div>
         <div className="setup-intro-end">
           {!production && usableClips !== null && <span className="setup-footage-pill" role="status">
@@ -489,19 +488,28 @@ export function ProductionSection({ projectId, projectName, requestedView, csrf,
           followTemplateBrief(choice.templateId, skills)
           if (choice.defaultDurationSeconds) { setTargetSeconds(String(choice.defaultDurationSeconds)); setCustomLength(!LENGTH_CHOICES.includes(choice.defaultDurationSeconds)) }
         }} />}
-      <h3 className="production-step"><span>2</span>{t('想剪成什麼樣子？', 'What film do you want?')}</h3>
-      <textarea id="production-intent" aria-label={t('想剪成什麼樣子？', 'What film do you want?')} value={active ? production?.intent.brief ?? intent : intent} maxLength={8000} rows={2} disabled={Boolean(active) || busy} onChange={(event) => { setIntent(event.target.value); setReplaced(null) }} />
-      {!active && chosenTemplate?.verified === false && <p className="production-brief-note is-experimental" role="status">{t('這個樣板還在打磨，第一版可能需要多一點注記調整。', 'This template is still being refined; the first cut may need a few more review notes.')}</p>}
-      {!active && replaced && <p className="production-brief-note" role="status">{t(`需求已換成「${replaced.template}」的預設需求。`, `The request now reads ${replaced.template}'s default.`)}
+      <div className="inline-title-help">
+        <h3 className="production-step"><span>2</span>{t('想剪成什麼樣子？', 'What film do you want?')}</h3>
+        <HelpPopover label={t('需求撰寫說明', 'About your request')}>
+          <p>{t('可補充節奏或風格（例：日系雜誌、手寫筆記、輕鬆快節奏）。', 'Add pacing or mood (e.g. calm vlog, snappy highlights).')}</p>
+          {!active && !replaced && typedBrief && <p>{t('你寫的內容，切換樣板時不會被覆蓋。', 'Written by you; switching templates leaves it alone.')}</p>}
+          {!active && chosenTemplate?.verified === false && <p>{t('這個樣板還在打磨，第一版可能需要多一點注記調整。', 'This template is still being refined; the first cut may need a few more review notes.')}</p>}
+        </HelpPopover>
+      </div>
+      <textarea id="production-intent" aria-label={t('想剪成什麼樣子？', 'What film do you want?')} placeholder={t('補充節奏或風格（例：日系雜誌、輕鬆快節奏）', 'Add pacing or mood (e.g. calm vlog, snappy highlights)')} value={active ? production?.intent.brief ?? intent : intent} maxLength={8000} rows={2} disabled={Boolean(active) || busy} onChange={(event) => { setIntent(event.target.value); setReplaced(null) }} />
+      {!active && replaced && <p className="production-brief-note" role="status">{t(`已套用「${replaced.template}」預設需求。`, `Using ${replaced.template}'s default.`)}
         <button type="button" className="link-button" onClick={() => { setIntent(replaced.previous); setReplaced(null) }}>{t('復原', 'Undo')}</button></p>}
-      {!active && !replaced && typedBrief && <p className="production-brief-note is-yours">{t('你寫的，切換樣板不會動它。', 'Written by you; switching templates leaves it alone.')}</p>}
       <div className="setup-intent-foot">
-        <p className="production-hint">{t('可補充節奏或風格（例：日系雜誌、手寫筆記、輕鬆快節奏）。', 'Add pacing or mood (e.g. calm vlog, snappy highlights).')}</p>
         <PromptHistory projectId={projectId} csrf={csrf} kind="production" text={intent} onUse={setIntent} disabled={active || busy} />
       </div>
       </div>
       <div className="production-col-left setup-col-format">
-      <h3 className="production-step"><span>3</span>{t('畫面比例與片長', 'Shape & length')}</h3>
+      <div className="inline-title-help">
+        <h3 className="production-step"><span>3</span>{t('畫面比例與片長', 'Shape & length')}</h3>
+        <HelpPopover label={t('比例與構圖說明', 'About shape and framing')}>
+          <p>{t('橫直素材都能混剪，AI 會自動對準畫面主角；這支片與後續修改會沿用這個比例。', 'Landscape and vertical clips mix smoothly—AI keeps the subject framed and keeps this ratio for revisions.')}</p>
+        </HelpPopover>
+      </div>
       <AspectPicker value={active ? production?.intent.aspect_ratio ?? '16:9' : aspect} disabled={active || busy} projectId={projectId} onChange={setAspect} />
       {!active && suggestedAspect && suggestedAspect !== aspect && <p className="production-brief-note" role="status">{t(`「${templateName}」預設為 ${suggestedAspect}，用 ${aspect} 也沒問題，AI 會自動重新構圖。`, `${templateName} defaults to ${suggestedAspect}; ${aspect} works too and AI will reframe.`)}
         <button type="button" className="link-button" onClick={() => setAspect(suggestedAspect)}>{t(`改回 ${suggestedAspect}`, `Use ${suggestedAspect}`)}</button></p>}
@@ -524,7 +532,12 @@ export function ProductionSection({ projectId, projectName, requestedView, csrf,
       <aside className="production-col-right setup-launch-col" aria-label={t('製作確認與選項', 'Launch summary and options')}>
       {!sourceReady && <p className="inline-message" role="status">{t('讀不到素材資料夾。回到「素材」確認磁碟有接上，再開始製作。', 'The footage folder cannot be read. Check the drive is connected on the Footage page, then start.')}</p>}
       {!active && <div className="setup-launch-card">
-        <h3 className="setup-launch-title">{t('準備開始製作', 'Ready to start')}</h3>
+        <div className="inline-title-help">
+          <h3 className="setup-launch-title">{t('準備開始製作', 'Ready to start')}</h3>
+          <HelpPopover label={t('隱私與本機處理說明', 'Privacy & local processing')}>
+            <p>{t('影片與聲音都留在你的電腦上，不會上傳原始檔。', 'Your footage stays on this Mac; raw files are never uploaded.')}</p>
+          </HelpPopover>
+        </div>
         <dl className="setup-launch-list" aria-label={t('這次的設定', 'Your settings')}>
           <div><dt>{t('樣板', 'Template')}</dt><dd>{templateName}</dd></div>
           <div><dt>{t('比例與片長', 'Shape & length')}</dt><dd>{aspect} · {autoDuration ? (autoRange ? t(`自動（約 ${rangeText(autoRange)}）`, `Auto (~${rangeText(autoRange)})`) : t('自動', 'Auto')) : durationValid ? lengthText(targetDuration) : t('還沒填好', 'Not set')}</dd></div>
@@ -541,7 +554,6 @@ export function ProductionSection({ projectId, projectName, requestedView, csrf,
           </HelpPopover></p>}
         {plan?.percent && quotaWindow && plan.percent[1] > 100 - quotaWindow.used_percent && <p className="production-hint is-error" role="status">{t('剩下的額度可能不夠一次做完；草稿會保留，恢復後可接著做。', 'What is left may not be enough to finish in one go; the draft is kept for when it resets.')}</p>}
         <button className="button primary setup-launch-btn" disabled={busy || loading || connectionError || !sourceReady || !intent.trim() || !durationValid || skills.length === 0} onClick={() => void start()}>{busy ? t('正在啟動…', 'Starting…') : t('開始製作', 'Start production')}</button>
-        <p className="setup-privacy-note">{t('影片與聲音都留在你的電腦上，不會上傳原始檔。', 'Your footage stays on this Mac; raw files are never uploaded.')}</p>
       </div>}
       <details className="setup-fold">
         <summary><span>{t('配樂設定', 'Music')}</span><small>{musicLabel || t('讓 AI 找配樂', 'Let the AI find music')}</small></summary>
