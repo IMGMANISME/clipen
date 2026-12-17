@@ -10709,9 +10709,11 @@ html.is-reviewing .rv-composer {
 .workspace-steps {
   display: inline-flex;
   align-items: center;
-  padding: var(--sp-1);
+  padding: 0;
   gap: var(--sp-1);
-  border-radius: var(--radius-sm);
+  border: 0;
+  border-radius: 0;
+  background: transparent;
 }
 
 .workspace-steps > li {
@@ -10723,14 +10725,24 @@ html.is-reviewing .rv-composer {
   display: none;
 }
 
+.workspace-views .studio-view-nav {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--sp-1);
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+}
+
 .workspace-steps button,
 .workspace-views .studio-view-nav button,
 .workspace-tool {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  height: 36px;
-  min-height: 36px;
+  height: 28px;
+  min-height: 28px;
   padding: 0 var(--sp-3);
   gap: var(--sp-2);
   border-radius: var(--radius-sm);
