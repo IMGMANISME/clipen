@@ -13098,3 +13098,258 @@ html.is-reviewing .rv-composer {
     gap: var(--sp-4);
   }
 }
+
+/* ============================================================================
+   Round 6 — Review topbar/body, Popovers, Dialogs, Sample Dialog & AI-Working
+   (>=14px non-timeline text, 4px spacing, 6–8px radii, zero blur/shadow/gradient)
+   ============================================================================ */
+
+/* Review topbar controls: crisp 14px, 28px height matching stage tabs, zero overlap at 1512px */
+html.is-reviewing .workspace-page-tools .rv-tools .button,
+html.is-reviewing .workspace-page-tools .rv-menu > .button,
+html.is-reviewing .workspace-page-tools .rv-side-toggle,
+.workspace-bar .workspace-page-tools .rv-tools .button,
+.workspace-bar .workspace-page-tools .rv-menu > .button,
+.workspace-bar .workspace-page-tools .rv-side-toggle {
+  height: 28px;
+  min-height: 28px;
+  padding: 0 var(--sp-3);
+  border-radius: var(--radius-sm);
+  font-size: var(--fs-aux);
+  line-height: 1;
+}
+
+/* Review Notes & Composer: ensure every non-timeline label, button & kbd >= 14px */
+.rv-mark,
+.rv-mark kbd,
+.rv-notes kbd,
+.rv-empty-shortcuts kbd,
+.rv-composer .button,
+.rv-composer-end .button,
+.rv-composer-end .rv-send-why,
+.rv-note-actions button,
+.rv-note-meta,
+.rv-note-meta span,
+.rv-note-meta em,
+.rv-note-target,
+.rv-note-stale,
+.rv-report-meta,
+.rv-hint {
+  font-size: var(--fs-aux);
+}
+
+.rv-mark kbd,
+.rv-notes kbd,
+.rv-empty-shortcuts kbd {
+  min-width: 22px;
+  height: 22px;
+  padding: 0 var(--sp-1);
+  border-radius: var(--radius-sm);
+  font-family: var(--mono);
+  font-size: var(--fs-aux);
+  line-height: 20px;
+}
+
+/* Review Dropdown Menus (修改紀錄 / 配樂 / 外觀 / 其他下載): flat darkroom + high-volume scroll */
+html.is-reviewing .workspace-page-tools .rv-menu-panel,
+.workspace-bar .rv-menu-panel,
+.rv-menu-panel {
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-md);
+  background: var(--surface-1);
+  box-shadow: none;
+  backdrop-filter: none;
+  max-height: min(460px, calc(100dvh - 156px));
+  overflow-y: auto;
+  padding: var(--sp-3);
+}
+
+html.is-reviewing .workspace-page-tools .rv-menu-panel .button,
+.workspace-bar .rv-menu-panel .button,
+.rv-menu-panel .rv-version-actions .button,
+.rv-menu-panel .button,
+.rv-menu-panel p,
+.rv-menu-panel span,
+.rv-menu-panel strong,
+.rv-menu-panel small,
+.rv-menu-panel em,
+.rv-menu-panel label,
+.rv-menu-panel button,
+.rv-menu-panel a {
+  font-size: var(--fs-aux);
+  line-height: 1.45;
+}
+
+.rv-menu-panel .rv-version-time,
+.rv-menu-panel .rv-usage-line strong,
+.rv-menu-panel .rv-usage {
+  font-family: var(--mono);
+  font-variant-numeric: tabular-nums;
+}
+
+.rv-menu-panel .rv-version-time em {
+  padding: 2px var(--sp-2);
+  border-radius: var(--radius-sm);
+}
+
+.rv-menu-panel .music-way {
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-sm);
+  padding: var(--sp-2) var(--sp-3);
+}
+
+.rv-menu-panel .music-way.is-chosen {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+  color: var(--text);
+}
+
+/* Export Dialog (dialog.rv-dialog): flat darkroom, >=14px text, 6-8px radii, zero blur/shadow */
+dialog.rv-dialog {
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-md);
+  background: var(--surface-1);
+  box-shadow: none;
+  padding: var(--sp-6);
+}
+
+dialog.rv-dialog::backdrop {
+  background: rgba(10, 9, 8, 0.76);
+  backdrop-filter: none;
+}
+
+dialog.rv-dialog h3 {
+  font-size: var(--fs-section);
+  font-weight: 600;
+  color: var(--text);
+}
+
+dialog.rv-dialog .button,
+dialog.rv-dialog .rv-choice,
+dialog.rv-dialog .rv-choice span,
+dialog.rv-dialog .rv-choice strong,
+dialog.rv-dialog .rv-choice small,
+dialog.rv-dialog p,
+dialog.rv-dialog span,
+dialog.rv-dialog strong,
+dialog.rv-dialog small,
+dialog.rv-dialog label,
+dialog.rv-dialog button,
+dialog.rv-dialog a {
+  font-size: var(--fs-aux);
+  line-height: 1.5;
+}
+
+dialog.rv-dialog .rv-export-path,
+dialog.rv-dialog .rv-choice,
+dialog.rv-dialog .button {
+  border-radius: var(--radius-sm);
+}
+
+dialog.rv-dialog .rv-choice[aria-pressed="true"],
+dialog.rv-dialog .rv-choice.is-selected,
+dialog.rv-dialog .rv-choice[aria-checked="true"] {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+}
+
+/* Template Library Toolbar & Sample Preview Dialog (dialog.template-dialog) */
+.template-library-heading p,
+.template-toolbar,
+.template-toolbar button,
+.template-toolbar input,
+.template-result-count,
+.template-categories button,
+.template-play,
+.template-selected,
+.template-experimental,
+.prompt-draft-hint {
+  font-size: var(--fs-aux);
+}
+
+.template-categories button {
+  min-height: 32px;
+  padding: 0 var(--sp-3);
+  border-radius: var(--radius-sm);
+}
+
+.template-categories button[aria-pressed="true"] {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+  color: var(--text);
+}
+
+.template-toolbar input {
+  min-height: 32px;
+  border: 1px solid var(--line-input);
+  border-radius: var(--radius-sm);
+  background: var(--surface-0);
+}
+
+dialog.template-dialog {
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-md);
+  background: var(--surface-1);
+  box-shadow: none;
+  padding: var(--sp-6);
+}
+
+dialog.template-dialog::backdrop {
+  background: rgba(10, 9, 8, 0.76);
+  backdrop-filter: none;
+}
+
+dialog.template-dialog .studio-section-number,
+dialog.template-dialog .template-sample-meta,
+dialog.template-dialog .template-sample-meta span,
+dialog.template-dialog .template-sample-chapters button,
+dialog.template-dialog .template-sample-chapters time,
+dialog.template-dialog .template-sample-chapters span,
+dialog.template-dialog .template-dialog-copy p,
+dialog.template-dialog .template-tags span,
+dialog.template-dialog .button {
+  font-size: var(--fs-aux);
+}
+
+dialog.template-dialog .template-sample-time,
+dialog.template-dialog .template-sample-chapters time {
+  font-family: var(--mono);
+  font-variant-numeric: tabular-nums;
+}
+
+dialog.template-dialog .template-sample-stage {
+  border-radius: var(--radius-md);
+  background: var(--surface-0);
+}
+
+dialog.template-dialog .template-sample-chapters button {
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-sm);
+  background: var(--surface-2);
+}
+
+dialog.template-dialog .template-sample-chapters button.is-active {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+  color: var(--text);
+}
+
+/* Codex Provider Popover & AI-Working Stage */
+.provider-popover,
+.provider-panel,
+.ai-stage {
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-md);
+  background: var(--surface-1);
+  box-shadow: none;
+  backdrop-filter: none;
+}
+
+.provider-popover *,
+.provider-panel *,
+.ai-stage p,
+.ai-stage span,
+.ai-stage small,
+.ai-stage button {
+  font-size: var(--fs-aux);
+}
