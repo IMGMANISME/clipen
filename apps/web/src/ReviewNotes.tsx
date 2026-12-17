@@ -1,4 +1,5 @@
 import { t } from './i18n'
+import { AnimatedNumber } from './AnimatedNumber'
 import { useEffect, useRef, useState } from 'react'
 import type { CSSProperties, KeyboardEvent as ReactKeyboardEvent, MouseEvent, PointerEvent, ReactNode, RefObject } from 'react'
 import { getProductionWorkbench, updateProductionReference } from './api'
@@ -68,6 +69,8 @@ export function ReviewNotes({ visible, projectId, csrf, runId, data, video, disa
   const [selection, setSelection] = useState<ComponentEdit | null>(null)
   // The review player is paused: graphics on screen can then be grabbed on the picture.
   const [paused, setPaused] = useState(true)
+  // Hide PickLayer while scrubbing the timeline so the frame stays clean.
+  const [scrubbing, setScrubbing] = useState(false)
   // A double-click on the picture, waiting to learn which graphic is there; and the frame a grabbed graphic holds on.
   const [aim, setAim] = useState<{ x: number; y: number } | null>(null)
   const [held, setHeld] = useState<number | null>(null)
@@ -92,11 +95,11 @@ export function ReviewNotes({ visible, projectId, csrf, runId, data, video, disa
     } catch { /* The mounted form remains usable when storage is unavailable. */ }
   }
   const [busy, setBusy] = useState(false)
-  // A new report from the AI opens on its tab; once read or dismissed the notes come back.
+  // Default to Notes so first-time reviewers immediately see how to leave timestamped notes; AI report stays one click away with an indicator dot.
   const hasReport = Boolean(report)
-  const [tab, setTab] = useState<'report' | 'notes'>(hasReport ? 'report' : 'notes')
+  const [tab, setTab] = useState<'report' | 'notes'>('notes')
   const [reportSeen, setReportSeen] = useState(hasReport)
-  if (reportSeen !== hasReport) { setReportSeen(hasReport); setTab(hasReport ? 'report' : 'notes') }
+  if (reportSeen !== hasReport) { setReportSeen(hasReport); if (!hasReport) setTab('notes') }
   const [error, setError] = useState('')
   const frame = Math.max(0, Math.min(timeline.duration_frames - 1, Math.round(now * fps)))
   const formFrame = form ? Math.round(form.at * fps) : frame
@@ -159,7 +162,7 @@ export function ReviewNotes({ visible, projectId, csrf, runId, data, video, disa
   function mark() {
     player.current?.pause()
     const at = player.current ? player.current.currentTime : now
-    setSelection(null); setNow(at); setError('')
+    setSelection(null); setTab('notes'); setNow(at); setError('')
     setForm({ referenceId: '', at, end: '', kind: outdated?.kind ?? 'change', target: '', note: outdated?.note ?? '', gain: outdated?.gain ?? -12, fill: outdated?.fill ?? true, layer: '' })
   }
   function watchCaption(id: string) {
@@ -240,6 +243,14 @@ export function ReviewNotes({ visible, projectId, csrf, runId, data, video, disa
         nudgeSlip((event.key === 'ArrowLeft' ? -1 : 1) * (event.shiftKey ? Math.round(fps) : 1))
         return
       }
+      if (event.code === 'Space' && !event.repeat && !(event.target as HTMLElement | null)?.closest('button, a, summary, dialog')) {
+        const element = player.current
+        if (element && event.target !== element) {
+          event.preventDefault()
+          void (element.paused ? element.play().catch(() => undefined) : element.pause())
+        }
+        return
+      }
       if (event.key.toLowerCase() === 'm' && !form) { event.preventDefault(); mark() }
       else if (event.key === 'ArrowLeft' || event.key === 'ArrowRight') {
         event.preventDefault()
@@ -295,6 +306,20 @@ export function ReviewNotes({ visible, projectId, csrf, runId, data, video, disa
   }
   function save() {
     if (!form || !shot || problem) return
+    const trimmed = form.note.trim()
+    // Guard against accidentally saving an identical duplicate note at the same moment.
+    if (!form.referenceId) {
+      const duplicate = state.items.some((existing) =>
+        existing.item_id === shot.id
+        && existing.kind === form.kind
+        && existing.note.trim() === trimmed
+        && Math.abs(((existing.at_offset_frames ?? 0) - (formFrame - shot.start)) / fps) <= 0.25,
+      )
+      if (duplicate) {
+        setError(t('這個時間點已經有一筆相同的注記了。', 'The same note is already saved at this moment.'))
+        return
+      }
+    }
     // A plain mark covers the shot or element pointed at; an end time narrows it.
     let start: number, end: number
     if (endSeconds !== null) { start = formFrame; end = Math.min(shot.end, Math.round(endSeconds * fps)) }
@@ -302,7 +327,7 @@ export function ReviewNotes({ visible, projectId, csrf, runId, data, video, disa
     else { start = shot.start; end = shot.end }
     void mutate({ reference: {
       reference_id: form.referenceId || crypto.randomUUID(), kind: form.kind, item_id: shot.id,
-      start_offset_frames: start - shot.start, duration_frames: Math.max(1, end - start), note: form.note.trim(),
+      start_offset_frames: start - shot.start, duration_frames: Math.max(1, end - start), note: trimmed,
       at_offset_frames: formFrame - shot.start, explicit_range: endSeconds !== null, ...(target?.text ? { element_id: target.id } : {}),
       ...(form.kind === 'audio' ? { source_gain_db: form.gain, fill_music: form.fill, ...(form.layer ? { audio_layer_id: form.layer } : {}) } : {}),
     } })
@@ -330,7 +355,7 @@ export function ReviewNotes({ visible, projectId, csrf, runId, data, video, disa
       <p className="rv-slip-amount" aria-live="polite">{slip.frames === 0 ? t('還沒移動', 'Not moved yet')
         : slip.frames > 0 ? t(`取用往後 ${seconds.toFixed(2)} 秒`, `${seconds.toFixed(2)} s later in the footage`) : t(`取用往前 ${seconds.toFixed(2)} 秒`, `${seconds.toFixed(2)} s earlier in the footage`)}</p>
       <SlipBar fps={fps} earlier={slipRoom.earlier} later={slipRoom.later} length={slipped.duration_frames} frames={slip.frames} disabled={busy} onChange={slipTo} />
-      <p className="rv-hint">{t(`毛片 ${clock(from, true)}–${clock(from + slipped.duration_frames / fps, true)}`, `Footage ${clock(from, true)}–${clock(from + slipped.duration_frames / fps, true)}`)}</p>
+      <p className="rv-hint">{t(`素材 ${clock(from, true)}–${clock(from + slipped.duration_frames / fps, true)}`, `Footage ${clock(from, true)}–${clock(from + slipped.duration_frames / fps, true)}`)}</p>
       <div className="rv-slip-steps">
         {([[-fps, t('−1 秒', '−1 s'), '⇧←'], [-Math.round(fps / 2), t('−½ 秒', '−½ s'), ''], [-1, t('−1 格', '−1 frame'), '←'],
           [1, t('+1 格', '+1 frame'), '→'], [Math.round(fps / 2), t('+½ 秒', '+½ s'), ''], [fps, t('+1 秒', '+1 s'), '⇧→']] as const).map(([amount, label, key]) =>
@@ -338,7 +363,7 @@ export function ReviewNotes({ visible, projectId, csrf, runId, data, video, disa
             onClick={() => nudgeSlip(Math.round(amount))}>{label}{key && <kbd>{key}</kbd>}</button>)}
       </div>
       {slip.frames !== 0 && <button type="button" className="rv-link" onClick={() => slipTo(0)}>{t('回到原本的片段', 'Back to the original stretch')}</button>}
-      <p className="rv-hint">{t('拖曳上方的框選取要用的片段。鏡頭在影片裡的位置和長度不變，只換成毛片裡前後的畫面；這段的原音和字幕會跟著移動，其他鏡頭都不受影響。',
+      <p className="rv-hint">{t('拖曳上方的框選取要用的片段。鏡頭在影片裡的位置和長度不變，只換成素材裡前後的畫面；這段的原音和字幕會跟著移動，其他鏡頭都不受影響。',
         'Drag the box above to pick the stretch to use. The shot keeps its place and length in the film and shows an earlier or later stretch of its footage; its sound and captions move with it, and no other shot changes.')}</p>
       <div className="rv-row">
         <button type="button" className="button primary" disabled={disabled || busy || Boolean(locked) || slip.frames === 0}
@@ -387,12 +412,12 @@ export function ReviewNotes({ visible, projectId, csrf, runId, data, video, disa
       <div className="rv-row"><input aria-label={t('結束時間', 'End time')} value={form.end} placeholder={t('到 2:55', 'to 2:55')} onChange={(e) => setForm({ ...form, end: e.target.value })} />
         {video && <button type="button" className="button ghost" onClick={() => setForm({ ...form, end: clock(player.current?.currentTime ?? now, true) })}>{t('到目前時間', 'To now')}</button>}</div>
     </details>
-    {problem && form.note && <p className="rv-hint">{problem}</p>}
+    {problem && <p className="rv-hint">{problem}</p>}
     <div className="rv-row"><button type="button" className="button primary" disabled={Boolean(problem)} onClick={save}>{busy ? t('儲存中…', 'Saving…') : t('記下', 'Save note')}</button>
       <button type="button" className="button ghost" onClick={() => setForm(null)}>{t('取消', 'Cancel')}</button></div>
   </fieldset>
   else panel = <>
-    <div className="rv-panel-head"><h4>{t('注記', 'Notes')}</h4>{notes.length > 0 && <span className="rv-count">{notes.length}</span>}
+    <div className="rv-panel-head"><h4>{t('注記', 'Notes')}</h4>{notes.length > 0 && <span className="rv-count"><AnimatedNumber value={notes.length} /></span>}
       <button type="button" className="button secondary rv-mark" disabled={disabled || busy} onClick={mark}>{t('記一筆', 'Add note')}<kbd>M</kbd></button></div>
     {outdated && <div className="rv-outdated" role="status"><p>{t(`上一版有一筆沒記下的注記：「${outdated.note}」`, `An unsaved note from the previous version: “${outdated.note}”`)}</p>
       <button type="button" className="button ghost" onClick={() => setForm(null)}>{t('不要了', 'Discard')}</button></div>}
@@ -413,6 +438,14 @@ export function ReviewNotes({ visible, projectId, csrf, runId, data, video, disa
           <li><span>2</span><div>{t('選擇要修改、拿掉或保留，寫下說明。', 'Pick what to change, remove, or keep, and add a short note.')}</div></li>
           <li><span>3</span><div>{t('在下方送出「交給 AI 修改」，舊版都會保留。', 'Send to the AI below; every earlier version stays in History.')}</div></li>
         </ol>
+        <div className="rv-shortcuts">
+          <p className="rv-shortcuts-title">{t('剪輯桌快捷鍵', 'Editing shortcuts')}</p>
+          <ul className="rv-shortcuts-list">
+            <li><span>{t('在目前時間記一筆', 'Add note at playhead')}</span><span className="rv-shortcuts-keys"><kbd>M</kbd></span></li>
+            <li><span>{t('前後移動 1 秒', 'Step ±1 second')}</span><span className="rv-shortcuts-keys"><kbd>←</kbd><kbd>→</kbd></span></li>
+            <li><span>{t('逐格微調', 'Step ±1 frame')}</span><span className="rv-shortcuts-keys"><kbd>⇧</kbd><kbd>←</kbd><kbd>→</kbd></span></li>
+          </ul>
+        </div>
       </div>}
   </>
 
@@ -595,17 +628,14 @@ export function ReviewNotes({ visible, projectId, csrf, runId, data, video, disa
             poster={`/api/projects/${encodeURIComponent(projectId)}/cover?v=${encodeURIComponent(video.render_id)}`}
             src={video.media_url} aria-label={t('審片用影片', 'Film under review')}
             onLoadedMetadata={(e) => { if (now > 0) e.currentTarget.currentTime = now }}
-            onTimeUpdate={(e) => setNow(e.currentTarget.currentTime)} onSeeked={(e) => setNow(e.currentTarget.currentTime)}
+            onTimeUpdate={(e) => setNow(e.currentTarget.currentTime)}
+            onSeeked={(e) => setNow(e.currentTarget.currentTime)}
             onPlay={() => setPaused(false)} onPause={() => setPaused(true)} onEnded={() => setPaused(true)} />
           {/* The picture itself: a click plays or pauses as the player would, a double-click grabs the graphic there
               instead of going full screen. The player's own controls stay below it. */}
           {!ai && <div className="rv-hit" style={{ aspectRatio: `${timeline.canvas.width}/${timeline.canvas.height}`, width: `min(100%, calc(var(--review-frame-height, max(300px, 100vh - 350px)) * ${timeline.canvas.width / timeline.canvas.height}))` }}
-            onClick={() => { const element = player.current; if (element) void (element.paused ? element.play().catch(() => undefined) : element.pause()) }} onDoubleClick={aimAt}>
-            {paused && !aim && <span className="stage-play-btn" aria-hidden="true">
-              <svg width="24" height="24" viewBox="0 0 24 24" fill="currentColor"><path d="M8 5.5v13l11-6.5-11-6.5Z" /></svg>
-            </span>}
-          </div>}
-          {(paused || aim) && !form && !ai && !disabled && !locked && pickable.length > 0 && <PickLayer projectId={projectId} runId={runId} revisionId={data.revision.revision_id} timeline={timeline} frame={frame} items={pickable} aim={aim} onAim={aimed} />}
+            onClick={() => { const element = player.current; if (element) void (element.paused ? element.play().catch(() => undefined) : element.pause()) }} onDoubleClick={aimAt} />}
+          {(paused || aim) && !scrubbing && !form && !ai && !disabled && !locked && pickable.length > 0 && <PickLayer projectId={projectId} runId={runId} revisionId={data.revision.revision_id} timeline={timeline} frame={frame} items={pickable} aim={aim} onAim={aimed} />}
         </>)}
       {loading && !ai && !stage && !slip && !selection && !watched && <div className="rv-stage-loading">{loading}</div>}
     </div>
@@ -618,7 +648,7 @@ export function ReviewNotes({ visible, projectId, csrf, runId, data, video, disa
     {panelShown && <aside className={`rv-panel${tabs ? ' has-tabs' : ''}`}>
       {tabs && <div className="rv-tabs" role="tablist">
         <button type="button" role="tab" aria-selected={showing === 'report'} onClick={() => setTab('report')}>{t('AI 說明', 'AI report')}<i aria-hidden="true" /></button>
-        <button type="button" role="tab" aria-selected={showing === 'notes'} onClick={() => setTab('notes')}>{t('注記', 'Notes')}{notes.length > 0 && <span className="rv-count">{notes.length}</span>}</button>
+        <button type="button" role="tab" aria-selected={showing === 'notes'} onClick={() => setTab('notes')}>{t('注記', 'Notes')}{notes.length > 0 && <span className="rv-count"><AnimatedNumber value={notes.length} /></span>}</button>
       </div>}
       {error && <p role="alert" className="rv-error">{error}</p>}
       {showing === 'report' ? report : panel}
@@ -650,6 +680,9 @@ export function ReviewNotes({ visible, projectId, csrf, runId, data, video, disa
         // Scrubbing goes back to the film unless a slip is waiting to be saved.
         if (slip && slip.frames === 0) setSlip(null)
         seek(seconds); if (form) setForm({ ...form, at: seconds }) }}
+      onMark={ai ? undefined : mark}
+      markDisabled={disabled || busy || Boolean(form)}
+      onScrubChange={setScrubbing}
       notes={notes.map(({ item, at, target: label }) => ({ id: item.reference_id, at, label: `${kindLabel[item.kind]} ${label}`, kind: item.kind }))} />
   </section>
 }

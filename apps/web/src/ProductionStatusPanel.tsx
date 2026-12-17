@@ -117,7 +117,11 @@ export function ProductionStatusPanel({ status, busy, onResume, onCancel, onEdit
   const toneClass = failed ? 'has-problem' : stopped ? 'is-stopped' : done ? 'is-done' : active ? 'is-active' : ''
   return <section className={`production-status-line ${toneClass} ${beat ? `is-${beat.tone}` : ''}`} aria-label={t('製作狀態', 'Production status')}>
     <div className="production-status-top">
-      <span className="production-status-dot" aria-hidden="true" />
+      {active ? (
+        <span className="ai-live-bars" aria-hidden="true"><i /><i /><i /></span>
+      ) : (
+        <span className="production-status-dot" aria-hidden="true" />
+      )}
       <div className="production-status-copy">
         {/* Only the line is announced; the ticking clock beside it would interrupt every second. */}
         <p className="production-status-headline">
@@ -153,6 +157,11 @@ export function ProductionStatusPanel({ status, busy, onResume, onCancel, onEdit
           </li>
         })}
       </ol>
+    )}
+    {active && (
+      <div className="ai-progress-track" aria-hidden="true">
+        <span className="ai-progress-runner" />
+      </div>
     )}
   </section>
 }

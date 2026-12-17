@@ -119,13 +119,42 @@ export function TemplateLibrary({ skillId, templates, selectedId, disabled, onSe
     <div className="template-toolbar"><div className="template-categories" role="group" aria-label={t('樣板分類', 'Template categories')}>{categories.map((value) => <button type="button" key={value} aria-pressed={category === value} onClick={() => setCategory(value)}>{value === ALL ? t('全部', 'All') : value}</button>)}</div><input type="search" aria-label={t('搜尋影片樣板', 'Search templates')} placeholder={t('搜尋旅遊、開箱、美食…', 'Search travel, unboxing, food…')} value={query} onChange={(e) => setQuery(e.target.value)} /><span className="template-result-count" role="status">{t(`顯示 ${matches.length} 套`, `${matches.length} ${plural(matches.length, 'template', 'templates')}`)}{chosen ? t(` · 已選：${chosen.name}`, ` · chosen: ${chosen.name}`) : ''}</span></div>
     <div className="template-grid">{none && !query.trim() && category === ALL && <article className={`template-card template-none ${none.selected ? 'is-selected' : ''}`}>
       <button type="button" className="template-cover" disabled={disabled} aria-pressed={none.selected} onClick={none.onSelect}>
-        <StudioIcon name="film" size={30} />
+        <span className="template-none-visual" aria-hidden="true">
+          <svg viewBox="0 0 320 180" fill="none" xmlns="http://www.w3.org/2000/svg">
+            <rect x="44" y="32" width="118" height="58" rx="4" stroke="currentColor" strokeOpacity="0.3" strokeWidth="1.25" />
+            <path d="M96 52L114 61L96 70V52Z" fill="currentColor" fillOpacity="0.3" />
+            <rect x="174" y="38" width="90" height="10" rx="3" fill="currentColor" fillOpacity="0.18" />
+            <rect x="174" y="56" width="72" height="8" rx="3" fill="currentColor" fillOpacity="0.12" />
+            <rect x="174" y="70" width="54" height="8" rx="3" fill="currentColor" fillOpacity="0.12" />
+            <rect x="44" y="98" width="66" height="8" rx="3" fill="currentColor" fillOpacity="0.24" />
+            <rect x="116" y="98" width="84" height="8" rx="3" fill="currentColor" fillOpacity="0.15" />
+            <rect x="206" y="98" width="70" height="8" rx="3" fill="currentColor" fillOpacity="0.2" />
+          </svg>
+        </span>
         {none.selected && <span className="template-selected"><StudioIcon name="check" size={14} />{t('已選用', 'Chosen')}</span>}
         <span className="template-cover-bar">
           <strong>{t('不使用樣板', 'No template')}</strong>
           <span>{t('由 AI 依你的需求決定影片類型與風格。', 'The AI decides the kind of film and its style from your request.')}</span>
         </span>
       </button>
+      <div className="template-card-body">
+        <div className="template-card-meta">
+          <span className="template-card-badges">
+            <span className="template-category">{t('自由剪輯', 'Freeform')}</span>
+          </span>
+          <div className="template-tags">
+            <span>{t('依需求編排', 'Prompt-driven')}</span>
+            <span>{t('自訂節奏', 'Flexible pace')}</span>
+            <span>{t('無固定版型', 'No preset')}</span>
+          </div>
+        </div>
+        <div className="template-card-actions">
+          <span className="template-none-note">{t('無固定示例', 'No fixed sample')}</span>
+          <button type="button" className={`button ${none.selected ? 'ghost' : 'secondary'}`} disabled={disabled || none.selected} onClick={none.onSelect}>
+            {none.selected ? t('目前樣板', 'Current') : t('使用這套', 'Use this')}
+          </button>
+        </div>
+      </div>
     </article>}{matches.map((template) => <article key={template.template_id} className={`template-card ${selectedId === template.template_id ? 'is-selected' : ''}${template.verified === false ? ' is-experimental' : ''}`}>
       <button type="button" className="template-cover" disabled={onSelect && disabled} onClick={() => onSelect ? chooseTemplate(template) : openSample(template)} aria-pressed={onSelect ? selectedId === template.template_id : undefined} aria-label={onSelect ? t(`選用${template.name}`, `Use ${template.name}`) : t(`查看${template.name}示例`, `See the ${template.name} sample`)}>
         <img src={preview(template)} alt={t(`${template.name}畫面設計預覽`, `${template.name} graphics preview`)} loading="lazy" />

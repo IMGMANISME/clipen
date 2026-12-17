@@ -51,6 +51,6 @@ export function AspectPicker({ value, disabled, projectId, onChange }: { value: 
         </figcaption>
       </figure>}
     </div>
-    <p className="production-hint">{t('橫式和直式素材都能一起剪，AI 會自動對準畫面主角；右側可先看裁切範圍，確定後這支片與後續修改會沿用這個比例。', 'Landscape and vertical clips can be edited together—the AI keeps the subject in frame. Check the crop guide on the right; this film and its later revisions keep the shape you pick.')}</p>
+    <p className="production-hint">{t('橫直素材都能混剪，AI 會自動對準畫面主角；這支片與後續修改會沿用這個比例。', 'Landscape and vertical clips mix smoothly—AI keeps the subject framed and keeps this ratio for revisions.')}</p>
   </>
 }

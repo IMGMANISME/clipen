@@ -16,7 +16,7 @@ const QUALITY_NAMES: Record<FilmExportQuality, [() => string, () => string]> = {
 }
 
 /** Pick a size and quality, then watch this version render again as the finished MP4. */
-export function FilmExport({ projectId, runId, csrf, revisionId, onClose }: { projectId: string; runId: string; csrf: string; revisionId: string; onClose: () => void }) {
+export function FilmExport({ projectId, runId, csrf, revisionId, sourceFolderName = null, pendingNotesCount = 0, onClose }: { projectId: string; runId: string; csrf: string; revisionId: string; sourceFolderName?: string | null; pendingNotesCount?: number; onClose: () => void }) {
   const [options, setOptions] = useState<FilmExportOptions | null>(null)
   const [job, setJob] = useState<FilmExportJob | null>(null)
   const [size, setSize] = useState(0)
@@ -68,7 +68,7 @@ export function FilmExport({ projectId, runId, csrf, revisionId, onClose }: { pr
         <button type="button" className="button primary" onClick={onClose}>{t('在背景繼續', 'Keep going in the background')}</button>
       </div>
     </> : done && job ? <>
-      <p>{t('匯出好了，已存到毛片資料夾裡的「Clipen 匯出」。', 'Done. It is saved in “Clipen 匯出” inside the footage folder.')}</p>
+      <p>{t('匯出好了，已存到素材資料夾裡的「Clipen 匯出」。', 'Done. It is saved in “Clipen 匯出” inside your footage folder.')}</p>
       {job.path && <p className="rv-path">{job.path}</p>}
       {job.style_path && <div className="rv-style-skill">
         <p>{t('這支片的剪輯風格也整理成樣板，放在旁邊的資料夾。加入「我的剪輯樣板」後，下一支片就能用同樣的感覺剪。', "This film's editing style is saved beside it as a template. Add it to My templates and your next film can be cut the same way.")}</p>
@@ -82,7 +82,12 @@ export function FilmExport({ projectId, runId, csrf, revisionId, onClose }: { pr
         <button type="button" className="button primary" onClick={onClose}>{t('好', 'OK')}</button>
       </div>
     </> : <>
-      <p>{t('把這一版匯出成畫質較好的 MP4（H.264），存到毛片資料夾裡的「Clipen 匯出」。審片時播的是較小的預覽檔，不受影響。', 'Renders this version again as a finer MP4 (H.264) into “Clipen 匯出” inside the footage folder. The smaller preview you review with is not affected.')}</p>
+      {pendingNotesCount > 0 && <div className="rv-export-pending-warn" role="alert">
+        <strong>{t(`你有 ${pendingNotesCount} 筆審片注記尚未交給 AI 修改`, `You have ${pendingNotesCount} unapplied review note${pendingNotesCount === 1 ? '' : 's'}`)}</strong>
+        <p>{t('現在匯出的是修改前的版本，不會包含剛寫的注記。若要套用修改，請先取消並按「交給 AI 修改」。', 'Exporting now saves the version before your notes. To include those edits, cancel and click “Hand to the AI” first.')}</p>
+      </div>}
+      <p>{t('把這一版匯出成畫質較好的 MP4 影片檔（不影響審片時播的預覽檔）。', 'Renders this version as a higher-quality MP4 video file (the review preview is not affected).')}</p>
+      <p className="rv-export-dest"><span>{t('存檔位置：', 'Saves to: ')}</span><strong>{sourceFolderName ? `${sourceFolderName} / Clipen 匯出` : t('素材資料夾 / Clipen 匯出', 'Footage folder / Clipen 匯出')}</strong></p>
       {job?.state === 'failed' && !again && <p className="rv-note">{job.error}</p>}
       {options && <>
         <fieldset className="rv-export-choice">
@@ -91,7 +96,7 @@ export function FilmExport({ projectId, runId, csrf, revisionId, onClose }: { pr
             {options.resolutions.map((choice) => <button key={choice.short_side} type="button" role="radio" aria-checked={size === choice.short_side} onClick={() => setSize(choice.short_side)}>
               <strong>{choice.label}</strong><small>{SIZE_NOTES[choice.short_side]?.()}</small></button>)}
           </div>
-          {!options.resolutions.some((choice) => choice.short_side === 2160) && <small className="rv-export-hint">{t('毛片本身不到 4K，所以不提供 4K。', 'The footage is below 4K, so 4K is not offered.')}</small>}
+          {!options.resolutions.some((choice) => choice.short_side === 2160) && <small className="rv-export-hint">{t('原始素材不到 4K，所以不提供 4K。', 'The source footage is below 4K, so 4K is not offered.')}</small>}
         </fieldset>
         <fieldset className="rv-export-choice">
           <legend>{t('畫質', 'Quality')}</legend>
