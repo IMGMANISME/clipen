@@ -11755,7 +11755,7 @@ html.is-reviewing .rv-composer {
   line-height: 1.4;
 }
 
-/* Columns: 2-col on 14" (single screen, zero scroll), 3-col full-height on 2K/4K */
+/* Columns: 2-col on 14" and 2K/4K (Steps 1+2 above Step 3 on the left, Launch rail on the right) */
 .production-columns.setup-clean-grid {
   flex: 1 1 auto;
   min-height: 0;
@@ -11776,9 +11776,13 @@ html.is-reviewing .rv-composer {
 
 @media (min-width: 1900px) {
   .production-columns.setup-clean-grid {
-    grid-template-columns: minmax(420px, 1.05fr) minmax(480px, 1.15fr) 440px;
-    grid-template-areas: 'creative format launch';
-    gap: var(--sp-6);
+    grid-template-columns: minmax(0, 1.55fr) 480px;
+    grid-template-rows: auto 1fr;
+    grid-template-areas:
+      'creative launch'
+      'format launch';
+    row-gap: 0;
+    column-gap: var(--sp-8);
     align-items: stretch;
   }
 
@@ -11786,13 +11790,22 @@ html.is-reviewing .rv-composer {
   .production-columns.setup-clean-grid .setup-col-format {
     display: flex;
     flex-direction: column;
-    padding-right: var(--sp-6);
+    padding-right: var(--sp-8);
     border-right: 1px solid var(--line);
   }
 
+  .production-columns.setup-clean-grid .setup-col-creative {
+    padding-bottom: var(--sp-6);
+    border-bottom: 1px solid var(--line);
+  }
+
+  .production-columns.setup-clean-grid .setup-col-format {
+    padding-top: var(--sp-6);
+  }
+
   .production-columns.setup-clean-grid .setup-col-creative textarea {
-    min-height: 220px;
-    max-height: 360px;
+    min-height: 168px;
+    max-height: 280px;
     flex: 0 1 auto;
   }
 }
@@ -12016,19 +12029,25 @@ html.is-reviewing .rv-composer {
 
 @media (min-width: 1900px) {
   .setup-clean-grid .aspect-layout {
-    grid-template-columns: minmax(0, 1fr);
-    gap: var(--sp-4);
+    grid-template-columns: minmax(0, 1fr) 400px;
+    gap: var(--sp-6);
+    align-items: start;
   }
 
-  /* Keep 16:9 proportion on 2K/4K without stretching horizontally */
+  .setup-clean-grid .aspect-picker button {
+    min-height: 76px;
+    padding: var(--sp-3) var(--sp-4);
+  }
+
+  /* Keep 16:9 proportion on 2K/4K beside the 2x2 aspect grid */
   .setup-clean-grid .aspect-crop-demo {
-    max-width: 520px;
+    max-width: none;
   }
 
   .setup-clean-grid .aspect-crop-frame,
   .setup-clean-grid .aspect-crop-stage,
   .setup-clean-grid .aspect-crop-stage > img {
-    max-height: 292px;
+    max-height: 216px;
   }
 }
 
@@ -12363,9 +12382,47 @@ html.is-reviewing .rv-composer {
 
 .skill-picker-modal-body .template-card.is-selected,
 .skill-picker-modal-body .skill-card.is-selected {
-  border-color: var(--accent);
+  border: 1px solid var(--accent);
   background: var(--accent-soft);
   box-shadow: none;
+}
+
+.template-none .template-cover {
+  display: block;
+  padding: 0;
+  color: var(--text-2);
+  background: var(--surface-0);
+}
+
+.template-none-visual {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  height: 100%;
+  color: var(--text-2);
+}
+
+.template-none-visual svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+.template-none.is-selected .template-none-visual {
+  color: var(--text);
+}
+
+.template-none-note {
+  font-size: var(--fs-aux);
+  color: var(--text-2);
+}
+
+.skill-picker-modal-body .template-category,
+.skill-picker-modal-body .template-tags span,
+.skill-picker-modal-body .template-cover-bar span,
+.skill-picker-modal-body .template-selected {
+  font-size: var(--fs-aux);
 }
 
 .skill-picker-modal-body .template-filter-bar input {
