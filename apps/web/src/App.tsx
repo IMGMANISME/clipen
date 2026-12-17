@@ -1270,9 +1270,21 @@ function AnalysisSection({
 
             {!active && !interrupted && (
               <div className="transcript-primary-action">
-                <button className={current ? 'button secondary' : 'button primary'} onClick={onStart} disabled={!canStart}>
+                <button
+                  className={current ? 'button secondary' : 'button primary'}
+                  onClick={onStart}
+                  disabled={!canStart}
+                  title={!canStart && !actionBusy ? (summary?.runtime.state !== 'ready' ? t('需先完成本機語音辨識設定', 'Finish local speech recognition setup first') : t('尚未檢查到可分析的素材', 'Check footage first')) : undefined}
+                >
                   {actionBusy ? t('正在準備…', 'Getting ready…') : current ? t('重新分析逐字稿', 'Re-run transcript analysis') : t('開始本機語音分析', 'Start local speech analysis')}
                 </button>
+                {!canStart && !actionBusy && (
+                  <p className="transcript-disabled-reason" role="status">
+                    {summary?.runtime.state !== 'ready'
+                      ? t('無法開始：需先完成本機語音辨識設定。', 'Unavailable: finish local speech recognition setup first.')
+                      : t('無法開始：請先選擇素材資料夾並檢查素材。', 'Unavailable: choose a footage folder and check footage first.')}
+                  </p>
+                )}
                 <p className="transcript-rerun-note">
                   {hasFilm
                     ? t('重新分析只會更新這份逐字稿，不會改動素材，也不會影響已經完成的影片。', 'Re-running only updates these transcripts; your footage and finished films are not affected.')
