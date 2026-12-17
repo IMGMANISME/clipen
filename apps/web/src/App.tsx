@@ -455,7 +455,7 @@ function ProjectHome({
       {!creating && projects.length === 0 && (
         <section className="empty-projects" aria-labelledby="empty-title">
           <img className="empty-logo" src="/favicon.svg" alt="Clipen" width={40} height={40} />
-          <h2 id="empty-title">{t('把毛片丟進來，AI 幫你剪第一版', 'Drop your footage in, and AI cuts your first version')}</h2>
+          <h2 id="empty-title">{t('把素材丟進來，AI 幫你剪第一版', 'Drop your footage in, and AI cuts your first version')}</h2>
           <button className="button primary" onClick={() => create(null)}>{t('建立第一個作品', 'Create your first project')}</button>
           <ol className="empty-steps" aria-label={t('建立步驟', 'Steps')}>
             <li><span>1</span>{t('建立作品', 'Create project')}</li>
@@ -550,6 +550,13 @@ function ProjectHome({
                   </article>
                 )
               })}
+              {!query.trim() && (
+                <button type="button" className="project-card-slot" onClick={() => create(null)}>
+                  <span className="project-card-slot-plus" aria-hidden="true">＋</span>
+                  <strong>{t('建立新作品', 'New project')}</strong>
+                  <span>{t('選素材資料夾，從頭剪一支新片', 'Pick a footage folder and start a new cut')}</span>
+                </button>
+              )}
             </div>
           )}
         </section>
