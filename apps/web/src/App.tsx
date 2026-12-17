@@ -185,11 +185,6 @@ function CreateProjectPanel({
     <section className="create-panel" aria-labelledby="create-title">
       <div className="create-panel-head">
         <h2 id="create-title">{t('先替這次剪輯取個名字', 'Name this project first')}</h2>
-        <ol className="create-steps" aria-label={t('建立步驟', 'Steps')}>
-          <li><span>1</span>{t('建立作品', 'Create project')}</li>
-          <li><span>2</span>{t('選素材資料夾', 'Choose footage')}</li>
-          <li><span>3</span>{t('設定並開始製作', 'Set up & start')}</li>
-        </ol>
         {template && <p className="create-panel-template">{t('已選樣板：', 'Template: ')}<strong>{template}</strong></p>}
       </div>
       <form onSubmit={submit}>
@@ -231,6 +226,8 @@ function ProjectHome({
   const [template, setTemplate] = useState<(TemplateChoice & { name: string }) | null>(null)
   const [query, setQuery] = useState('')
   const [sortBy, setSortBy] = useState<'recent' | 'created' | 'name' | 'duration'>('recent')
+  const [sortOpen, setSortOpen] = useState(false)
+  const sortWrapRef = useRef<HTMLDivElement>(null)
   const [menuId, setMenuId] = useState<string | null>(null)
   const [renaming, setRenaming] = useState<Project | null>(null)
   const [renameText, setRenameText] = useState('')
@@ -258,6 +255,16 @@ function ProjectHome({
     document.addEventListener('keydown', onKey)
     return () => { document.removeEventListener('mousedown', onDown); document.removeEventListener('keydown', onKey) }
   }, [menuId])
+  useEffect(() => {
+    if (!sortOpen) return
+    const onDown = (event: MouseEvent) => {
+      if (sortWrapRef.current && !sortWrapRef.current.contains(event.target as Node)) setSortOpen(false)
+    }
+    const onKey = (event: KeyboardEvent) => { if (event.key === 'Escape') setSortOpen(false) }
+    document.addEventListener('mousedown', onDown)
+    document.addEventListener('keydown', onKey)
+    return () => { document.removeEventListener('mousedown', onDown); document.removeEventListener('keydown', onKey) }
+  }, [sortOpen])
   useEffect(() => {
     const dialog = renameDialog.current
     if (!dialog) return
@@ -406,9 +413,13 @@ function ProjectHome({
 
       {!creating && projects.length === 0 && location && location.others.length > 0 && (
         <section className="home-other-locations" role="status">
-          <p>{t(`這裡（${location.path}）還沒有作品，但其他資料位置有：`, `No projects here (${location.path}), but other data locations have some:`)}</p>
+          <div className="inline-title-help">
+            <p>{t(`這裡（${location.path}）還沒有作品，其他資料位置有：`, `No projects here (${location.path}); other locations have some:`)}</p>
+            <HelpPopover label={t('如何切換資料位置', 'How to open another location')}>
+              <p>{t('Clipen 讀的是啟動時所在資料夾裡的作品。關掉 Clipen，在終端機切到該資料夾（cd）後再啟動即可；資料都保留著。', 'Clipen reads projects from the folder it was started in. Quit Clipen, cd to that folder in Terminal, and start again. Nothing was moved or deleted.')}</p>
+            </HelpPopover>
+          </div>
           <ul>{location.others.slice(0, 3).map((other) => <li key={other.path}><strong>{other.path}</strong>{t(`：${other.project_count} 個作品`, `: ${other.project_count} ${other.project_count === 1 ? 'project' : 'projects'}`)}</li>)}</ul>
-          <p>{t('Clipen 讀的是啟動時所在資料夾裡的作品。要看那些作品，請關掉 Clipen，在終端機切到那個資料夾（cd）後再啟動。資料都還在，沒有被移動或刪除。', 'Clipen shows the projects of the folder it was started from. To see those, quit Clipen, change to that folder in Terminal (cd) and start it again. Nothing was moved or deleted.')}</p>
         </section>
       )}
       {!creating && projects.length === 0 && (
@@ -416,11 +427,6 @@ function ProjectHome({
           <img className="empty-logo" src="/favicon.svg" alt="Clipen" width={40} height={40} />
           <h2 id="empty-title">{t('把素材丟進來，AI 幫你剪第一版', 'Drop your footage in, and AI cuts your first version')}</h2>
           <button className="button primary" onClick={() => create(null)}>{t('建立第一個作品', 'Create your first project')}</button>
-          <ol className="empty-steps" aria-label={t('建立步驟', 'Steps')}>
-            <li><span>1</span>{t('建立作品', 'Create project')}</li>
-            <li><span>2</span>{t('選素材資料夾', 'Choose footage')}</li>
-            <li><span>3</span>{t('設定並開始製作', 'Set up & start')}</li>
-          </ol>
         </section>
       )}
 
@@ -440,21 +446,41 @@ function ProjectHome({
                 type="search"
                 className="project-search"
                 aria-label={t('搜尋作品', 'Search projects')}
-                placeholder={t('搜尋作品名稱或樣板…', 'Search projects or templates…')}
+                placeholder={t('搜尋', 'Search')}
                 value={query}
                 onChange={(event) => setQuery(event.target.value)}
               />
-              <select
-                className="project-sort"
-                aria-label={t('作品排序', 'Sort projects')}
-                value={sortBy}
-                onChange={(event) => setSortBy(event.target.value as 'recent' | 'created' | 'name' | 'duration')}
-              >
-                <option value="recent">{t('最近活動', 'Recent activity')}</option>
-                <option value="created">{t('建立時間', 'Date created')}</option>
-                <option value="name">{t('名稱 A–Z', 'Name A–Z')}</option>
-                <option value="duration">{t('片長由長到短', 'Longest first')}</option>
-              </select>
+              <div className="project-sort-wrap" ref={sortWrapRef}>
+                <IconButton
+                  icon="sort"
+                  label={t('作品排序', 'Sort projects')}
+                  aria-haspopup="menu"
+                  aria-expanded={sortOpen}
+                  onClick={() => setSortOpen((open) => !open)}
+                />
+                {sortOpen && (
+                  <div className="project-sort-popover" role="menu" aria-label={t('作品排序', 'Sort projects')}>
+                    {([
+                      ['recent', t('最近活動', 'Recent activity')],
+                      ['created', t('建立時間', 'Date created')],
+                      ['name', t('名稱 A–Z', 'Name A–Z')],
+                      ['duration', t('片長由長到短', 'Longest first')],
+                    ] as const).map(([key, label]) => (
+                      <button
+                        key={key}
+                        type="button"
+                        role="menuitemradio"
+                        aria-checked={sortBy === key}
+                        className={sortBy === key ? 'is-selected' : ''}
+                        onClick={() => { setSortBy(key); setSortOpen(false) }}
+                      >
+                        <span>{label}</span>
+                        {sortBy === key && <span aria-hidden="true">✓</span>}
+                      </button>
+                    ))}
+                  </div>
+                )}
+              </div>
             </div>
           </div>
           {visibleProjects.length === 0 ? (
@@ -499,10 +525,10 @@ function ProjectHome({
                         onClick={() => setMenuId(menuOpen ? null : project.project_id)}
                       >⋯</button>
                       {menuOpen && (
-                        <div className="project-card-popover" role="menu">
-                          <button type="button" role="menuitem" onClick={() => openRename(project)}>{t('改名', 'Rename')}</button>
-                          <button type="button" role="menuitem" onClick={() => void duplicateProject(project)}>{t('複製', 'Duplicate')}</button>
-                          <button type="button" role="menuitem" className="is-danger" onClick={() => openDelete(project)}>{t('刪除', 'Delete')}</button>
+                        <div className="project-card-popover is-icon-row" role="menu">
+                          <IconButton tone="ghost" icon="edit" role="menuitem" label={t('改名', 'Rename')} onClick={() => openRename(project)} />
+                          <IconButton tone="ghost" icon="copy" role="menuitem" label={t('複製', 'Duplicate')} onClick={() => void duplicateProject(project)} />
+                          <IconButton tone="ghost" icon="trash" role="menuitem" className="is-danger" label={t('刪除', 'Delete')} onClick={() => openDelete(project)} />
                         </div>
                       )}
                     </div>
@@ -513,7 +539,6 @@ function ProjectHome({
                 <button type="button" className="project-card-slot" onClick={() => create(null)}>
                   <span className="project-card-slot-plus" aria-hidden="true">＋</span>
                   <strong>{t('建立新作品', 'New project')}</strong>
-                  <span>{t('選素材資料夾，從頭剪一支新片', 'Pick a footage folder and start a new cut')}</span>
                 </button>
               )}
             </div>
@@ -554,8 +579,8 @@ function ProjectHome({
           <form className="rv-dialog-body" onSubmit={confirmDelete}>
             <h3>{t(`刪除作品「${deleting.name}」？`, `Delete “${deleting.name}”?`)}</h3>
             <ul className="project-delete-facts">
-              <li><strong>{t('會刪除：', 'Will delete: ')}</strong>{t('這個作品在 Clipen 內的剪輯草稿、時間線、預覽檔與逐字稿資料（刪除後無法復原）。', 'This project’s edit drafts, timeline, preview renders, and transcripts inside Clipen (cannot be undone).')}</li>
-              <li><strong>{t('不會刪除：', 'Will NOT delete: ')}</strong>{t('你電腦或外接硬碟上的原始素材資料夾與任何原始影音檔案。', 'Your original footage folder or any source video and audio files on your computer or external drive.')}</li>
+              <li><strong>{t('會刪除：', 'Will delete: ')}</strong>{t('Clipen 內的草稿、時間線與預覽檔（無法復原）。', 'Drafts, timeline, and previews in Clipen (cannot be undone).')}</li>
+              <li><strong>{t('不會刪除：', 'Will NOT delete: ')}</strong>{t('電腦或硬碟上的原始素材檔案。', 'Original footage files on your computer or drive.')}</li>
             </ul>
             <label htmlFor="home-delete-confirm">{t(`輸入作品名稱「${deleting.name}」以確認刪除`, `Type “${deleting.name}” to confirm deletion`)}</label>
             <input

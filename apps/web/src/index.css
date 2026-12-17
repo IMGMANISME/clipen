@@ -11389,6 +11389,41 @@ html.is-reviewing .workspace-page-tools .rv-menu > .button.icon-btn {
 .inline-title-help > p { margin: 0; }
 .inline-title-help .help-pop { margin-left: 0; }
 .media-bin-more { display: inline-flex; align-items: center; gap: var(--sp-2); font-variant-numeric: tabular-nums; }
+.project-sort-wrap { position: relative; display: inline-flex; }
+.project-sort-popover {
+  position: absolute;
+  top: calc(100% + var(--sp-2));
+  right: 0;
+  z-index: 30;
+  min-width: 168px;
+  padding: var(--sp-1);
+  display: grid;
+  gap: 4px;
+  background: var(--surface-1);
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-md);
+  animation: motion-drop-enter var(--motion-base) var(--ease-standard) both;
+}
+.project-sort-popover button {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--sp-3);
+  width: 100%;
+  padding: var(--sp-2) var(--sp-3);
+  border: 1px solid transparent;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+  font-size: var(--fs-aux);
+  text-align: left;
+  cursor: pointer;
+}
+.project-sort-popover button:hover { background: var(--surface-2); border-color: var(--line); }
+.project-sort-popover button.is-selected { color: var(--accent); border-color: var(--accent-line); }
+.project-card-popover.is-icon-row { display: inline-flex; flex-direction: row; align-items: center; gap: 4px; padding: 4px; min-width: auto; }
+.project-card-popover.is-icon-row .is-danger { color: var(--danger); }
 
 @media (prefers-reduced-motion: reduce) {
   .tip-bubble, .help-panel { animation: none; }
