@@ -11591,6 +11591,12 @@ html.is-reviewing .rv-composer {
    ========================================================================== */
 
 @media (min-width: 1120px) {
+  .app-shell:has(.production-editor[open]:not([hidden])) {
+    height: 100dvh;
+    min-height: 0;
+    overflow: hidden;
+  }
+
   .workspace-main:has(.production-editor[open]:not([hidden])) {
     width: 100%;
     max-width: none;
@@ -11600,6 +11606,7 @@ html.is-reviewing .rv-composer {
     min-height: 0;
     display: flex;
     flex-direction: column;
+    overflow: hidden;
   }
 
   .workspace-main:has(.production-editor[open]:not([hidden])) .workspace-layout {
@@ -11609,7 +11616,8 @@ html.is-reviewing .rv-composer {
     min-height: 0;
     display: flex;
     flex-direction: column;
-    padding: var(--sp-4) var(--sp-6);
+    padding: var(--sp-3) var(--sp-6);
+    overflow: hidden;
   }
 
   .workspace-main:has(.production-editor[open]:not([hidden])) .materials-panel,
@@ -11623,7 +11631,9 @@ html.is-reviewing .rv-composer {
     margin: 0;
     padding: 0;
     border: 0;
+    border-radius: 0;
     background: transparent;
+    overflow: hidden;
   }
 
   .workspace-main:has(.production-editor[open]:not([hidden])) .production-editor[open]:not([hidden]) {
@@ -11634,20 +11644,29 @@ html.is-reviewing .rv-composer {
     width: 100%;
     max-width: none;
     margin: 0;
-    padding: var(--sp-4) var(--sp-6);
+    padding: var(--sp-3) var(--sp-6);
     border: 1px solid var(--line);
     border-radius: var(--radius-md);
     background: var(--surface-1);
     box-shadow: none;
+    overflow: visible;
   }
 
+  /* Match exact outer chrome + padding (56 topbar + 48 subbar + 49 footer + 24 layout pad + 26 editor pad/border = 203px)
+     and strip legacy 18px border-radius + overflow:hidden so no invisible rounded clipping exists inside .production-editor. */
   .workspace-main:has(.production-editor[open]:not([hidden])) .production-editor[open]:not([hidden]) > .production-brief {
     flex: 1 1 auto;
     min-height: 0;
+    height: auto;
+    max-height: calc(100dvh - 204px);
     display: flex;
     flex-direction: column;
     gap: var(--sp-3);
     padding: 0;
+    border: 0;
+    border-radius: 0;
+    background: transparent;
+    overflow: visible;
   }
 
   .workspace-main:has(.production-editor[open]:not([hidden])) .production-brief-scroll {
@@ -11657,6 +11676,8 @@ html.is-reviewing .rv-composer {
     flex-direction: column;
     gap: var(--sp-3);
     padding: 0;
+    border-radius: 0;
+    overflow-y: auto;
   }
 }
 
@@ -11667,6 +11688,12 @@ html.is-reviewing .rv-composer {
 
   .workspace-main:has(.production-editor[open]:not([hidden])) .production-editor[open]:not([hidden]) {
     padding: var(--sp-6);
+  }
+
+  /* 56 topbar + 56 subbar + 49 footer + 48 layout pad + 50 editor pad/border = 259px */
+  .workspace-main:has(.production-editor[open]:not([hidden])) .production-editor[open]:not([hidden]) > .production-brief {
+    height: calc(100dvh - 260px);
+    max-height: calc(100dvh - 260px);
   }
 }
 
@@ -11764,17 +11791,30 @@ html.is-reviewing .rv-composer {
   }
 
   .production-columns.setup-clean-grid .setup-col-creative textarea {
-    min-height: 200px;
-    flex: 1 1 auto;
+    min-height: 220px;
+    max-height: 360px;
+    flex: 0 1 auto;
   }
 }
 
-/* Step headings: neutral darkroom badges (NO gold circles!) */
+/* Step headings: neutral darkroom badges (NO gold circles!)
+   Flex columns already use gap: var(--sp-2), so remove redundant margins to prevent double-spacing. */
+.setup-clean-grid .setup-col-creative,
+.setup-clean-grid .setup-col-format {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-2);
+}
+
+.setup-clean-grid .skill-picker {
+  margin: 0;
+}
+
 .setup-clean-grid .production-step {
   display: flex;
   align-items: center;
   gap: var(--sp-2);
-  margin: var(--sp-3) 0 var(--sp-2);
+  margin: var(--sp-1) 0 0;
   font-size: var(--fs-section);
   font-weight: 600;
   color: var(--text);
@@ -11837,7 +11877,7 @@ html.is-reviewing .rv-composer {
 
 /* Step 2: Intent textarea + prompt history controls */
 .production-editor .setup-col-creative textarea {
-  min-height: 68px;
+  min-height: 64px;
   padding: var(--sp-2) var(--sp-3);
   border: 1px solid var(--line-input);
   border-radius: var(--radius-sm);
@@ -11853,7 +11893,7 @@ html.is-reviewing .rv-composer {
   align-items: center;
   justify-content: space-between;
   gap: var(--sp-2) var(--sp-4);
-  margin-top: var(--sp-2);
+  margin-top: 0;
 }
 
 .setup-intent-foot .production-hint {
@@ -11944,7 +11984,7 @@ html.is-reviewing .rv-composer {
 
 .setup-clean-grid .aspect-crop-frame {
   width: 100%;
-  max-height: 132px;
+  max-height: 100px;
   aspect-ratio: 16 / 9;
   border-radius: var(--radius-sm);
   overflow: hidden;
@@ -11954,7 +11994,7 @@ html.is-reviewing .rv-composer {
 .setup-clean-grid .aspect-crop-stage > img {
   width: 100%;
   height: 100%;
-  max-height: 132px;
+  max-height: 100px;
   object-fit: cover;
 }
 
@@ -11993,7 +12033,7 @@ html.is-reviewing .rv-composer {
 }
 
 .setup-col-format > .production-hint {
-  margin: var(--sp-2) 0 0;
+  margin: 0;
   font-size: var(--fs-aux);
   color: var(--text-2);
 }
@@ -12003,7 +12043,7 @@ html.is-reviewing .rv-composer {
   flex-wrap: wrap;
   align-items: center;
   gap: var(--sp-2);
-  margin-top: var(--sp-3);
+  margin-top: var(--sp-1);
 }
 
 .setup-length-block .length-choices {
@@ -12175,6 +12215,8 @@ html.is-reviewing .rv-composer {
 .setup-fold-body .production-music-picker {
   padding: 0;
   margin: 0;
+  border: 0;
+  border-radius: 0;
   gap: var(--sp-2);
 }
 
