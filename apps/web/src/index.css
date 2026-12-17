@@ -13136,12 +13136,18 @@ html.is-reviewing .workspace-page-tools .rv-side-toggle,
 }
 
 /* Review Notes & Composer: ensure every non-timeline label, button & kbd >= 14px */
+.rv-panel .button.rv-mark,
+.rv-panel .rv-mark,
 .rv-mark,
+.rv-panel kbd,
 .rv-mark kbd,
 .rv-notes kbd,
+.rv-panel .rv-empty-shortcuts kbd,
 .rv-empty-shortcuts kbd,
 .rv-composer .button,
+.rv-composer .button.primary,
 .rv-composer-end .button,
+.rv-composer-end .button.primary,
 .rv-composer-end .rv-send-why,
 .rv-note-actions button,
 .rv-note-meta,
