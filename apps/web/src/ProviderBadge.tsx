@@ -1,11 +1,13 @@
 import { english, intl, t } from './i18n'
 import { AnimatedNumber } from './AnimatedNumber'
-import { useCallback, useEffect, useRef, useState } from 'react'
-import type { ReactNode } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import type { KeyboardEvent as ReactKeyboardEvent, ReactNode } from 'react'
 import { ApiError, chooseProviderModel, getModelSelectionStatus, getProviderAccount } from './api'
 import type { ProviderAccount, QuotaWindow } from './api'
 
 type Props = { label: string; ready: boolean; providerReady: boolean; providerName: string; csrf: string; footer?: ReactNode }
+
+type ModelOption = { value: string; label: string; disabled?: boolean }
 
 const EFFORTS: Record<string, string> = english
   ? { minimal: 'minimal', low: 'low', medium: 'medium', high: 'high', xhigh: 'very high', max: 'max', ultra: 'ultra' }
@@ -29,9 +31,16 @@ function remaining(window: QuotaWindow): number { return Math.max(0, 100 - windo
 export function ProviderBadge({ label, ready, providerReady, providerName, csrf, footer }: Props) {
   const [account, setAccount] = useState<ProviderAccount | null>(null)
   const [open, setOpen] = useState(false)
+  const [modelOpen, setModelOpen] = useState(false)
+  const [activeIndex, setActiveIndex] = useState(0)
   const [locked, setLocked] = useState<boolean | null>(null)
   const [saving, setSaving] = useState(false)
   const [saveError, setSaveError] = useState('')
+  const badgeRef = useRef<HTMLDivElement>(null)
+  const triggerRef = useRef<HTMLButtonElement>(null)
+  const modelSelectRef = useRef<HTMLDivElement>(null)
+  const modelTriggerRef = useRef<HTMLButtonElement>(null)
+  const optionRefs = useRef<Array<HTMLButtonElement | null>>([])
   const requestVersion = useRef(0)
   const invalidate = useCallback(() => { requestVersion.current++ }, [])
   const load = useCallback(async () => {
@@ -73,8 +82,90 @@ export function ProviderBadge({ label, ready, providerReady, providerName, csrf,
     return () => { disposed = true; window.clearInterval(timer) }
   }, [open, providerReady])
 
+  // Close custom model dropdown and/or outer quota popover on outside click or Escape.
+  useEffect(() => {
+    if (!open) return
+    function onPointerDown(event: PointerEvent) {
+      const target = event.target as Node | null
+      if (!target) return
+      if (badgeRef.current && !badgeRef.current.contains(target)) {
+        setModelOpen(false)
+        setOpen(false)
+        return
+      }
+      if (modelOpen && modelSelectRef.current && !modelSelectRef.current.contains(target)) {
+        setModelOpen(false)
+      }
+    }
+    function onKeyDown(event: KeyboardEvent) {
+      if (event.key !== 'Escape') return
+      event.preventDefault()
+      if (modelOpen) {
+        setModelOpen(false)
+        modelTriggerRef.current?.focus()
+      } else {
+        setOpen(false)
+        triggerRef.current?.focus()
+      }
+    }
+    document.addEventListener('pointerdown', onPointerDown)
+    document.addEventListener('keydown', onKeyDown)
+    return () => {
+      document.removeEventListener('pointerdown', onPointerDown)
+      document.removeEventListener('keydown', onKeyDown)
+    }
+  }, [open, modelOpen])
+
+  useEffect(() => {
+    if (!modelOpen) return
+    optionRefs.current[activeIndex]?.scrollIntoView({ block: 'nearest' })
+  }, [modelOpen, activeIndex])
+
+  const app = providerName === 'Claude' ? 'Claude Code' : providerName
+  const selectedValue = account?.selected_model ?? ''
+  const modelDisabled = saving || locked !== false || !csrf
+
+  const modelOptions = useMemo<ModelOption[]>(() => {
+    if (!account) return []
+    const items: ModelOption[] = [
+      { value: '', label: t(`沿用 ${app} 設定`, `Use ${app} settings`) },
+    ]
+    if (account.selected_model && !account.models?.some(({ id }) => id === account.selected_model)) {
+      items.push({ value: account.selected_model, label: account.selected_model, disabled: true })
+    }
+    for (const entry of account.models ?? []) {
+      items.push({ value: entry.id, label: entry.name })
+    }
+    return items
+  }, [account, app])
+
+  const currentOption = modelOptions.find((opt) => opt.value === selectedValue) ?? modelOptions[0]
+
+  function findNextEnabled(start: number, delta: 1 | -1): number {
+    const count = modelOptions.length
+    if (count === 0) return 0
+    for (let step = 0; step < count; step += 1) {
+      const idx = (start + delta * step + count) % count
+      if (!modelOptions[idx]?.disabled) return idx
+    }
+    return 0
+  }
+
+  function openModelMenu(preferredIndex?: number) {
+    if (modelDisabled || modelOptions.length === 0) return
+    const selectedIdx = modelOptions.findIndex((opt) => opt.value === selectedValue && !opt.disabled)
+    const fallbackIdx = findNextEnabled(0, 1)
+    setActiveIndex(preferredIndex ?? (selectedIdx >= 0 ? selectedIdx : fallbackIdx))
+    setModelOpen(true)
+  }
+
   async function chooseModel(value: string) {
     if (locked !== false || saving) return
+    setModelOpen(false)
+    if (value === selectedValue) {
+      modelTriggerRef.current?.focus()
+      return
+    }
     setSaving(true)
     setSaveError('')
     try {
@@ -90,11 +181,40 @@ export function ProviderBadge({ label, ready, providerReady, providerName, csrf,
       setSaveError(error instanceof Error ? error.message : t('無法儲存模型選擇。', 'Could not save the model selection.'))
     } finally {
       setSaving(false)
+      window.requestAnimationFrame(() => modelTriggerRef.current?.focus())
+    }
+  }
+
+  function onModelTriggerKeyDown(event: ReactKeyboardEvent<HTMLButtonElement>) {
+    if (modelDisabled) return
+    if (event.key === 'ArrowDown') {
+      event.preventDefault()
+      if (!modelOpen) openModelMenu()
+      else setActiveIndex((idx) => findNextEnabled(idx + 1, 1))
+    } else if (event.key === 'ArrowUp') {
+      event.preventDefault()
+      if (!modelOpen) openModelMenu(findNextEnabled(modelOptions.length - 1, -1))
+      else setActiveIndex((idx) => findNextEnabled(idx - 1, -1))
+    } else if (event.key === 'Home' && modelOpen) {
+      event.preventDefault()
+      setActiveIndex(findNextEnabled(0, 1))
+    } else if (event.key === 'End' && modelOpen) {
+      event.preventDefault()
+      setActiveIndex(findNextEnabled(modelOptions.length - 1, -1))
+    } else if (event.key === 'Enter' || event.key === ' ') {
+      event.preventDefault()
+      if (!modelOpen) {
+        openModelMenu()
+      } else {
+        const picked = modelOptions[activeIndex]
+        if (picked && !picked.disabled) void chooseModel(picked.value)
+      }
+    } else if (event.key === 'Tab' && modelOpen) {
+      setModelOpen(false)
     }
   }
 
   const model = account?.model
-  const app = providerName === 'Claude' ? 'Claude Code' : providerName
   const quota = account?.quota
   const primary = quota?.windows[0]
   const low = quota?.limited || (primary !== undefined && remaining(primary) < 20)
@@ -107,23 +227,77 @@ export function ProviderBadge({ label, ready, providerReady, providerName, csrf,
   if (!ready || !providerReady) {
     return <div className="connection-badge" aria-live="polite"><span aria-hidden="true" />{summary}</div>
   }
-  return <details className="provider-badge" onToggle={(event) => {
-    setLocked(null)
-    setOpen(event.currentTarget.open)
-  }}>
-    <summary className={`connection-badge is-ready ${low ? 'is-low' : ''}`} aria-label={t(`目前使用 ${summary}${pill ? `，${pill}` : ''}，查看模型與額度`, `Using ${summary}${pill ? `, ${pill}` : ''}. See model and usage`)}>
+  return <div className={`provider-badge${open ? ' is-open' : ''}`} ref={badgeRef}>
+    <button
+      ref={triggerRef}
+      type="button"
+      className={`connection-badge provider-trigger is-ready ${low ? 'is-low' : ''}`}
+      aria-expanded={open}
+      aria-haspopup="dialog"
+      aria-label={t(`目前使用 ${summary}${pill ? `，${pill}` : ''}，查看模型與額度`, `Using ${summary}${pill ? `, ${pill}` : ''}. See model and usage`)}
+      onClick={() => {
+        if (open) {
+          setModelOpen(false)
+          setOpen(false)
+        } else {
+          setLocked(null)
+          setOpen(true)
+        }
+      }}
+    >
       <span aria-hidden="true" />{summary}{pill && <em className="provider-quota-pill">{pill}</em>}
-    </summary>
-    <div className="provider-popover">
+    </button>
+    {open && <div className="provider-popover" role="dialog" aria-label={t('模型與額度', 'Model and usage')}>
       {account && (Boolean(account.models?.length) || account.selected_model) && <div className="provider-model-setting">
-        <label htmlFor="provider-model">{t('下次啟動的模型', 'Model for new AI runs')}</label>
-        <select id="provider-model" value={account.selected_model ?? ''} disabled={saving || locked !== false || !csrf}
-          onChange={(event) => void chooseModel(event.target.value)}>
-          <option value="">{t(`沿用 ${app} 設定`, `Use ${app} settings`)}</option>
-          {account.selected_model && !account.models?.some(({ id }) => id === account.selected_model) &&
-            <option value={account.selected_model} disabled>{account.selected_model}</option>}
-          {account.models?.map(({ id, name }) => <option key={id} value={id}>{name}</option>)}
-        </select>
+        <span id="provider-model-label" className="provider-model-label">{t('下次啟動的模型', 'Model for new AI runs')}</span>
+        <div className={`provider-model-select${modelOpen ? ' is-open' : ''}`} ref={modelSelectRef}>
+          <button
+            ref={modelTriggerRef}
+            id="provider-model"
+            type="button"
+            role="combobox"
+            className="provider-model-trigger"
+            disabled={modelDisabled}
+            aria-labelledby="provider-model-label provider-model"
+            aria-haspopup="listbox"
+            aria-expanded={modelOpen}
+            aria-controls="provider-model-listbox"
+            aria-activedescendant={modelOpen ? `provider-model-opt-${activeIndex}` : undefined}
+            onClick={() => (modelOpen ? setModelOpen(false) : openModelMenu())}
+            onKeyDown={onModelTriggerKeyDown}
+          >
+            <span className="provider-model-value">{currentOption?.label ?? ''}</span>
+            <span className="provider-model-caret" aria-hidden="true">▾</span>
+          </button>
+          {modelOpen && (
+            <div id="provider-model-listbox" role="listbox" aria-labelledby="provider-model-label" className="provider-model-menu">
+              {modelOptions.map((opt, idx) => {
+                const isSelected = opt.value === selectedValue
+                const isActive = idx === activeIndex
+                return (
+                  <button
+                    key={opt.value || '__default__'}
+                    ref={(el) => { optionRefs.current[idx] = el }}
+                    id={`provider-model-opt-${idx}`}
+                    type="button"
+                    role="option"
+                    tabIndex={-1}
+                    disabled={opt.disabled}
+                    aria-selected={isSelected}
+                    aria-disabled={opt.disabled || undefined}
+                    className={`provider-model-option${isSelected ? ' is-selected' : ''}${isActive ? ' is-active' : ''}`}
+                    onMouseEnter={() => { if (!opt.disabled) setActiveIndex(idx) }}
+                    onMouseDown={(event) => event.preventDefault()}
+                    onClick={() => { if (!opt.disabled) void chooseModel(opt.value) }}
+                  >
+                    <span className="provider-model-option-label">{opt.label}</span>
+                    {isSelected && <span className="provider-model-check" aria-hidden="true">✓</span>}
+                  </button>
+                )
+              })}
+            </div>
+          )}
+        </div>
         {locked === true && <p role="status">{t('AI 正在執行，完成後即可切換。', 'You can switch models when the AI finishes.')}</p>}
         {saving && <p role="status">{t('正在儲存…', 'Saving…')}</p>}
         {saveError && <p role="alert">{saveError}</p>}
@@ -147,9 +321,9 @@ export function ProviderBadge({ label, ready, providerReady, providerName, csrf,
       {model?.source !== 'clipen' && model?.unavailable && <p>{t(`你在 ${app} 設定的模型 ${model.unavailable} 目前不能用在這個帳號，改用預設模型${model.source === 'codex_config' ? '；推理強度沿用你的設定' : ''}。`,
         `The model you set in ${app}, ${model.unavailable}, is not available on this account, so the default model is used${model.source === 'codex_config' ? ' with your reasoning setting' : ''}.`)}</p>}
       {model && !model.unavailable && (model.source === 'codex_config' || model.source === 'claude_config' || model.source === 'antigravity_config') && <p>{t(`沿用你在 ${app} 設定的模型與推理強度。`, `Uses the model and reasoning you set in ${app}.`)}</p>}
-      {model && model.source === 'default' && !model.unavailable && <p>{t(`你沒有在 ${app} 設定模型，使用帳號的預設模型。`, `No model is set in ${app}, so your account's default is used.`)}</p>}
+      {model && !model.unavailable && model.source === 'default' && <p>{t(`你沒有在 ${app} 設定模型，使用帳號的預設模型。`, `No model is set in ${app}, so your account's default is used.`)}</p>}
       {!model && providerName === 'Claude' && <p>{t('你沒有在 Claude Code 設定模型；第一次製作後會顯示實際使用的模型。', 'No model is set in Claude Code; the model actually used shows after the first film.')}</p>}
       {footer}
-    </div>
-  </details>
+    </div>}
+  </div>
 }
