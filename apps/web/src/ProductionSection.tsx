@@ -441,7 +441,6 @@ export function ProductionSection({ projectId, projectName, requestedView, csrf,
       onToggle={(event) => setBriefOpen(event.currentTarget.open)}>
       <summary className="sr-only">{production ? active ? t('本次製作需求', 'This production') : t('製作下一支影片', 'Make another film') : t('設定你的影片', 'Set up your film')}</summary>
       <div className="production-brief">
-      <div className="production-brief-scroll">
       <div className="setup-intro-bar">
         <div className="setup-intro-title-row">
           <h2>{production ? active ? t('本次製作需求', 'This production') : t('製作下一支影片', 'Make another film') : t('設定你的影片', 'Set up your film')}</h2>
@@ -457,6 +456,7 @@ export function ProductionSection({ projectId, projectName, requestedView, csrf,
           {production && !active && <button type="button" className="button secondary" disabled={busy} onClick={() => reuseSettings()}>{t('沿用目前影片的設定', "Use this film's settings")}</button>}
         </div>
       </div>
+      <div className="production-brief-scroll">
       <div className="production-columns setup-clean-grid">
       <div className="production-col-left setup-col-creative">
       <h3 className="production-step"><span>1</span>{t('選剪輯樣板', 'Choose a template')}<em>{t('選填', 'Optional')}</em></h3>

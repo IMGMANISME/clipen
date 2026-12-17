@@ -11933,6 +11933,19 @@ html.is-reviewing .rv-composer {
       'creative launch'
       'format launch';
     gap: var(--sp-3) var(--sp-6);
+    height: 100%;
+    align-items: stretch;
+  }
+
+  .production-columns.setup-clean-grid .setup-launch-col {
+    min-height: 0;
+    max-height: 100%;
+    overflow-y: auto;
+    padding-right: 2px;
+  }
+
+  .production-columns.setup-clean-grid .setup-launch-col > * {
+    flex: 0 0 auto;
   }
 }
 
