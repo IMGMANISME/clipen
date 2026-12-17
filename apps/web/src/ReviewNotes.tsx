@@ -344,7 +344,7 @@ export function ReviewNotes({ visible, projectId, csrf, runId, data, video, disa
       <p className="rv-slip-amount" aria-live="polite">{slip.frames === 0 ? t('還沒移動', 'Not moved yet')
         : slip.frames > 0 ? t(`取用往後 ${seconds.toFixed(2)} 秒`, `${seconds.toFixed(2)} s later in the footage`) : t(`取用往前 ${seconds.toFixed(2)} 秒`, `${seconds.toFixed(2)} s earlier in the footage`)}</p>
       <SlipBar fps={fps} earlier={slipRoom.earlier} later={slipRoom.later} length={slipped.duration_frames} frames={slip.frames} disabled={busy} onChange={slipTo} />
-      <p className="rv-hint">{t(`毛片 ${clock(from, true)}–${clock(from + slipped.duration_frames / fps, true)}`, `Footage ${clock(from, true)}–${clock(from + slipped.duration_frames / fps, true)}`)}</p>
+      <p className="rv-hint">{t(`素材 ${clock(from, true)}–${clock(from + slipped.duration_frames / fps, true)}`, `Footage ${clock(from, true)}–${clock(from + slipped.duration_frames / fps, true)}`)}</p>
       <div className="rv-slip-steps">
         {([[-fps, t('−1 秒', '−1 s'), '⇧←'], [-Math.round(fps / 2), t('−½ 秒', '−½ s'), ''], [-1, t('−1 格', '−1 frame'), '←'],
           [1, t('+1 格', '+1 frame'), '→'], [Math.round(fps / 2), t('+½ 秒', '+½ s'), ''], [fps, t('+1 秒', '+1 s'), '⇧→']] as const).map(([amount, label, key]) =>
@@ -352,7 +352,7 @@ export function ReviewNotes({ visible, projectId, csrf, runId, data, video, disa
             onClick={() => nudgeSlip(Math.round(amount))}>{label}{key && <kbd>{key}</kbd>}</button>)}
       </div>
       {slip.frames !== 0 && <button type="button" className="rv-link" onClick={() => slipTo(0)}>{t('回到原本的片段', 'Back to the original stretch')}</button>}
-      <p className="rv-hint">{t('拖曳上方的框選取要用的片段。鏡頭在影片裡的位置和長度不變，只換成毛片裡前後的畫面；這段的原音和字幕會跟著移動，其他鏡頭都不受影響。',
+      <p className="rv-hint">{t('拖曳上方的框選取要用的片段。鏡頭在影片裡的位置和長度不變，只換成素材裡前後的畫面；這段的原音和字幕會跟著移動，其他鏡頭都不受影響。',
         'Drag the box above to pick the stretch to use. The shot keeps its place and length in the film and shows an earlier or later stretch of its footage; its sound and captions move with it, and no other shot changes.')}</p>
       <div className="rv-row">
         <button type="button" className="button primary" disabled={disabled || busy || Boolean(locked) || slip.frames === 0}
@@ -427,6 +427,14 @@ export function ReviewNotes({ visible, projectId, csrf, runId, data, video, disa
           <li><span>2</span><div>{t('選擇要修改、拿掉或保留，寫下說明。', 'Pick what to change, remove, or keep, and add a short note.')}</div></li>
           <li><span>3</span><div>{t('在下方送出「交給 AI 修改」，舊版都會保留。', 'Send to the AI below; every earlier version stays in History.')}</div></li>
         </ol>
+        <div className="rv-shortcuts">
+          <p className="rv-shortcuts-title">{t('剪輯桌快捷鍵', 'Editing shortcuts')}</p>
+          <ul className="rv-shortcuts-list">
+            <li><span>{t('在目前時間記一筆', 'Add note at playhead')}</span><span className="rv-shortcuts-keys"><kbd>M</kbd></span></li>
+            <li><span>{t('前後移動 1 秒', 'Step ±1 second')}</span><span className="rv-shortcuts-keys"><kbd>←</kbd><kbd>→</kbd></span></li>
+            <li><span>{t('逐格微調', 'Step ±1 frame')}</span><span className="rv-shortcuts-keys"><kbd>⇧</kbd><kbd>←</kbd><kbd>→</kbd></span></li>
+          </ul>
+        </div>
       </div>}
   </>
 
