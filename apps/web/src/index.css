@@ -11424,6 +11424,11 @@ html.is-reviewing .workspace-page-tools .rv-menu > .button.icon-btn {
 .project-sort-popover button.is-selected { color: var(--accent); border-color: var(--accent); }
 .project-card-popover.is-icon-row { display: inline-flex; flex-direction: row; align-items: center; gap: 4px; padding: 4px; min-width: auto; }
 .project-card-popover.is-icon-row .is-danger { color: var(--danger); }
+.power-select:not(.is-compact) .provider-model-menu { position: static; margin-top: 4px; }
+.power-select.is-compact { min-width: 220px; }
+.power-select.is-compact .provider-model-trigger { min-height: 36px; padding: 4px 12px; }
+.setup-fold[open] { overflow: visible; }
+.create-dialog-body { min-width: min(440px, calc(100vw - 48px)); }
 
 @media (prefers-reduced-motion: reduce) {
   .tip-bubble, .help-panel { animation: none; }

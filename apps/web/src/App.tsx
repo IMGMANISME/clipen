@@ -182,32 +182,27 @@ function CreateProjectPanel({
   }
 
   return (
-    <section className="create-panel" aria-labelledby="create-title">
-      <div className="create-panel-head">
-        <h2 id="create-title">{t('先替這次剪輯取個名字', 'Name this project first')}</h2>
-        {template && <p className="create-panel-template">{t('已選樣板：', 'Template: ')}<strong>{template}</strong></p>}
+    <form className="rv-dialog-body create-dialog-body" onSubmit={submit}>
+      <h3 id="create-title">{t('建立新作品', 'New project')}</h3>
+      {template && <p className="create-panel-template">{t('已選樣板：', 'Template: ')}<strong>{template}</strong></p>}
+      <label htmlFor="create-project-name">{t('作品名稱', 'Project name')}</label>
+      <input
+        id="create-project-name"
+        type="text"
+        autoFocus
+        maxLength={120}
+        placeholder={t(`預設：${fallbackName}`, `Default: ${fallbackName}`)}
+        value={name}
+        onChange={(event) => setName(event.target.value)}
+      />
+      {error && <p className="form-error" role="alert">{error}</p>}
+      <div className="rv-row rv-dialog-actions">
+        <button type="button" className="button ghost" onClick={onCancel} disabled={busy}>{t('取消', 'Cancel')}</button>
+        <button type="submit" className="button primary" disabled={busy}>
+          {busy ? t('正在建立…', 'Creating…') : t('建立作品', 'New project')}
+        </button>
       </div>
-      <form onSubmit={submit}>
-        <label htmlFor="create-project-name">{t('作品名稱', 'Project name')}</label>
-        <input
-          id="create-project-name"
-          type="text"
-          autoFocus
-          maxLength={120}
-          placeholder={t('例如：手沖咖啡教學', 'For example: Tokyo trip 2026')}
-          value={name}
-          onChange={(event) => setName(event.target.value)}
-        />
-        {!name.trim() && <p className="form-hint">{t(`沒填名稱就叫「${fallbackName}」，之後可以改。`, `Left empty, it is called “${fallbackName}”; you can rename it later.`)}</p>}
-        {error && <p className="form-error" role="alert">{error}</p>}
-        <div className="form-actions">
-          <button type="button" className="button secondary" onClick={onCancel} disabled={busy}>{t('取消', 'Cancel')}</button>
-          <button type="submit" className="button primary" disabled={busy}>
-            {busy ? t('正在建立…', 'Creating…') : t('建立作品', 'New project')}
-          </button>
-        </div>
-      </form>
-    </section>
+    </form>
   )
 }
 
@@ -238,6 +233,7 @@ function ProjectHome({
   const [toast, setToast] = useState<string | null>(null)
   const renameDialog = useRef<HTMLDialogElement>(null)
   const deleteDialog = useRef<HTMLDialogElement>(null)
+  const createDialog = useRef<HTMLDialogElement>(null)
   // Projects belong to the folder Clipen was started from; say which, and where else projects are.
   const [location, setLocation] = useState<WorkspaceLocation | null>(null)
   useEffect(() => {
@@ -277,6 +273,12 @@ function ProjectHome({
     if (deleting && !dialog.open) dialog.showModal()
     if (!deleting && dialog.open) dialog.close()
   }, [deleting])
+  useEffect(() => {
+    const dialog = createDialog.current
+    if (!dialog) return
+    if (creating && !dialog.open) dialog.showModal()
+    if (!creating && dialog.open) dialog.close()
+  }, [creating])
   useEffect(() => {
     if (!toast) return
     const timer = window.setTimeout(() => setToast(null), 4000)
@@ -395,23 +397,14 @@ function ProjectHome({
           {location && <p className="home-location" title={location.path}>{t(`資料位置：${folderName(location.path)}`, `Data location: ${folderName(location.path)}`)}</p>}
         </div>
         {/* With no projects yet, the empty state below holds the one way to start. */}
-        {!creating && projects.length > 0 && (
+        {projects.length > 0 && (
           <button className="button primary create-button" onClick={() => create(null)}>
             <span aria-hidden="true">＋</span> {t('建立作品', 'New project')}
           </button>
         )}
       </section>
 
-      {creating && (
-        <CreateProjectPanel
-          csrf={csrf}
-          template={template?.name ?? null}
-          onCreated={created}
-          onCancel={() => setCreating(false)}
-        />
-      )}
-
-      {!creating && projects.length === 0 && location && location.others.length > 0 && (
+      {projects.length === 0 && location && location.others.length > 0 && (
         <section className="home-other-locations" role="status">
           <div className="inline-title-help">
             <p>{t(`這裡（${location.path}）還沒有作品，其他資料位置有：`, `No projects here (${location.path}); other locations have some:`)}</p>
@@ -422,7 +415,7 @@ function ProjectHome({
           <ul>{location.others.slice(0, 3).map((other) => <li key={other.path}><strong>{other.path}</strong>{t(`：${other.project_count} 個作品`, `: ${other.project_count} ${other.project_count === 1 ? 'project' : 'projects'}`)}</li>)}</ul>
         </section>
       )}
-      {!creating && projects.length === 0 && (
+      {projects.length === 0 && (
         <section className="empty-projects" aria-labelledby="empty-title">
           <img className="empty-logo" src="/favicon.svg" alt="Clipen" width={40} height={40} />
           <h2 id="empty-title">{t('把素材丟進來，AI 幫你剪第一版', 'Drop your footage in, and AI cuts your first version')}</h2>
@@ -430,7 +423,7 @@ function ProjectHome({
         </section>
       )}
 
-      {!creating && projects.length > 0 && (
+      {projects.length > 0 && (
         <section className="project-section" aria-labelledby="project-list-title">
           <div className="section-title-row project-list-bar">
             <div className="project-list-title-group">
@@ -547,6 +540,18 @@ function ProjectHome({
       )}
 
       {toast && <p className="rv-toast" role="status">{toast}</p>}
+
+      <dialog ref={createDialog} className="rv-dialog" aria-labelledby="create-title"
+        onClose={() => setCreating(false)} onClick={(event) => { if (event.target === event.currentTarget) setCreating(false) }}>
+        {creating && (
+          <CreateProjectPanel
+            csrf={csrf}
+            template={template?.name ?? null}
+            onCreated={created}
+            onCancel={() => setCreating(false)}
+          />
+        )}
+      </dialog>
 
       <dialog ref={renameDialog} className="rv-dialog" aria-label={t('修改作品名稱', 'Rename project')}
         onClose={() => setRenaming(null)} onClick={(event) => { if (event.target === event.currentTarget && !actionBusy) setRenaming(null) }}>
@@ -729,10 +734,10 @@ function NextStep({ step, usable, busy, checking, film, choosing, onCancelChoose
     )
   }
   const [title, detail, button, act] = step === 1
-    ? [t('選擇放素材的資料夾', 'Choose the folder with your footage'), t('例如旅行時手機、相機拍的那一整個資料夾；選好後會自動檢查可用素材。', 'For example, the whole folder from your phone or camera; Clipen checks usable files automatically once chosen.'), t('選擇素材資料夾', 'Choose footage folder'), onChoose]
+    ? [t('選擇素材資料夾', 'Choose footage folder'), t('選好後自動檢查可用素材。', 'Usable files are checked automatically.'), t('選擇素材資料夾', 'Choose footage folder'), onChoose]
     : step === 2
-      ? [checking ? t('正在自動檢查素材…', 'Checking the footage…') : t('檢查素材', 'Check footage'), checking ? t('進度在下方，完成後會自動帶你去設定影片。', 'Progress is below; you will move on to film setup once it is done.') : t('大約幾十秒，看看哪些檔案能用。', 'Takes a few seconds to a minute and shows which files work.'), t('檢查素材', 'Check footage'), onInspect]
-      : [t('素材準備好了', 'Footage ready'), usable !== null ? t(`已讀入 ${usable.toLocaleString()} 段可用影音，接著設定樣板與片長並開始製作。`, `${usable.toLocaleString()} usable clips ready. Next, choose your settings and start.`) : t('接著設定樣板與片長並開始製作。', 'Next, choose your settings and start.'), t('前往設定與製作', 'Set up & start'), onStart]
+      ? [checking ? t('正在檢查素材…', 'Checking footage…') : t('檢查素材', 'Check footage'), checking ? t('完成後會自動前往設定。', 'Moves to setup once done.') : t('確認哪些影音檔可用。', 'See which files can be edited.'), t('檢查素材', 'Check footage'), onInspect]
+      : [t('素材準備好了', 'Footage ready'), usable !== null ? t(`${usable.toLocaleString()} 段可用，可開始設定影片。`, `${usable.toLocaleString()} usable clips ready.`) : t('可以開始設定影片。', 'Ready to set up your film.'), t('前往設定與製作', 'Set up & start'), onStart]
   const displayStep = step === 3 ? 3 : 2
   return (
     <section className={`next-step is-step-${step}`} aria-label={t('下一步', 'Next step')}>
@@ -746,7 +751,7 @@ function NextStep({ step, usable, busy, checking, film, choosing, onCancelChoose
       <div className="next-step-body">
         <div><strong>{title}</strong><p>{detail}</p></div>
         {step === 1 && choosing ? <div className="next-step-actions">
-          <span className="next-step-waiting" role="status">{t('請在 macOS 的視窗選資料夾；沒看到的話，它可能在瀏覽器後面。', 'Choose the folder in the macOS window; if you cannot see it, it may be behind the browser.')}</span>
+          <span className="next-step-waiting" role="status" data-tip={t('沒看到的話，視窗可能在瀏覽器後面。', 'If you cannot see it, check behind the browser.')}>{t('請在系統視窗選資料夾…', 'Choose in the system window…')}</span>
           <button type="button" className="button secondary" onClick={onCancelChoose}>{t('取消', 'Cancel')}</button>
         </div> : !(step === 2 && checking) && <button type="button" className="button primary" disabled={busy} onClick={act}>{button}</button>}
       </div>
@@ -1442,18 +1447,20 @@ function MaterialsWorkspace({
             onWatch={() => openProduction('overview')}
             onAnother={() => { if (window.confirm(t('另做一支新影片，會再用一次製作的額度；目前這支保留。繼續？', 'Make another film from scratch? It uses about as much quota again; the current one stays.'))) openProduction('new') }} />
 
-          <div className="directory-section">
-            <div className="section-title-row">
-              <div><h2>{t('素材位置', 'Footage')}</h2></div>
+          {source && (
+            <div className="directory-section">
+              <div className="section-title-row">
+                <div><h2>{t('素材位置', 'Footage')}</h2></div>
+              </div>
+              <DirectoryCard
+                reference={source}
+                busy={busyRole === 'source'}
+                onChoose={() => void choose('source')}
+                onRemove={() => void remove('source')}
+                onCancel={cancelChoose}
+              />
             </div>
-            <DirectoryCard
-              reference={source}
-              busy={busyRole === 'source'}
-              onChoose={() => void choose('source')}
-              onRemove={() => void remove('source')}
-              onCancel={cancelChoose}
-            />
-          </div>
+          )}
 
           <FootageMusicBin projectId={project.project_id} inventoryId={currentInventoryId ?? null} sourceReady={source?.availability === 'available'} />
 
