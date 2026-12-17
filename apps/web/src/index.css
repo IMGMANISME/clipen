@@ -9636,6 +9636,7 @@ html.is-reviewing .rv-studio {
     grid-template-rows: minmax(220px, 1fr) 8px var(--rv-composer-h, auto) 8px var(--rv-timeline-h, clamp(156px, 19dvh, 212px));
   }
 
+  /* Narrow screens (1001–1199px): portrait keeps full-width bottom timeline so tracks stay readable */
   html.is-reviewing .rv-studio[data-orientation='portrait'],
   html.is-reviewing .production-workspace[data-upright] .rv-studio {
     grid-template-columns: var(--rv-stage-w, clamp(280px, calc((100dvh - 168px - clamp(156px, 19dvh, 212px)) * var(--film-ratio, 0.5625)), 40%)) 8px minmax(380px, 1fr);
@@ -9647,6 +9648,50 @@ html.is-reviewing .rv-studio {
     grid-template-columns: minmax(0, 1fr);
     grid-template-rows: minmax(220px, 1fr) 8px var(--rv-composer-h, auto) 8px var(--rv-timeline-h, clamp(156px, 19dvh, 212px));
   }
+}
+
+/* Portrait / vertical films (9:16, 4:5, 1:1) on 14-inch (1512px) and 2K/4K (2560px):
+   Vertical video claims full studio height on the left (aspect-exact, zero black pillarboxes),
+   while Notes, Composer, and Timeline stack cleanly across the full right column (~1000px+ on 14", ~1800px on 4K). */
+@media (min-width: 1200px) and (min-height: 640px) {
+  html.is-reviewing .rv-studio[data-orientation='portrait'],
+  html.is-reviewing .production-workspace[data-upright] .rv-studio {
+    grid-template-columns: var(--rv-stage-w, clamp(320px, calc((100dvh - 112px) * var(--film-ratio, 0.5625)), 44%)) 8px minmax(520px, 1fr);
+    grid-template-rows: minmax(220px, 1fr) 8px var(--rv-composer-h, auto) 8px var(--rv-timeline-h, clamp(184px, 24dvh, 260px));
+    grid-template-areas:
+      'stage split panel'
+      'stage split split-composer'
+      'stage split composer'
+      'stage split split-timeline'
+      'stage split timeline';
+  }
+
+  html.is-reviewing .rv-studio[data-orientation='portrait'].is-wide,
+  html.is-reviewing .production-workspace[data-upright] .rv-studio.is-wide {
+    grid-template-columns: var(--rv-stage-w, clamp(320px, calc((100dvh - 112px) * var(--film-ratio, 0.5625)), 44%)) 8px minmax(520px, 1fr);
+    grid-template-rows: var(--rv-composer-h, auto) 8px minmax(220px, 1fr);
+    grid-template-areas:
+      'stage split composer'
+      'stage split split-timeline'
+      'stage split timeline';
+  }
+
+  /* Keep vertical splitter spanning full height and right-side stage centered cleanly */
+  html.is-reviewing .rv-studio[data-orientation='portrait'] .rv-stage,
+  html.is-reviewing .production-workspace[data-upright] .rv-stage {
+    padding: 0;
+  }
+
+  html.is-reviewing .rv-studio[data-orientation='portrait'] .rv-stage video,
+  html.is-reviewing .production-workspace[data-upright] .rv-stage video {
+    width: 100%;
+    height: 100%;
+    max-height: 100%;
+    object-fit: contain;
+  }
+}
+
+@media (min-width: 1001px) and (min-height: 640px) {
 
   html.is-reviewing .rv-splitter {
     border-radius: 0;
@@ -9691,14 +9736,14 @@ html.is-reviewing .rv-studio {
 @media (min-width: 1900px) and (min-height: 700px) {
   html.is-reviewing .rv-studio[data-orientation='portrait'],
   html.is-reviewing .production-workspace[data-upright] .rv-studio {
-    grid-template-columns: var(--rv-stage-w, clamp(380px, calc((100dvh - 156px) * var(--film-ratio, 0.5625)), 44%)) 8px minmax(640px, 1fr);
-    grid-template-rows: minmax(220px, 1fr) 8px var(--rv-composer-h, auto) 8px var(--rv-timeline-h, clamp(184px, 21dvh, 240px));
+    grid-template-columns: var(--rv-stage-w, clamp(420px, calc((100dvh - 112px) * var(--film-ratio, 0.5625)), 42%)) 8px minmax(640px, 1fr);
+    grid-template-rows: minmax(220px, 1fr) 8px var(--rv-composer-h, auto) 8px var(--rv-timeline-h, clamp(200px, 22dvh, 280px));
   }
 
   html.is-reviewing .rv-studio[data-orientation='portrait'].is-wide,
   html.is-reviewing .production-workspace[data-upright] .rv-studio.is-wide {
-    grid-template-columns: var(--rv-stage-w, clamp(380px, calc((100dvh - 156px) * var(--film-ratio, 0.5625)), 44%)) 8px minmax(640px, 1fr);
-    grid-template-rows: var(--rv-composer-h, auto) 8px minmax(200px, 1fr);
+    grid-template-columns: var(--rv-stage-w, clamp(420px, calc((100dvh - 112px) * var(--film-ratio, 0.5625)), 42%)) 8px minmax(640px, 1fr);
+    grid-template-rows: var(--rv-composer-h, auto) 8px minmax(220px, 1fr);
   }
 }
 
