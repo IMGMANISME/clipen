@@ -1,4 +1,5 @@
 import { intl, locale, plural, setLocale, t } from './i18n'
+import { AnimatedNumber } from './AnimatedNumber'
 import { ProviderBadge } from './ProviderBadge'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
@@ -970,8 +971,8 @@ function InventorySection({
                   {realIgnored.length > 0 && <button type="button" role="tab" aria-selected={group === 'ignored'} onClick={() => setGroup('ignored')}>{t(`略過的檔案（${realIgnored.length}）`, `Skipped (${realIgnored.length})`)}</button>}
                 </div>
                 <span className="media-bin-count">
-                  {t(`顯示 ${group === 'ignored' ? realIgnored.length.toLocaleString() : shownMedia.length.toLocaleString()} 項`, `Showing ${group === 'ignored' ? realIgnored.length.toLocaleString() : shownMedia.length.toLocaleString()}`)}
-                  {page.next_offset !== null ? t(`（已載入 ${page.items.length.toLocaleString()} / ${page.total.toLocaleString()}）`, ` (${page.items.length.toLocaleString()} of ${page.total.toLocaleString()} loaded)`) : ''}
+                  {t('顯示 ', 'Showing ')}<AnimatedNumber value={group === 'ignored' ? realIgnored.length : shownMedia.length} />{t(' 項', '')}
+                  {page.next_offset !== null ? <>{t('（已載入 ', ' (')}<AnimatedNumber value={page.items.length} /> / <AnimatedNumber value={page.total} />{t('）', ' loaded)')}</> : ''}
                 </span>
               </div>
 

@@ -1,4 +1,5 @@
 import { english, intl, t } from './i18n'
+import { AnimatedNumber } from './AnimatedNumber'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import type { ReactNode } from 'react'
 import { ApiError, chooseProviderModel, getModelSelectionStatus, getProviderAccount } from './api'
@@ -135,7 +136,7 @@ export function ProviderBadge({ label, ready, providerReady, providerName, csrf,
         {quota?.source === 'live' && quota.windows.map((window) => <div key={window.kind}>
           <dt>{WINDOWS[window.kind]}</dt>
           <dd><meter min={0} max={100} low={20} high={50} optimum={100} value={remaining(window)} aria-label={t(`${WINDOWS[window.kind]}剩 ${remaining(window)}%`, `${WINDOWS[window.kind]}: ${remaining(window)}% left`)} />
-            <span>{t(`剩 ${remaining(window)}%`, `${remaining(window)}% left`)}{resetLabel(window.resets_at) ? t(`，${resetLabel(window.resets_at)}`, `, ${resetLabel(window.resets_at)}`) : ''}</span></dd>
+            <span>{t('剩 ', '')}<AnimatedNumber value={remaining(window)} />{t('%', '% left')}{resetLabel(window.resets_at) ? t(`，${resetLabel(window.resets_at)}`, `, ${resetLabel(window.resets_at)}`) : ''}</span></dd>
         </div>)}
         {quota?.source === 'last_run' && <div><dt>{t('額度', 'Usage')}</dt><dd>{quota.limited ? t('已達上限', 'Limit reached') : quota.warning ? t('快用完了', 'Almost used up') : t('可以使用', 'Available')}
           {resetLabel(quota.resets_at) ? t(`，${resetLabel(quota.resets_at)}`, `, ${resetLabel(quota.resets_at)}`) : ''}</dd></div>}

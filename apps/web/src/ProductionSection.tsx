@@ -1,4 +1,5 @@
 import { plural, t } from './i18n'
+import { AnimatedNumber } from './AnimatedNumber'
 import { PowerNotice } from './PowerNotice'
 import { useEffect, useEffectEvent, useRef, useState } from 'react'
 import type { CSSProperties } from 'react'
@@ -408,7 +409,11 @@ export function ProductionSection({ projectId, projectName, requestedView, csrf,
             <section className="overview-meta-card" aria-label={t('影片資訊與配樂來源', 'Film details and music credits')}>
               <h4 className="overview-section-title">{t('影片資訊與配樂來源', 'Film details and music credits')}</h4>
               <p className="overview-meta-line">{production.skill.name === '不使用樣板' ? t('不使用樣板', 'No template') : production.skill.name}</p>
-              {filmInfo && <p className="overview-meta-line">{t(`${Math.max(1, Math.round(filmInfo.duration_seconds))} 秒 · ${filmInfo.caption_count} 段字幕 · ${filmInfo.component_count} 個畫面效果`, `${Math.max(1, Math.round(filmInfo.duration_seconds))} s · ${filmInfo.caption_count} ${plural(filmInfo.caption_count, 'caption', 'captions')} · ${filmInfo.component_count} ${plural(filmInfo.component_count, 'graphic', 'graphics')}`)}</p>}
+              {filmInfo && <p className="overview-meta-line">
+                <AnimatedNumber value={Math.max(1, Math.round(filmInfo.duration_seconds))} />{t(' 秒 · ', ' s · ')}
+                <AnimatedNumber value={filmInfo.caption_count} />{t(' 段字幕 · ', ` ${plural(filmInfo.caption_count, 'caption', 'captions')} · `)}
+                <AnimatedNumber value={filmInfo.component_count} />{t(' 個畫面效果', ` ${plural(filmInfo.component_count, 'graphic', 'graphics')}`)}
+              </p>}
               {shownVersion?.report && filmInfo?.summary && filmInfo.summary.trim() !== shownVersion.report.summary.trim() && <p className="overview-meta-summary">{filmInfo.summary}</p>}
               {filmInfo?.music && groupMusicCredits(filmInfo.music).map((music, index) => <div className="finishing-music-credit" key={`${music.name}-${index}`}>
                 <strong>{music.role === 'music' ? t('配樂', 'Music') : t('聲音素材', 'Sound')}{t('：', ': ')}{music.name}</strong>
@@ -524,7 +529,7 @@ export function ProductionSection({ projectId, projectName, requestedView, csrf,
           <div><dt>{t('樣板', 'Template')}</dt><dd>{templateName}</dd></div>
           <div><dt>{t('比例與片長', 'Shape & length')}</dt><dd>{aspect} · {autoDuration ? (autoRange ? t(`自動（約 ${rangeText(autoRange)}）`, `Auto (~${rangeText(autoRange)})`) : t('自動', 'Auto')) : durationValid ? lengthText(targetDuration) : t('還沒填好', 'Not set')}</dd></div>
           <div><dt>{t('配樂', 'Music')}</dt><dd>{musicLabel || t('讓 AI 找配樂', 'Let the AI find music')}</dd></div>
-          {usableClips !== null && <div><dt>{t('素材', 'Footage')}</dt><dd>{t(`${usableClips.toLocaleString()} 段可用`, `${usableClips.toLocaleString()} usable`)}{sourceFolderName ? ` · ${sourceFolderName}` : ''}</dd></div>}
+          {usableClips !== null && <div><dt>{t('素材', 'Footage')}</dt><dd><AnimatedNumber value={usableClips} />{t(' 段可用', ' usable')}{sourceFolderName ? ` · ${sourceFolderName}` : ''}</dd></div>}
         </dl>
         {plan && <p className="production-estimate">{t('粗估 ', 'Est. ')}{minutesText(plan.minutes)}
           {plan.percent ? t(` · 用掉${windowName}約 ${plan.percent[0]}–${plan.percent[1]}%`, ` · ~${plan.percent[0]}–${plan.percent[1]}% of ${windowName}`) : t(` · 使用本機 ${provider.name} 額度`, ` · uses local ${provider.name} quota`)}

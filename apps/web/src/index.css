@@ -11726,11 +11726,11 @@ dialog.template-dialog .template-sample-chapters button.is-active {
    only, no bounce / no spin / no glow, full prefers-reduced-motion support
    ============================================================================ */
 
-/* 1. Page / Stage Transitions (fade + subtle 6px upward glide) */
+/* 1. Page / Stage Transitions & Choreographed Section Reveal (viteplus.dev-inspired darkroom cadence) */
 @keyframes motion-page-enter {
   from {
     opacity: 0;
-    transform: translateY(6px);
+    transform: translateY(8px);
   }
   to {
     opacity: 1;
@@ -11742,39 +11742,94 @@ dialog.template-dialog .template-sample-chapters button.is-active {
 .stage-view,
 .production-workspace,
 .production-output,
-.production-editor,
-.transcript-stage {
+.production-editor {
   animation: motion-page-enter var(--motion-base) var(--ease-standard) both;
 }
 
-/* 2. Button, Tab & Card Press Feedback (tactile scale 0.98, no bounce/lift) */
+/* Sequenced content reveal on page / tab switches (45ms cadence, capped ~135ms) */
+.home-heading,
+.materials-left,
+.production-brief-head,
+.production-status-line,
+.rv-stage {
+  animation: motion-page-enter var(--motion-base) var(--ease-standard) 0ms both;
+}
+
+.home-main .project-list,
+.materials-right,
+.production-col-left,
+.overview-media,
+.rv-panel {
+  animation: motion-page-enter var(--motion-base) var(--ease-standard) 45ms both;
+}
+
+.production-col-right,
+.overview-side,
+.rv-composer {
+  animation: motion-page-enter var(--motion-base) var(--ease-standard) 90ms both;
+}
+
+.production-brief-foot,
+.overview-actions,
+.rv-studio > .nle {
+  animation: motion-page-enter var(--motion-base) var(--ease-standard) 130ms both;
+}
+
+/* 2. Hover Lift + Crisp Border Brighten & Press Feedback (no glow, no shadow, no bounce) */
 .button,
 .workspace-back,
 .workspace-steps button,
 .workspace-views .studio-view-nav button,
-.workspace-tool,
 .nle-head-btn,
 .project-card,
 .template-card,
-.aspect-card {
+.aspect-card,
+.media-grid > *,
+.rv-notes > li {
   transition:
     transform var(--motion-fast) var(--ease-standard),
-    opacity var(--motion-fast) var(--ease-standard);
+    opacity var(--motion-fast) var(--ease-standard),
+    border-color var(--motion-fast) var(--ease-standard),
+    background-color var(--motion-fast) var(--ease-standard);
+}
+
+@media (hover: hover) {
+  .project-card:hover,
+  .template-card:hover,
+  .aspect-card:hover {
+    transform: translateY(-2px);
+    border-color: var(--accent);
+  }
+
+  .media-grid > *:hover,
+  .rv-notes > li:hover {
+    transform: translateY(-2px);
+    border-color: var(--line-strong);
+  }
+
+  .button.primary:hover:not(:disabled),
+  .button.secondary:hover:not(:disabled) {
+    transform: translateY(-1px);
+  }
+
+  .button.secondary:hover:not(:disabled) {
+    border-color: var(--line-strong);
+  }
 }
 
 .button:active:not(:disabled):not([aria-disabled='true']),
 .workspace-back:active:not(:disabled),
 .workspace-steps button:active:not(:disabled):not([aria-disabled='true']),
 .workspace-views .studio-view-nav button:active:not(:disabled),
-.workspace-tool:active:not(:disabled):not([aria-disabled='true']),
 .nle-head-btn:active,
 .aspect-card:active {
-  transform: scale(0.98);
+  transform: translateY(0) scale(0.98);
 }
 
 .project-card:active,
-.template-card:active {
-  transform: scale(0.99);
+.template-card:active,
+.media-grid > *:active {
+  transform: translateY(0) scale(0.99);
 }
 
 /* 3. Modals, Dialogs, Dropdowns, Popovers & Tooltips */
@@ -11832,11 +11887,11 @@ dialog[open].whats-new,
   animation: motion-page-enter var(--motion-base) var(--ease-standard) both;
 }
 
-/* 4. List Item Enter (projects, notes, media cards, templates) */
+/* 4. List & Card Staggered Enter (32ms cadence, capped at 224ms for crisp pacing) */
 @keyframes motion-item-enter {
   from {
     opacity: 0;
-    transform: translateY(4px);
+    transform: translateY(8px);
   }
   to {
     opacity: 1;
@@ -11846,10 +11901,60 @@ dialog[open].whats-new,
 
 .project-list > li,
 .rv-notes > li,
+.rv-guide > li,
 .media-grid > *,
-.template-grid > * {
+.template-grid > *,
+.aspect-picker > button {
   animation: motion-item-enter var(--motion-base) var(--ease-standard) both;
 }
+
+.project-list > li:nth-child(1),
+.rv-notes > li:nth-child(1),
+.rv-guide > li:nth-child(1),
+.media-grid > *:nth-child(1),
+.template-grid > *:nth-child(1),
+.aspect-picker > button:nth-child(1) { animation-delay: 0ms; }
+
+.project-list > li:nth-child(2),
+.rv-notes > li:nth-child(2),
+.rv-guide > li:nth-child(2),
+.media-grid > *:nth-child(2),
+.template-grid > *:nth-child(2),
+.aspect-picker > button:nth-child(2) { animation-delay: 32ms; }
+
+.project-list > li:nth-child(3),
+.rv-notes > li:nth-child(3),
+.rv-guide > li:nth-child(3),
+.media-grid > *:nth-child(3),
+.template-grid > *:nth-child(3),
+.aspect-picker > button:nth-child(3) { animation-delay: 64ms; }
+
+.project-list > li:nth-child(4),
+.rv-notes > li:nth-child(4),
+.rv-guide > li:nth-child(4),
+.media-grid > *:nth-child(4),
+.template-grid > *:nth-child(4),
+.aspect-picker > button:nth-child(4) { animation-delay: 96ms; }
+
+.project-list > li:nth-child(5),
+.rv-notes > li:nth-child(5),
+.media-grid > *:nth-child(5),
+.template-grid > *:nth-child(5) { animation-delay: 128ms; }
+
+.project-list > li:nth-child(6),
+.rv-notes > li:nth-child(6),
+.media-grid > *:nth-child(6),
+.template-grid > *:nth-child(6) { animation-delay: 160ms; }
+
+.project-list > li:nth-child(7),
+.rv-notes > li:nth-child(7),
+.media-grid > *:nth-child(7),
+.template-grid > *:nth-child(7) { animation-delay: 192ms; }
+
+.project-list > li:nth-child(n+8),
+.rv-notes > li:nth-child(n+8),
+.media-grid > *:nth-child(n+8),
+.template-grid > *:nth-child(n+8) { animation-delay: 224ms; }
 
 /* 5. Playhead & Timeline Operations (compositor transform glide; instant during scrub) */
 .nle-playhead {
@@ -11887,7 +11992,8 @@ dialog[open].whats-new,
   animation: motion-clip-in var(--motion-slow) var(--ease-standard) both;
 }
 
-/* 6. Numeric Changes (tabular stability + subtle tick) */
+/* 6. Numeric Changes (tabular stability + animated count roll-up) */
+.animated-num,
 .nle-clock,
 .nle-duration,
 .nle-zoom-hint,
@@ -11896,6 +12002,10 @@ dialog[open].whats-new,
 .overview-duration,
 .rv-saved {
   font-variant-numeric: tabular-nums;
+}
+
+.animated-num {
+  display: inline-block;
 }
 
 @keyframes motion-num-tick {
@@ -12117,11 +12227,26 @@ dialog[open].whats-new,
 /* Respect prefers-reduced-motion: disable transforms & loops while keeping instant clarity */
 @media (prefers-reduced-motion: reduce) {
   .home-main,
+  .home-heading,
+  .home-main .project-list,
   .stage-view,
+  .materials-left,
+  .materials-right,
   .production-workspace,
   .production-output,
   .production-editor,
-  .transcript-stage,
+  .production-brief-head,
+  .production-col-left,
+  .production-col-right,
+  .production-brief-foot,
+  .production-status-line,
+  .overview-media,
+  .overview-side,
+  .overview-actions,
+  .rv-stage,
+  .rv-panel,
+  .rv-composer,
+  .rv-studio > .nle,
   dialog[open].rv-dialog,
   dialog[open].template-dialog,
   dialog[open].whats-new,
@@ -12133,8 +12258,10 @@ dialog[open].whats-new,
   .rv-toast,
   .project-list > li,
   .rv-notes > li,
+  .rv-guide > li,
   .media-grid > *,
   .template-grid > *,
+  .aspect-picker > button,
   .nle-clip.is-ai-new,
   .motion-num-tick,
   .spinner,
@@ -12154,14 +12281,25 @@ dialog[open].whats-new,
   .workspace-back,
   .workspace-steps button,
   .workspace-views .studio-view-nav button,
-  .workspace-tool,
   .nle-head-btn,
   .project-card,
   .template-card,
   .aspect-card,
+  .media-grid > *,
+  .rv-notes > li,
   .nle-playhead,
   .nle-clip {
     transition: none !important;
+  }
+
+  .project-card:hover,
+  .template-card:hover,
+  .aspect-card:hover,
+  .media-grid > *:hover,
+  .rv-notes > li:hover,
+  .button.primary:hover,
+  .button.secondary:hover {
+    transform: none !important;
   }
 
   .ai-live-bars i {
