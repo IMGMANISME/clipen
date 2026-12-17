@@ -2090,7 +2090,7 @@ function App() {
 
       <div className="app-viewport">
         {application.kind === 'connecting' && (
-          <main className="system-main"><section className="system-card"><div className="spinner" /><div><p className="eyebrow">{t('正在準備', 'Starting')}</p><h1>{t('連接本機工作台…', 'Connecting to Clipen…')}</h1><p>{t('正在載入你的作品與 AI 狀態。', 'Loading your projects and AI status.')}</p></div></section></main>
+          <main className="system-main"><section className="system-card is-connecting" aria-busy="true"><div className="system-card-body"><p className="eyebrow">{t('正在準備', 'Starting')}</p><h1>{t('連接本機工作台…', 'Connecting to Clipen…')}</h1><p>{t('正在載入你的作品與 AI 狀態。', 'Loading your projects and AI status.')}</p><div className="ai-progress-track system-progress-track" aria-hidden="true"><span className="ai-progress-runner" /></div></div></section></main>
         )}
 
         {application.kind === 'failed' && (
