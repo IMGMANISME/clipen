@@ -2,8 +2,6 @@ import { intl, locale, plural, setLocale, t } from './i18n'
 import { ProviderBadge } from './ProviderBadge'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
-import { EvidenceSection } from './EvidenceSection'
-import { TranscriptResults } from './TranscriptResults'
 import { ProductionSection } from './ProductionSection'
 import type { FormEvent, ReactNode } from 'react'
 import {
@@ -12,8 +10,6 @@ import {
   createProject,
   deleteProject,
   cancelInventory,
-  cancelAnalysis,
-  getAnalysis,
   getFootageMusic,
   getInventory,
   getInventoryItems,
@@ -22,12 +18,9 @@ import {
   listProjects,
   getWorkspaceLocation,
   removeDirectory,
-  removeASR,
-  resumeAnalysis,
   saveDirectory,
   selectDirectory,
   startInventory,
-  startAnalysis,
   updateProjectDetails,
 } from './api'
 import type {
@@ -40,8 +33,6 @@ import type {
   InventoryItemsPage,
   InventoryRun,
   InventorySummary,
-  AnalysisRun,
-  AnalysisSummary,
   Project,
   ProviderState,
   StatusPayload,
@@ -64,15 +55,11 @@ type ApplicationState =
   | { kind: 'failed'; message: string; serverUnavailable: boolean }
   | { kind: 'ready'; status: StatusPayload; projects: Project[] }
 
-type WorkspaceStage = 'materials' | 'production' | 'analysis'
+type WorkspaceStage = 'materials' | 'production'
 
 const stages: Array<{ id: WorkspaceStage; label: string }> = [
   { id: 'materials', label: t('素材', 'Footage') },
   { id: 'production', label: t('剪輯', 'Edit') },
-]
-
-const toolStages: Array<{ id: WorkspaceStage; label: string }> = [
-  { id: 'analysis', label: t('逐字稿（進階）', 'Transcripts (advanced)') },
 ]
 
 function providerHelp(state: Exclude<ProviderState, 'ready'>, name: string): string {
@@ -112,38 +99,6 @@ const itemIssueCopy: Record<string, string> = {
   probe_changed: t('檢查時檔案有變動', 'The file changed during the check'),
   probe_entry_unreadable: t('無法讀取檔案', 'Cannot read the file'),
   probe_entry_not_regular: t('檔案位置已改變', 'The file moved'),
-}
-
-const analysisErrorCopy: Record<string, string> = {
-  controller_restarted: t('Clipen 上次關閉時仍在分析。已保存的音訊與逐字稿切塊仍在，可以接續。', 'Clipen closed during the analysis. The saved audio and transcript chunks are still there, so it can continue.'),
-  controller_stopped: t('Clipen 關閉時已安全停止分析，可以從停下的地方接續。', 'Clipen stopped the analysis safely when it closed; it can continue from the checkpoint.'),
-  ffmpeg_unavailable: t('找不到 FFmpeg，無法準備語音辨識需要的音訊。', 'FFmpeg was not found, so the audio for speech recognition cannot be prepared.'),
-  asr_runtime_unavailable: t('本機語音辨識執行環境目前無法使用。', 'Local speech recognition is not available right now.'),
-  asr_model_changed: t('語音辨識模型內容已改變，為避免混用結果，這次分析已停止。', 'The speech model changed, so the analysis stopped rather than mix results.'),
-  scope_changed: t('素材檢查結果已改變，請重新確認分析範圍。', 'The footage check changed. Confirm the analysis scope again.'),
-  root_changed: t('外接磁碟上的素材位置已改變，這次沒有執行語音辨識。請重新檢查素材後再試。', 'The footage folder on the external drive changed, so no speech recognition ran. Check the footage again and retry.'),
-  root_unavailable: t('目前無法讀取素材磁碟，這次沒有執行語音辨識。', 'The footage drive cannot be read, so no speech recognition ran.'),
-  preparation_all_items_failed: t('所有可分析素材都在語音辨識前失敗，沒有產生可用逐字稿。', 'Every clip failed before speech recognition, so there are no usable transcripts.'),
-}
-
-const analysisBlockedCopy: Record<string, string> = {
-  inventory_required: t('請先完成素材檢查。', 'Check the footage first.'),
-  preparation_empty: t('目前沒有可進行口語分析的影音素材。', 'There is no footage with speech to analyse.'),
-  root_unavailable: t('目前無法讀取素材磁碟，請確認外接硬碟已連接。', 'The footage drive cannot be read. Check the external drive is connected.'),
-  root_changed: t('素材資料夾已改變，請先重新選擇並檢查素材。', 'The footage folder changed. Choose it again and check the footage.'),
-}
-
-const asrSetupErrorCopy: Record<string, string> = {
-  asr_runtime_create_failed: t('無法建立隔離的執行環境，請確認磁碟空間後再試一次。', 'Could not create the isolated environment. Check disk space and try again.'),
-  asr_runtime_install_failed: t('語音辨識工具下載或安裝失敗，請確認網路後再試一次。', 'Downloading or installing speech recognition failed. Check the network and try again.'),
-  asr_disk_space_insufficient: t('磁碟空間不足，請至少保留約 3.5 GB 可用空間後再安裝。', 'Not enough disk space. Free about 3.5 GB, then install.'),
-  asr_disk_space_unavailable: t('目前無法確認安裝磁碟的可用空間。', 'Could not check the free space on the install disk.'),
-  asr_runtime_install_timeout: t('安裝時間超過安全上限，已停止這次設定。', 'Installing took too long and was stopped.'),
-  asr_download_failed: t('模型下載失敗，請確認網路後再試一次。', 'The model download failed. Check the network and try again.'),
-  asr_download_verification_failed: t('下載的模型未通過完整性驗證，Clipen 沒有啟用它。', 'The downloaded model failed its integrity check, so Clipen did not use it.'),
-  asr_model_invalid: t('模型檔案不完整，Clipen 沒有啟用它。', 'The model files are incomplete, so Clipen did not use them.'),
-  asr_receipt_invalid: t('安裝紀錄不完整，請清除後重新安裝。', 'The install record is incomplete. Clear it and install again.'),
-  asr_setup_cleanup_failed: t('未完成的暫存內容無法清除，請重新啟動 Clipen 再試一次。', 'Leftover temporary files could not be cleared. Restart Clipen and try again.'),
 }
 
 function formatBytes(value: number | null): string {
@@ -1071,292 +1026,6 @@ function InventorySection({
   )
 }
 
-function humanAudioDuration(seconds: number): string {
-  const s = Math.max(1, Math.round(seconds))
-  if (s < 60) return t(`約 ${s} 秒音訊`, `about ${s} s of audio`)
-  const m = Math.max(1, Math.round(s / 60))
-  return t(`約 ${m} 分鐘音訊`, `about ${m} min of audio`)
-}
-
-function estimatedAnalysisTime(seconds: number): string {
-  const minSec = Math.max(10, Math.round(seconds / 10))
-  const maxSec = Math.max(25, Math.round(seconds / 4))
-  if (maxSec < 60) return t(`預計分析約 ${minSec}–${maxSec} 秒`, `about ${minSec}–${maxSec} s to analyse`)
-  const minM = Math.max(1, Math.floor(minSec / 60))
-  const maxM = Math.max(minM + 1, Math.ceil(maxSec / 60))
-  return t(`預計分析約 ${minM}–${maxM} 分鐘`, `about ${minM}–${maxM} min to analyse`)
-}
-
-function AnalysisSection({
-  csrf,
-  projectId,
-  inventoryId,
-  summary,
-  loading,
-  actionBusy,
-  sampleAssets,
-  hasFilm,
-  onStart,
-  onCancel,
-  onResume,
-  onRemoveRuntime,
-  onBackToEdit,
-  onJumpToReview,
-}: {
-  csrf: string
-  projectId: string
-  inventoryId: string
-  summary: AnalysisSummary | null
-  loading: boolean
-  actionBusy: boolean
-  sampleAssets: InventoryItem[]
-  hasFilm: boolean
-  onStart: () => void
-  onCancel: (run: AnalysisRun) => void
-  onResume: (run: AnalysisRun) => void
-  onRemoveRuntime: () => void
-  onBackToEdit: () => void
-  onJumpToReview?: (seconds: number, versionId: string) => void
-}) {
-  const latest = summary?.latest ?? null
-  const current = summary?.current ?? null
-  const scope = summary?.scope ?? null
-  const active = latest !== null && ['queued', 'running', 'cancelling'].includes(latest.state)
-  const interrupted = latest?.state === 'interrupted'
-  const canStart = Boolean(
-    summary?.runtime.state === 'ready' && scope && !active && !interrupted && !actionBusy,
-  )
-  const progress = latest && latest.counts.total > 0
-    ? Math.round(
-      ((latest.counts.transcribed
-        + latest.counts.no_audio
-        + latest.counts.no_speech
-        + latest.counts.issues) / latest.counts.total) * 100,
-    )
-    : 0
-  const processed = latest
-    ? latest.counts.transcribed + latest.counts.no_audio + latest.counts.no_speech + latest.counts.issues
-    : 0
-  const runtime = summary?.runtime
-  const scopeSeconds = scope ? Number(scope.duration_seconds) : 0
-  const clipCount = scope ? scope.counts.audio_streams + scope.counts.no_audio : 0
-  const showResults = Boolean(current || (latest && processed > 0 && (active || ['failed', 'cancelled', 'interrupted'].includes(latest.state))))
-
-  return (
-    <section className={`analysis-section transcript-workspace${showResults ? ' has-results' : ''}`} aria-labelledby="analysis-title">
-      <div className="transcript-top-bar">
-        <div>
-          <h1 id="analysis-title">{t('逐字稿（進階）', 'Transcripts (advanced)')}</h1>
-          <p>{t('在本機從原始收音辨識逐字稿，可搜尋、更正聽錯的字；AI 剪片需要時也會自動辨識。', 'Recognised locally from original audio so you can search and correct lines; the AI also transcribes on its own when needed.')}</p>
-        </div>
-        <button className="button secondary" type="button" onClick={onBackToEdit}>
-          <StudioIcon name="arrow-left" size={14} />{t('回到剪輯', 'Back to Edit')}
-        </button>
-      </div>
-
-      <div className="transcript-columns">
-        <div className="transcript-left">
-          <div className="transcript-control-card">
-            <div className="transcript-control-head">
-              <h2>{current ? t('逐字稿已就緒', 'Transcripts ready') : t('本機語音分析', 'Local speech analysis')}</h2>
-              {current && <span className="result-ready">{t('已完成', 'Done')}</span>}
-            </div>
-
-            {loading && !summary && (
-              <div className="analysis-card" role="status">
-                <span className="small-spinner" aria-hidden="true" />
-                <div><strong>{t('正在讀取分析狀態', 'Reading the analysis status')}</strong></div>
-              </div>
-            )}
-
-            {summary?.blocked_reason && (
-              <div className="analysis-outcome has-error" role="alert">
-                <span className="outcome-symbol" aria-hidden="true">!</span>
-                <div>
-                  <strong>{t('目前不能開始逐字稿分析', 'Transcripts cannot start yet')}</strong>
-                  <p>{analysisBlockedCopy[summary.blocked_reason] ?? t('請先確認素材狀態。', 'Check the footage first.')}</p>
-                </div>
-              </div>
-            )}
-
-            {runtime?.state === 'setup_required' && runtime.notice && (
-              <div className="analysis-card setup-required runtime-setup">
-                <span className="outcome-symbol" aria-hidden="true">↓</span>
-                <div className="runtime-setup-content">
-                  <strong>{t('Clipen 完整設定尚未完成', 'Clipen\'s setup is not complete')}</strong>
-                  <p>{t('請關閉 Clipen，回到 Terminal 執行 ', 'Close Clipen and run ')}<code>clipen install</code>{t('。設定會取得同意後一次完成語音辨識環境與模型下載。', ' in Terminal. With your OK it sets up speech recognition and downloads the model in one go.')}</p>
-                </div>
-              </div>
-            )}
-
-            {runtime?.state === 'removing' && (
-              <div className="analysis-card" role="status">
-                <span className="small-spinner" aria-hidden="true" />
-                <div><strong>{runtime.message}</strong></div>
-              </div>
-            )}
-
-            {runtime?.state === 'failed' && (
-              <div className="analysis-outcome has-error runtime-failed" role="alert">
-                <span className="outcome-symbol" aria-hidden="true">!</span>
-                <div><strong>{t('本機語音辨識設定沒有完成', 'Local speech recognition setup did not finish')}</strong><p>{runtime.error_code ? asrSetupErrorCopy[runtime.error_code] ?? runtime.message : runtime.message}</p></div>
-                <button className="button secondary" onClick={onRemoveRuntime} disabled={actionBusy}>{t('清除未完成安裝', 'Clear the unfinished install')}</button>
-              </div>
-            )}
-
-            {scope && (
-              <div className="transcript-scope-facts">
-                <p className="transcript-scope-main">
-                  <strong>{humanAudioDuration(scopeSeconds)}</strong> · {estimatedAnalysisTime(scopeSeconds)}
-                </p>
-                <p className="transcript-scope-sub">
-                  {t(
-                    `共 ${clipCount.toLocaleString()} 段素材對應 ${scope.counts.audio_streams.toLocaleString()} 條音軌${scope.counts.no_audio > 0 ? `（其中 ${scope.counts.no_audio} 段沒有音軌會自動略過）` : ''}；暫存約 ${formatBytes(scope.estimated_audio_bytes)}。`,
-                    `${clipCount.toLocaleString()} clips across ${scope.counts.audio_streams.toLocaleString()} audio tracks${scope.counts.no_audio > 0 ? ` (${scope.counts.no_audio} silent clips skipped automatically)` : ''}; uses about ${formatBytes(scope.estimated_audio_bytes)} temp space.`,
-                  )}
-                </p>
-              </div>
-            )}
-
-            {current && (
-              <p className="transcript-summary-stats">
-                {[
-                  t(`${current.counts.transcribed} 段有逐字稿`, `${current.counts.transcribed} transcribed`),
-                  current.counts.no_speech ? t(`${current.counts.no_speech} 段沒有人聲`, `${current.counts.no_speech} without speech`) : null,
-                  current.counts.no_audio ? t(`${current.counts.no_audio} 段沒有音軌`, `${current.counts.no_audio} without audio`) : null,
-                  current.counts.issues ? t(`${current.counts.issues} 段需要注意`, `${current.counts.issues} need attention`) : null,
-                ].filter(Boolean).join(' · ')}
-              </p>
-            )}
-
-            {latest && active && (
-              <div className="analysis-progress" role="status" aria-live="polite">
-                <div className="progress-main">
-                  <span className="small-spinner" aria-hidden="true" />
-                  <div>
-                    <strong>{latest.state === 'cancelling' ? t('正在保存進度並停止…', 'Saving a checkpoint and stopping…') : t('正在辨識人聲並產生逐字稿…', 'Recognising speech and making transcripts…')}</strong>
-                    <p>{t(`完成 ${progress}% · 已處理 ${processed.toLocaleString()} / ${latest.counts.total.toLocaleString()} 段`, `${progress}% · ${processed.toLocaleString()} of ${latest.counts.total.toLocaleString()} done`)}</p>
-                    <progress value={progress} max={100} aria-label={t('本機語音辨識進度', 'Speech recognition progress')} />
-                  </div>
-                </div>
-                <button className="button secondary" onClick={() => onCancel(latest)} disabled={actionBusy || latest.state === 'cancelling'}>
-                  {latest.state === 'cancelling' ? t('停止中…', 'Stopping…') : t('停止分析', 'Stop')}
-                </button>
-              </div>
-            )}
-
-            {latest && interrupted && (
-              <div className="analysis-outcome interrupted">
-                <span className="outcome-symbol" aria-hidden="true">↻</span>
-                <div>
-                  <strong>{t('上次分析安全中斷', 'The last analysis stopped safely')}</strong>
-                  <p>{latest.error_code ? analysisErrorCopy[latest.error_code] ?? t('已完成的部分都保留著。', 'What was finished is kept.') : t('已完成的部分都保留著。', 'What was finished is kept.')}</p>
-                </div>
-                <button className="button primary" onClick={() => onResume(latest)} disabled={actionBusy}>
-                  {actionBusy ? t('正在接續…', 'Continuing…') : t('接續分析', 'Continue analysis')}
-                </button>
-              </div>
-            )}
-
-            {latest && ['failed', 'cancelled'].includes(latest.state) && (
-              <div className={`analysis-outcome ${latest.state === 'failed' ? 'has-error' : ''}`}>
-                <span className="outcome-symbol" aria-hidden="true">{latest.state === 'failed' ? '!' : '×'}</span>
-                <div>
-                  <strong>{latest.state === 'failed' ? t('這次分析沒有完成', 'The analysis did not finish') : t('分析已取消', 'Analysis cancelled')}</strong>
-                  <p>{latest.error_code ? analysisErrorCopy[latest.error_code] ?? t('請確認本機分析環境後再試一次。', 'Check local analysis is set up, then try again.') : t('素材沒有被修改，可以重新開始分析。', 'Your footage was not changed; start the analysis again any time.')}</p>
-                </div>
-              </div>
-            )}
-
-            {!active && !interrupted && (
-              <div className="transcript-primary-action">
-                <button
-                  className={current ? 'button secondary' : 'button primary'}
-                  onClick={onStart}
-                  disabled={!canStart}
-                  title={!canStart && !actionBusy ? (summary?.runtime.state !== 'ready' ? t('需先完成本機語音辨識設定', 'Finish local speech recognition setup first') : t('尚未檢查到可分析的素材', 'Check footage first')) : undefined}
-                >
-                  {actionBusy ? t('正在準備…', 'Getting ready…') : current ? t('重新分析逐字稿', 'Re-run transcript analysis') : t('開始本機語音分析', 'Start local speech analysis')}
-                </button>
-                {!canStart && !actionBusy && (
-                  <p className="transcript-disabled-reason" role="status">
-                    {summary?.runtime.state !== 'ready'
-                      ? t('無法開始：需先完成本機語音辨識設定。', 'Unavailable: finish local speech recognition setup first.')
-                      : t('無法開始：請先選擇素材資料夾並檢查素材。', 'Unavailable: choose a footage folder and check footage first.')}
-                  </p>
-                )}
-                <p className="transcript-rerun-note">
-                  {hasFilm
-                    ? t('重新分析只會更新這份逐字稿，不會改動素材，也不會影響已經完成的影片。', 'Re-running only updates these transcripts; your footage and finished films are not affected.')
-                    : t('只在本機執行、不花 AI 額度，也不會改動任何素材。', 'Runs locally with no AI usage and leaves your footage untouched.')}
-                </p>
-              </div>
-            )}
-          </div>
-
-          <EvidenceSection key={`${projectId}:${inventoryId}`} projectId={projectId} csrf={csrf} inventoryId={inventoryId} />
-
-          {runtime?.state === 'ready' && !active && (
-            <details className="runtime-settings">
-              <summary>{t('本機語音辨識設定', 'Local speech recognition')}</summary>
-              <div>
-                <p>{runtime.message}{t('。移除只會刪除 Clipen 管理的模型與執行環境，不會碰素材或逐字稿。', ". Removing it deletes only the model and runtime Clipen manages, never your footage or transcripts.")}</p>
-                <button className="text-button danger" onClick={onRemoveRuntime} disabled={actionBusy}>{t('移除本機語音辨識', 'Remove local speech recognition')}</button>
-              </div>
-            </details>
-          )}
-        </div>
-
-        <div className="transcript-right">
-          {showResults ? (
-            <TranscriptResults
-              csrf={csrf}
-              key={current ? current.run_id : latest!.run_id}
-              projectId={projectId}
-              run={current ?? latest!}
-              refreshToken={current ? 0 : processed}
-              onJumpToReview={hasFilm ? onJumpToReview : undefined}
-            />
-          ) : (
-            <div className="transcript-preview-card">
-              <h3>{t('分析完成後會看到什麼', 'What you will get here')}</h3>
-              <p>{t('每支有說話的素材都會整理成可搜尋的時間戳逐字稿，聽不清楚的句子會特別標記，點時間碼就能直接跳到審片確認。', 'Every spoken clip becomes a searchable timestamped transcript with uncertain lines highlighted; click any timestamp to jump straight into Review.')}</p>
-              <div className="transcript-preview-mock" aria-hidden="true">
-                <div className="transcript-preview-line">
-                  <span className="transcript-time-tag">0:04</span>
-                  <span>{t('「這家店的雙層牛肉起司堡一咬下去肉汁超多…」', '“The double cheeseburger here is super juicy on the first bite…”')}</span>
-                </div>
-                <div className="transcript-preview-line is-unsure">
-                  <span className="transcript-time-tag">0:19</span>
-                  <span>{t('「我們點的是套餐，旁邊附波浪薯條跟…」', '“We ordered the combo with crinkle fries and…”')}</span>
-                  <em className="transcript-unsure-tag">{t('可能聽錯', 'Unsure')}</em>
-                </div>
-                <div className="transcript-preview-line">
-                  <span className="transcript-time-tag">0:34</span>
-                  <span>{t('「醬料很香但不會膩，兩層剛剛好。」', '“The sauce is rich without being heavy — two patties is just right.”')}</span>
-                </div>
-              </div>
-              {sampleAssets.length > 0 && (
-                <div className="transcript-preview-thumbs">
-                  <span className="transcript-preview-thumbs-label">{t(`待分析的素材縮圖（顯示前 ${sampleAssets.length} 支）`, `Footage ready to analyse (first ${sampleAssets.length} clips)`)}</span>
-                  <div className="transcript-thumb-strip">
-                    {sampleAssets.map((asset) => (
-                      <div key={asset.asset_id} className="transcript-thumb-item">
-                        <img src={`/api/projects/${encodeURIComponent(projectId)}/inventory/assets/${encodeURIComponent(asset.asset_id)}/thumb`} alt={asset.display_name} loading="lazy" />
-                        <span>{asset.display_name}</span>
-                      </div>
-                    ))}
-                  </div>
-                </div>
-              )}
-            </div>
-          )}
-        </div>
-      </div>
-    </section>
-  )
-}
-
 function MaterialsWorkspace({
   project,
   csrf,
@@ -1396,8 +1065,6 @@ function MaterialsWorkspace({
   const [inventoryMoreError, setInventoryMoreError] = useState<string | null>(null)
   const [inventoryLoading, setInventoryLoading] = useState(true)
   const [inventoryActionBusy, setInventoryActionBusy] = useState(false)
-  const [analysis, setAnalysis] = useState<AnalysisSummary | null>(null)
-  const [analysisActionBusy, setAnalysisActionBusy] = useState(false)
   const [selectedStage, setSelectedStage] = useState<WorkspaceStage | null>(null)
   // The production's own views sit in the project bar, so the film gets the room a second row of tabs took.
   const [viewSlot, setViewSlot] = useState<HTMLLIElement | null>(null)
@@ -1488,76 +1155,18 @@ function MaterialsWorkspace({
     finally { setInventoryMoreLoading(false) }
   }
 
-  useEffect(() => {
-    if (!currentInventoryId) return
-    let mounted = true
-    getAnalysis(project.project_id)
-      .then((result) => { if (mounted) setAnalysis(result) })
-      .catch((caught) => { if (mounted) setError(errorMessage(caught)) })
-    return () => { mounted = false }
-  }, [currentInventoryId, project.project_id])
-
-  const visibleAnalysis = analysis && (
-    analysis.scope?.inventory_run_id === currentInventoryId
-    || analysis.latest?.inventory_run_id === currentInventoryId
-    || analysis.current?.inventory_run_id === currentInventoryId
-  ) ? analysis : null
-
   const recommendedStage: WorkspaceStage = !currentInventoryId
     ? 'materials'
     : 'production'
 
   function stageAvailable(stage: WorkspaceStage): boolean {
     if (stage === 'materials') return true
-    if (stage === 'production') return Boolean(currentInventoryId)
     return Boolean(currentInventoryId)
   }
 
   const activeStage = selectedStage && stageAvailable(selectedStage)
     ? selectedStage
     : recommendedStage
-
-  const latestAnalysisState = analysis?.latest?.state
-  useEffect(() => {
-    if (!latestAnalysisState || !['queued', 'running', 'cancelling'].includes(latestAnalysisState)) return
-    let mounted = true
-    let refreshing = false
-    const refresh = () => {
-      if (refreshing) return
-      refreshing = true
-      getAnalysis(project.project_id)
-        .then((result) => { if (mounted) setAnalysis(result) })
-        .catch(() => { /* A later poll can recover transient local UI errors. */ })
-        .finally(() => { refreshing = false })
-    }
-    const runId = analysis?.latest?.run_id
-    const stream = runId
-      ? new EventSource(`/api/projects/${project.project_id}/analyses/${runId}/events`)
-      : null
-    if (stream) stream.onmessage = refresh
-    const fallback = window.setInterval(refresh, 5_000)
-    return () => {
-      mounted = false
-      stream?.close()
-      window.clearInterval(fallback)
-    }
-  }, [analysis?.latest?.run_id, latestAnalysisState, project.project_id])
-
-  const runtimeState = analysis?.runtime.state
-  useEffect(() => {
-    if (runtimeState !== 'removing') return
-    let mounted = true
-    let refreshing = false
-    const timer = window.setInterval(() => {
-      if (refreshing) return
-      refreshing = true
-      getAnalysis(project.project_id)
-        .then((result) => { if (mounted) setAnalysis(result) })
-        .catch(() => { /* A later poll can recover a transient local error. */ })
-        .finally(() => { refreshing = false })
-    }, 700)
-    return () => { mounted = false; window.clearInterval(timer) }
-  }, [project.project_id, runtimeState])
 
   async function recoverConflict(caught: unknown) {
     if (caught instanceof ApiError && caught.code === 'revision_conflict') {
@@ -1639,87 +1248,6 @@ function MaterialsWorkspace({
       setError(errorMessage(caught))
     } finally {
       setInventoryActionBusy(false)
-    }
-  }
-
-  async function analyzeMedia() {
-    if (
-      analysisActionBusy
-      || !visibleAnalysis?.scope
-      || visibleAnalysis.runtime.state !== 'ready'
-    ) return
-    setAnalysisActionBusy(true)
-    setError(null)
-    setNotice(null)
-    try {
-      const run = await startAnalysis(
-        csrf,
-        project,
-        visibleAnalysis.scope.scope_id,
-      )
-      setAnalysis((previous) => previous && { ...previous, latest: run, current: null })
-      setNotice(t('新的本機素材分析已開始，舊分析結果已移除；素材不會被修改', 'A new analysis has started and the old results were removed; your footage is not changed'))
-    } catch (caught) {
-      setError(errorMessage(caught))
-    } finally {
-      setAnalysisActionBusy(false)
-    }
-  }
-
-  async function stopAnalysis(run: AnalysisRun) {
-    if (analysisActionBusy) return
-    setAnalysisActionBusy(true)
-    setError(null)
-    try {
-      const updated = await cancelAnalysis(csrf, project.project_id, run.run_id)
-      setAnalysis((previous) => previous && { ...previous, latest: updated })
-    } catch (caught) {
-      setError(errorMessage(caught))
-    } finally {
-      setAnalysisActionBusy(false)
-    }
-  }
-
-  async function continueAnalysis(run: AnalysisRun) {
-    if (analysisActionBusy) return
-    setAnalysisActionBusy(true)
-    setError(null)
-    try {
-      const updated = await resumeAnalysis(csrf, project.project_id, run.run_id)
-      setAnalysis((previous) => previous && { ...previous, latest: updated })
-      setNotice(t('已從上次停下的地方接續分析', 'Continued the analysis from the last checkpoint'))
-    } catch (caught) {
-      setError(errorMessage(caught))
-    } finally {
-      setAnalysisActionBusy(false)
-    }
-  }
-
-  async function removeLocalASR() {
-    if (analysisActionBusy) return
-    const confirmed = window.confirm(
-      t('移除 Clipen 管理的本機語音辨識？素材與已產生的逐字稿不會被刪除。', 'Remove the local speech recognition Clipen manages? Your footage and transcripts are not deleted.'),
-    )
-    if (!confirmed) return
-    setAnalysisActionBusy(true)
-    setError(null)
-    setAnalysis((previous) => previous && {
-      ...previous,
-      runtime: {
-        ...previous.runtime,
-        state: 'removing',
-        phase: 'removing',
-        message: t('正在停止分析並移除本機語音辨識…', 'Stopping the analysis and removing local speech recognition…'),
-      },
-    })
-    try {
-      const runtime = await removeASR(csrf)
-      setAnalysis((previous) => previous && { ...previous, runtime })
-      setNotice(t('本機語音辨識已移除；素材與分析成果沒有變動，需要時請在 Terminal 執行 clipen install', 'Local speech recognition removed; footage and results are unchanged. Run clipen install in Terminal when you need it again'))
-    } catch (caught) {
-      setError(errorMessage(caught))
-    } finally {
-      setAnalysisActionBusy(false)
     }
   }
 
@@ -1822,7 +1350,6 @@ function MaterialsWorkspace({
           <li className="workspace-views" ref={setViewSlot} />
         </ol>
         <div className="workspace-page-tools" ref={setToolSlot} />
-        {toolStages.map((stage) => <button key={stage.id} type="button" className={`workspace-tool ${activeStage === stage.id ? 'is-active' : ''}`} aria-disabled={!stageAvailable(stage.id)} title={stageAvailable(stage.id) ? t('AI 剪片時聽到的每句話：可以查看、更正說錯或聽錯的地方，讓字幕和剪輯更準。', 'Every line the AI heard: check it and correct anything misheard, so captions and cuts come out right.') : t('先選擇素材資料夾並檢查素材', 'Choose the footage folder and check it first')} onClick={() => selectStage(stage.id)}>{stage.label}</button>)}
       </nav>
       <div className="workspace-layout">
         <section className="materials-panel" aria-label={t('作品工作區', 'Project')}>
@@ -1964,24 +1491,6 @@ function MaterialsWorkspace({
           </div></div>}
           {activeStage === 'production' && currentInventoryId && <ProductionSection key={project.project_id} projectId={project.project_id} projectName={project.name} requestedView={productionView} csrf={csrf} brief={project.brief} sourceReady={source?.availability === 'available'} sourceFolderName={source?.display_name ?? null} usableClips={inventory?.current?.counts.usable ?? null} skippedClips={(inventory?.current?.counts.issues ?? 0) + (inventory?.current?.counts.ignored ?? 0)} viewSlot={viewSlot} toolSlot={toolSlot}
             onAddFootage={() => { setSelectedStage('materials'); window.setTimeout(() => document.querySelector('.add-footage')?.scrollIntoView({ behavior: 'smooth', block: 'center' }), 60) }} />}
-          {activeStage === 'analysis' && currentInventoryId && <div className="stage-view transcript-stage">
-            <AnalysisSection
-              csrf={csrf}
-              projectId={project.project_id}
-              inventoryId={currentInventoryId}
-              summary={visibleAnalysis}
-              loading={!visibleAnalysis}
-              actionBusy={analysisActionBusy}
-              sampleAssets={(visibleInventoryPage?.items ?? []).filter((item) => item.kind === 'video' && item.status === 'usable').slice(0, 6)}
-              hasFilm={filmStanding(project) !== 'none'}
-              onStart={() => void analyzeMedia()}
-              onCancel={(run) => void stopAnalysis(run)}
-              onResume={(run) => void continueAnalysis(run)}
-              onRemoveRuntime={() => void removeLocalASR()}
-              onBackToEdit={() => selectStage('production')}
-              onJumpToReview={(seconds, versionId) => openProduction('edit', seconds, versionId)}
-            />
-          </div>}
         </section>
       </div>
     </main>
