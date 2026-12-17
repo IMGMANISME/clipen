@@ -34,7 +34,7 @@ clipen claude                   # 或 clipen codex / clipen antigravity
 
 ### 🎬 剪輯樣板
 
-樣板決定故事怎麼說、節奏、字幕與畫面設計；你寫下的需求永遠優先。內建十種：旅遊 vlog、美食探店、日常 vlog、產品評測、活動紀錄、短影音精華、產品開箱、旅遊精華、產品 demo 與人物與體驗旅遊節目。
+樣板決定故事怎麼說、節奏、字幕與畫面設計；你寫下的需求永遠優先。內建十一種：旅遊實景特效、旅遊 vlog、美食探店、日常 vlog、產品評測、活動紀錄、短影音精華、產品開箱、旅遊精華、產品 demo 與人物與體驗旅遊節目。
 
 <img src=".github/assets/templates.jpg" alt="Clipen 內建的剪輯樣板" />
 

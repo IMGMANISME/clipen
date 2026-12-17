@@ -252,13 +252,12 @@ Provider 不自動取得整個毛片目錄。Controller 建立 Input Manifest，
 
 ```text
 probe()
-capabilities()
-run(attempt, input_manifest, output_schema, cancel_token)
+execute(attempt, cancel_token)
 reconcile(attempt)
 ```
 
 - `probe()` 只核對 executable、登入、非互動模式與能力，不呼叫模型。
-- `run()` 建立獨立、有 timeout、輸出上限、取消與 schema 的程序；不啟動 TUI、
+- `execute()` 依 attempt 帶的 input manifest 與 output schema 建立獨立、有 timeout、輸出上限、取消與 schema 的程序；不啟動 TUI、
   不載入專案 MCP／其他 plugin、不等待永久工作佇列，完成後退出。
 - `reconcile()` 根據持久輸出、程序狀態、hash 與 schema 判斷完成、失敗、中斷或未知；
   不依賴 provider 聊天歷史或模型自述。
@@ -350,7 +349,7 @@ Clipen 有兩類 Skill：AI 製作流程使用的製作 Skill（可由使用者�
   預覽成片量測，`validate_sequence` 回傳依影響排序的前三項 `fix_first`；新片的
   `finish_edit` 需先輸出預覽，並把這些結果交給 AI 看過一次，不再要求逐鏡自我審片。
   計畫中以 `deviations` 申報理由的項目不列入修正。使用者設定的片長優先於預設。
-- 內建 9 套剪輯樣板各自指定標題、小標、反應字、資訊的造型與進場方式（`looks`、
+- 內建 11 套剪輯樣板各自指定標題、小標、反應字、資訊的造型與進場方式（`looks`、
   `motion_style`），不只換顏色與字體。從圖庫退場的舊樣板不再提供選用，但渲染器保留
   它們的畫法，已凍結的舊工作照常出片；延伸已退場樣板的使用者 Skill 會顯示為無法使用。
 

@@ -34,7 +34,7 @@ After installation, open a new Terminal before running `clipen`. Keep the workbe
 
 ### 🎬 Editing templates
 
-A template sets how the story is told, the pace, and the look of captions and graphics; what you write always comes first. Ten are built in: travel vlog, food review, daily vlog, product review, event recap, short-form highlights, unboxing, travel highlights, product demo and people-led travel program.
+A template sets how the story is told, the pace, and the look of captions and graphics; what you write always comes first. Eleven are built in: travel effects reel, travel vlog, food review, daily vlog, product review, event recap, short-form highlights, unboxing, travel highlights, product demo and people-led travel program.
 
 <img src=".github/assets/templates.jpg" alt="Editing templates built into Clipen" />
 
