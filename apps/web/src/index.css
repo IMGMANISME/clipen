@@ -10751,7 +10751,7 @@ html.is-reviewing .rv-composer {
     display: flex;
     flex-direction: column;
     justify-content: flex-start;
-    padding: var(--sp-4) var(--sp-6);
+    padding: var(--sp-3) var(--sp-6);
     overflow: hidden;
   }
 
@@ -10769,14 +10769,26 @@ html.is-reviewing .rv-composer {
     min-height: 0;
     display: flex;
     flex-direction: column;
-    gap: var(--sp-4);
+    gap: var(--sp-3);
     overflow: hidden;
   }
 
   .app-shell:has(.materials-stage) .panel-heading {
     flex: 0 0 auto;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--sp-4);
     margin: 0;
     padding: 0;
+  }
+
+  .app-shell:has(.materials-stage) .panel-heading .project-settings-trigger {
+    min-height: 36px;
+    padding: 0 var(--sp-3);
+    border-radius: var(--radius-sm);
+    font-size: var(--fs-aux);
+    flex: 0 0 auto;
   }
 
   .app-shell:has(.materials-stage) .panel-heading h1 {
@@ -10816,7 +10828,7 @@ html.is-reviewing .rv-composer {
     gap: var(--sp-3);
     flex: none;
     min-height: 0;
-    overflow: visible;
+    overflow-y: auto;
     padding-right: 0;
   }
 
@@ -10859,7 +10871,7 @@ html.is-reviewing .rv-composer {
 .materials-desk .next-step {
   display: flex;
   flex-direction: column;
-  gap: var(--sp-3);
+  gap: var(--sp-2);
   margin: 0;
   padding: var(--sp-3) var(--sp-4);
   border: 1px solid var(--line-strong);
@@ -10871,7 +10883,7 @@ html.is-reviewing .rv-composer {
 .materials-desk .next-step-track {
   display: flex;
   flex-wrap: wrap;
-  gap: var(--sp-2) var(--sp-3);
+  gap: var(--sp-1) var(--sp-2);
   margin: 0;
   padding: 0 0 var(--sp-2);
   border-bottom: 1px solid var(--line);
@@ -10883,7 +10895,7 @@ html.is-reviewing .rv-composer {
 .materials-desk .next-step-track li {
   display: inline-flex;
   align-items: center;
-  gap: var(--sp-2);
+  gap: var(--sp-1);
   font-size: var(--fs-aux);
 }
 
@@ -10925,7 +10937,7 @@ html.is-reviewing .rv-composer {
   display: flex;
   flex-direction: column;
   align-items: stretch;
-  gap: var(--sp-3);
+  gap: var(--sp-2);
 }
 
 .materials-desk .next-step-body strong {
@@ -10961,12 +10973,13 @@ html.is-reviewing .rv-composer {
   flex: 1 1 auto;
 }
 
-/* Directory card inside left rail */
+/* Directory card inside left rail: reset legacy padding-top: 32px so all left-rail cards share uniform gap */
 .materials-desk .directory-section {
   display: flex;
   flex-direction: column;
   gap: 0;
   margin: 0;
+  padding: 0;
 }
 
 .materials-desk .directory-section > .section-title-row {
@@ -11100,8 +11113,13 @@ html.is-reviewing .rv-composer {
 }
 
 .materials-desk .materials-music-list {
-  max-height: 112px;
+  max-height: 120px;
   overflow-y: auto;
+}
+
+.materials-desk .materials-music-list li {
+  padding: var(--sp-2) var(--sp-3);
+  gap: var(--sp-1);
 }
 
 .materials-desk .materials-music-head h2 {
@@ -11112,37 +11130,16 @@ html.is-reviewing .rv-composer {
 .materials-desk .materials-music-count,
 .materials-desk .materials-music-hint {
   font-size: var(--fs-aux);
+  line-height: 1.4;
   margin: 0;
 }
 
-/* Project settings trigger + small floating modal so left rail never scrolls */
-.materials-desk .project-settings-trigger {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
+.materials-desk .materials-music audio {
   width: 100%;
-  min-height: 44px;
-  padding: var(--sp-2) var(--sp-4);
-  border: 1px solid var(--line);
-  border-radius: var(--radius-md);
-  background: var(--surface-1);
-  color: var(--text-2);
-  font-size: var(--fs-aux);
-  font-weight: 500;
-  cursor: pointer;
-  transition: border-color 120ms ease, color 120ms ease, background-color 120ms ease;
+  height: 32px;
 }
 
-.materials-desk .project-settings-trigger:hover {
-  border-color: var(--line-strong);
-  background: var(--surface-2);
-  color: var(--text);
-}
-
-.materials-desk .project-settings-trigger-hint {
-  color: var(--text-2);
-  font-size: var(--fs-aux);
-}
+/* Project settings small floating modal */
 
 .project-settings-modal-backdrop {
   position: fixed;

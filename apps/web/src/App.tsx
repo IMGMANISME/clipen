@@ -1818,6 +1818,15 @@ function MaterialsWorkspace({
             <div>
               <h1 id="materials-title">{filmStanding(project) === 'none' ? t('準備這次剪輯', 'Get ready to edit') : t('這支作品的素材', 'Footage for this project')}</h1>
             </div>
+            <button
+              type="button"
+              className="button secondary project-settings-trigger"
+              aria-haspopup="dialog"
+              aria-expanded={projectSettingsOpen}
+              onClick={() => setProjectSettingsOpen(true)}
+            >
+              {t('作品名稱與刪除', 'Name and delete')}
+            </button>
           </div>}
 
           {(error || notice) && (
@@ -1852,17 +1861,6 @@ function MaterialsWorkspace({
           </div>
 
           <FootageMusicBin projectId={project.project_id} inventoryId={currentInventoryId ?? null} sourceReady={source?.availability === 'available'} />
-
-          <button
-            type="button"
-            className="project-settings-trigger"
-            aria-haspopup="dialog"
-            aria-expanded={projectSettingsOpen}
-            onClick={() => setProjectSettingsOpen(true)}
-          >
-            <span>{t('作品名稱與刪除', 'Name and delete')}</span>
-            <span className="project-settings-trigger-hint">{t('管理', 'Manage')}</span>
-          </button>
 
           {projectSettingsOpen && createPortal(
             <div
