@@ -1392,7 +1392,7 @@ function MaterialsWorkspace({
   return (
     <main className="workspace-main">
       <nav className="workspace-bar" aria-label={t('作品階段', 'Project steps')}>
-        <button type="button" className="workspace-back" onClick={onBack} aria-label={t('回到所有作品', 'Back to all projects')}><StudioIcon name="arrow-left" size={16} /></button>
+        <button type="button" className="workspace-back" onClick={onBack} data-tip={t('回到所有作品', 'Back to all projects')} aria-label={t('回到所有作品', 'Back to all projects')}><StudioIcon name="arrow-left" size={16} /></button>
         <strong className="workspace-name">{project.name}</strong>
         <ol className="workspace-steps">
           {stages.map((stage) => {
