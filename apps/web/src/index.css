@@ -9008,9 +9008,21 @@ html.is-reviewing .workspace-tool {
    Setup Page Cleanup: Clear 3-Step Left Flow + Compact Right Launch Card
    ========================================================================== */
 
+.production-editor {
+  width: 100%;
+  max-width: 1320px;
+  margin-inline: auto;
+}
+
 .production-editor > summary {
   font-size: 20px;
   font-weight: 600;
+  list-style: none;
+  cursor: default;
+}
+
+.production-editor > summary::-webkit-details-marker {
+  display: none;
 }
 
 .setup-intro-bar {
@@ -9023,11 +9035,42 @@ html.is-reviewing .workspace-tool {
   margin-bottom: 6px;
 }
 
-.setup-clean-grid .aspect-crop-frame,
-.setup-clean-grid .aspect-crop-stage {
-  height: auto;
+.setup-clean-grid .aspect-layout {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(220px, 300px);
+  gap: 16px;
+  align-items: start;
+  min-width: 0;
+}
+
+.setup-clean-grid .aspect-crop-demo {
+  margin: 0;
+  min-width: 0;
+  width: 100%;
+  overflow: hidden;
+}
+
+.setup-clean-grid .aspect-crop-frame {
+  flex: 0 0 auto;
+  width: 100%;
+  min-height: 0;
+  max-height: 180px;
   aspect-ratio: 16 / 9;
-  max-height: 200px;
+}
+
+.setup-clean-grid .aspect-crop-stage {
+  width: 100%;
+  height: 100%;
+  min-height: 0;
+  max-height: 180px;
+}
+
+.setup-clean-grid .aspect-crop-stage > img {
+  width: 100%;
+  height: 100%;
+  min-height: 0;
+  max-height: 180px;
+  object-fit: cover;
 }
 
 .setup-intro-lead {
