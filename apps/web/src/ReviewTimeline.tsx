@@ -104,6 +104,7 @@ export function ReviewTimeline({ timeline, now, notes, video, onSeek, selected =
   // A shot or caption pressed: a click opens it, a drag scrubs through it like the empty timeline.
   const press = useRef<{ id: string; shot: boolean; x: number; moved: boolean } | null>(null)
   const [moving, setMoving] = useState(false)
+  const [scrubbing, setScrubbing] = useState(false)
   const [customNames, setCustomNames] = useState<Record<string, string>>(() => loadCustomTrackNames(timeline.timeline_id))
   const [editingTrack, setEditingTrack] = useState<string | null>(null)
   const [editingValue, setEditingValue] = useState('')
@@ -284,7 +285,7 @@ export function ReviewTimeline({ timeline, now, notes, video, onSeek, selected =
   }
   function release() {
     const held = grab.current, pressed = press.current
-    grab.current = null; press.current = null; dragging.current = false
+    grab.current = null; press.current = null; dragging.current = false; setScrubbing(false)
     if (pressed && !pressed.moved) (pressed.shot ? onSelectShot : onSelectCaption)?.(pressed.id)
     if (!held) return
     if (held.moved) setMoving(false)
@@ -329,7 +330,7 @@ export function ReviewTimeline({ timeline, now, notes, video, onSeek, selected =
           const watch = (event.target as HTMLElement).closest<HTMLElement>('[data-watch]')
           const shot = Boolean(watch?.dataset.shot)
           if (watch && (shot ? onSelectShot : onSelectCaption)) press.current = { id: watch.dataset.watch!, shot, x: event.clientX, moved: false }
-          dragging.current = true; event.currentTarget.setPointerCapture(event.pointerId)
+          dragging.current = true; setScrubbing(true); event.currentTarget.setPointerCapture(event.pointerId)
           if (!press.current) scrub(event) }}
         onPointerMove={(event) => {
           if (grab.current) { drag(event); return }
@@ -405,7 +406,7 @@ export function ReviewTimeline({ timeline, now, notes, video, onSeek, selected =
             </div>
           </div>
         })}
-        <span className="nle-playhead" style={{ left: headWidth + now * perSecond }} aria-hidden="true">
+        <span className={`nle-playhead${scrubbing ? ' is-scrubbing' : ''}`} style={{ left: 0, transform: `translateX(${headWidth + now * perSecond}px)` }} aria-hidden="true">
           <span className="nle-playhead-flag">{clock(now, true)}</span>
         </span>
       </div>

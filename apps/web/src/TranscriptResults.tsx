@@ -366,9 +366,20 @@ export function TranscriptResults({
                     {item.status === 'needs_review' && (
                       <p className="transcript-issue">{item.issue_code ? issueCopy[item.issue_code] ?? issueCopy.transcript_low_confidence : issueCopy.transcript_low_confidence}</p>
                     )}
-                    {hasTranscript && transcript?.state === 'loading' && <p role="status">{t('正在載入逐字稿…', 'Loading the transcript…')}</p>}
+                    {hasTranscript && transcript?.state === 'loading' && (
+                      <div className="skeleton-stack" role="status">
+                        <span className="skeleton-bar is-wide" />
+                        <span className="skeleton-bar is-mid" />
+                        <span className="skeleton-caption">{t('正在載入逐字稿…', 'Loading the transcript…')}</span>
+                      </div>
+                    )}
                     {hasTranscript && transcript?.state === 'failed' && <p role="alert" className="transcript-issue">{transcript.message}</p>}
-                    {annotation?.state === 'loading' && <p role="status">{t('正在載入素材資訊…', 'Loading the clip details…')}</p>}
+                    {annotation?.state === 'loading' && (
+                      <div className="skeleton-stack" role="status">
+                        <span className="skeleton-bar is-mid" />
+                        <span className="skeleton-caption">{t('正在載入素材資訊…', 'Loading the clip details…')}</span>
+                      </div>
+                    )}
                     {annotation?.state === 'failed' && <p role="alert" className="transcript-issue">{annotation.message}</p>}
                     {annotation?.state === 'ready' && annotation.annotation && (!hasTranscript || transcript?.state === 'ready') && (
                       <MaterialAnnotationEditor

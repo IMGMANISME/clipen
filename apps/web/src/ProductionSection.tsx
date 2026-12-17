@@ -323,7 +323,16 @@ export function ProductionSection({ projectId, projectName, requestedView, csrf,
       return viewSlot ? createPortal(nav, viewSlot) : nav
     })()}
     {error && <p className="inline-message error" role="alert">{error}</p>}
-    {loading && <p role="status">{t('正在讀取製作工作…', 'Loading the production…')}</p>}
+    {loading && (
+      <div className="skeleton-panel" role="status" aria-label={t('正在讀取製作工作…', 'Loading the production…')}>
+        <div className="skeleton-stack">
+          <span className="skeleton-bar is-title" />
+          <span className="skeleton-bar is-sub" />
+        </div>
+        <div className="skeleton-frame" />
+        <p className="skeleton-caption">{t('正在讀取製作工作…', 'Loading the production…')}</p>
+      </div>
+    )}
     {connectionError && <div className="production-connection-notice" role="status"><strong>{t('暫時讀不到最新製作狀態', 'Cannot read the latest status right now')}</strong>
       <p>{t('以下保留上次讀取的資料；這不代表 AI 已停止。正在自動重新連線。', 'Showing what was last read; this does not mean the AI stopped. Reconnecting automatically.')}</p>
       <button type="button" className="button secondary" onClick={() => setRefreshKey((value) => value + 1)}>{t('立即重試連線', 'Reconnect now')}</button>
