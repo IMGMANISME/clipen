@@ -3186,33 +3186,6 @@ button.version-label:hover {
   border-radius: 0;
 }
 
-.stage-play-btn {
-  position: absolute;
-  left: 50%;
-  top: 50%;
-  transform: translate(-50%, -50%);
-  z-index: 2;
-  display: grid;
-  place-items: center;
-  width: 56px;
-  height: 56px;
-  padding: 0 0 0 3px;
-  border: 0;
-  border-radius: 50%;
-  background: var(--accent);
-  color: var(--accent-ink);
-  cursor: pointer;
-  transition: background-color 120ms ease;
-}
-
-.stage-play-btn:hover {
-  background: var(--accent-hover);
-}
-
-.rv-hit .stage-play-btn {
-  pointer-events: none;
-}
-
 .rv-stale {
   display: flex;
   align-items: center;

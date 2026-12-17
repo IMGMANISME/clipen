@@ -121,8 +121,20 @@ export function ProductionSection({ projectId, projectName, requestedView, csrf,
   const [exportOpen, setExportOpen] = useState(false)
   const exportDialog = useRef<HTMLDialogElement>(null)
   const overviewPlayer = useRef<HTMLVideoElement>(null)
-  const [overviewPaused, setOverviewPaused] = useState(true)
-  const [overviewSeeking, setOverviewSeeking] = useState(false)
+  useEffect(() => {
+    if (view !== 'overview') return
+    function onKeyDown(event: KeyboardEvent) {
+      if (event.code !== 'Space' || event.repeat || event.metaKey || event.ctrlKey || event.altKey) return
+      const target = event.target as HTMLElement | null
+      if (target?.closest('input, textarea, select, [contenteditable="true"], button, a, summary, dialog')) return
+      const element = overviewPlayer.current
+      if (!element || target === element) return
+      event.preventDefault()
+      void (element.paused ? element.play().catch(() => undefined) : element.pause())
+    }
+    window.addEventListener('keydown', onKeyDown)
+    return () => window.removeEventListener('keydown', onKeyDown)
+  }, [view])
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [loading, setLoading] = useState(true)
@@ -351,15 +363,7 @@ export function ProductionSection({ projectId, projectName, requestedView, csrf,
           {preview?.state === 'succeeded' ? <div className="overview-stage">
             <video ref={overviewPlayer} key={preview.render_id} controls preload="metadata"
               poster={`/api/projects/${encodeURIComponent(projectId)}/cover?v=${encodeURIComponent(preview.render_id)}`}
-              src={preview.media_url} aria-label={t('影片預覽', 'Film preview')}
-              onSeeking={() => setOverviewSeeking(true)}
-              onSeeked={() => setOverviewSeeking(false)}
-              onError={() => setOverviewSeeking(false)}
-              onEmptied={() => setOverviewSeeking(false)}
-              onPlay={() => setOverviewPaused(false)} onPause={() => setOverviewPaused(true)} onEnded={() => setOverviewPaused(true)} />
-            {overviewPaused && !overviewSeeking && <button type="button" className="stage-play-btn" aria-label={t('播放影片', 'Play film')} onClick={() => void overviewPlayer.current?.play().catch(() => undefined)}>
-              <svg width="24" height="24" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M8 5.5v13l11-6.5-11-6.5Z" /></svg>
-            </button>}
+              src={preview.media_url} aria-label={t('影片預覽', 'Film preview')} />
           </div> : <div className="overview-empty">
             <p>{preview && ['queued', 'running'].includes(preview.state) ? t('正在合成預覽…', 'Rendering a preview…') : preview?.state === 'failed' ? t('這次預覽沒有更新成功，草稿仍保留。', 'This preview failed to render; the draft is kept.') : t('AI 尚未產生可觀看預覽。', 'The AI has not made a preview to watch yet.')}</p>
           </div>}

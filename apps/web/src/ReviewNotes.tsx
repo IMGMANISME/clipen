@@ -68,9 +68,8 @@ export function ReviewNotes({ visible, projectId, csrf, runId, data, video, disa
   const [selection, setSelection] = useState<ComponentEdit | null>(null)
   // The review player is paused: graphics on screen can then be grabbed on the picture.
   const [paused, setPaused] = useState(true)
-  // Hide the centre play button while scrubbing the timeline or seeking the native player bar.
+  // Hide PickLayer while scrubbing the timeline so the frame stays clean.
   const [scrubbing, setScrubbing] = useState(false)
-  const [seeking, setSeeking] = useState(false)
   // A double-click on the picture, waiting to learn which graphic is there; and the frame a grabbed graphic holds on.
   const [aim, setAim] = useState<{ x: number; y: number } | null>(null)
   const [held, setHeld] = useState<number | null>(null)
@@ -241,6 +240,14 @@ export function ReviewNotes({ visible, projectId, csrf, runId, data, video, disa
       if (slip && (event.key === 'ArrowLeft' || event.key === 'ArrowRight')) {
         event.preventDefault()
         nudgeSlip((event.key === 'ArrowLeft' ? -1 : 1) * (event.shiftKey ? Math.round(fps) : 1))
+        return
+      }
+      if (event.code === 'Space' && !event.repeat && !(event.target as HTMLElement | null)?.closest('button, a, summary, dialog')) {
+        const element = player.current
+        if (element && event.target !== element) {
+          event.preventDefault()
+          void (element.paused ? element.play().catch(() => undefined) : element.pause())
+        }
         return
       }
       if (event.key.toLowerCase() === 'm' && !form) { event.preventDefault(); mark() }
@@ -621,20 +628,13 @@ export function ReviewNotes({ visible, projectId, csrf, runId, data, video, disa
             src={video.media_url} aria-label={t('審片用影片', 'Film under review')}
             onLoadedMetadata={(e) => { if (now > 0) e.currentTarget.currentTime = now }}
             onTimeUpdate={(e) => setNow(e.currentTarget.currentTime)}
-            onSeeking={() => setSeeking(true)}
-            onSeeked={(e) => { setSeeking(false); setNow(e.currentTarget.currentTime) }}
-            onError={() => setSeeking(false)}
-            onEmptied={() => setSeeking(false)}
+            onSeeked={(e) => setNow(e.currentTarget.currentTime)}
             onPlay={() => setPaused(false)} onPause={() => setPaused(true)} onEnded={() => setPaused(true)} />
           {/* The picture itself: a click plays or pauses as the player would, a double-click grabs the graphic there
               instead of going full screen. The player's own controls stay below it. */}
           {!ai && <div className="rv-hit" style={{ aspectRatio: `${timeline.canvas.width}/${timeline.canvas.height}`, width: `min(100%, calc(var(--review-frame-height, max(300px, 100vh - 350px)) * ${timeline.canvas.width / timeline.canvas.height}))` }}
-            onClick={() => { const element = player.current; if (element) void (element.paused ? element.play().catch(() => undefined) : element.pause()) }} onDoubleClick={aimAt}>
-            {paused && !aim && !scrubbing && !seeking && <span className="stage-play-btn" aria-hidden="true">
-              <svg width="24" height="24" viewBox="0 0 24 24" fill="currentColor"><path d="M8 5.5v13l11-6.5-11-6.5Z" /></svg>
-            </span>}
-          </div>}
-          {(paused || aim) && !scrubbing && !seeking && !form && !ai && !disabled && !locked && pickable.length > 0 && <PickLayer projectId={projectId} runId={runId} revisionId={data.revision.revision_id} timeline={timeline} frame={frame} items={pickable} aim={aim} onAim={aimed} />}
+            onClick={() => { const element = player.current; if (element) void (element.paused ? element.play().catch(() => undefined) : element.pause()) }} onDoubleClick={aimAt} />}
+          {(paused || aim) && !scrubbing && !form && !ai && !disabled && !locked && pickable.length > 0 && <PickLayer projectId={projectId} runId={runId} revisionId={data.revision.revision_id} timeline={timeline} frame={frame} items={pickable} aim={aim} onAim={aimed} />}
         </>)}
       {loading && !ai && !stage && !slip && !selection && !watched && <div className="rv-stage-loading">{loading}</div>}
     </div>
