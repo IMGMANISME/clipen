@@ -10707,17 +10707,35 @@ html.is-reviewing .rv-composer {
 }
 
 .workspace-steps {
+  display: inline-flex;
+  align-items: center;
   padding: var(--sp-1);
   gap: var(--sp-1);
   border-radius: var(--radius-sm);
 }
 
+.workspace-steps > li {
+  display: inline-flex;
+  align-items: center;
+}
+
+.workspace-steps:has(.studio-view-nav) > li:has(> button[data-stage="production"]) {
+  display: none;
+}
+
 .workspace-steps button,
+.workspace-views .studio-view-nav button,
 .workspace-tool {
-  padding: var(--sp-1) var(--sp-3);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  height: 36px;
+  min-height: 36px;
+  padding: 0 var(--sp-3);
   gap: var(--sp-2);
   border-radius: var(--radius-sm);
   font-size: var(--fs-aux);
+  line-height: 1;
 }
 
 /* Override legacy empty-state 960px box so empty & populated share identical full-width desk */
