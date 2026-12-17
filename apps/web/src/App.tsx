@@ -1,6 +1,8 @@
 import { intl, locale, plural, setLocale, t } from './i18n'
 import { AnimatedNumber } from './AnimatedNumber'
+import { HelpPopover } from './HelpPopover'
 import { ProviderBadge } from './ProviderBadge'
+import { IconButton } from './Tip'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { ProductionSection } from './ProductionSection'
@@ -183,11 +185,6 @@ function CreateProjectPanel({
     <section className="create-panel" aria-labelledby="create-title">
       <div className="create-panel-head">
         <h2 id="create-title">{t('先替這次剪輯取個名字', 'Name this project first')}</h2>
-        <ol className="create-steps" aria-label={t('建立步驟', 'Steps')}>
-          <li><span>1</span>{t('建立作品', 'Create project')}</li>
-          <li><span>2</span>{t('選素材資料夾', 'Choose footage')}</li>
-          <li><span>3</span>{t('設定並開始製作', 'Set up & start')}</li>
-        </ol>
         {template && <p className="create-panel-template">{t('已選樣板：', 'Template: ')}<strong>{template}</strong></p>}
       </div>
       <form onSubmit={submit}>
@@ -229,6 +226,8 @@ function ProjectHome({
   const [template, setTemplate] = useState<(TemplateChoice & { name: string }) | null>(null)
   const [query, setQuery] = useState('')
   const [sortBy, setSortBy] = useState<'recent' | 'created' | 'name' | 'duration'>('recent')
+  const [sortOpen, setSortOpen] = useState(false)
+  const sortWrapRef = useRef<HTMLDivElement>(null)
   const [menuId, setMenuId] = useState<string | null>(null)
   const [renaming, setRenaming] = useState<Project | null>(null)
   const [renameText, setRenameText] = useState('')
@@ -256,6 +255,16 @@ function ProjectHome({
     document.addEventListener('keydown', onKey)
     return () => { document.removeEventListener('mousedown', onDown); document.removeEventListener('keydown', onKey) }
   }, [menuId])
+  useEffect(() => {
+    if (!sortOpen) return
+    const onDown = (event: MouseEvent) => {
+      if (sortWrapRef.current && !sortWrapRef.current.contains(event.target as Node)) setSortOpen(false)
+    }
+    const onKey = (event: KeyboardEvent) => { if (event.key === 'Escape') setSortOpen(false) }
+    document.addEventListener('mousedown', onDown)
+    document.addEventListener('keydown', onKey)
+    return () => { document.removeEventListener('mousedown', onDown); document.removeEventListener('keydown', onKey) }
+  }, [sortOpen])
   useEffect(() => {
     const dialog = renameDialog.current
     if (!dialog) return
@@ -404,9 +413,13 @@ function ProjectHome({
 
       {!creating && projects.length === 0 && location && location.others.length > 0 && (
         <section className="home-other-locations" role="status">
-          <p>{t(`這裡（${location.path}）還沒有作品，但其他資料位置有：`, `No projects here (${location.path}), but other data locations have some:`)}</p>
+          <div className="inline-title-help">
+            <p>{t(`這裡（${location.path}）還沒有作品，其他資料位置有：`, `No projects here (${location.path}); other locations have some:`)}</p>
+            <HelpPopover label={t('如何切換資料位置', 'How to open another location')}>
+              <p>{t('Clipen 讀的是啟動時所在資料夾裡的作品。關掉 Clipen，在終端機切到該資料夾（cd）後再啟動即可；資料都保留著。', 'Clipen reads projects from the folder it was started in. Quit Clipen, cd to that folder in Terminal, and start again. Nothing was moved or deleted.')}</p>
+            </HelpPopover>
+          </div>
           <ul>{location.others.slice(0, 3).map((other) => <li key={other.path}><strong>{other.path}</strong>{t(`：${other.project_count} 個作品`, `: ${other.project_count} ${other.project_count === 1 ? 'project' : 'projects'}`)}</li>)}</ul>
-          <p>{t('Clipen 讀的是啟動時所在資料夾裡的作品。要看那些作品，請關掉 Clipen，在終端機切到那個資料夾（cd）後再啟動。資料都還在，沒有被移動或刪除。', 'Clipen shows the projects of the folder it was started from. To see those, quit Clipen, change to that folder in Terminal (cd) and start it again. Nothing was moved or deleted.')}</p>
         </section>
       )}
       {!creating && projects.length === 0 && (
@@ -414,11 +427,6 @@ function ProjectHome({
           <img className="empty-logo" src="/favicon.svg" alt="Clipen" width={40} height={40} />
           <h2 id="empty-title">{t('把素材丟進來，AI 幫你剪第一版', 'Drop your footage in, and AI cuts your first version')}</h2>
           <button className="button primary" onClick={() => create(null)}>{t('建立第一個作品', 'Create your first project')}</button>
-          <ol className="empty-steps" aria-label={t('建立步驟', 'Steps')}>
-            <li><span>1</span>{t('建立作品', 'Create project')}</li>
-            <li><span>2</span>{t('選素材資料夾', 'Choose footage')}</li>
-            <li><span>3</span>{t('設定並開始製作', 'Set up & start')}</li>
-          </ol>
         </section>
       )}
 
@@ -438,21 +446,41 @@ function ProjectHome({
                 type="search"
                 className="project-search"
                 aria-label={t('搜尋作品', 'Search projects')}
-                placeholder={t('搜尋作品名稱或樣板…', 'Search projects or templates…')}
+                placeholder={t('搜尋', 'Search')}
                 value={query}
                 onChange={(event) => setQuery(event.target.value)}
               />
-              <select
-                className="project-sort"
-                aria-label={t('作品排序', 'Sort projects')}
-                value={sortBy}
-                onChange={(event) => setSortBy(event.target.value as 'recent' | 'created' | 'name' | 'duration')}
-              >
-                <option value="recent">{t('最近活動', 'Recent activity')}</option>
-                <option value="created">{t('建立時間', 'Date created')}</option>
-                <option value="name">{t('名稱 A–Z', 'Name A–Z')}</option>
-                <option value="duration">{t('片長由長到短', 'Longest first')}</option>
-              </select>
+              <div className="project-sort-wrap" ref={sortWrapRef}>
+                <IconButton
+                  icon="sort"
+                  label={t('作品排序', 'Sort projects')}
+                  aria-haspopup="menu"
+                  aria-expanded={sortOpen}
+                  onClick={() => setSortOpen((open) => !open)}
+                />
+                {sortOpen && (
+                  <div className="project-sort-popover" role="menu" aria-label={t('作品排序', 'Sort projects')}>
+                    {([
+                      ['recent', t('最近活動', 'Recent activity')],
+                      ['created', t('建立時間', 'Date created')],
+                      ['name', t('名稱 A–Z', 'Name A–Z')],
+                      ['duration', t('片長由長到短', 'Longest first')],
+                    ] as const).map(([key, label]) => (
+                      <button
+                        key={key}
+                        type="button"
+                        role="menuitemradio"
+                        aria-checked={sortBy === key}
+                        className={sortBy === key ? 'is-selected' : ''}
+                        onClick={() => { setSortBy(key); setSortOpen(false) }}
+                      >
+                        <span>{label}</span>
+                        {sortBy === key && <span aria-hidden="true">✓</span>}
+                      </button>
+                    ))}
+                  </div>
+                )}
+              </div>
             </div>
           </div>
           {visibleProjects.length === 0 ? (
@@ -497,10 +525,10 @@ function ProjectHome({
                         onClick={() => setMenuId(menuOpen ? null : project.project_id)}
                       >⋯</button>
                       {menuOpen && (
-                        <div className="project-card-popover" role="menu">
-                          <button type="button" role="menuitem" onClick={() => openRename(project)}>{t('改名', 'Rename')}</button>
-                          <button type="button" role="menuitem" onClick={() => void duplicateProject(project)}>{t('複製', 'Duplicate')}</button>
-                          <button type="button" role="menuitem" className="is-danger" onClick={() => openDelete(project)}>{t('刪除', 'Delete')}</button>
+                        <div className="project-card-popover is-icon-row" role="menu">
+                          <IconButton tone="ghost" icon="edit" role="menuitem" label={t('改名', 'Rename')} onClick={() => openRename(project)} />
+                          <IconButton tone="ghost" icon="copy" role="menuitem" label={t('複製', 'Duplicate')} onClick={() => void duplicateProject(project)} />
+                          <IconButton tone="ghost" icon="trash" role="menuitem" className="is-danger" label={t('刪除', 'Delete')} onClick={() => openDelete(project)} />
                         </div>
                       )}
                     </div>
@@ -511,7 +539,6 @@ function ProjectHome({
                 <button type="button" className="project-card-slot" onClick={() => create(null)}>
                   <span className="project-card-slot-plus" aria-hidden="true">＋</span>
                   <strong>{t('建立新作品', 'New project')}</strong>
-                  <span>{t('選素材資料夾，從頭剪一支新片', 'Pick a footage folder and start a new cut')}</span>
                 </button>
               )}
             </div>
@@ -552,8 +579,8 @@ function ProjectHome({
           <form className="rv-dialog-body" onSubmit={confirmDelete}>
             <h3>{t(`刪除作品「${deleting.name}」？`, `Delete “${deleting.name}”?`)}</h3>
             <ul className="project-delete-facts">
-              <li><strong>{t('會刪除：', 'Will delete: ')}</strong>{t('這個作品在 Clipen 內的剪輯草稿、時間線、預覽檔與逐字稿資料（刪除後無法復原）。', 'This project’s edit drafts, timeline, preview renders, and transcripts inside Clipen (cannot be undone).')}</li>
-              <li><strong>{t('不會刪除：', 'Will NOT delete: ')}</strong>{t('你電腦或外接硬碟上的原始素材資料夾與任何原始影音檔案。', 'Your original footage folder or any source video and audio files on your computer or external drive.')}</li>
+              <li><strong>{t('會刪除：', 'Will delete: ')}</strong>{t('Clipen 內的草稿、時間線與預覽檔（無法復原）。', 'Drafts, timeline, and previews in Clipen (cannot be undone).')}</li>
+              <li><strong>{t('不會刪除：', 'Will NOT delete: ')}</strong>{t('電腦或硬碟上的原始素材檔案。', 'Original footage files on your computer or drive.')}</li>
             </ul>
             <label htmlFor="home-delete-confirm">{t(`輸入作品名稱「${deleting.name}」以確認刪除`, `Type “${deleting.name}” to confirm deletion`)}</label>
             <input
@@ -637,9 +664,13 @@ function DirectoryCard({
       <div className="directory-icon" aria-hidden="true"><span /></div>
       <div className="directory-content">
         <div className="directory-title-row">
-          <div>
+          <div className="inline-title-help">
             <h3>{t('素材資料夾', 'Footage folder')}</h3>
-            <p>{t('剪輯會使用的原始影片與聲音', 'The original video and sound to edit')}</p>
+            {reference && (
+              <HelpPopover label={t('資料夾說明', 'About this folder')}>
+                <p>{t('只取消連結、不刪原始檔；未重選前無法新剪影片，已完成的影片會保留。', 'Unlinking never deletes original files. You cannot start a new film until another folder is chosen; finished films stay.')}</p>
+              </HelpPopover>
+            )}
           </div>
           {reference && <span className={`availability ${reference.availability}`}>{copy?.label}</span>}
         </div>
@@ -656,10 +687,9 @@ function DirectoryCard({
               {busy && <button className="text-button" onClick={onCancel}>{t('取消', 'Cancel')}</button>}
               <button className="text-button danger" onClick={onRemove} disabled={busy}>{t('不用這個資料夾', 'Stop using this folder')}</button>
             </div>
-            <p className="directory-consequence">{t('不用只會取消連結、不刪原始檔；未重選前無法新剪影片，已完成的影片會保留。', 'Stopping only unlinks the folder without deleting files; you cannot start a new film until another folder is chosen, while finished films stay.')}</p>
           </>
         ) : (
-          <p className="directory-help">{t('還沒有選資料夾，用上方的「選擇素材資料夾」選。', 'No folder yet; use “Choose footage folder” above.')}</p>
+          <p className="directory-help">{t('尚未選擇資料夾', 'No folder chosen yet')}</p>
         )}
       </div>
     </article>
@@ -817,7 +847,6 @@ function FootageMusicBin({ projectId, inventoryId, sourceReady }: { projectId: s
         <h2 id="materials-music-title">{t('素材資料夾裡的音樂', 'Music in the footage folder')}</h2>
         <span className="materials-music-count">{t(`${tracks.length} 首`, `${tracks.length} ${plural(tracks.length, 'track', 'tracks')}`)}</span>
       </div>
-      <p className="materials-music-hint">{t('可以直接先試聽；到新片設定時能直接選用，不用再上傳。', 'Listen here first; you can pick any of these directly in New Film Setup without uploading again.')}</p>
       <ul className="materials-music-list">
         {tracks.map((track) => (
           <li key={track.version_id}>
@@ -892,23 +921,33 @@ function InventorySection({
   return (
     <section className="inventory-section" aria-labelledby="inventory-title">
       <div className="inventory-heading">
-        <div>
+        <div className="inline-title-help">
           <h2 id="inventory-title">{t('素材媒體庫', 'Media bin')}</h2>
-          <p>{t('依類型整理所有可用影片、音訊與略過檔案；不改動任何原始檔。', 'Grouped by type with thumbnails and skipped files; your originals stay untouched.')}</p>
+          <HelpPopover label={t('素材媒體庫說明', 'About media bin')}>
+            <p>{t('依類型整理所有可用影片、音訊與略過檔案；不改動任何原始檔。', 'Grouped by type with thumbnails and skipped files; your originals stay untouched.')}</p>
+          </HelpPopover>
         </div>
         {!active && latest && (
-          <button className="button secondary" onClick={onStart} disabled={!canStart}>
-            {actionBusy ? t('正在準備…', 'Getting ready…') : t('重新檢查素材', 'Check again')}
-          </button>
+          <IconButton
+            icon="refresh"
+            label={actionBusy ? t('正在準備…', 'Getting ready…') : t('重新檢查素材', 'Check footage again')}
+            onClick={onStart}
+            disabled={!canStart}
+          />
         )}
       </div>
 
       {!sourceReady && (
         <div className="inventory-empty muted-state">
           <span className="inventory-empty-icon" aria-hidden="true"><StudioIcon name="folder" size={28} /></span>
-          <strong>{current ? t('重新確認素材資料夾', 'Confirm the footage folder again') : t('先選擇素材資料夾', 'Choose the footage folder first')}</strong>
-          <p>{t('選好資料夾後會自動整理影片、音訊與照片縮圖，支援 MP4、MOV、WAV、MP3、JPG 等格式。', 'Once chosen, Clipen automatically organizes video, audio, and photo thumbnails (MP4, MOV, WAV, MP3, JPG, etc.).')}</p>
-          <p className="inventory-empty-note">{t('只讀取素材資訊，不會移動、覆寫或刪除你的原始檔案。', 'Read-only scan — your original files are never moved, overwritten, or deleted.')}</p>
+          <div className="inline-title-help">
+            <strong>{current ? t('重新確認素材資料夾', 'Confirm the footage folder again') : t('先選擇素材資料夾', 'Choose the footage folder first')}</strong>
+            <HelpPopover label={t('支援格式與讀取說明', 'Supported formats and privacy')}>
+              <p>{t('支援 MP4、MOV、WAV、MP3、JPG 等常見影音與照片格式。', 'Supports MP4, MOV, WAV, MP3, JPG, and other common media formats.')}</p>
+              <p>{t('只讀取素材資訊，不會移動、覆寫或刪除你的原始檔案。', 'Read-only scan — your original files are never moved, overwritten, or deleted.')}</p>
+            </HelpPopover>
+          </div>
+          <p>{t('選好後自動整理縮圖，不改動原始檔。', 'Thumbnails are organized automatically; originals stay untouched.')}</p>
         </div>
       )}
 
@@ -935,13 +974,12 @@ function InventorySection({
               <p>{t(`已找到 ${latest.counts.discovered.toLocaleString()} 個檔案，已讀取 ${latest.counts.probed.toLocaleString()} 個媒體資訊。`, `Found ${latest.counts.discovered.toLocaleString()} files, read ${latest.counts.probed.toLocaleString()} of them.`)}</p>
             </div>
           </div>
-          <button
-            className="button secondary"
+          <IconButton
+            icon="stop"
+            label={latest.state === 'cancelling' ? t('停止中…', 'Stopping…') : t('停止檢查', 'Stop check')}
             onClick={() => onCancel(latest)}
             disabled={actionBusy || latest.state === 'cancelling'}
-          >
-            {latest.state === 'cancelling' ? t('停止中…', 'Stopping…') : t('停止檢查', 'Stop')}
-          </button>
+          />
         </div>
       )}
 
@@ -949,9 +987,14 @@ function InventorySection({
         <div className={`inventory-outcome ${latest.state === 'failed' ? 'has-error' : ''}`} role="status">
           <span className="outcome-symbol" aria-hidden="true">{latest.state === 'failed' ? '!' : '×'}</span>
           <div>
-            <strong>{latest.state === 'failed' ? t('這次檢查沒有完成', 'The check did not finish') : latest.state === 'cancelled' ? t('檢查已取消', 'Check cancelled') : t('檢查已安全中斷', 'Check stopped safely')}</strong>
-            <p>{latest.error_code ? inventoryErrorCopy[latest.error_code] ?? t('Clipen 無法完成這次素材檢查，請重新試一次。', 'Clipen could not finish the check. Try again.') : t('素材沒有被修改，你可以隨時重新檢查。', 'Your footage was not changed; check again any time.')}</p>
-            {current && current.run_id !== latest.run_id && <small>{t('下方仍保留上次成功的檢查結果。', 'The last successful check is still shown below.')}</small>}
+            <div className="inline-title-help">
+              <strong>{latest.state === 'failed' ? t('這次檢查沒有完成', 'The check did not finish') : latest.state === 'cancelled' ? t('檢查已取消', 'Check cancelled') : t('檢查已安全中斷', 'Check stopped safely')}</strong>
+              <HelpPopover label={t('檢查失敗說明', 'About failed check')}>
+                <p>{t('素材沒有被修改，你可以隨時重新檢查。', 'Your footage was not changed; check again any time.')}</p>
+                {current && current.run_id !== latest.run_id && <p>{t('下方仍保留上次成功的檢查結果。', 'The last successful check is still shown below.')}</p>}
+              </HelpPopover>
+            </div>
+            <p>{latest.error_code ? inventoryErrorCopy[latest.error_code] ?? t('請重新試一次。', 'Try checking again.') : t('可隨時重新檢查。', 'Check again any time.')}</p>
           </div>
         </div>
       )}
@@ -1015,7 +1058,19 @@ function InventorySection({
                 </>
               )}
 
-              {page.next_offset !== null && <button type="button" className="button secondary media-bin-more" disabled={loadingMore} onClick={onLoadMore}>{loadingMore ? t('正在載入…', 'Loading…') : t('載入更多素材', 'Load more')}</button>}
+              {page.next_offset !== null && (
+                <button
+                  type="button"
+                  className="button secondary media-bin-more"
+                  data-tip={t('載入更多素材', 'Load more media')}
+                  aria-label={t(`載入更多素材（尚餘 ${Math.max(0, page.total - page.items.length)} 項）`, `Load more media (${Math.max(0, page.total - page.items.length)} remaining)`)}
+                  disabled={loadingMore}
+                  onClick={onLoadMore}
+                >
+                  <StudioIcon name="plus" size={16} />
+                  <span>{loadingMore ? t('載入中…', 'Loading…') : Math.max(0, page.total - page.items.length)}</span>
+                </button>
+              )}
               {loadMoreError && <p role="alert" className="inline-message error">{loadMoreError}</p>}
             </div>
           )}
@@ -1320,7 +1375,7 @@ function MaterialsWorkspace({
 
   async function remove(role: DirectoryRole) {
     if (busyRole) return
-    if (!window.confirm(t('不再使用這個資料夾？Clipen 只會忘記它的位置，不會刪除或移動裡面的任何檔案；之後可以再選回來。', 'Stop using this folder? Clipen only forgets where it is; nothing in it is deleted or moved, and you can choose it again later.'))) return
+    if (!window.confirm(t('不再使用這個資料夾？只取消連結，不刪除檔案。', 'Stop using this folder? This only unlinks it; no files are deleted.'))) return
     setBusyRole(role)
     setError(null)
     setNotice(null)
@@ -1337,7 +1392,7 @@ function MaterialsWorkspace({
   return (
     <main className="workspace-main">
       <nav className="workspace-bar" aria-label={t('作品階段', 'Project steps')}>
-        <button type="button" className="workspace-back" onClick={onBack} aria-label={t('回到所有作品', 'Back to all projects')}><StudioIcon name="arrow-left" size={16} /></button>
+        <button type="button" className="workspace-back" onClick={onBack} data-tip={t('回到所有作品', 'Back to all projects')} aria-label={t('回到所有作品', 'Back to all projects')}><StudioIcon name="arrow-left" size={16} /></button>
         <strong className="workspace-name">{project.name}</strong>
         <ol className="workspace-steps">
           {stages.map((stage) => {
@@ -1385,7 +1440,7 @@ function MaterialsWorkspace({
             film={filmStanding(project)} choosing={busyRole === 'source'} onCancelChoose={cancelChoose}
             onChoose={() => void choose('source')} onInspect={() => void inspectMedia()} onStart={() => openProduction('new')}
             onWatch={() => openProduction('overview')}
-            onAnother={() => { if (window.confirm(t('重新剪一支會從頭做另一支新影片，大約再用掉一次製作的 AI 額度；目前的影片會保留。要繼續設定嗎？', 'Making another film starts a new one from scratch and uses about as much AI quota again; the current film is kept. Go on to set it up?'))) openProduction('new') }} />
+            onAnother={() => { if (window.confirm(t('另做一支新影片，會再用一次製作的額度；目前這支保留。繼續？', 'Make another film from scratch? It uses about as much quota again; the current one stays.'))) openProduction('new') }} />
 
           <div className="directory-section">
             <div className="section-title-row">

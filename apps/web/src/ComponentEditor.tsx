@@ -1,5 +1,6 @@
 import { t } from './i18n'
 import { useEffect, useRef, useState } from 'react'
+import { HelpPopover } from './HelpPopover'
 import type { KeyboardEvent, PointerEvent } from 'react'
 import { getEditingFrame } from './api'
 import type { ComponentDraft, ComponentEditing, ComponentSettings, EditAgentTimeline, SlipDraft } from './api'
@@ -20,17 +21,8 @@ type InspectorProps = {
   edit: ComponentEdit; settings: ComponentSettings; editing: ComponentEditing; fps: number; busy: boolean; disabled: boolean; locked?: string
   onChange: (edit: ComponentEdit) => void; onSave: () => void; onCancel: () => void; onRemove: () => void
 }
-const GRAPHIC_TIP_KEY = 'clipen:graphic-tip-seen'
-
 /** Everything about one graphic: wording, look, typeface, timing; its place is dragged on the picture. */
 export function ComponentInspector({ edit, settings, editing, fps, busy, disabled, locked, onChange, onSave, onCancel, onRemove }: InspectorProps) {
-  const [tipOpen, setTipOpen] = useState(() => {
-    try { return localStorage.getItem(GRAPHIC_TIP_KEY) !== '1' } catch { return false }
-  })
-  function dismissTip() {
-    setTipOpen(false)
-    try { localStorage.setItem(GRAPHIC_TIP_KEY, '1') } catch { /* Harmless if storage is unavailable. */ }
-  }
   const changed = componentChanged(edit)
   const valid = Object.values(edit.words).every((word) => word.trim())
   const update = (next: Partial<Values>) => onChange({ ...edit, ...next })
@@ -41,12 +33,13 @@ export function ComponentInspector({ edit, settings, editing, fps, busy, disable
   const designChanged = JSON.stringify(edit.words) !== JSON.stringify(designDefaults.words) || JSON.stringify(edit.paints) !== JSON.stringify(designDefaults.paints)
   return <div className="rv-inspector">
     <div className="rv-panel-head"><h4>{settings.name}</h4><span className="rv-time">{clock(edit.at / fps)}</span>
+      <HelpPopover label={t('操作說明', 'How to edit')}>
+        <p>{t('在畫面上拖曳畫面效果就能移動，方向鍵可以微調；雙擊影片上的效果也能直接拖曳。', 'Drag the graphic on the picture to move it; arrow keys nudge it. Double-click a graphic on the film to drag it.')}</p>
+        <p>{t('在下方時間線拖曳可以改出現時間或換軌，拉兩端可以改長度。', 'On the timeline below, drag to change when it appears or its lane, and pull an end to change its length.')}</p>
+        <p>{t(`畫面效果從 ${clock(shotAt(edit).start / fps, true)} 開始的鏡頭出現，重剪時會跟著這段素材走，長度可以跨過剪接點。`, `It sits on the shot starting at ${clock(shotAt(edit).start / fps, true)} and follows that footage when the film is recut; it may run past a cut.`)}</p>
+      </HelpPopover>
       <button type="button" className="rv-icon" aria-label={t('關閉', 'Close')} onClick={onCancel}>×</button></div>
     {locked && <p className="rv-locked" role="status"><span className="rv-spinner" aria-hidden="true" />{locked}</p>}
-    {tipOpen && <div className="rv-inline-tip" role="note">
-      <p>{t('小提示：在影片上雙擊效果可直接拖曳位置；在時間線上拖曳可改時間或換軌，拉兩端可改長度。', 'Tip: double-click a graphic on the film to drag its position; drag it on the timeline to shift timing or lane, and pull an end to trim length.')}</p>
-      <button type="button" className="button ghost" onClick={dismissTip}>{t('知道了', 'Got it')}</button>
-    </div>}
     {(settings.fields?.texts ?? []).map((field) => <label key={field.key}>{field.label}
         <input value={edit.words[field.key] ?? ''} maxLength={120} disabled={disabled || busy} onChange={(e) => update({ words: { ...edit.words, [field.key]: e.target.value } })} onKeyDown={enter} /></label>)}
     {(settings.fields?.colors.length ?? 0) > 0 && <div className="rv-colors" role="group" aria-label={t('顏色', 'Colours')}>
@@ -60,19 +53,18 @@ export function ComponentInspector({ edit, settings, editing, fps, busy, disable
       {!edit.saved.look && <option value="">{t('不使用外觀（頁面自己定字型與顏色）', 'No look (the page sets its own type and colour)')}</option>}
       {editing.looks?.map((look) => <option key={look.look_id} value={look.look_id}>{look.name}</option>)}</select></label>}
     <p className="rv-hint">{(settings.fields?.texts.length ?? 0) + (settings.fields?.colors.length ?? 0) > 0
-      ? t('這是 AI 自由設計的畫面效果。想改版面或動態，在下方寫給 AI 修改。', 'The AI designed this graphic freely. To change its layout or animation, tell the AI below.')
-      : t('這是 AI 自由設計的畫面效果，沒有標出可以直接改的文字或顏色。想改它，在下方寫給 AI 修改。', 'The AI designed this graphic freely and marked no text or colours to edit directly. To change it, tell the AI below.')}</p>
+      ? t('想改版面或動態，在下方寫給 AI。', 'To change its layout or animation, tell the AI below.')
+      : t('沒有可直接改的文字或顏色；想改它，在下方寫給 AI。', 'Nothing here is editable directly; to change it, tell the AI below.')}</p>
     <div className="rv-pair">
       <Field label={t('出現', 'Starts')} value={edit.at / fps} format={(value) => clock(value, true)} parse={parseClock} disabled={disabled || busy}
         onCommit={(seconds) => update(retime(edit, seconds * fps, edit.duration))} />
       <Field label={t('長度', 'Length')} suffix={t('秒', 's')} value={edit.duration / fps} format={(value) => value.toFixed(1)} parse={Number} disabled={disabled || busy}
         onCommit={(seconds) => update(retime(edit, edit.at, Math.min(seconds * fps, edit.total - edit.at)))} />
     </div>
-    <p className="rv-hint">{t('在畫面上拖曳畫面效果就能移動，方向鍵可以微調；在下方時間線拖曳可以改出現時間或換軌，拉兩端可以改長度。', 'Drag the graphic on the picture to move it; arrow keys nudge it. On the timeline below, drag to change when it appears or its lane, and pull an end to change its length.')}
-      {t(`畫面效果從 ${clock(shotAt(edit).start / fps, true)} 開始的鏡頭出現，重剪時會跟著這段素材走，長度可以跨過剪接點。`, ` It sits on the shot starting at ${clock(shotAt(edit).start / fps, true)} and follows that footage when the film is recut; it may run past a cut.`)}
+    {(moved || edit.at !== edit.saved.at || edit.duration !== edit.saved.duration || edit.lane !== edit.saved.lane) && <p className="rv-hint">
       {moved && <button type="button" className="rv-link" onClick={() => update({ x: edit.saved.x, y: edit.saved.y })}>{t('回到原位', 'Back to where it was')}</button>}
       {(edit.at !== edit.saved.at || edit.duration !== edit.saved.duration || edit.lane !== edit.saved.lane) &&
-        <button type="button" className="rv-link" onClick={() => update({ at: edit.saved.at, duration: edit.saved.duration, lane: edit.saved.lane })}>{t('恢復原本的時間', 'Back to its original timing')}</button>}</p>
+        <button type="button" className="rv-link" onClick={() => update({ at: edit.saved.at, duration: edit.saved.duration, lane: edit.saved.lane })}>{t('恢復原本的時間', 'Back to its original timing')}</button>}</p>}
     <div className="rv-row">
       <button type="button" className="button primary" disabled={disabled || busy || !changed || !valid} onClick={onSave}>{busy ? t('儲存中…', 'Saving…') : t('儲存', 'Save')}</button>
       <button type="button" className="button ghost" onClick={onCancel}>{t('取消', 'Cancel')}</button>

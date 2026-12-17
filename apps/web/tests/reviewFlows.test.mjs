@@ -176,7 +176,7 @@ test('looking at an older version never restores it; going back asks first', asy
   await h.flushEffects()
   const menu = find(render(), (node) => node.props?.label === '修改紀錄')
   let closed = 0
-  find(menu.props.children(() => { closed++ }), (node) => node.type === 'button' && node.props.children === '看這一版').props.onClick()
+  find(menu.props.children(() => { closed++ }), (node) => node.props?.label === '看這一版').props.onClick()
   assert.equal(closed, 1)
   const studio = () => find(render(), (node) => typeof node.props?.onSaveComponent === 'function')
   const stage = studio().props.stage
