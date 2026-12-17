@@ -5881,26 +5881,23 @@ button.version-label:hover {
   }
 }
 
-/* Empty Transcript page: cards hug their content cleanly instead of stretching empty 1000px frames */
+/* Empty & Populated Transcript page: stay within single-screen viewport with clean internal scroll */
 @media (min-width: 1120px) and (min-height: 700px) {
-  .app-shell:has(.transcript-workspace:not(.has-results)) .transcript-stage,
-  .app-shell:has(.transcript-workspace:not(.has-results)) .transcript-workspace {
-    flex: 0 0 auto;
-    height: auto;
-  }
-
   .app-shell:has(.transcript-workspace:not(.has-results)) .transcript-columns {
-    flex: 0 1 auto;
-    align-items: start;
+    flex: 1 1 auto;
+    min-height: 0;
+    align-items: stretch;
   }
 
   .app-shell:has(.transcript-workspace:not(.has-results)) .transcript-right {
-    overflow: visible;
+    min-height: 0;
+    overflow: hidden;
   }
 
   .app-shell:has(.transcript-workspace:not(.has-results)) .transcript-preview-card {
-    flex: 0 0 auto;
-    height: auto;
+    flex: 0 1 auto;
+    max-height: 100%;
+    overflow-y: auto;
   }
 
   /* Populated Transcript page fills available height with internal scrollable transcript list */
@@ -6512,46 +6509,76 @@ button.version-label:hover {
   .transcript-columns { grid-template-columns: minmax(400px, 27%) minmax(0, 1fr); }
 }
 
-/* Transcript with results: the summary becomes a strip above the list, so no column runs empty under a short card
-   and the list takes the rest of the height. */
+/* Transcript with results: compact summary bar above a full-height scrollable transcript list. */
 @media (min-width: 1120px) {
   .app-shell .transcript-workspace.has-results .transcript-columns {
     grid-template-columns: minmax(0, 1fr);
     grid-template-rows: auto minmax(0, 1fr);
   }
   .app-shell .transcript-workspace.has-results .transcript-left {
-    display: grid;
-    grid-template-columns: minmax(0, 1fr) auto auto;
-    align-items: start;
-    gap: 12px 16px;
+    display: flex;
+    flex-direction: row;
+    flex-wrap: wrap;
+    align-items: flex-start;
+    gap: 8px 12px;
     overflow: visible;
     padding-right: 0;
   }
   .app-shell .transcript-workspace.has-results .transcript-control-card {
+    flex: 1 1 100%;
     display: grid;
-    grid-template-columns: auto minmax(0, 1fr) auto minmax(0, 360px);
+    grid-template-columns: minmax(0, 1fr) auto;
     align-items: center;
-    gap: 8px 28px;
+    gap: 6px 24px;
+    padding: 12px 16px;
   }
-  .app-shell .transcript-workspace.has-results .transcript-control-head { justify-content: flex-start; }
-  .app-shell .transcript-workspace.has-results .transcript-primary-action { display: flex; align-items: center; gap: 12px; }
-  .app-shell .transcript-workspace.has-results .transcript-primary-action p { margin: 0; }
-  .app-shell .transcript-workspace.has-results .transcript-left > details { margin-top: 0; }
-  .app-shell .transcript-workspace.has-results .transcript-control-card { padding: 12px 18px; }
-  .app-shell .transcript-workspace.has-results .transcript-scope-facts { padding: 0; border: 0; background: none; }
-  .app-shell .transcript-workspace.has-results .transcript-rerun-note { max-width: 300px; }
-  /* List heading and filters share one row, so the list itself gets the height. */
-  .app-shell .transcript-workspace.has-results .transcript-results {
-    display: grid;
-    grid-template-columns: auto minmax(0, 1fr);
-    grid-template-rows: auto minmax(0, 1fr) auto;
-    align-items: end;
+  .app-shell .transcript-workspace.has-results .transcript-control-head {
+    grid-column: 1;
+    justify-content: flex-start;
   }
-  .app-shell .transcript-workspace.has-results .transcript-results > :not(.transcript-results-heading, .review-filters) { grid-column: 1 / -1; }
-  .app-shell .transcript-workspace.has-results .transcript-results > .transcript-list { align-self: stretch; }
-  .app-shell .transcript-workspace.has-results .transcript-results-heading { padding-bottom: 12px; }
-  .app-shell .transcript-workspace.has-results .review-filters { padding-top: 12px; border-top: 0; }
-  .app-shell .transcript-workspace.has-results .transcript-pagination { padding-block: 8px; }
+  .app-shell .transcript-workspace.has-results .transcript-scope-facts,
+  .app-shell .transcript-workspace.has-results .transcript-summary-stats {
+    grid-column: 1;
+    margin: 0;
+    padding: 0;
+    border: 0;
+    background: none;
+  }
+  .app-shell .transcript-workspace.has-results .transcript-scope-facts {
+    display: flex;
+    flex-direction: row;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: 4px 12px;
+  }
+  .app-shell .transcript-workspace.has-results .transcript-primary-action {
+    grid-column: 2;
+    grid-row: 1 / span 3;
+    display: flex;
+    flex-direction: column;
+    align-items: flex-end;
+    gap: 4px;
+  }
+  .app-shell .transcript-workspace.has-results .transcript-primary-action p {
+    margin: 0;
+    text-align: right;
+  }
+  .app-shell .transcript-workspace.has-results .transcript-rerun-note {
+    max-width: 340px;
+  }
+  .app-shell .transcript-workspace.has-results .transcript-left > details {
+    margin-top: 0;
+    flex: 0 0 auto;
+  }
+  .app-shell .transcript-workspace.has-results .transcript-left > details[open] {
+    flex: 1 1 100%;
+  }
+  .app-shell .transcript-workspace.has-results .transcript-right {
+    display: flex;
+    flex-direction: column;
+    min-height: 0;
+    overflow: hidden;
+  }
 }
 
 /* New film setup: compact ratio cards, crop preview large enough to judge the framing. */
@@ -10918,7 +10945,15 @@ html.is-reviewing .rv-composer {
 
 /* --- Transcripts (Advanced) page --- */
 .app-shell:has(.transcript-stage) .workspace-layout {
-  padding: var(--sp-3) var(--sp-6);
+  padding: var(--sp-3) var(--sp-6) var(--sp-2);
+}
+
+.app-shell:has(.transcript-stage) .materials-panel {
+  padding: 0;
+}
+
+.transcript-workspace {
+  gap: var(--sp-3);
 }
 
 .transcript-workspace .transcript-top-bar {
@@ -10926,7 +10961,7 @@ html.is-reviewing .rv-composer {
   align-items: center;
   justify-content: space-between;
   gap: var(--sp-4);
-  padding-bottom: var(--sp-3);
+  padding-bottom: var(--sp-2);
   border-bottom: 1px solid var(--line);
 }
 
@@ -10942,11 +10977,11 @@ html.is-reviewing .rv-composer {
 }
 
 .transcript-workspace .transcript-columns {
-  gap: var(--sp-4);
+  gap: var(--sp-3);
 }
 
 .transcript-workspace .transcript-control-card,
-.transcript-workspace .evidence-section,
+.transcript-workspace .evidence-drawer,
 .transcript-workspace .runtime-settings,
 .transcript-workspace .transcript-preview-card,
 .transcript-workspace .transcript-results {
@@ -10959,6 +10994,81 @@ html.is-reviewing .rv-composer {
   padding: var(--sp-4);
 }
 
+/* No nested card-inside-card for scope facts */
+.transcript-workspace .transcript-scope-facts {
+  padding: var(--sp-3) 0;
+  border: 0;
+  border-top: 1px solid var(--line);
+  border-bottom: 1px solid var(--line);
+  border-radius: 0;
+  background: transparent;
+}
+
+/* Unified collapsible disclosure style for Evidence & Local ASR settings */
+.transcript-workspace .evidence-drawer,
+.transcript-workspace .runtime-settings {
+  margin: 0;
+  padding: 0;
+  color: var(--text-2);
+  font-size: var(--fs-aux);
+}
+
+.transcript-workspace .evidence-drawer > summary,
+.transcript-workspace .runtime-settings > summary {
+  width: 100%;
+  box-sizing: border-box;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--sp-3);
+  min-height: 40px;
+  padding: var(--sp-2) var(--sp-4);
+  cursor: pointer;
+  list-style: none;
+  color: var(--text-2);
+  font-size: var(--fs-aux);
+  font-weight: 500;
+  line-height: 1.4;
+}
+
+.transcript-workspace .evidence-drawer > summary::-webkit-details-marker,
+.transcript-workspace .runtime-settings > summary::-webkit-details-marker {
+  display: none;
+}
+
+.transcript-workspace .evidence-drawer > summary::after,
+.transcript-workspace .runtime-settings > summary::after {
+  content: '▾';
+  flex: none;
+  color: var(--text-3);
+  font-size: var(--fs-aux);
+  line-height: 1;
+  transition: transform var(--motion-fast) var(--motion-ease);
+}
+
+.transcript-workspace .evidence-drawer[open] > summary::after,
+.transcript-workspace .runtime-settings[open] > summary::after {
+  transform: rotate(180deg);
+}
+
+.transcript-workspace .evidence-drawer .evidence-section,
+.transcript-workspace .runtime-settings > div {
+  margin: 0;
+  padding: var(--sp-3) var(--sp-4) var(--sp-4);
+  border: 0;
+  border-top: 1px solid var(--line);
+  border-radius: 0;
+  background: transparent;
+}
+
+.transcript-workspace .evidence-drawer .evidence-section {
+  border-color: var(--line);
+}
+
+.transcript-workspace .runtime-settings .text-button {
+  font-size: var(--fs-aux);
+}
+
 .transcript-workspace .transcript-control-card h2,
 .transcript-workspace .transcript-preview-card h3,
 .transcript-workspace .transcript-results-heading h3 {
@@ -10967,19 +11077,45 @@ html.is-reviewing .rv-composer {
   color: var(--text);
 }
 
+.transcript-workspace .result-ready,
 .transcript-workspace .transcript-scope-main,
 .transcript-workspace .transcript-scope-sub,
+.transcript-workspace .transcript-summary-stats,
 .transcript-workspace .transcript-rerun-note,
 .transcript-workspace .transcript-disabled-reason,
-.transcript-workspace .transcript-left details > summary,
-.transcript-workspace .evidence-section summary,
-.transcript-workspace .runtime-settings summary,
 .transcript-workspace .transcript-preview-card p,
 .transcript-workspace .transcript-preview-thumbs-label,
 .transcript-workspace .transcript-results-heading p,
-.transcript-workspace .transcript-results-heading > span {
+.transcript-workspace .transcript-results-heading > span,
+.transcript-workspace .review-filters label > span,
+.transcript-workspace .review-filters > span,
+.transcript-workspace .transcript-list-state,
+.transcript-workspace .transcript-item-main strong,
+.transcript-workspace .transcript-item-main p,
+.transcript-workspace .transcript-item-main > span,
+.transcript-workspace .transcript-origin,
+.transcript-workspace .transcript-item-meta,
+.transcript-workspace .transcript-status,
+.transcript-workspace .user-state,
+.transcript-workspace .trip-day-badge,
+.transcript-workspace .transcript-item-body > p,
+.transcript-workspace .transcript-pagination span,
+.transcript-workspace .transcript-pagination .button {
   font-size: var(--fs-aux);
   line-height: 1.5;
+}
+
+.transcript-workspace .result-ready {
+  padding: 2px var(--sp-2);
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-sm);
+  background: var(--surface-2);
+  color: var(--text-2);
+  font-weight: 500;
+}
+
+.transcript-workspace .transcript-summary-stats {
+  color: var(--text-2);
 }
 
 .transcript-workspace .transcript-disabled-reason {
@@ -10988,7 +11124,7 @@ html.is-reviewing .rv-composer {
 }
 
 .transcript-workspace .transcript-primary-action .button {
-  min-height: 40px;
+  min-height: 36px;
   border-radius: var(--radius-sm);
   font-size: var(--fs-aux);
 }
@@ -10996,14 +11132,18 @@ html.is-reviewing .rv-composer {
 .transcript-workspace .transcript-preview-card {
   display: flex;
   flex-direction: column;
-  gap: var(--sp-4);
+  gap: var(--sp-3);
   padding: var(--sp-4) var(--sp-6);
   overflow-y: auto;
 }
 
+/* Flat darkroom quote block instead of nested dashed card */
 .transcript-workspace .transcript-preview-mock {
-  border-radius: var(--radius-md);
-  padding: var(--sp-4);
+  border: 0;
+  border-left: 2px solid var(--line-strong);
+  border-radius: 0;
+  background: var(--surface-0);
+  padding: var(--sp-3) var(--sp-4);
   gap: var(--sp-2);
 }
 
@@ -11013,15 +11153,32 @@ html.is-reviewing .rv-composer {
   font-size: var(--fs-aux);
 }
 
-.transcript-workspace .transcript-time-tag {
+.transcript-workspace .transcript-time-tag,
+.transcript-workspace .transcript-time-jump {
   font-family: var(--mono);
   font-variant-numeric: tabular-nums;
+  font-size: var(--fs-aux);
 }
 
-/* Fix 2K giant thumbnails & eliminate gradient overlay on thumb labels */
+/* Neutral monospace timecode pill (accent only on hover so gold stays reserved) */
+.transcript-workspace .transcript-time-jump {
+  padding: 2px var(--sp-2);
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-sm);
+  background: var(--surface-2);
+  color: var(--text-2);
+}
+
+.transcript-workspace .transcript-time-jump:hover {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+  color: var(--text);
+}
+
+/* Compact contact sheet so all 6 preview thumbnails fit cleanly without clipping on 14" & 2K */
 .transcript-workspace .transcript-thumb-strip {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(180px, 220px));
+  grid-template-columns: repeat(auto-fill, minmax(152px, 192px));
   gap: var(--sp-3);
   margin-top: var(--sp-2);
 }
@@ -11059,36 +11216,68 @@ html.is-reviewing .rv-composer {
   text-overflow: ellipsis;
 }
 
-/* Populated TranscriptResults: darkroom inputs, >=14px text, high-volume scroll */
+/* Populated TranscriptResults: full-height darkroom list, compact header + filter bar, >=14px */
 .transcript-workspace .transcript-results {
   display: flex;
   flex-direction: column;
+  flex: 1 1 auto;
   min-height: 0;
+  padding: 0;
+  gap: 0;
   overflow: hidden;
 }
 
 .transcript-workspace .transcript-results-heading {
   flex: 0 0 auto;
-  padding: var(--sp-4) var(--sp-6) var(--sp-3);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--sp-4);
+  padding: var(--sp-3) var(--sp-4);
   border-bottom: 1px solid var(--line);
+}
+
+.transcript-workspace .transcript-results-heading h3 {
+  margin: 0 0 2px;
 }
 
 .transcript-workspace .review-filters {
   flex: 0 0 auto;
-  padding: var(--sp-3) var(--sp-6);
+  display: flex;
+  align-items: center;
+  gap: var(--sp-3);
+  padding: var(--sp-2) var(--sp-4);
+  border-top: 0;
   border-bottom: 1px solid var(--line);
+  background: var(--surface-1);
+}
+
+.transcript-workspace .review-filters label {
+  display: flex;
+  align-items: center;
   gap: var(--sp-2);
+  min-width: 0;
+}
+
+.transcript-workspace .review-filters label > span {
+  flex: none;
+  white-space: nowrap;
 }
 
 .transcript-workspace .review-filters input,
 .transcript-workspace .review-filters select {
+  height: 36px;
   min-height: 36px;
-  padding: var(--sp-1) var(--sp-3);
+  padding: 0 var(--sp-3);
   border: 1px solid var(--line-input);
   border-radius: var(--radius-sm);
   background: var(--surface-0);
   color: var(--text);
   font-size: var(--fs-aux);
+}
+
+.transcript-workspace .review-filters select {
+  padding-right: 30px;
 }
 
 .transcript-workspace .review-filters button {
@@ -11108,16 +11297,45 @@ html.is-reviewing .rv-composer {
   flex: 1 1 auto;
   min-height: 0;
   overflow-y: auto;
-  padding: var(--sp-4) var(--sp-6);
+  padding: 0 var(--sp-4);
+  border-bottom: 1px solid var(--line);
+}
+
+.transcript-workspace .transcript-item > summary {
+  padding: var(--sp-3) var(--sp-2);
+}
+
+.transcript-workspace .transcript-status {
+  padding: 2px var(--sp-2);
+  border-radius: var(--radius-sm);
+  font-weight: 500;
+}
+
+.transcript-workspace .transcript-pagination {
+  flex: 0 0 auto;
+  padding: var(--sp-2) var(--sp-4);
+  gap: var(--sp-3);
+}
+
+.transcript-workspace .transcript-pagination span {
+  min-width: 96px;
+  color: var(--text-2);
+  font-variant-numeric: tabular-nums;
+}
+
+.transcript-workspace .transcript-pagination .button {
+  min-height: 34px;
+  padding: 0 var(--sp-3);
+  border-radius: var(--radius-sm);
 }
 
 @media (min-width: 1900px) {
   .app-shell:has(.transcript-stage) .workspace-layout {
-    padding: var(--sp-6) var(--sp-8);
+    padding: var(--sp-4) var(--sp-8);
   }
 
   .transcript-workspace .transcript-thumb-strip {
-    grid-template-columns: repeat(auto-fill, minmax(200px, 240px));
+    grid-template-columns: repeat(auto-fill, minmax(180px, 220px));
     gap: var(--sp-4);
   }
 }

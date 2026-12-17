@@ -48,7 +48,9 @@ type Props = { timeline: EditAgentTimeline; now: number; notes: Note[]; video: s
   fresh?: string[]
   /** Quick button to drop a review note at the current playhead time. */
   onMark?: () => void
-  markDisabled?: boolean }
+  markDisabled?: boolean
+  /** Fires when the user starts or finishes scrubbing the timeline. */
+  onScrubChange?: (scrubbing: boolean) => void }
 
 const HEAD = 124
 const EDGE = 7  // pixels at each end of a graphic that stretch it rather than move it
@@ -89,7 +91,7 @@ function useThumbnails(source: string | null, times: number[], ratio: number) {
 }
 
 /** An editing-app timeline under the review player: ruler, tracks, clips, note markers and a playhead. */
-export function ReviewTimeline({ timeline, now, notes, video, onSeek, selected = null, onSelect, draft = null, onPlace, looks = {}, unreviewed = [], liveCaptions = [], onSelectCaption, onSelectShot, hidden = [], fresh = [], onMark, markDisabled = false }: Props) {
+export function ReviewTimeline({ timeline, now, notes, video, onSeek, selected = null, onSelect, draft = null, onPlace, looks = {}, unreviewed = [], liveCaptions = [], onSelectCaption, onSelectShot, hidden = [], fresh = [], onMark, markDisabled = false, onScrubChange }: Props) {
   const unchecked = new Set(unreviewed)
   const fps = timeline.frame_rate.num / timeline.frame_rate.den
   const total = Math.max(1, timeline.duration_frames)
@@ -105,6 +107,21 @@ export function ReviewTimeline({ timeline, now, notes, video, onSeek, selected =
   const press = useRef<{ id: string; shot: boolean; x: number; moved: boolean } | null>(null)
   const [moving, setMoving] = useState(false)
   const [scrubbing, setScrubbing] = useState(false)
+  const scrubbingRef = useRef(false)
+  const onScrubChangeRef = useRef(onScrubChange)
+  onScrubChangeRef.current = onScrubChange
+  function updateScrubbing(active: boolean) {
+    if (scrubbingRef.current === active) return
+    scrubbingRef.current = active
+    setScrubbing(active)
+    onScrubChangeRef.current?.(active)
+  }
+  useEffect(() => () => {
+    if (scrubbingRef.current) {
+      scrubbingRef.current = false
+      onScrubChangeRef.current?.(false)
+    }
+  }, [])
   const [customNames, setCustomNames] = useState<Record<string, string>>(() => loadCustomTrackNames(timeline.timeline_id))
   const [editingTrack, setEditingTrack] = useState<string | null>(null)
   const [editingValue, setEditingValue] = useState('')
@@ -285,7 +302,7 @@ export function ReviewTimeline({ timeline, now, notes, video, onSeek, selected =
   }
   function release() {
     const held = grab.current, pressed = press.current
-    grab.current = null; press.current = null; dragging.current = false; setScrubbing(false)
+    grab.current = null; press.current = null; dragging.current = false; updateScrubbing(false)
     if (pressed && !pressed.moved) (pressed.shot ? onSelectShot : onSelectCaption)?.(pressed.id)
     if (!held) return
     if (held.moved) setMoving(false)
@@ -330,12 +347,12 @@ export function ReviewTimeline({ timeline, now, notes, video, onSeek, selected =
           const watch = (event.target as HTMLElement).closest<HTMLElement>('[data-watch]')
           const shot = Boolean(watch?.dataset.shot)
           if (watch && (shot ? onSelectShot : onSelectCaption)) press.current = { id: watch.dataset.watch!, shot, x: event.clientX, moved: false }
-          dragging.current = true; setScrubbing(true); event.currentTarget.setPointerCapture(event.pointerId)
-          if (!press.current) scrub(event) }}
+          dragging.current = true; event.currentTarget.setPointerCapture(event.pointerId)
+          if (!press.current) { updateScrubbing(true); scrub(event) } }}
         onPointerMove={(event) => {
           if (grab.current) { drag(event); return }
           const pressed = press.current
-          if (pressed && !pressed.moved) { if (Math.abs(event.clientX - pressed.x) < 4) return; pressed.moved = true }
+          if (pressed && !pressed.moved) { if (Math.abs(event.clientX - pressed.x) < 4) return; pressed.moved = true; updateScrubbing(true) }
           if (dragging.current) scrub(event) }}
         onPointerUp={release} onPointerCancel={release}>
         <div className="nle-ruler">
