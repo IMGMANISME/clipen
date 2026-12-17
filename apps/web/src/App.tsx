@@ -1,6 +1,7 @@
 import { intl, locale, plural, setLocale, t } from './i18n'
 import { ProviderBadge } from './ProviderBadge'
 import { useEffect, useMemo, useRef, useState } from 'react'
+import { createPortal } from 'react-dom'
 import { EvidenceSection } from './EvidenceSection'
 import { TranscriptResults } from './TranscriptResults'
 import { ProductionSection } from './ProductionSection'
@@ -1362,6 +1363,16 @@ function MaterialsWorkspace({
   const [deleting, setDeleting] = useState(false)
   const [deleteConfirmation, setDeleteConfirmation] = useState('')
   const [deleteError, setDeleteError] = useState<string | null>(null)
+  const [projectSettingsOpen, setProjectSettingsOpen] = useState(false)
+
+  useEffect(() => {
+    if (!projectSettingsOpen) return
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape' && !deleting) setProjectSettingsOpen(false)
+    }
+    window.addEventListener('keydown', onKeyDown)
+    return () => window.removeEventListener('keydown', onKeyDown)
+  }, [projectSettingsOpen, deleting])
   const [dirty, setDirty] = useState(false)
   const [saving, setSaving] = useState(false)
   const [busyRole, setBusyRole] = useState<DirectoryRole | null>(null)
@@ -1842,49 +1853,84 @@ function MaterialsWorkspace({
 
           <FootageMusicBin projectId={project.project_id} inventoryId={currentInventoryId ?? null} sourceReady={source?.availability === 'available'} />
 
-          <details className="project-settings">
-          <summary>{t('作品名稱與刪除', 'Name and delete')}</summary>
-          <form className="project-form" aria-labelledby="project-details-title" onSubmit={(event) => event.preventDefault()}>
-            <h2 id="project-details-title">{t('作品資料', 'Project details')}</h2>
-            <label htmlFor="workspace-name">{t('作品名稱', 'Project name')}</label>
-            <input
-              id="workspace-name"
-              maxLength={120}
-              value={name}
-              onChange={(event) => { setName(event.target.value); setDirty(true); setNotice(null) }}
-            />
-            <div className="form-footer">
-              <span>{!name.trim() ? t('作品名稱不能空白', 'The name cannot be empty') : t('修改會自動保存', 'Changes save automatically')}</span>
-              <span className={`save-state ${dirty ? 'unsaved' : ''}`} aria-live="polite"><span aria-hidden="true" />{saving ? t('保存中', 'Saving') : dirty ? t('尚未保存', 'Not saved') : t('已保存', 'Saved')}</span>
-            </div>
-          </form>
+          <button
+            type="button"
+            className="project-settings-trigger"
+            aria-haspopup="dialog"
+            aria-expanded={projectSettingsOpen}
+            onClick={() => setProjectSettingsOpen(true)}
+          >
+            <span>{t('作品名稱與刪除', 'Name and delete')}</span>
+            <span className="project-settings-trigger-hint">{t('管理', 'Manage')}</span>
+          </button>
 
-          <section className="danger-zone" aria-labelledby="delete-project-title">
-            <div>
-              <h2 id="delete-project-title">{t('刪除作品', 'Delete project')}</h2>
-              <p>{t('只刪 Clipen 的作品資料，素材不會被刪除。', 'Deletes only Clipen\'s project data; your footage is not deleted.')}</p>
-            </div>
-            <label htmlFor="delete-project-confirmation">
-              {t(`輸入作品名稱「${project.name}」以確認`, `Type the project name “${project.name}” to confirm`)}
-            </label>
-            {deleteError && <p className="form-error" role="alert">{deleteError}</p>}
-            <div className="danger-actions">
-              <input
-                id="delete-project-confirmation"
-                value={deleteConfirmation}
-                onChange={(event) => setDeleteConfirmation(event.target.value)}
-                disabled={deleting}
-              />
-              <button
-                className="button danger-button"
-                type="button"
-                disabled={deleteConfirmation !== project.name || deleting}
-                onClick={() => void removeProject()}
-              >
-                {deleting ? t('正在刪除…', 'Deleting…') : t('永久刪除作品', 'Delete for good')}
-              </button>
-            </div>
-          </section></details>
+          {projectSettingsOpen && createPortal(
+            <div
+              className="project-settings-modal-backdrop"
+              role="presentation"
+              onClick={(event) => {
+                if (event.target === event.currentTarget && !deleting) setProjectSettingsOpen(false)
+              }}
+            >
+              <div className="project-settings-modal" role="dialog" aria-modal="true" aria-labelledby="project-settings-modal-title">
+                <div className="project-settings-modal-head">
+                  <h2 id="project-settings-modal-title">{t('作品名稱與刪除', 'Name and delete')}</h2>
+                  <button
+                    type="button"
+                    className="button secondary"
+                    disabled={deleting}
+                    onClick={() => setProjectSettingsOpen(false)}
+                  >
+                    {t('關閉', 'Close')}
+                  </button>
+                </div>
+                <div className="project-settings-modal-body">
+                  <form className="project-form" aria-labelledby="project-details-title" onSubmit={(event) => event.preventDefault()}>
+                    <h3 id="project-details-title">{t('作品資料', 'Project details')}</h3>
+                    <label htmlFor="workspace-name">{t('作品名稱', 'Project name')}</label>
+                    <input
+                      id="workspace-name"
+                      maxLength={120}
+                      value={name}
+                      onChange={(event) => { setName(event.target.value); setDirty(true); setNotice(null) }}
+                    />
+                    <div className="form-footer">
+                      <span>{!name.trim() ? t('作品名稱不能空白', 'The name cannot be empty') : t('修改會自動保存', 'Changes save automatically')}</span>
+                      <span className={`save-state ${dirty ? 'unsaved' : ''}`} aria-live="polite"><span aria-hidden="true" />{saving ? t('保存中', 'Saving') : dirty ? t('尚未保存', 'Not saved') : t('已保存', 'Saved')}</span>
+                    </div>
+                  </form>
+
+                  <section className="danger-zone" aria-labelledby="delete-project-title">
+                    <div>
+                      <h3 id="delete-project-title">{t('刪除作品', 'Delete project')}</h3>
+                      <p>{t('只刪 Clipen 的作品資料，素材不會被刪除。', 'Deletes only Clipen\'s project data; your footage is not deleted.')}</p>
+                    </div>
+                    <label htmlFor="delete-project-confirmation">
+                      {t(`輸入作品名稱「${project.name}」以確認`, `Type the project name “${project.name}” to confirm`)}
+                    </label>
+                    {deleteError && <p className="form-error" role="alert">{deleteError}</p>}
+                    <div className="danger-actions">
+                      <input
+                        id="delete-project-confirmation"
+                        value={deleteConfirmation}
+                        onChange={(event) => setDeleteConfirmation(event.target.value)}
+                        disabled={deleting}
+                      />
+                      <button
+                        className="button danger-button"
+                        type="button"
+                        disabled={deleteConfirmation !== project.name || deleting}
+                        onClick={() => void removeProject()}
+                      >
+                        {deleting ? t('正在刪除…', 'Deleting…') : t('永久刪除作品', 'Delete for good')}
+                      </button>
+                    </div>
+                  </section>
+                </div>
+              </div>
+            </div>,
+            document.body,
+          )}
           </div>
           <div className="materials-right">
           <InventorySection
