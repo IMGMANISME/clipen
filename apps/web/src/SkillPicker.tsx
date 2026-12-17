@@ -71,7 +71,7 @@ export function SkillPicker({ skills, skillId, templateId, disabled, onChoose }:
                 return <article key={skill.skill_id} className={`skill-card ${current ? 'is-selected' : ''}`}>
                   <h3>{skill.name}</h3>
                   {skill.description && <p>{skill.description}</p>}
-                  <div className="skill-actions"><button type="button" className={`button ${current ? 'secondary' : 'primary'}`} disabled={disabled || current}
+                  <div className="skill-actions"><button type="button" className={`button ${current ? 'ghost' : 'secondary'}`} disabled={disabled || current}
                     onClick={() => chooseSkill(skill)}>{current ? t('目前樣板', 'Current') : t('使用這套', 'Use this')}</button></div>
                 </article>
               })}</div></div>}

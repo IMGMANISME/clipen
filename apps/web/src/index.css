@@ -11102,8 +11102,13 @@ html.is-reviewing .rv-composer {
   background: var(--danger-soft);
 }
 
-/* Music bin inside left rail */
+/* Music bin inside left rail: absorbs remaining height and scrolls its own track list when many songs exist */
 .materials-desk .materials-music {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  flex: 0 1 auto;
+  overflow: hidden;
   margin: 0;
   padding: var(--sp-3) var(--sp-4);
   border: 1px solid var(--line);
@@ -11113,7 +11118,9 @@ html.is-reviewing .rv-composer {
 }
 
 .materials-desk .materials-music-list {
-  max-height: 120px;
+  flex: 0 1 auto;
+  min-height: 84px;
+  max-height: 180px;
   overflow-y: auto;
 }
 
