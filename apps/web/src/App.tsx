@@ -4,7 +4,7 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import { EvidenceSection } from './EvidenceSection'
 import { TranscriptResults } from './TranscriptResults'
 import { ProductionSection } from './ProductionSection'
-import type { FormEvent } from 'react'
+import type { FormEvent, ReactNode } from 'react'
 import {
   ApiError,
   connectLocalSession,
@@ -395,7 +395,7 @@ function ProjectHome({
       } catch {
         onProjects([copy, ...projects])
       }
-      setToast(t(`已複製「${copyName}」（保留名稱與需求，進入後請重新選取毛片資料夾）。`, `Duplicated as “${copyName}” (name and brief copied; open it to choose the footage folder).`))
+      setToast(t(`已複製「${copyName}」（保留名稱與需求，進入後請重新選取素材資料夾）。`, `Duplicated as “${copyName}” (name and brief copied; open it to choose the footage folder).`))
     } catch (caught) {
       setToast(errorMessage(caught))
     } finally {
@@ -413,7 +413,7 @@ function ProjectHome({
       const removedId = await deleteProject(csrf, deleting, deleteConfirm)
       onProjects(projects.filter((item) => item.project_id !== removedId))
       setDeleting(null)
-      setToast(t(`已刪除「${removedName}」（原始毛片未受影響）。`, `Deleted “${removedName}” (original footage untouched).`))
+      setToast(t(`已刪除「${removedName}」（原始素材未受影響）。`, `Deleted “${removedName}” (original footage untouched).`))
     } catch (caught) {
       setActionError(errorMessage(caught))
     } finally {
@@ -596,7 +596,7 @@ function ProjectHome({
             <h3>{t(`刪除作品「${deleting.name}」？`, `Delete “${deleting.name}”?`)}</h3>
             <ul className="project-delete-facts">
               <li><strong>{t('會刪除：', 'Will delete: ')}</strong>{t('這個作品在 Clipen 內的剪輯草稿、時間線、預覽檔與逐字稿資料（刪除後無法復原）。', 'This project’s edit drafts, timeline, preview renders, and transcripts inside Clipen (cannot be undone).')}</li>
-              <li><strong>{t('不會刪除：', 'Will NOT delete: ')}</strong>{t('你電腦或外接硬碟上的原始毛片資料夾與任何原始影音檔案。', 'Your original footage folder or any source video and audio files on your computer or external drive.')}</li>
+              <li><strong>{t('不會刪除：', 'Will NOT delete: ')}</strong>{t('你電腦或外接硬碟上的原始素材資料夾與任何原始影音檔案。', 'Your original footage folder or any source video and audio files on your computer or external drive.')}</li>
             </ul>
             <label htmlFor="home-delete-confirm">{t(`輸入作品名稱「${deleting.name}」以確認刪除`, `Type “${deleting.name}” to confirm deletion`)}</label>
             <input
@@ -888,6 +888,7 @@ function InventorySection({
   onLoadMore,
   loadingMore,
   loadMoreError,
+  addSlot,
 }: {
   projectId: string
   summary: InventorySummary | null
@@ -900,6 +901,8 @@ function InventorySection({
   onLoadMore: () => void
   loadingMore: boolean
   loadMoreError: string | null
+  /** The drop-in tile for adding more footage; sits at the end of the bin like a free slot. */
+  addSlot?: ReactNode
 }) {
   const [group, setGroup] = useState<'all' | 'video' | 'audio' | 'image' | 'ignored'>('all')
   const latest = summary?.latest ?? null
@@ -945,7 +948,10 @@ function InventorySection({
 
       {!sourceReady && (
         <div className="inventory-empty muted-state">
+          <span className="inventory-empty-icon" aria-hidden="true"><StudioIcon name="folder" size={28} /></span>
           <strong>{current ? t('重新確認素材資料夾', 'Confirm the footage folder again') : t('先選擇素材資料夾', 'Choose the footage folder first')}</strong>
+          <p>{t('選好資料夾後會自動整理影片、音訊與照片縮圖，支援 MP4、MOV、WAV、MP3、JPG 等格式。', 'Once chosen, Clipen automatically organizes video, audio, and photo thumbnails (MP4, MOV, WAV, MP3, JPG, etc.).')}</p>
+          <p className="inventory-empty-note">{t('只讀取素材資訊，不會移動、覆寫或刪除你的原始檔案。', 'Read-only scan — your original files are never moved, overwritten, or deleted.')}</p>
         </div>
       )}
 
@@ -1036,6 +1042,7 @@ function InventorySection({
                 <>
                   <div className="media-bin-grid">
                     {shownMedia.map((item) => <AssetCard key={item.asset_id} projectId={projectId} item={item} />)}
+                    {addSlot}
                   </div>
                   {group === 'all' && (realIgnored.length > 0 || sysIgnored.length > 0) && (
                     <p className="skipped-summary-line">
@@ -1057,6 +1064,8 @@ function InventorySection({
           )}
         </div>
       )}
+
+      {addSlot && !(current && sourceReady && page && page.total > 0) && <div className="media-bin-grid is-slot-only">{addSlot}</div>}
     </section>
   )
 }
@@ -1253,7 +1262,7 @@ function AnalysisSection({
                 <span className="outcome-symbol" aria-hidden="true">{latest.state === 'failed' ? '!' : '×'}</span>
                 <div>
                   <strong>{latest.state === 'failed' ? t('這次分析沒有完成', 'The analysis did not finish') : t('分析已取消', 'Analysis cancelled')}</strong>
-                  <p>{latest.error_code ? analysisErrorCopy[latest.error_code] ?? t('請確認本機分析環境後再試一次。', 'Check local analysis is set up, then try again.') : t('毛片沒有被修改，可以重新開始分析。', 'Your footage was not changed; start the analysis again any time.')}</p>
+                  <p>{latest.error_code ? analysisErrorCopy[latest.error_code] ?? t('請確認本機分析環境後再試一次。', 'Check local analysis is set up, then try again.') : t('素材沒有被修改，可以重新開始分析。', 'Your footage was not changed; start the analysis again any time.')}</p>
                 </div>
               </div>
             )}
@@ -1265,8 +1274,8 @@ function AnalysisSection({
                 </button>
                 <p className="transcript-rerun-note">
                   {hasFilm
-                    ? t('重新分析只會更新這份逐字稿，不會改動毛片，也不會影響已經完成的影片。', 'Re-running only updates these transcripts; your footage and finished films are not affected.')
-                    : t('只在本機執行、不花 AI 額度，也不會改動任何毛片。', 'Runs locally with no AI usage and leaves your footage untouched.')}
+                    ? t('重新分析只會更新這份逐字稿，不會改動素材，也不會影響已經完成的影片。', 'Re-running only updates these transcripts; your footage and finished films are not affected.')
+                    : t('只在本機執行、不花 AI 額度，也不會改動任何素材。', 'Runs locally with no AI usage and leaves your footage untouched.')}
                 </p>
               </div>
             )}
@@ -1376,7 +1385,7 @@ function MaterialsWorkspace({
     // A step that is not open yet says what opens it instead of silently doing nothing.
     if (!stageAvailable(stage)) {
       setSelectedStage('materials'); setError(null)
-      setNotice(source?.availability === 'available' ? t('先按下方的「檢查素材」，完成後就能使用這一步。', 'Press “Check footage” below first; this step opens once it is done.') : t('先選擇毛片資料夾並按「檢查素材」，完成後就能使用這一步。', 'Choose the footage folder and press “Check footage” first; this step opens once it is done.'))
+      setNotice(source?.availability === 'available' ? t('先按下方的「檢查素材」，完成後就能使用這一步。', 'Press “Check footage” below first; this step opens once it is done.') : t('先選擇素材資料夾並按「檢查素材」，完成後就能使用這一步。', 'Choose the footage folder and press “Check footage” first; this step opens once it is done.'))
       document.getElementById('inventory-title')?.scrollIntoView({ behavior: 'smooth', block: 'center' })
       return
     }
@@ -1626,7 +1635,7 @@ function MaterialsWorkspace({
         visibleAnalysis.scope.scope_id,
       )
       setAnalysis((previous) => previous && { ...previous, latest: run, current: null })
-      setNotice(t('新的本機素材分析已開始，舊分析結果已移除；毛片不會被修改', 'A new analysis has started and the old results were removed; your footage is not changed'))
+      setNotice(t('新的本機素材分析已開始，舊分析結果已移除；素材不會被修改', 'A new analysis has started and the old results were removed; your footage is not changed'))
     } catch (caught) {
       setError(errorMessage(caught))
     } finally {
@@ -1666,7 +1675,7 @@ function MaterialsWorkspace({
   async function removeLocalASR() {
     if (analysisActionBusy) return
     const confirmed = window.confirm(
-      t('移除 Clipen 管理的本機語音辨識？毛片與已產生的逐字稿不會被刪除。', 'Remove the local speech recognition Clipen manages? Your footage and transcripts are not deleted.'),
+      t('移除 Clipen 管理的本機語音辨識？素材與已產生的逐字稿不會被刪除。', 'Remove the local speech recognition Clipen manages? Your footage and transcripts are not deleted.'),
     )
     if (!confirmed) return
     setAnalysisActionBusy(true)
@@ -1683,7 +1692,7 @@ function MaterialsWorkspace({
     try {
       const runtime = await removeASR(csrf)
       setAnalysis((previous) => previous && { ...previous, runtime })
-      setNotice(t('本機語音辨識已移除；毛片與分析成果沒有變動，需要時請在 Terminal 執行 clipen install', 'Local speech recognition removed; footage and results are unchanged. Run clipen install in Terminal when you need it again'))
+      setNotice(t('本機語音辨識已移除；素材與分析成果沒有變動，需要時請在 Terminal 執行 clipen install', 'Local speech recognition removed; footage and results are unchanged. Run clipen install in Terminal when you need it again'))
     } catch (caught) {
       setError(errorMessage(caught))
     } finally {
@@ -1782,7 +1791,7 @@ function MaterialsWorkspace({
           {stages.map((stage) => {
             const available = stageAvailable(stage.id)
             return <li key={stage.id}>
-              <button type="button" data-stage={stage.id} aria-disabled={!available} title={available ? undefined : t('先選擇毛片資料夾並檢查素材', 'Choose the footage folder and check it first')} className={activeStage === stage.id ? 'is-active' : ''} aria-current={activeStage === stage.id ? 'step' : undefined} onClick={() => selectStage(stage.id)}>
+              <button type="button" data-stage={stage.id} aria-disabled={!available} title={available ? undefined : t('先選擇素材資料夾並檢查素材', 'Choose the footage folder and check it first')} className={activeStage === stage.id ? 'is-active' : ''} aria-current={activeStage === stage.id ? 'step' : undefined} onClick={() => selectStage(stage.id)}>
                 {stage.label}{stage.id === 'materials' && currentInventoryId && <StudioIcon name="check" size={14} />}
               </button>
             </li>
@@ -1790,13 +1799,13 @@ function MaterialsWorkspace({
           <li className="workspace-views" ref={setViewSlot} />
         </ol>
         <div className="workspace-page-tools" ref={setToolSlot} />
-        {toolStages.map((stage) => <button key={stage.id} type="button" className={`workspace-tool ${activeStage === stage.id ? 'is-active' : ''}`} aria-disabled={!stageAvailable(stage.id)} title={stageAvailable(stage.id) ? t('AI 剪片時聽到的每句話：可以查看、更正說錯或聽錯的地方，讓字幕和剪輯更準。', 'Every line the AI heard: check it and correct anything misheard, so captions and cuts come out right.') : t('先選擇毛片資料夾並檢查素材', 'Choose the footage folder and check it first')} onClick={() => selectStage(stage.id)}>{stage.label}</button>)}
+        {toolStages.map((stage) => <button key={stage.id} type="button" className={`workspace-tool ${activeStage === stage.id ? 'is-active' : ''}`} aria-disabled={!stageAvailable(stage.id)} title={stageAvailable(stage.id) ? t('AI 剪片時聽到的每句話：可以查看、更正說錯或聽錯的地方，讓字幕和剪輯更準。', 'Every line the AI heard: check it and correct anything misheard, so captions and cuts come out right.') : t('先選擇素材資料夾並檢查素材', 'Choose the footage folder and check it first')} onClick={() => selectStage(stage.id)}>{stage.label}</button>)}
       </nav>
       <div className="workspace-layout">
         <section className="materials-panel" aria-label={t('作品工作區', 'Project')}>
           {activeStage === 'materials' && <div className="panel-heading">
             <div>
-              <h1 id="materials-title">{t('準備這次剪輯', 'Get ready to edit')}</h1>
+              <h1 id="materials-title">{filmStanding(project) === 'none' ? t('準備這次剪輯', 'Get ready to edit') : t('這支作品的素材', 'Footage for this project')}</h1>
             </div>
           </div>}
 
@@ -1808,6 +1817,8 @@ function MaterialsWorkspace({
 
           {activeStage === 'materials' && <div className="stage-view materials-stage">
 
+          <div className="materials-columns materials-desk">
+          <div className="materials-left">
           <NextStep step={!source || source.availability !== 'available' ? 1 : currentInventoryId ? 3 : 2}
             usable={inventory?.current?.counts.usable ?? null} busy={Boolean(busyRole) || inventoryActionBusy}
             checking={Boolean(inventory?.latest && ['queued', 'running', 'cancelling'].includes(inventory.latest.state))}
@@ -1816,8 +1827,6 @@ function MaterialsWorkspace({
             onWatch={() => openProduction('overview')}
             onAnother={() => { if (window.confirm(t('重新剪一支會從頭做另一支新影片，大約再用掉一次製作的 AI 額度；目前的影片會保留。要繼續設定嗎？', 'Making another film starts a new one from scratch and uses about as much AI quota again; the current film is kept. Go on to set it up?'))) openProduction('new') }} />
 
-          <div className="materials-columns">
-          <div className="materials-left">
           <div className="directory-section">
             <div className="section-title-row">
               <div><h2>{t('素材位置', 'Footage')}</h2></div>
@@ -1830,11 +1839,6 @@ function MaterialsWorkspace({
               onCancel={cancelChoose}
             />
           </div>
-
-          {source?.availability === 'available' && <AddFootage csrf={csrf} projectId={project.project_id}
-            hasFilm={filmStanding(project) !== 'none'}
-            disabled={inventoryActionBusy || Boolean(inventory?.latest && ['queued', 'running', 'cancelling'].includes(inventory.latest.state))}
-            onAdded={() => void inspectMedia()} />}
 
           <FootageMusicBin projectId={project.project_id} inventoryId={currentInventoryId ?? null} sourceReady={source?.availability === 'available'} />
 
@@ -1858,7 +1862,7 @@ function MaterialsWorkspace({
           <section className="danger-zone" aria-labelledby="delete-project-title">
             <div>
               <h2 id="delete-project-title">{t('刪除作品', 'Delete project')}</h2>
-              <p>{t('只刪 Clipen 的作品資料，毛片不會被刪除。', 'Deletes only Clipen\'s project data; your footage is not deleted.')}</p>
+              <p>{t('只刪 Clipen 的作品資料，素材不會被刪除。', 'Deletes only Clipen\'s project data; your footage is not deleted.')}</p>
             </div>
             <label htmlFor="delete-project-confirmation">
               {t(`輸入作品名稱「${project.name}」以確認`, `Type the project name “${project.name}” to confirm`)}
@@ -1895,6 +1899,10 @@ function MaterialsWorkspace({
             onLoadMore={() => void loadMoreInventory()}
             loadingMore={inventoryMoreLoading}
             loadMoreError={inventoryMoreError}
+            addSlot={source?.availability === 'available' ? <AddFootage csrf={csrf} projectId={project.project_id}
+              hasFilm={filmStanding(project) !== 'none'}
+              disabled={inventoryActionBusy || Boolean(inventory?.latest && ['queued', 'running', 'cancelling'].includes(inventory.latest.state))}
+              onAdded={() => void inspectMedia()} /> : null}
           />
           </div>
           </div></div>}
