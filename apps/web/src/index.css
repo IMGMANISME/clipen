@@ -7079,11 +7079,6 @@ button.version-label:hover {
 
 /* Keep 14-inch Review top toolbar uncrowded so Material/Transcript tabs never wrap or collide */
 @media (max-width: 1680px) {
-  html.is-reviewing .workspace-bar {
-    gap: 10px;
-    padding-inline: 16px;
-  }
-
   html.is-reviewing .rv-saved {
     display: none;
   }
@@ -8850,8 +8845,8 @@ button, a, input, select, textarea, summary, [tabindex] {
     display: none;
   }
 
-  html.is-reviewing .workspace-name {
-    max-width: 150px;
+  .workspace-name {
+    max-width: 160px;
   }
 
   html.is-reviewing .workspace-page-tools .rv-tools {
@@ -8865,9 +8860,8 @@ button, a, input, select, textarea, summary, [tabindex] {
   }
 }
 
-html.is-reviewing .workspace-bar {
+.workspace-bar {
   overflow: visible;
-  gap: 8px;
 }
 
 html.is-reviewing .workspace-tool {
@@ -9531,17 +9525,10 @@ summary.connection-badge {
 }
 
 /* ---- Review Page: Top Workspace Bar & Toolbar ---- */
-html.is-reviewing .workspace-bar {
-  padding: var(--sp-2) var(--sp-4);
-  gap: var(--sp-3);
-  border-bottom: 1px solid var(--line);
-  background: var(--surface-1);
-}
-
+/* Keep .workspace-bar and .workspace-back identical across all tabs (0px jump) */
 html.is-reviewing .workspace-bar .button,
 html.is-reviewing .workspace-stage,
 html.is-reviewing .project-stage-tab,
-html.is-reviewing .workspace-back,
 html.is-reviewing .rv-bar .button {
   min-height: 36px;
   padding: 0 var(--sp-3);
@@ -13117,6 +13104,35 @@ html.is-reviewing .workspace-page-tools .rv-side-toggle,
   border-radius: var(--radius-sm);
   font-size: var(--fs-aux);
   line-height: 1;
+}
+
+/* Uniform compact padding on 14-inch screens so both ZH and EN have 0px tab-switch shift & 0 overlap */
+@media (max-width: 1640px) {
+  .workspace-bar {
+    gap: var(--sp-2);
+  }
+
+  .workspace-steps button,
+  .workspace-views .studio-view-nav button,
+  .workspace-tool {
+    padding: 0 10px;
+    gap: 4px;
+  }
+
+  .workspace-bar .workspace-page-tools .rv-tools,
+  html.is-reviewing .workspace-page-tools .rv-tools {
+    gap: 4px;
+  }
+
+  html.is-reviewing .workspace-page-tools .rv-tools .button,
+  html.is-reviewing .workspace-page-tools .rv-menu > .button,
+  html.is-reviewing .workspace-page-tools .rv-side-toggle,
+  .workspace-bar .workspace-page-tools .rv-tools .button,
+  .workspace-bar .workspace-page-tools .rv-menu > .button,
+  .workspace-bar .workspace-page-tools .rv-side-toggle {
+    padding: 0 8px;
+    gap: 4px;
+  }
 }
 
 /* Review Notes & Composer: ensure every non-timeline label, button & kbd >= 14px */
