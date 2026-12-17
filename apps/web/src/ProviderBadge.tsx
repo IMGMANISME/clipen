@@ -2,6 +2,7 @@ import { english, intl, t } from './i18n'
 import { AnimatedNumber } from './AnimatedNumber'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { KeyboardEvent as ReactKeyboardEvent, ReactNode } from 'react'
+import { HelpPopover } from './HelpPopover'
 import { ApiError, chooseProviderModel, getModelSelectionStatus, getProviderAccount } from './api'
 import type { ProviderAccount, QuotaWindow } from './api'
 
@@ -88,6 +89,7 @@ export function ProviderBadge({ label, ready, providerReady, providerName, csrf,
     function onPointerDown(event: PointerEvent) {
       const target = event.target as Node | null
       if (!target) return
+      if ((target as Element).closest?.('.help-panel')) return
       if (badgeRef.current && !badgeRef.current.contains(target)) {
         setModelOpen(false)
         setOpen(false)
@@ -219,10 +221,19 @@ export function ProviderBadge({ label, ready, providerReady, providerName, csrf,
   const primary = quota?.windows[0]
   const low = quota?.limited || (primary !== undefined && remaining(primary) < 20)
   const summary = ready ? (providerReady ? [providerName, model?.name].filter(Boolean).join(' · ') : t(`${providerName} 需要處理`, `${providerName} needs attention`)) : label
-  // Which window, how much is left and when it fills up again, so a percentage alone is never left to guess.
+  // The pill shows only the percentage; which window it is and when it fills up again live in the tooltip.
   const reset = primary ? resetLabel(primary.resets_at) : null
-  const pill = quota?.limited ? t('額度已用完', 'Limit reached')
-    : primary ? t(`${WINDOWS[primary.kind]}剩 ${Math.round(remaining(primary))}%${reset ? ` · ${reset}` : ''}`, `${WINDOWS[primary.kind]}: ${Math.round(remaining(primary))}% left${reset ? ` · ${reset}` : ''}`) : null
+  const pill = quota?.limited ? t('額度已用完', 'Limit reached') : primary ? `${Math.round(remaining(primary))}%` : null
+  const pillTip = quota?.limited ? t('額度已用完', 'Limit reached')
+    : primary ? `${WINDOWS[primary.kind]} · ${t(`剩 ${Math.round(remaining(primary))}%`, `${Math.round(remaining(primary))}% left`)}${reset ? ` · ${reset}` : ''}` : undefined
+
+  // Everything that only explains stays behind the "?"; what needs a decision stays on the panel.
+  const notes: string[] = []
+  if (account?.provider.id === 'codex' && !account.models?.length) notes.push(t('暫時讀不到 Codex 模型清單。', 'The Codex model list is temporarily unavailable.'))
+  if (quota?.source === 'last_run') notes.push(t('Claude Code 不提供剩餘百分比，這是最近一次製作時回報的狀態。', 'Claude Code does not report a percentage left; this is what it said during the last film.'))
+  if (model && !model.unavailable && (model.source === 'codex_config' || model.source === 'claude_config' || model.source === 'antigravity_config')) notes.push(t(`沿用你在 ${app} 設定的模型與推理強度。`, `Uses the model and reasoning you set in ${app}.`))
+  if (model && !model.unavailable && model.source === 'default') notes.push(t(`你沒有在 ${app} 設定模型，使用帳號的預設模型。`, `No model is set in ${app}, so your account's default is used.`))
+  if (!model && providerName === 'Claude') notes.push(t('你沒有在 Claude Code 設定模型；第一次製作後會顯示實際使用的模型。', 'No model is set in Claude Code; the model actually used shows after the first film.'))
 
   if (!ready || !providerReady) {
     return <div className="connection-badge" aria-live="polite"><span aria-hidden="true" />{summary}</div>
@@ -234,7 +245,8 @@ export function ProviderBadge({ label, ready, providerReady, providerName, csrf,
       className={`connection-badge provider-trigger is-ready ${low ? 'is-low' : ''}`}
       aria-expanded={open}
       aria-haspopup="dialog"
-      aria-label={t(`目前使用 ${summary}${pill ? `，${pill}` : ''}，查看模型與額度`, `Using ${summary}${pill ? `, ${pill}` : ''}. See model and usage`)}
+      data-tip={open ? undefined : pillTip}
+      aria-label={t(`目前使用 ${summary}${pillTip ? `，${pillTip}` : ''}，查看模型與額度`, `Using ${summary}${pillTip ? `, ${pillTip}` : ''}. See model and usage`)}
       onClick={() => {
         if (open) {
           setModelOpen(false)
@@ -302,27 +314,23 @@ export function ProviderBadge({ label, ready, providerReady, providerName, csrf,
         {saving && <p role="status">{t('正在儲存…', 'Saving…')}</p>}
         {saveError && <p role="alert">{saveError}</p>}
       </div>}
-      {account?.provider.id === 'codex' && !account.models?.length &&
-        <p>{t('暫時讀不到 Codex 模型清單。', 'The Codex model list is temporarily unavailable.')}</p>}
       <dl>
-        <div><dt>AI</dt><dd>{providerName}{quota?.plan ? t(`（${quota.plan.charAt(0).toUpperCase()}${quota.plan.slice(1)} 方案）`, ` (${quota.plan.charAt(0).toUpperCase()}${quota.plan.slice(1)} plan)`) : ''}</dd></div>
+        <div><dt>AI</dt><dd className="provider-ai-line"><span>{providerName}{quota?.plan ? t(`（${quota.plan.charAt(0).toUpperCase()}${quota.plan.slice(1)} 方案）`, ` (${quota.plan.charAt(0).toUpperCase()}${quota.plan.slice(1)} plan)`) : ''}</span>{notes.length > 0 && <HelpPopover label={t('模型與額度說明', 'About model and usage')}>{notes.map((note) => <p key={note}>{note}</p>)}</HelpPopover>}</dd></div>
         <div><dt>{t('模型', 'Model')}</dt><dd>{model ? <>{model.name}{model.effort ? t(`，推理強度${EFFORTS[model.effort] ?? model.effort}`, `, ${EFFORTS[model.effort] ?? model.effort} reasoning`) : ''}</> : t('第一次製作後顯示', 'Shown after the first film')}</dd></div>
-        {quota?.source === 'live' && quota.windows.map((window) => <div key={window.kind}>
-          <dt>{WINDOWS[window.kind]}</dt>
-          <dd><meter min={0} max={100} low={20} high={50} optimum={100} value={remaining(window)} aria-label={t(`${WINDOWS[window.kind]}剩 ${remaining(window)}%`, `${WINDOWS[window.kind]}: ${remaining(window)}% left`)} />
-            <span>{t('剩 ', '')}<AnimatedNumber value={remaining(window)} />{t('%', '% left')}{resetLabel(window.resets_at) ? t(`，${resetLabel(window.resets_at)}`, `, ${resetLabel(window.resets_at)}`) : ''}</span></dd>
-        </div>)}
-        {quota?.source === 'last_run' && <div><dt>{t('額度', 'Usage')}</dt><dd>{quota.limited ? t('已達上限', 'Limit reached') : quota.warning ? t('快用完了', 'Almost used up') : t('可以使用', 'Available')}
-          {resetLabel(quota.resets_at) ? t(`，${resetLabel(quota.resets_at)}`, `, ${resetLabel(quota.resets_at)}`) : ''}</dd></div>}
+        {quota?.source === 'live' && quota.windows.map((window) => {
+          const when = resetLabel(window.resets_at)
+          return <div key={window.kind} data-tip={when ?? undefined}>
+            <dt>{WINDOWS[window.kind]}</dt>
+            <dd><meter min={0} max={100} low={20} high={50} optimum={100} value={remaining(window)} aria-label={t(`${WINDOWS[window.kind]}剩 ${remaining(window)}%${when ? `，${when}` : ''}`, `${WINDOWS[window.kind]}: ${remaining(window)}% left${when ? `, ${when}` : ''}`)} />
+              <span><AnimatedNumber value={remaining(window)} />%</span></dd>
+          </div>
+        })}
+        {quota?.source === 'last_run' && <div data-tip={resetLabel(quota.resets_at) ?? undefined}><dt>{t('額度', 'Usage')}</dt><dd>{quota.limited ? t('已達上限', 'Limit reached') : quota.warning ? t('快用完了', 'Almost used up') : t('可以使用', 'Available')}</dd></div>}
         {!quota && <div><dt>{t('額度', 'Usage')}</dt><dd>{providerName === 'Claude' ? t('等下次製作時回報', 'Reported on the next film') : t('暫時讀不到', 'Not available right now')}</dd></div>}
       </dl>
-      {quota?.source === 'last_run' && <p>{t('Claude Code 不提供剩餘百分比，這是最近一次製作時回報的狀態。', 'Claude Code does not report a percentage left; this is what it said during the last film.')}</p>}
       {model?.source === 'clipen' && model.unavailable && <p>{t('此模型已不在帳號清單中，請選擇其他模型。', 'This model is no longer listed for your account. Select another model.')}</p>}
       {model?.source !== 'clipen' && model?.unavailable && <p>{t(`你在 ${app} 設定的模型 ${model.unavailable} 目前不能用在這個帳號，改用預設模型${model.source === 'codex_config' ? '；推理強度沿用你的設定' : ''}。`,
         `The model you set in ${app}, ${model.unavailable}, is not available on this account, so the default model is used${model.source === 'codex_config' ? ' with your reasoning setting' : ''}.`)}</p>}
-      {model && !model.unavailable && (model.source === 'codex_config' || model.source === 'claude_config' || model.source === 'antigravity_config') && <p>{t(`沿用你在 ${app} 設定的模型與推理強度。`, `Uses the model and reasoning you set in ${app}.`)}</p>}
-      {model && !model.unavailable && model.source === 'default' && <p>{t(`你沒有在 ${app} 設定模型，使用帳號的預設模型。`, `No model is set in ${app}, so your account's default is used.`)}</p>}
-      {!model && providerName === 'Claude' && <p>{t('你沒有在 Claude Code 設定模型；第一次製作後會顯示實際使用的模型。', 'No model is set in Claude Code; the model actually used shows after the first film.')}</p>}
       {footer}
     </div>}
   </div>

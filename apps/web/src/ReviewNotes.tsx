@@ -1,4 +1,6 @@
 import { t } from './i18n'
+import { HelpPopover } from './HelpPopover'
+import { IconButton } from './Tip'
 import { AnimatedNumber } from './AnimatedNumber'
 import { useEffect, useRef, useState } from 'react'
 import type { CSSProperties, KeyboardEvent as ReactKeyboardEvent, MouseEvent, PointerEvent, ReactNode, RefObject } from 'react'
@@ -351,20 +353,20 @@ export function ReviewNotes({ visible, projectId, csrf, runId, data, video, disa
     const from = slipRoom.source_start_seconds + slip.frames / fps
     panel = <div className="rv-inspector">
       <div className="rv-panel-head"><h4>{t('微調取用片段', 'Slip the shot')}</h4><span className="rv-time">{clock(slipped.start_frame / fps)}</span>
+        <HelpPopover label={t('微調說明', 'About slipping a shot')}><p>{t('拖曳上方的框選取要用的片段。鏡頭在影片裡的位置和長度不變，只換成素材裡前後的畫面；這段的原音和字幕會跟著移動，其他鏡頭都不受影響。',
+          'Drag the box above to pick the stretch to use. The shot keeps its place and length in the film and shows an earlier or later stretch of its footage; its sound and captions move with it, and no other shot changes.')}</p></HelpPopover>
         <button type="button" className="rv-icon" aria-label={t('關閉', 'Close')} onClick={() => setSlip(null)}>×</button></div>
       <p className="rv-slip-amount" aria-live="polite">{slip.frames === 0 ? t('還沒移動', 'Not moved yet')
         : slip.frames > 0 ? t(`取用往後 ${seconds.toFixed(2)} 秒`, `${seconds.toFixed(2)} s later in the footage`) : t(`取用往前 ${seconds.toFixed(2)} 秒`, `${seconds.toFixed(2)} s earlier in the footage`)}</p>
       <SlipBar fps={fps} earlier={slipRoom.earlier} later={slipRoom.later} length={slipped.duration_frames} frames={slip.frames} disabled={busy} onChange={slipTo} />
       <p className="rv-hint">{t(`素材 ${clock(from, true)}–${clock(from + slipped.duration_frames / fps, true)}`, `Footage ${clock(from, true)}–${clock(from + slipped.duration_frames / fps, true)}`)}</p>
       <div className="rv-slip-steps">
-        {([[-fps, t('−1 秒', '−1 s'), '⇧←'], [-Math.round(fps / 2), t('−½ 秒', '−½ s'), ''], [-1, t('−1 格', '−1 frame'), '←'],
-          [1, t('+1 格', '+1 frame'), '→'], [Math.round(fps / 2), t('+½ 秒', '+½ s'), ''], [fps, t('+1 秒', '+1 s'), '⇧→']] as const).map(([amount, label, key]) =>
-          <button key={label} type="button" className="button secondary" disabled={busy || (amount < 0 ? slip.frames <= -slipRoom.earlier : slip.frames >= slipRoom.later)}
-            onClick={() => nudgeSlip(Math.round(amount))}>{label}{key && <kbd>{key}</kbd>}</button>)}
+        {([[-fps, t('−1 秒', '−1 s'), '⇧←', '‹‹‹'], [-Math.round(fps / 2), t('−½ 秒', '−½ s'), '', '‹‹'], [-1, t('−1 格', '−1 frame'), '←', '‹'],
+          [1, t('+1 格', '+1 frame'), '→', '›'], [Math.round(fps / 2), t('+½ 秒', '+½ s'), '', '››'], [fps, t('+1 秒', '+1 s'), '⇧→', '›››']] as const).map(([amount, label, key, glyph]) =>
+          <IconButton key={label} glyph={glyph} label={key ? `${label} (${key})` : label} disabled={busy || (amount < 0 ? slip.frames <= -slipRoom.earlier : slip.frames >= slipRoom.later)}
+            onClick={() => nudgeSlip(Math.round(amount))} />)}
       </div>
       {slip.frames !== 0 && <button type="button" className="rv-link" onClick={() => slipTo(0)}>{t('回到原本的片段', 'Back to the original stretch')}</button>}
-      <p className="rv-hint">{t('拖曳上方的框選取要用的片段。鏡頭在影片裡的位置和長度不變，只換成素材裡前後的畫面；這段的原音和字幕會跟著移動，其他鏡頭都不受影響。',
-        'Drag the box above to pick the stretch to use. The shot keeps its place and length in the film and shows an earlier or later stretch of its footage; its sound and captions move with it, and no other shot changes.')}</p>
       <div className="rv-row">
         <button type="button" className="button primary" disabled={disabled || busy || Boolean(locked) || slip.frames === 0}
           onClick={() => { setBusy(true); void onSaveSlip({ item_id: slip.id, frames: slip.frames }).then((done) => { if (done) setSlip(null) }).finally(() => setBusy(false)) }}>{busy ? t('儲存中…', 'Saving…') : t('儲存', 'Save')}</button>
@@ -379,6 +381,7 @@ export function ReviewNotes({ visible, projectId, csrf, runId, data, video, disa
     const valid = draft.text.length > 0 && draft.text.length <= 80
     panel = <div className="rv-inspector">
       <div className="rv-panel-head"><h4>{t('字幕', 'Caption')}</h4><span className="rv-time">{clock(watched.start_frame / fps)}</span>
+        {facts.live && <HelpPopover label={t('字幕說明', 'About captions')}><p>{t('改字、語氣或強調，畫面會即時更新；字幕的樣子由 AI 設計，想改樣子就寫給 AI。', 'Change the words, delivery or emphasis and the picture follows at once; to change how captions look, tell the AI.')}</p></HelpPopover>}
         <button type="button" className="rv-icon" aria-label={t('關閉', 'Close')} onClick={() => setWatching(null)}>×</button></div>
       <label>{t('文字', 'Words')}<textarea className="rv-caption-input" rows={2} maxLength={80} value={caption.text} disabled={disabled || busy}
         onChange={(e) => setCaption({ ...caption, text: e.target.value.replace(/\n/g, '') })} /></label>
@@ -386,8 +389,7 @@ export function ReviewNotes({ visible, projectId, csrf, runId, data, video, disa
         <option value="dialogue">{t('一般對話', 'Dialogue')}</option><option value="punchline">{t('重點句', 'Punchline')}</option><option value="quiet">{t('小聲帶過', 'Quiet')}</option></select></label>
       <label>{t('強調的字', 'Emphasised words')}<input value={caption.emphasis} placeholder={t('用頓號分開，例如：雷門、最熱門', 'Separate with commas')} disabled={disabled || busy}
         onChange={(e) => setCaption({ ...caption, emphasis: e.target.value })} /></label>
-      <p className="rv-hint">{facts.live ? t('改字、語氣或強調，畫面會即時更新；字幕的樣子由 AI 設計，想改樣子就寫給 AI。', 'Change the words, delivery or emphasis and the picture follows at once; to change how captions look, tell the AI.')
-        : t('這句是較早的字幕樣式，存檔後會在新影片裡看到。', 'This caption uses the earlier style; you will see the change in the new film.')}</p>
+      {!facts.live && <p className="rv-hint">{t('這句是較早的字幕樣式，存檔後會在新影片裡看到。', 'This caption uses the earlier style; you will see the change in the new film.')}</p>}
       <div className="rv-row">
         <button type="button" className="button primary" disabled={disabled || busy || !changed || !valid}
           onClick={() => { setBusy(true); void onSaveCaption(draft).finally(() => setBusy(false)) }}>{busy ? t('儲存中…', 'Saving…') : t('儲存', 'Save')}</button>
@@ -433,18 +435,22 @@ export function ReviewNotes({ visible, projectId, csrf, runId, data, video, disa
         <button type="button" className="rv-text-button" disabled={disabled || busy} onClick={() => void mutate({ delete_id: item.reference_id })}>{t('刪除', 'Delete')}</button></div>
     </li>)}</ol>
       : <div className="rv-empty">
-        <ol className="rv-empty-steps">
-          <li><span>1</span><div>{t('播放影片，看到想改的地方按 ', 'Play the film and press ')}<kbd>M</kbd>{t(' 記一筆。', ' to mark a moment.')}</div></li>
-          <li><span>2</span><div>{t('選擇要修改、拿掉或保留，寫下說明。', 'Pick what to change, remove, or keep, and add a short note.')}</div></li>
-          <li><span>3</span><div>{t('在下方送出「交給 AI 修改」，舊版都會保留。', 'Send to the AI below; every earlier version stays in History.')}</div></li>
-        </ol>
-        <div className="rv-shortcuts">
-          <p className="rv-shortcuts-title">{t('剪輯桌快捷鍵', 'Editing shortcuts')}</p>
-          <ul className="rv-shortcuts-list">
-            <li><span>{t('在目前時間記一筆', 'Add note at playhead')}</span><span className="rv-shortcuts-keys"><kbd>M</kbd></span></li>
-            <li><span>{t('前後移動 1 秒', 'Step ±1 second')}</span><span className="rv-shortcuts-keys"><kbd>←</kbd><kbd>→</kbd></span></li>
-            <li><span>{t('逐格微調', 'Step ±1 frame')}</span><span className="rv-shortcuts-keys"><kbd>⇧</kbd><kbd>←</kbd><kbd>→</kbd></span></li>
-          </ul>
+        <p className="rv-empty-line">{t('播放時按 ', 'Press ')}<kbd>M</kbd>{t(' 記一筆。', ' while playing to mark a moment.')}</p>
+        <div className="rv-empty-help">
+          <HelpPopover label={t('怎麼用', 'How it works')}>
+            <ol className="rv-help-steps">
+              <li>{t('播放影片，看到想改的地方按 M 記一筆。', 'Play the film and press M to mark a moment.')}</li>
+              <li>{t('選擇要修改、拿掉或保留，寫下說明。', 'Pick what to change, remove, or keep, and add a short note.')}</li>
+              <li>{t('在下方送出「交給 AI 修改」，舊版都會保留。', 'Send to the AI below; every earlier version stays in History.')}</li>
+            </ol>
+          </HelpPopover>
+          <HelpPopover label={t('剪輯桌快捷鍵', 'Editing shortcuts')} icon="keyboard">
+            <ul className="rv-shortcuts-list">
+              <li><span>{t('在目前時間記一筆', 'Add note at playhead')}</span><span className="rv-shortcuts-keys"><kbd>M</kbd></span></li>
+              <li><span>{t('前後移動 1 秒', 'Step ±1 second')}</span><span className="rv-shortcuts-keys"><kbd>←</kbd><kbd>→</kbd></span></li>
+              <li><span>{t('逐格微調', 'Step ±1 frame')}</span><span className="rv-shortcuts-keys"><kbd>⇧</kbd><kbd>←</kbd><kbd>→</kbd></span></li>
+            </ul>
+          </HelpPopover>
         </div>
       </div>}
   </>

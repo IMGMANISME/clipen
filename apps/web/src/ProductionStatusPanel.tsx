@@ -107,7 +107,7 @@ export function ProductionStatusPanel({ status, busy, onResume, onCancel, onEdit
         : t('比平常久一些', 'taking longer than usual')
     : null
   const spent = runSpent(run.run_id, quotaWindow)
-  const spentText = spent && (active || done) ? t(`這支已用額度約 ${spent.percent}%${spent.late ? '以上' : ''}`, `this film has used about ${spent.percent}%${spent.late ? ' or more' : ''} of the quota`) : null
+  const spentText = spent && (active || done) ? t(`額度 ${spent.percent}%${spent.late ? '+' : ''}`, `Quota ${spent.percent}%${spent.late ? '+' : ''}`) : null
   const finishedAt = done && run.completed_at ? when(run.completed_at) : null
   const stages = progress?.stages ?? []
   const reached = typeof progress?.reached === 'number' ? progress.reached : -1
@@ -129,8 +129,8 @@ export function ProductionStatusPanel({ status, busy, onResume, onCancel, onEdit
           {finishedAt && <span className="production-status-time">{finishedAt}</span>}
           {active && elapsed && <span className="production-elapsed">{elapsed}</span>}
           {beat && <small>{beat.text}</small>}
-          {active && (left || spentText) && <small className="production-status-facts">{[left, spentText].filter(Boolean).join(' · ')}</small>}
-          {!active && spentText && <small className="production-status-facts">{spentText}</small>}
+          {active && (left || spentText) && <small className="production-status-facts" data-tip={spentText ? t('額度：這支片已用的比例', 'Quota this film has used') : undefined}>{[left, spentText].filter(Boolean).join(' · ')}</small>}
+          {!active && spentText && <small className="production-status-facts" data-tip={t('額度：這支片已用的比例', 'Quota this film has used')}>{spentText}</small>}
         </p>
         {active && <span className="production-status-hint">{t('可以關掉這個分頁或做別的事，AI 會在背景繼續，做完會通知你；只要 Clipen 開著、Mac 不睡著就好。', 'You can close this tab or do something else: the AI keeps going and tells you when it is done, as long as Clipen stays open and the Mac stays awake.')}</span>}
         {kept && <span className="production-status-hint">{t(`已完成的部分都保留著：${kept}。`, `What was done is kept: ${kept}.`)}</span>}

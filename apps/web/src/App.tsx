@@ -1385,7 +1385,7 @@ function MaterialsWorkspace({
             film={filmStanding(project)} choosing={busyRole === 'source'} onCancelChoose={cancelChoose}
             onChoose={() => void choose('source')} onInspect={() => void inspectMedia()} onStart={() => openProduction('new')}
             onWatch={() => openProduction('overview')}
-            onAnother={() => { if (window.confirm(t('重新剪一支會從頭做另一支新影片，大約再用掉一次製作的 AI 額度；目前的影片會保留。要繼續設定嗎？', 'Making another film starts a new one from scratch and uses about as much AI quota again; the current film is kept. Go on to set it up?'))) openProduction('new') }} />
+            onAnother={() => { if (window.confirm(t('另做一支新影片，會再用一次製作的額度；目前這支保留。繼續？', 'Make another film from scratch? It uses about as much quota again; the current one stays.'))) openProduction('new') }} />
 
           <div className="directory-section">
             <div className="section-title-row">

@@ -1,5 +1,6 @@
 import { plural, t } from './i18n'
 import { AnimatedNumber } from './AnimatedNumber'
+import { HelpPopover } from './HelpPopover'
 import { PowerNotice } from './PowerNotice'
 import { useEffect, useEffectEvent, useRef, useState } from 'react'
 import type { CSSProperties } from 'react'
@@ -60,9 +61,8 @@ function runCost(run: EditAgentRun): string | null {
   const elapsedSec = Number.isFinite(from) && Number.isFinite(to) && to > from ? (to - from) / 1000 : 0
   const time = elapsedSec >= 1 ? spentText(elapsedSec) : null
   const share = run.completed_at ? roundSpent(run.run_id, run.completed_at) : null
-  if (time && share !== null) return t(`最近一次 AI 製作花了 ${time}，額度約用掉 ${Math.round(share)}%。`, `The latest AI round took ${time} and used about ${Math.round(share)}% of the usage window.`)
-  if (time) return t(`最近一次 AI 製作花了 ${time}。`, `The latest AI round took ${time}.`)
-  return run.usage ? t('最近一次 AI 製作的用量在詳細資訊裡。', 'The latest AI round’s usage is in the details.') : null
+  if (time && share !== null) return `${time} · ${Math.round(share)}%`
+  return time
 }
 
 export function ProductionSection({ projectId, projectName, requestedView, csrf, brief, sourceReady, sourceFolderName = null, usableClips = null, skippedClips = 0, viewSlot, toolSlot, onAddFootage }: Props) {
@@ -532,10 +532,14 @@ export function ProductionSection({ projectId, projectName, requestedView, csrf,
           {usableClips !== null && <div><dt>{t('素材', 'Footage')}</dt><dd><AnimatedNumber value={usableClips} />{t(' 段可用', ' usable')}{sourceFolderName ? ` · ${sourceFolderName}` : ''}</dd></div>}
         </dl>
         {plan && <p className="production-estimate">{t('粗估 ', 'Est. ')}{minutesText(plan.minutes)}
-          {plan.percent ? t(` · 用掉${windowName}約 ${plan.percent[0]}–${plan.percent[1]}%`, ` · ~${plan.percent[0]}–${plan.percent[1]}% of ${windowName}`) : t(` · 使用本機 ${provider.name} 額度`, ` · uses local ${provider.name} quota`)}
-          {quotaWindow ? t(`（剩 ${Math.max(0, 100 - quotaWindow.used_percent)}%）`, ` (${Math.max(0, 100 - quotaWindow.used_percent)}% left)`) : ''}
-          <small>{quotaWindow ? t('依實測推算，方案不同會有差距。', 'Estimated from test runs; plans differ.') : t(`可點右上角「${provider.name}」查看目前額度與模型。`, `Click “${provider.name}” top-right for quota & model.`)}{production ? t(' 會另外做一支新影片，目前這支會保留。', ' Makes a new film; current one stays.') : ''}</small></p>}
-        {plan?.percent && quotaWindow && plan.percent[1] > 100 - quotaWindow.used_percent && <p className="production-hint is-error" role="status">{t('剩下的額度可能不夠一次做完。用完時草稿會保留，額度恢復後可以接著做。', 'What is left may not be enough to finish in one go. If it runs out, the draft is kept and you can continue once the quota resets.')}</p>}
+          {plan.percent
+            ? <span data-tip={`${windowName}${quotaWindow ? ` · ${t(`剩 ${Math.max(0, Math.round(100 - quotaWindow.used_percent))}%`, `${Math.max(0, Math.round(100 - quotaWindow.used_percent))}% left`)}` : ''}`}> · {plan.percent[0]}–{plan.percent[1]}%</span>
+            : t(` · 使用本機 ${provider.name} 額度`, ` · uses local ${provider.name} quota`)}
+          <HelpPopover label={t('預估說明', 'About the estimate')}>
+            <p>{quotaWindow ? t('依實測推算，方案不同會有差距。', 'Estimated from test runs; plans differ.') : t(`可點右上角「${provider.name}」查看目前額度與模型。`, `Click “${provider.name}” top-right for quota & model.`)}</p>
+            {production && <p>{t('會另外做一支新影片，目前這支會保留。', 'Makes a new film; the current one stays.')}</p>}
+          </HelpPopover></p>}
+        {plan?.percent && quotaWindow && plan.percent[1] > 100 - quotaWindow.used_percent && <p className="production-hint is-error" role="status">{t('剩下的額度可能不夠一次做完；草稿會保留，恢復後可接著做。', 'What is left may not be enough to finish in one go; the draft is kept for when it resets.')}</p>}
         <button className="button primary setup-launch-btn" disabled={busy || loading || connectionError || !sourceReady || !intent.trim() || !durationValid || skills.length === 0} onClick={() => void start()}>{busy ? t('正在啟動…', 'Starting…') : t('開始製作', 'Start production')}</button>
         <p className="setup-privacy-note">{t('影片與聲音都留在你的電腦上，不會上傳原始檔。', 'Your footage stays on this Mac; raw files are never uploaded.')}</p>
       </div>}

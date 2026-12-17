@@ -1,4 +1,6 @@
 import { t } from './i18n'
+import { IconButton } from './Tip'
+import { StudioIcon } from './StudioIcon'
 import { useEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import type { PointerEvent } from 'react'
@@ -326,15 +328,15 @@ export function ReviewTimeline({ timeline, now, notes, video, onSeek, selected =
       <span className="nle-clock">{clock(now, true)}</span>
       <span className="nle-duration">/ {clock(seconds)}</span>
       {onMark && <button type="button" className="button secondary nle-mark-btn" disabled={markDisabled} onClick={onMark}>{t('＋ 記一筆', '+ Add note')}<kbd>M</kbd></button>}
-      {unseen.length > 0 && <span className="nle-unseen" title={t('AI 這一版只看過部分畫面；虛線框的字幕與畫面效果它沒有看過，建議先檢查。', 'The AI looked at only part of this version; it never saw the dashed captions and graphics. Check them first.')}>
-        <span className="nle-unseen-key" aria-hidden="true" />{t(`AI 沒看過 ${unseen.length} 處`, `${unseen.length} the AI did not see`)}
-        <button type="button" className="button ghost" onClick={nextUnseen}>{t('跳到下一處', 'Next one')}</button></span>}
-      <button type="button" className="button ghost" onClick={() => setZoom(Math.max(0, zoom - 1))} disabled={zoom === 0} title={zoom === 0 ? t('已顯示整支影片，無法再縮小', 'Already showing the whole film') : undefined}>{t('縮小', 'Zoom out')}</button>
+      {unseen.length > 0 && <span className="nle-unseen" data-tip={t('AI 這一版只看過部分畫面；虛線框的字幕與畫面效果它沒有看過，建議先檢查。', 'The AI looked at only part of this version; it never saw the dashed captions and graphics. Check them first.')}>
+        <StudioIcon name="warning" size={16} /><span className="nle-unseen-key" aria-hidden="true" />{t(`AI 沒看過 ${unseen.length} 處`, `${unseen.length} the AI did not see`)}
+        <IconButton tone="ghost" icon="next" label={t('跳到下一處', 'Next one')} onClick={nextUnseen} /></span>}
+      <IconButton tone="ghost" icon="minus" label={zoom === 0 ? t('已顯示整支影片，無法再縮小', 'Already showing the whole film') : t('縮小', 'Zoom out')} onClick={() => setZoom(Math.max(0, zoom - 1))} disabled={zoom === 0} />
       <label className="nle-zoom"><input type="range" min={0} max={6} step={1} value={zoom} onChange={(event) => setZoom(Number(event.target.value))} aria-label={t('時間軸縮放', 'Timeline zoom')} /></label>
-      <button type="button" className="button ghost" onClick={() => setZoom(Math.min(6, zoom + 1))} disabled={zoom === 6} title={zoom === 6 ? t('已達最大縮放倍率', 'Maximum zoom reached') : undefined}>{t('放大', 'Zoom in')}</button>
+      <IconButton tone="ghost" icon="plus" label={zoom === 6 ? t('已達最大縮放倍率', 'Maximum zoom reached') : t('放大', 'Zoom in')} onClick={() => setZoom(Math.min(6, zoom + 1))} disabled={zoom === 6} />
       <span className="nle-zoom-hint">{zoom === 0 ? t('已為整支', 'Full view') : zoom === 6 ? t('已達最大', 'Max zoom') : `${zoom + 1}×`}</span>
       {/* Always pressable: at the whole-film scale it still brings the view back to the start. */}
-      <button type="button" className="button ghost" onClick={() => { setZoom(0); if (scroller.current) scroller.current.scrollLeft = 0 }}>{t('看整支', 'Whole film')}</button>
+      <IconButton tone="ghost" icon="fit" label={t('看整支', 'Whole film')} onClick={() => { setZoom(0); if (scroller.current) scroller.current.scrollLeft = 0 }} />
     </div>
     <div className="nle-scroll" ref={scroller} onScroll={() => setHoverTip(null)}>
       <div className="nle-canvas" style={{ width: width + headWidth }}

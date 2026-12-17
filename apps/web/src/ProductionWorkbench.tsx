@@ -16,6 +16,7 @@ import { ChangeReportView } from './ChangeReportView'
 import { FilmExport } from './FilmExport'
 import { previewFileName } from './filmNames'
 import { StudioIcon } from './StudioIcon'
+import { IconButton } from './Tip'
 import { StarCard } from './StarAsk'
 import { useStarAsk } from './star'
 import { askToNotify, doneTitles, notifyDone } from './notice'
@@ -278,9 +279,9 @@ export function ProductionWorkbench({ visible, projectName, sourceFolderName = n
   function costText(version: FilmVersion): string {
     const share = roundSpent(runId, version.created_at)
     const time = version.work_seconds != null ? spent(version.work_seconds) : null
-    if (time && share !== null) return t(`花了 ${time}，額度約用掉 ${Math.round(share)}%`, `Took ${time}; used about ${Math.round(share)}% of the usage window`)
-    if (time) return t(`花了 ${time}`, `Took ${time}`)
-    return share !== null ? t(`額度約用掉 ${Math.round(share)}%`, `Used about ${Math.round(share)}% of the usage window`) : t('用量沒有記錄', 'Usage not recorded')
+    if (time && share !== null) return `${time} · ${Math.round(share)}%`
+    if (time) return time
+    return share !== null ? `${Math.round(share)}%` : ''
   }
   const comparing = compare?.preview_url ? <div className="rv-compare">
     <video key={compare.preview_url} controls autoPlay preload="metadata" src={compare.preview_url} aria-label={t(`${when(compare.created_at)} 的影片`, `The film from ${when(compare.created_at)}`)} />
@@ -297,20 +298,20 @@ export function ProductionWorkbench({ visible, projectName, sourceFolderName = n
   const bar = <header className="rv-bar">
       <div className="rv-title"><h3>{t('審片', 'Review')}</h3>{data && <span>{current ? t(`已儲存 · ${when(current.created_at)}`, `Saved · ${when(current.created_at)}`) : t('目前的影片', 'Current film')} · {clock(seconds)}</span>}</div>
       <div className="rv-tools">
-        <button type="button" className="button secondary rv-side-toggle" aria-pressed={side} onClick={() => showSide(!side)}><StudioIcon name="sidebar" size={16} />{side ? t('收起側欄', 'Hide panel') : t(`顯示側欄${notes.length ? `（${notes.length}）` : ''}`, `Show panel${notes.length ? ` (${notes.length})` : ''}`)}</button>
-        {hasCustomLayout && <button type="button" className="button ghost rv-layout-reset" disabled={!data}
-          title={t('回到預設的審片區域大小', 'Restore default panel sizes')}
-          onClick={resetLayout}>{t('重設版面', 'Reset layout')}</button>}
-        {data && !video && !rendering && <button type="button" className="button primary" disabled={locked} onClick={render}>{t('更新預覽', 'Update the preview')}</button>}
-        <Menu label={t('外觀', 'Looks')} disabled={!data}>{() => <ComponentLooks looks={data?.component_editing?.looks ?? []} fonts={data?.component_editing?.font_choices ?? []} disabled={locked}
-          onSave={(lookId, change) => action(() => editComponentLook(csrf, projectId, runId, data!.revision.revision_id, { look_id: lookId, ...change }), t('外觀換好了，正在更新預覽。', 'Look changed; updating the preview.'))} />}</Menu>
-        <Menu label={t('配樂', 'Music')} disabled={!data || locked}>{() => <div className="rv-music">
+        <IconButton className="rv-side-toggle" icon="sidebar" aria-pressed={side} onClick={() => showSide(!side)} badge={!side && notes.length ? notes.length : undefined}
+          label={side ? t('收起側欄', 'Hide panel') : t(`顯示側欄${notes.length ? `（${notes.length}）` : ''}`, `Show panel${notes.length ? ` (${notes.length})` : ''}`)} />
+        {hasCustomLayout && <IconButton tone="ghost" className="rv-layout-reset" icon="layout" disabled={!data}
+          label={t('重設版面：回到預設的審片區域大小', 'Reset layout: restore default panel sizes')} onClick={resetLayout} />}
+        {data && !video && !rendering && <IconButton tone="primary" icon="refresh" disabled={locked} label={t('更新預覽', 'Update the preview')} onClick={render} />}
+        <Menu label={t('外觀', 'Looks')} icon="palette" iconOnly disabled={!data}>{() => <ComponentLooks looks={data?.component_editing?.looks ?? []} fonts={data?.component_editing?.font_choices ?? []} disabled={locked}
+          onSave={(lookId, change) => action(() => editComponentLook(csrf, projectId, runId, data!.revision.revision_id, { look_id: lookId, ...change }), t('已儲存 · 更新預覽中', 'Saved · updating the preview'))} />}</Menu>
+        <Menu label={t('配樂', 'Music')} icon="music" iconOnly disabled={!data || locked}>{() => <div className="rv-music">
           <ProductionMusicPicker projectId={projectId} csrf={csrf} value={musicId} onChange={onMusicChange} disabled={locked} defaultLabel={t('沿用目前配樂', 'Keep the current music')} /></div>}</Menu>
-        {skillChoices.length > 0 && <Menu label={(editing ?? onFilm).length ? t(`技巧（${(editing ?? onFilm).length}）`, `Skills (${(editing ?? onFilm).length})`) : t('技巧', 'Skills')} disabled={!data || locked}>{() => <div className="rv-editing-skills">
+        {skillChoices.length > 0 && <Menu label={(editing ?? onFilm).length ? t(`技巧（${(editing ?? onFilm).length}）`, `Skills (${(editing ?? onFilm).length})`) : t('技巧', 'Skills')} icon="sparkle" iconOnly badge={(editing ?? onFilm).length || undefined} disabled={!data || locked}>{() => <div className="rv-editing-skills">
           <EditingSkills skills={skillChoices} value={editing ?? onFilm} disabled={locked} onChange={setEditing} /></div>}</Menu>}
-        {onAddFootage && <button type="button" className="button secondary" disabled={locked} title={t('加入新的影片或聲音，交給 AI 時它會看到', 'Add new video or sound; the AI sees it when you hand the film over')} onClick={onAddFootage}>{t('＋ 素材', '+ Footage')}</button>}
-        <Menu label={t('修改紀錄', 'History')} disabled={!data}>{(close) => <>{(data?.ai_usage || data?.ai_seconds != null) && <p className="rv-usage-total">
-            {data.ai_seconds != null && <span className="rv-usage-line">{t('這部片 AI 總共花了 ', 'AI time on this film: ')}<strong>{spent(data.ai_seconds)}</strong></span>}
+        {onAddFootage && <IconButton icon="plus" disabled={locked} label={t('加入素材：新的影片或聲音，交給 AI 時它會看到', 'Add footage: new video or sound the AI sees when you hand the film over')} onClick={onAddFootage} />}
+        <Menu label={t('修改紀錄', 'History')} icon="history" iconOnly disabled={!data}>{(close) => <>{(data?.ai_usage || data?.ai_seconds != null) && <p className="rv-usage-total">
+            {data.ai_seconds != null && <span className="rv-usage-line" data-tip={t('這部片 AI 總共花的時間', 'Total AI time on this film')}>AI <strong>{spent(data.ai_seconds)}</strong></span>}
             {data.ai_usage && <details className="rv-usage-detail"><summary>{t('詳細資訊', 'Details')}</summary>{usageText(data.ai_usage).detail}</details>}</p>}
           <ol className="rv-versions" aria-label={t('修改紀錄，最新的在最上面', 'History, newest first')}>{data?.history.map((version, index) => {
           const now = index === 0 && version.revision_id === revision
@@ -321,23 +322,22 @@ export function ProductionWorkbench({ visible, projectName, sourceFolderName = n
               {changedText(version) ? <><strong title={changedText(version)!}>{changedText(version)}</strong><small title={versionTitle(version)}>{versionTitle(version)}</small></>
                 : <strong title={versionTitle(version)}>{versionTitle(version)}</strong>}
               {version.report && <button type="button" className="rv-text-button rv-report-open" onClick={() => { close(); setReading(version) }}>{t('看 AI 的修改說明', "Read the AI's report")}</button>}
-              <small className="rv-usage">{(version.kind === 'ai_complete' || version.kind === 'ai_partial') ? costText(version) : t('手動，不用 AI 額度', 'By hand; no AI usage')}</small>
+              <small className="rv-usage" data-tip={(version.kind === 'ai_complete' || version.kind === 'ai_partial') ? t('AI 用時 · 額度', 'AI time · usage') : t('手動修改，沒用 AI 額度', 'Edited by hand; no AI usage')}>{(version.kind === 'ai_complete' || version.kind === 'ai_partial') ? costText(version) : '—'}</small>
               {(version.kind === 'ai_complete' || version.kind === 'ai_partial') && version.usage && <details className="rv-usage-detail"><summary>{t('詳細資訊', 'Details')}</summary>{usageText(version.usage).detail}</details>}</div>
             <div className="rv-row rv-version-actions">
               {now ? (
-                compare ? <button type="button" className="button ghost" onClick={() => { setCompare(null); close() }}>{t('看這一版', 'Watch this version')}</button>
+                compare ? <IconButton tone="ghost" icon="play" label={t('看這一版', 'Watch this version')} onClick={() => { setCompare(null); close() }} />
                   : <span className="rv-version-same">{t('目前版本', 'Current')}</span>
               ) : same ? <span className="rv-version-same">{t('和現在一樣', 'Same as now')}</span> : <>
-                <button type="button" className="button ghost" disabled={!version.preview_url}
-                  title={version.preview_url ? undefined : t('這一版沒有預覽檔，可直接按「回到這一版」', 'No preview file for this version; use “Restore this version” directly')}
-                  onClick={() => { setCompare(version); close() }}>{t('看這一版', 'Watch this version')}</button>
-                <button type="button" className="button secondary" disabled={locked} onClick={() => { close(); setReturning(version) }}>{t('回到這一版', 'Restore this version')}</button></>}
+                <IconButton tone="ghost" icon="play" disabled={!version.preview_url} label={t('看這一版', 'Watch this version')}
+                  onClick={() => { setCompare(version); close() }} />
+                <IconButton icon="history" disabled={locked} label={t('回到這一版', 'Restore this version')} onClick={() => { close(); setReturning(version) }} /></>}
             </div>
           </li>
         })}</ol></>}</Menu>
         {/* Demote Export to secondary when unapplied review notes exist so Hand to AI is the single primary CTA. */}
         <button type="button" className={`button ${newNotes.length > 0 ? 'secondary' : 'primary'}`} disabled={!data || busy || active} onClick={() => setFilmExport(true)}><StudioIcon name="download" />{t('匯出影片', 'Export the film')}</button>
-        <Menu label={exporting ? t('匯出中…', 'Exporting…') : t('其他下載', 'More downloads')} disabled={!data || exporting}>{(close) => <div className="rv-menu-list">
+        <Menu label={exporting ? t('匯出中…', 'Exporting…') : t('其他下載', 'More downloads')} icon="more" iconOnly disabled={!data || exporting}>{(close) => <div className="rv-menu-list">
           {data?.style_skill?.ready && <button type="button" disabled={busy || active} onClick={() => { close(); void action(() => addStyleSkill(csrf, projectId, runId), t('這支片的剪輯風格已加入「我的剪輯樣板」，下一支片就能選用。', "This film's editing style is in My templates; choose it for your next film.")) }}>
             <strong>{data.style_skill.in_library ? t('更新我的剪輯樣板', 'Update My templates') : t('把剪輯風格存成樣板', 'Save the editing style as a template')}</strong>
             <span>{t('節奏、調色、字幕、畫面效果和你的修改要求，跟著每一版更新', 'Pacing, colour, captions, graphics and your requests; kept up to date with each version')}</span></button>}
@@ -363,32 +363,33 @@ export function ProductionWorkbench({ visible, projectName, sourceFolderName = n
       <ChangeReportView report={fresh.report} />
       <div className="rv-row"><button type="button" className="button ghost" onClick={() => markRead(fresh.revision_id)}>{t('知道了', 'Got it')}</button></div>
     </section>} composer={<footer className="rv-composer">
-      {active ? <p className="rv-working"><span className="rv-pulse" />{t('AI 正在剪輯，畫面和時間軸會跟著它動；這段時間不能手動修改，想自己改就按「停止 AI」。', 'The AI is editing; the film and timeline follow it. Manual edits wait until it is done; press “Stop the AI” to take over.')}</p>
-        : rendering ? <p className="rv-working"><span className="rv-spinner" aria-hidden="true" />{t('預覽更新中，好了就能交給 AI；畫面效果和注記可以繼續改。', 'The preview is updating; hand it to the AI once it is done. Graphics and notes can still be changed.')}</p> : <>
+      {active ? <p className="rv-working" data-tip={t('AI 正在剪輯，畫面和時間軸會跟著它動；這段時間不能手動修改，想自己改就按「停止 AI」。', 'The AI is editing; the film and timeline follow it. Manual edits wait until it is done; press “Stop the AI” to take over.')}><span className="rv-pulse" />{t('AI 剪輯中 · 暫不能手動修改', 'AI is editing · manual edits wait')}</p>
+        : rendering ? <p className="rv-working" data-tip={t('預覽更新中，好了就能交給 AI；畫面效果和注記可以繼續改。', 'The preview is updating; hand it to the AI once it is done. Graphics and notes can still be changed.')}><span className="rv-spinner" aria-hidden="true" />{t('預覽更新中', 'Updating the preview')}</p> : <>
         <textarea aria-label={t('整支片的總體要求（選填）', 'Overall request for the film (optional)')} rows={1} value={instruction} maxLength={MAX_INSTRUCTION} onChange={(e) => setInstruction(e.target.value)}
           placeholder={t('整支片的總體要求（選填）', 'Overall request for the film (optional)')} />
         <div className="rv-composer-end">
           {waiting && <span className="rv-send-why" title={waitingDetail}>{waiting}</span>}
-          <button type="button" className="button primary" disabled={busy || Boolean(waiting)} title={waitingDetail} onClick={() => setConfirming(true)}>
-            {newNotes.length ? t(`交給 AI 修改（${newNotes.length} 筆注記${roundCost ? `，額度約 ${roundCost[0]}–${roundCost[1]}%` : ''}）`, `Hand to the AI (${newNotes.length} ${plural(newNotes.length, 'note', 'notes')}${roundCost ? `, about ${roundCost[0]}–${roundCost[1]}% of usage` : ''})`)
-              : t(`交給 AI 修改${roundCost ? `（額度約 ${roundCost[0]}–${roundCost[1]}%）` : ''}`, `Hand to the AI${roundCost ? ` (about ${roundCost[0]}–${roundCost[1]}% of usage)` : ''}`)}</button>
+          <span className="tip-wrap" data-tip={waitingDetail ?? (roundCost ? t(`預估用掉約 ${roundCost[0]}–${roundCost[1]}% 額度`, `About ${roundCost[0]}–${roundCost[1]}% of usage`) : undefined)}>
+            <button type="button" className="button primary" disabled={busy || Boolean(waiting)} onClick={() => setConfirming(true)}>
+              {newNotes.length ? t(`交給 AI 修改 · ${newNotes.length}`, `Hand to the AI · ${newNotes.length}`) : t('交給 AI 修改', 'Hand to the AI')}
+              {roundCost && <small className="rv-send-cost">{roundCost[0]}–{roundCost[1]}%</small>}</button></span>
         </div>
       </>}
     </footer>} jumpTo={jumpTo} unreviewed={aiReview && aiReview.revision_id === revision ? aiReview.unreviewed_item_ids : []} visible={visible} projectId={projectId} csrf={csrf} runId={runId} data={data} video={playable} disabled={busy || active} stage={comparing}
       loading={job && !active ? <RenderStatus job={job} /> : undefined}
       ai={ai} onStopAi={onStop}
       onChanged={(references) => setData((value) => value ? { ...value, references } : value)} onDirty={setNoteOpen}
-      onSaveComponent={(draft) => action(() => editComponent(csrf, projectId, runId, data.revision.revision_id, draft), t('存好了，正在更新預覽。', 'Saved; updating the preview.'))}
-      onSaveCaption={(draft) => action(() => editCaption(csrf, projectId, runId, data.revision.revision_id, draft), t('字幕改好了，正在更新預覽。', 'Caption saved; updating the preview.'))}
-      onSaveSlip={(draft) => action(() => slipShot(csrf, projectId, runId, data.revision.revision_id, draft), t('鏡頭片段調好了，正在更新預覽。', 'Shot slipped; updating the preview.'))}
-      onRemoveComponent={(elementId) => action(() => removeComponent(csrf, projectId, runId, data.revision.revision_id, elementId), t('畫面效果刪掉了，正在更新預覽。可以從「修改紀錄」還原。', 'Graphic removed; updating the preview. You can bring it back from History.'))} />}
+      onSaveComponent={(draft) => action(() => editComponent(csrf, projectId, runId, data.revision.revision_id, draft), t('已儲存 · 更新預覽中', 'Saved · updating the preview'))}
+      onSaveCaption={(draft) => action(() => editCaption(csrf, projectId, runId, data.revision.revision_id, draft), t('已儲存 · 更新預覽中', 'Saved · updating the preview'))}
+      onSaveSlip={(draft) => action(() => slipShot(csrf, projectId, runId, data.revision.revision_id, draft), t('已儲存 · 更新預覽中', 'Saved · updating the preview'))}
+      onRemoveComponent={(elementId) => action(() => removeComponent(csrf, projectId, runId, data.revision.revision_id, elementId), t('已刪除 · 更新預覽中，可從修改紀錄還原', 'Removed · updating the preview; restore it from History'))} />}
     <Dialog open={confirming} label={t('交給 AI 修改', 'Hand to the AI')} onClose={() => setConfirming(false)}>
       <h3>{t(`交給 ${provider.name} 修改`, `Hand to ${provider.name}`)}</h3>
       <p>{t(`${notes.length ? `${notes.length} 筆注記${instruction.trim() ? '和你的說明' : ''}` : '你的說明'}會交給 ${provider.name}，從現在的影片繼續改。現在這版會留在修改紀錄裡，隨時可以回來。`,
         `${notes.length ? `Your ${notes.length} ${plural(notes.length, 'note', 'notes')}${instruction.trim() ? ' and your words' : ''}` : 'Your words'} go to ${provider.name}, who carries on from the current film. This version stays in History; you can come back to it any time.`)}</p>
       {switching && <p className="rv-note">{t(`這支片原本由 ${providerName(runProvider)} 製作，這次改由 ${provider.name} 接手。`, `${providerName(runProvider)} made this film; ${provider.name} takes over this time.`)}</p>}
-      {roundCost && <p className="rv-note">{t(`粗估會用掉 ${provider.name} 5 小時額度的 ${roundCost[0]}–${roundCost[1]}%${quotaWindow ? `，目前剩 ${Math.max(0, Math.round(100 - quotaWindow.used_percent))}%` : ''}。改得越多、片子越長，用得越多。`,
-        `Roughly ${roundCost[0]}–${roundCost[1]}% of your ${provider.name} usage window${quotaWindow ? `; ${Math.max(0, Math.round(100 - quotaWindow.used_percent))}% left now` : ''}. More changes and longer films use more.`)}</p>}
+      {roundCost && <p className="rv-note">{t(`預估額度 ${roundCost[0]}–${roundCost[1]}%${quotaWindow ? `（目前剩 ${Math.max(0, Math.round(100 - quotaWindow.used_percent))}%）` : ''}`,
+        `Usage ${roundCost[0]}–${roundCost[1]}%${quotaWindow ? ` (${Math.max(0, Math.round(100 - quotaWindow.used_percent))}% left now)` : ''}`)}</p>}
       <PowerNotice csrf={csrf} />
       <div className="rv-row rv-dialog-actions"><button type="button" className="button ghost" onClick={() => setConfirming(false)}>{t('取消', 'Cancel')}</button>
         <button type="button" className="button primary" disabled={busy} onClick={send}>{t('開始修改', 'Start revision')}</button></div>
@@ -414,11 +415,12 @@ export function ProductionWorkbench({ visible, projectName, sourceFolderName = n
       {resolved && <>
         <h3>{t('到 DaVinci Resolve 繼續剪', 'Continue in DaVinci Resolve')}</h3>
         <p className="rv-path">{resolved.folder}</p>
+        <details className="rv-steps-fold"><summary>{t('匯入步驟', 'Import steps')}</summary>
         <ol className="rv-steps">
           <li>{t('在 Resolve 選「檔案 › 匯入 › 時間線…」，選資料夾裡的 .fcpxml。', 'In Resolve choose File › Import › Timeline… and pick the .fcpxml in the folder.')}</li>
           <li>{t('如果說找不到素材，按「Locate」，選毛片資料夾。', 'If it cannot find the footage, press Locate and choose the footage folder.')}</li>
           {resolved.captions > 0 && <li>{t('再選「檔案 › 匯入 › 字幕…」，選「字幕.srt」，拖到字幕軌。', 'Then choose File › Import › Subtitle…, pick 字幕.srt and drag it onto the subtitle track.')}</li>}
-        </ol>
+        </ol></details>
         {resolved.notes.length > 0 && <details><summary>{t(`要留意的地方（${resolved.notes.length}）`, `Things to watch (${resolved.notes.length})`)}</summary><ul>{resolved.notes.map((note) => <li key={note}>{note}</li>)}</ul></details>}
         <div className="rv-row rv-dialog-actions"><button type="button" className="button primary" onClick={() => setResolved(null)}>{t('好', 'OK')}</button></div>
       </>}
@@ -447,7 +449,7 @@ function RenderStatus({ job, aiEditing = false }: { job: FilmPreview; aiEditing?
 }
 
 /** A button that opens a small panel, closed by clicking outside or pressing Escape. */
-function Menu({ label, icon, primary, disabled, up, children }: { label: string; icon?: StudioIconName; primary?: boolean; disabled?: boolean; up?: boolean; children: (close: () => void) => ReactNode }) {
+function Menu({ label, icon, iconOnly, badge, primary, disabled, up, children }: { label: string; icon?: StudioIconName; iconOnly?: boolean; badge?: ReactNode; primary?: boolean; disabled?: boolean; up?: boolean; children: (close: () => void) => ReactNode }) {
   const [open, setOpen] = useState(false)
   const root = useRef<HTMLDivElement>(null)
   useEffect(() => {
@@ -458,7 +460,10 @@ function Menu({ label, icon, primary, disabled, up, children }: { label: string;
     return () => { document.removeEventListener('mousedown', away); document.removeEventListener('keydown', escape) }
   }, [open])
   return <div className="rv-menu" ref={root}>
-    <button type="button" className={`button ${primary ? 'primary' : 'secondary'}`} aria-expanded={open} disabled={disabled} onClick={() => setOpen(!open)}>{icon && <StudioIcon name={icon} size={16} />}{label}<span className="rv-caret" aria-hidden="true" /></button>
+    {iconOnly && icon
+      ? <button type="button" className={`button ${primary ? 'primary' : 'secondary'} icon-btn`} aria-expanded={open} aria-label={label} data-tip={open ? undefined : label} disabled={disabled} onClick={() => setOpen(!open)}>
+        <StudioIcon name={icon} size={16} />{badge !== undefined && badge !== null && badge !== false && <span className="icon-btn-badge" aria-hidden="true">{badge}</span>}</button>
+      : <button type="button" className={`button ${primary ? 'primary' : 'secondary'}`} aria-expanded={open} disabled={disabled} onClick={() => setOpen(!open)}>{icon && <StudioIcon name={icon} size={16} />}{label}<span className="rv-caret" aria-hidden="true" /></button>}
     {open && <div className={`rv-menu-panel${up ? ' is-up' : ''}`}>{children(() => setOpen(false))}</div>}
   </div>
 }

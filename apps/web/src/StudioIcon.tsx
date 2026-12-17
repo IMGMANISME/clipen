@@ -14,9 +14,22 @@ const paths = {
   check: 'm5 12 4 4L19 6',
   'arrow-left': 'M19 12H5m6-6-6 6 6 6',
   sidebar: 'M3 4h18v16H3zM15 4v16',
+  help: 'M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18Zm-2.4-12a2.5 2.5 0 1 1 3.4 2.3c-.7.3-1 .8-1 1.7M12 16.8h.01',
+  layout: 'M3 4h18v16H3zM3 10h18M9 10v10',
+  palette: 'M12 3a9 9 0 0 0 0 18c1.4 0 2-.9 1.6-1.9-.4-1 .2-2.1 1.4-2.1h2.2a3.8 3.8 0 0 0 3.8-3.8C21 6.9 17 3 12 3ZM7.5 11h.01M10 7.5h.01M14.5 7.5h.01',
+  music: 'M9 18V5l11-2v13M9 18a3 3 0 1 1-6 0 3 3 0 0 1 6 0Zm11-2a3 3 0 1 1-6 0 3 3 0 0 1 6 0Z',
+  history: 'M3 12a9 9 0 1 0 3-6.7M3 4v5h5M12 7v5l3 2',
+  more: 'M5 12h.01M12 12h.01M19 12h.01',
+  refresh: 'M20 12a8 8 0 1 1-2.6-5.9M20 4v5h-5',
+  keyboard: 'M3 6h18v12H3zM7 10h.01M11 10h.01M15 10h.01M7 14h10',
+  warning: 'M12 3 2 20h20L12 3Zm0 7v5m0 3h.01',
+  minus: 'M5 12h14',
+  fit: 'M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5',
+  next: 'M5 5v14l10-7L5 5Zm14 0v14',
+  stop: 'M6 6h12v12H6z',
   star: 'm12 3 2.8 5.7 6.2.9-4.5 4.4 1.1 6.2L12 17.3l-5.6 2.9 1.1-6.2L3 9.6l6.2-.9L12 3Z',
 }
 export type StudioIconName = keyof typeof paths
 export function StudioIcon({ name, size = 18, style }: { name: StudioIconName; size?: number; style?: CSSProperties }) {
-  return <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" style={style}><path d={paths[name]} /></svg>
+  return <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={name === 'more' ? 3 : 1.6} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" style={style}><path d={paths[name]} /></svg>
 }

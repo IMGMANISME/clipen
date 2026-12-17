@@ -4710,7 +4710,7 @@ button.version-label:hover {
   text-overflow: ellipsis;
 }
 
-.rv-composer-end > .button.primary {
+.rv-composer-end .button.primary {
   flex: none;
   min-height: 34px;
   height: 34px;
@@ -5468,7 +5468,7 @@ button.version-label:hover {
 
   
 
-  .rv-composer-end > .button.primary {
+  .rv-composer-end .button.primary {
     min-height: 40px;
     height: 40px;
   }
@@ -5846,7 +5846,7 @@ button.version-label:hover {
     max-width: 340px;
   }
 
-  .rv-composer-end > .button.primary {
+  .rv-composer-end .button.primary {
     min-height: 44px;
     height: 44px;
     padding: 0 20px;
@@ -11374,4 +11374,109 @@ dialog[open].whats-new,
     transform: translateX(0) scaleX(1);
     width: 100%;
   }
+}
+
+/* ============================================================================
+   Text trim: icon buttons + tooltip, "?" help notes, percent-only quota.
+   Darkroom spec: opacity/transform only, 150-200ms, no blur/shadow/gradient.
+   ============================================================================ */
+.tip-bubble {
+  position: fixed;
+  z-index: 10000;
+  max-width: 320px;
+  padding: var(--sp-2) var(--sp-3);
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-sm);
+  background: var(--surface-1);
+  color: var(--text);
+  font-size: var(--fs-aux);
+  line-height: 1.4;
+  pointer-events: none;
+  animation: tip-in var(--motion-fast) var(--ease-standard) both;
+}
+.tip-bubble.is-above { animation-name: tip-in-above; }
+@keyframes tip-in { from { opacity: 0; transform: translateY(-4px); } to { opacity: 1; transform: translateY(0); } }
+@keyframes tip-in-above { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: translateY(0); } }
+
+.tip-wrap { display: inline-flex; }
+
+.button.icon-btn,
+.workspace-bar .workspace-page-tools .rv-tools .button.icon-btn,
+.workspace-bar .workspace-page-tools .rv-menu > .button.icon-btn,
+html.is-reviewing .workspace-page-tools .rv-tools .button.icon-btn,
+html.is-reviewing .workspace-page-tools .rv-menu > .button.icon-btn {
+  position: relative;
+  min-width: 32px;
+  padding: 0 var(--sp-2);
+  gap: 0;
+  font-size: var(--fs-aux);
+}
+.icon-btn-glyph { font-size: var(--fs-aux); line-height: 1; letter-spacing: 0; }
+.icon-btn-badge {
+  position: absolute;
+  top: -4px;
+  right: -4px;
+  min-width: 16px;
+  height: 16px;
+  padding: 0 var(--sp-1);
+  border-radius: 8px;
+  background: var(--accent);
+  color: var(--accent-ink);
+  font-size: var(--fs-floor);
+  font-weight: 600;
+  line-height: 16px;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+}
+.rv-slip-steps .button.icon-btn { flex: 1; min-height: 32px; }
+
+.help-pop { display: inline-flex; align-items: center; vertical-align: middle; margin-left: var(--sp-2); }
+.help-btn {
+  display: inline-grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  border: 1px solid var(--line-strong);
+  border-radius: 50%;
+  background: transparent;
+  color: var(--text-2);
+  cursor: pointer;
+  transition: color var(--motion-fast) var(--ease-standard), border-color var(--motion-fast) var(--ease-standard);
+}
+.help-btn svg { width: 14px; height: 14px; }
+.help-btn:hover, .help-btn[aria-expanded='true'] { color: var(--text); border-color: var(--accent); }
+.help-panel {
+  position: fixed;
+  z-index: 9000;
+  overflow-y: auto;
+  padding: var(--sp-3) var(--sp-4);
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-md);
+  background: var(--surface-1);
+  color: var(--text);
+  font-size: var(--fs-aux);
+  line-height: 1.6;
+  animation: motion-drop-enter var(--motion-base) var(--ease-standard) both;
+}
+.help-panel p { margin: 0 0 var(--sp-2); font-size: var(--fs-aux); }
+.help-panel p:last-child { margin-bottom: 0; }
+.help-panel ol, .help-panel ul { margin: 0; padding-left: var(--sp-4); }
+
+.provider-ai-line { display: flex !important; align-items: center; justify-content: space-between; gap: var(--sp-2); }
+.provider-popover dl > div[data-tip] { cursor: default; }
+
+.rv-empty-line { margin: 0; color: var(--text-2); font-size: var(--fs-aux); }
+.rv-empty-help { display: flex; gap: var(--sp-2); margin-top: var(--sp-3); }
+.rv-empty-help .help-pop { margin-left: 0; }
+.rv-help-steps { display: grid; gap: var(--sp-2); }
+
+.rv-steps-fold > summary { cursor: pointer; font-size: var(--fs-aux); color: var(--text-2); }
+.tip-wrap { display: inline-flex; flex: none; }
+.rv-send-cost { margin-left: var(--sp-2); font-size: var(--fs-aux); font-weight: 500; opacity: .85; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.production-estimate .help-pop { margin-left: var(--sp-2); }
+
+@media (prefers-reduced-motion: reduce) {
+  .tip-bubble, .help-panel { animation: none; }
+  .help-btn { transition: none; }
 }
