@@ -54,7 +54,7 @@ type Props = { timeline: EditAgentTimeline; now: number; notes: Note[]; video: s
   /** Fires when the user starts or finishes scrubbing the timeline. */
   onScrubChange?: (scrubbing: boolean) => void }
 
-const HEAD = 124
+const HEAD = 136
 const EDGE = 7  // pixels at each end of a graphic that stretch it rather than move it
 const SNAP = 8  // pixels within which an edge snaps to a cut or the playhead
 const overlaps = (a: { start: number; end: number }, b: { start: number; end: number }) => a.start < b.end && b.start < a.end

@@ -23,8 +23,8 @@
   --selected-bg: rgba(233, 180, 76, 0.14);
   --ok: #46A758;
   --ok-soft: rgba(70, 167, 88, 0.12);
-  --warn: #E9B44C;
-  --warn-soft: rgba(233, 180, 76, 0.14);
+  --warn: #DB7F3B;
+  --warn-soft: rgba(219, 127, 59, 0.14);
   --danger: #E5484D;
   --danger-soft: rgba(229, 72, 77, 0.14);
   --info: #86AEE0;
@@ -204,9 +204,7 @@ button { color: inherit; }
 
 .system-main { padding: 96px 0; }
 
-.eyebrow {
-  margin: 0 0 12px;
-}
+
 
 h1, h2, h3, p { margin-top: 0; }
 
@@ -490,7 +488,7 @@ textarea { padding: 12px 12px; resize: vertical; }
 /* AI finishing: results first, followed by a natural-language revision. */
 
 .finishing-music-credit { padding: 1.25rem; border: 1px solid var(--line); border-radius: var(--radius-md); margin: 1rem 0; }
-.finishing-music-credit h3 small { font-size: .85em; font-weight: 400; }
+.finishing-music-credit h3 small { font-size: var(--fs-aux); font-weight: 400; }
 .finishing-music-credit a { color: var(--ok); text-decoration: underline; }
 .finishing-music-credit p { overflow-wrap: anywhere; }
 
@@ -667,7 +665,7 @@ button:disabled { cursor: not-allowed; }
 .brand-mark { background: var(--studio-dark); color: var(--text); display: grid; place-items: center; }
 
 .home-heading p:last-child { font-size: var(--fs-body); max-width: 540px; }
-.eyebrow { font-weight: 650; }
+
 .button { display: inline-flex; align-items: center; justify-content: center; text-decoration: none; }
 
 input { height: 43px; }
@@ -946,8 +944,7 @@ video { background: var(--black); }
 
 .workspace-layout { display: block; margin: 0 auto; }
 .materials-panel { padding: 0; }
-.panel-heading { margin-bottom: 20px; }
-.panel-heading .eyebrow, .panel-heading p { display: none; }
+.panel-heading { margin-bottom: 20px; } .panel-heading p { display: none; }
 
 .production-workspace { display: grid; gap: 16px; }
 .studio-view-nav { display: inline-flex; justify-self: start; padding: 4px; border: 0; border-radius: 8px; background: var(--surface-1); }
@@ -989,7 +986,7 @@ video { background: var(--black); }
 .nle-ruler-track { position: relative; flex: 0 0 auto; }
 .nle-tick { position: absolute; font: 14px var(--mono); }
 .nle-marker { position: absolute; width: 12px; height: 12px; margin-left: -4px; padding: 0; border: 0; cursor: pointer; }
-.nle-marker:hover, .nle-marker:focus-visible { transform: scale(1.25); }
+.nle-marker:hover, .nle-marker:focus-visible { outline: 2px solid var(--text); outline-offset: 2px; }
 .nle-marker.is-remove { background: var(--danger); }
 .nle-marker.is-keep { background: var(--ok); }
 
@@ -1174,7 +1171,7 @@ video { background: var(--black); }
 .rv-composer textarea::placeholder { color: var(--text-3); }
 .rv-working { padding: 4px 8px; }
 .rv-pulse { width: 8px; height: 8px; border-radius: 50%; background: var(--accent); }
-@keyframes rv-pulse { 50% { opacity: .3; transform: scale(.8); } }
+@keyframes rv-pulse { 50% { opacity: .3; } }
 
 .rv-menu { position: relative; }
 .rv-menu > .button { gap: 8px; }
@@ -1211,7 +1208,7 @@ video { background: var(--black); }
 
 .rv-dialog { width: min(480px, calc(100vw - 32px)); max-height: calc(100vh - 64px); color: var(--text); }
 
-@keyframes rv-pop { from { opacity: 0; transform: scale(.97); } }
+@keyframes rv-pop { from { opacity: 0; transform: translateY(4px); } }
 .rv-dialog-body { display: grid; gap: 12px; padding: 20px 24px; }
 .rv-dialog h3 { font-size: 17px; font-weight: 600; }
 .rv-dialog p { margin: 0; color: var(--text-2); font-size: 14px; line-height: 1.65; }
@@ -1472,7 +1469,7 @@ button.version-label { cursor: pointer; }
 
 .whats-new-body { display: grid; gap: 12px; padding: 20px 24px; }
 .whats-new-head { display: flex; justify-content: space-between; align-items: start; gap: 16px; }
-.whats-new-head .eyebrow { margin: 0; color: var(--accent); }
+
 .whats-new-head h3 { margin: 4px 0 4px; font-size: 22px; letter-spacing: -.3px; }
 
 .whats-new-summary { margin: 0; color: var(--text-2); font-size: 14px; line-height: 1.65; }
@@ -1623,7 +1620,6 @@ h4,
 label,
 summary,
 legend,
-.eyebrow,
 .section-title-row > span,
 .section-title-row > div > p,
 .panel-heading p:not(.eyebrow),
@@ -1705,10 +1701,7 @@ legend,
   color: var(--text-2);
 }
 
-.eyebrow {
-  letter-spacing: .08em;
-  margin-bottom: 8px;
-}
+
 
 /* Tabular monospace for timecodes, durations, quotas, and dates */
 .studio-version,
@@ -4138,12 +4131,12 @@ button.version-label:hover {
 
   html.is-reviewing .rv-splitter.is-vertical:hover > span,
   html.is-reviewing .rv-splitter.is-vertical.is-active > span {
-    transform: scaleY(1.25);
+    opacity: 1;
   }
 
   html.is-reviewing .rv-splitter.is-horizontal:hover > span,
   html.is-reviewing .rv-splitter.is-horizontal.is-active > span {
-    transform: scaleX(1.25);
+    opacity: 1;
   }
 
   /* Keep pointer tracking smooth over video and live-frame iframes during drag */
@@ -10525,9 +10518,9 @@ dialog.template-dialog .template-sample-chapters button.is-active {
 
 .nle-corner,
 .nle-heads {
-  width: 124px;
-  min-width: 124px;
-  flex: 0 0 124px;
+  width: 136px;
+  min-width: 136px;
+  flex: 0 0 136px;
 }
 
 .nle-track[data-category='title_card'],
@@ -10762,24 +10755,24 @@ dialog.template-dialog .template-sample-chapters button.is-active {
 .workspace-views .studio-view-nav button:active:not(:disabled),
 .nle-head-btn:active,
 .aspect-card:active {
-  transform: translateY(0) scale(0.98);
+  transform: translateY(1px);
 }
 
 .project-card:active,
 .template-card:active,
 .media-grid > *:active {
-  transform: translateY(0) scale(0.99);
+  transform: translateY(1px);
 }
 
 /* 3. Modals, Dialogs, Dropdowns, Popovers & Tooltips */
 @keyframes motion-modal-enter {
   from {
     opacity: 0;
-    transform: translateY(8px) scale(0.985);
+    transform: translateY(8px);
   }
   to {
     opacity: 1;
-    transform: translateY(0) scale(1);
+    transform: translateY(0);
   }
 }
 
@@ -10912,7 +10905,7 @@ dialog[open].whats-new,
 }
 
 .nle-clip.is-pickable:active {
-  transform: scale(0.985);
+  filter: brightness(0.9);
 }
 
 @keyframes motion-clip-in {
@@ -11008,10 +11001,7 @@ dialog[open].whats-new,
   min-width: 0;
 }
 
-.system-card.is-connecting .eyebrow {
-  font-size: var(--fs-aux);
-  margin: 0 0 var(--sp-2);
-}
+
 
 .ai-progress-track.system-progress-track {
   position: relative;
@@ -11472,3 +11462,98 @@ html.is-reviewing .rv-panel { background: transparent; border-left: 1px solid va
   background: transparent;
 }
 .setup-launch-card { padding: var(--sp-4) 0 0; }
+
+/* Gold discipline: gold marks only the main button, a selection, the playhead and review notes.
+   Notices, progress, links, hovers and warnings take the neutral desk tones or the warning tone. */
+.provider-notice { border-bottom-color: var(--line); color: var(--text); background: var(--surface-1); }
+.notice-symbol { background: var(--surface-3); color: var(--text); }
+.save-state.unsaved { background: var(--surface-2); color: var(--text-2); }
+.save-state.unsaved span { background: var(--text-2); }
+.text-button, .link-button, .rv-link { color: var(--text); text-decoration: underline; text-underline-offset: 4px; }
+.text-button.danger { color: var(--text-2); }
+.small-spinner, .spinner { border-top-color: var(--text-2); }
+.spinner::after, .small-spinner::after, .rv-spinner::after { background: var(--text-2); }
+.inventory-outcome { border-color: var(--line); background: var(--surface-1); }
+.inventory-outcome .outcome-symbol { background: var(--surface-3); color: var(--text); }
+.transcript-discarded-message,
+.production-connection-notice { border-color: var(--line); background: var(--surface-1); }
+.update-banner { border-color: var(--line); background: var(--surface-1); }
+.power-notice { background: var(--surface-2); color: var(--text-2); }
+.rv-render, .rv-locked { background: var(--surface-2); }
+.rv-stale { border-color: var(--line-strong); }
+.rv-inline-tip { border-color: var(--line); }
+.film-version-bar.is-stale, .film-version-bar.is-draft { border-color: var(--line-strong); }
+.film-version-bar.is-draft .film-version-now strong { color: var(--text); }
+.add-footage-body > svg, .add-footage-icon, .template-library-heading > svg { color: var(--text-2); }
+.add-footage-list progress, progress { accent-color: var(--text-2); }
+.add-footage:hover, .add-footage.is-over { border-color: var(--text-2); background: var(--surface-2); }
+summary:hover, .star-link:hover svg { color: var(--text); }
+.rv-time, .rv-compare-bar strong, .aspect-crop-caption strong { color: var(--text); }
+.rv-pulse { background: var(--ok); }
+.rv-versions em { color: var(--text); background: var(--surface-3); }
+.rv-ai-pen { background: var(--text); }
+.create-steps span, .empty-steps span { color: var(--text-2); }
+.production-step > span { background: var(--surface-3); }
+.next-step-track li.is-now > span,
+.materials-desk .next-step-track li.is-now > span { border-color: var(--text); background: transparent; color: var(--text); }
+.whats-new-button, .whats-new-button:hover { border-color: var(--line-strong); }
+.whats-new-button i { background: var(--text); }
+.whats-new li::marker { color: var(--text-2); }
+.nle-clip.is-pickable:hover, .is-component .nle-clip:hover { border-color: var(--text-2); }
+.is-component .nle-clip.is-pill-reaction { border-color: var(--track-amber); }
+.is-component .nle-clip.is-pill-reaction span { color: var(--text); }
+.project-card:hover, .template-card:hover, .aspect-card:hover, .help-btn:hover, .help-btn[aria-expanded='true'] { border-color: var(--text-2); }
+.provider-badge.is-open > .provider-trigger,
+.provider-model-select.is-open .provider-model-trigger { border-color: var(--line-input); }
+.provider-model-select.is-open .provider-model-caret { color: var(--text); }
+.nle-head-input { border-color: var(--line-input); }
+.ai-live-bars i { background: var(--text-2); }
+html.is-reviewing .rv-splitter:hover,
+html.is-reviewing .rv-splitter:focus-visible,
+html.is-reviewing .rv-splitter.is-active { background: var(--surface-3); }
+html.is-reviewing .rv-splitter:hover > span,
+html.is-reviewing .rv-splitter:focus-visible > span,
+html.is-reviewing .rv-splitter.is-active > span { background: var(--text-2); }
+/* A project's next step is progress, not a call to action: the home screen can list many. */
+.project-next.is-active, .project-next.is-ready-start { border-color: var(--line-strong); background: var(--surface-2); color: var(--text); }
+.project-next.is-active i, .project-next.is-ready-start i { background: var(--text); }
+/* Warnings get their own tone, so they never read as a gold selection. */
+.availability.offline, .availability.changed, .availability.permission_required { background: var(--warn-soft); color: var(--warn); }
+.connection-badge.is-low { border-color: var(--warn); color: var(--warn); }
+.is-partly .rv-report-outcome { border-color: var(--warn); color: var(--warn); }
+.rv-report-missing .is-needs_you .rv-report-reason { color: var(--warn); }
+.rv-export-pending-warn { border-color: var(--warn); background: var(--warn-soft); }
+.rv-export-pending-warn strong { color: var(--warn); }
+/* The AI's decisions beside the finished film are notes in the side column, not a gold card. */
+.overview-decisions { padding: 16px 0 0; border: 0; border-top: 1px solid var(--line); border-radius: 0; background: transparent; }
+.overview-decisions-head .overview-section-title { color: var(--text); }
+.overview-decisions-head .button { color: var(--text); border-color: var(--line-strong); }
+.overview-decisions-list li::before { background: var(--text-2); }
+/* One gold button per screen: while a form in the review panel has its own Save, the request box and
+   the page tools step back to the secondary look. */
+html:has(.rv-panel .button.primary:not(:disabled)) .rv-composer .button.primary:not(:disabled),
+html:has(.rv-panel .button.primary:not(:disabled)) .workspace-page-tools .button.primary:not(:disabled) {
+  background: var(--surface-2);
+  border-color: var(--line-strong);
+  color: var(--text);
+}
+/* Card titles share one size, 17px, at both window sizes. */
+.project-card-head > strong, .project-card-head strong, .project-card-slot strong,
+.template-card h4, .template-card strong, .skill-card h3,
+.media-tile-body strong, .materials-desk .media-tile-body strong { font-size: var(--fs-card); }
+/* UI wording never ends in an ellipsis; longer English wraps to a second line instead.
+   File, folder, project and model names keep their ellipsis, with the full name on hover. */
+.rv-composer-end .rv-send-why,
+.usage-options small,
+.rv-versions small,
+.project-template-tag,
+.template-cover-bar strong,
+.template-cover-bar span {
+  white-space: normal;
+  overflow: visible;
+  text-overflow: clip;
+  overflow-wrap: anywhere;
+}
+/* The project page itself is the desk, not a card: the boxes on it (next step, footage folder,
+   inventory, setup, finished film, review) are then one level deep, never a card inside a card. */
+.materials-panel { border: 0; border-radius: 0; background: transparent; }

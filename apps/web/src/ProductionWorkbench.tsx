@@ -355,7 +355,7 @@ export function ProductionWorkbench({ visible, projectName, sourceFolderName = n
         {job && active && <RenderStatus aiEditing job={job} />}
     {data && !video && !rendering && !active && failed && <div className="rv-stale" role="status"><span>{t(`這一版的預覽沒有更新成功${playable ? `，現在播的是${earlierVersion ? `${when(earlierVersion.created_at)} ` : '上一版'}的影片` : ''}。按「更新預覽」再試一次。`,
       `The preview of this version did not update${playable ? `; this plays the film from ${earlierVersion ? when(earlierVersion.created_at) : 'the previous version'}` : ''}. Press “Update the preview” to try again.`)}</span>
-      <button type="button" className="button primary" disabled={locked} onClick={render}>{t('更新預覽', 'Update the preview')}</button></div>}
+      <button type="button" className="button secondary" disabled={locked} onClick={render}>{t('更新預覽', 'Update the preview')}</button></div>}
     {error && <p className="rv-alert" role="alert">{error}<button type="button" className="rv-icon" aria-label={t('關閉', 'Close')} onClick={() => setError('')}>×</button></p>}
     {message && <p className="rv-toast" role="status">{message}</p>}
     {starOpen && <StarCard onClose={closeStar} />}

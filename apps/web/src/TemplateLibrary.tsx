@@ -121,7 +121,7 @@ export function TemplateLibrary({ skillId, templates, selectedId, disabled, onSe
       <button type="button" className="template-cover" disabled={disabled} aria-pressed={none.selected} onClick={none.onSelect}>
         <span className="template-none-visual" aria-hidden="true">
           <svg viewBox="0 0 320 180" fill="none" xmlns="http://www.w3.org/2000/svg">
-            <rect x="44" y="32" width="118" height="58" rx="4" stroke="currentColor" strokeOpacity="0.3" strokeWidth="1.25" />
+            <rect x="44" y="32" width="118" height="58" rx="4" stroke="currentColor" strokeOpacity="0.3" strokeWidth="1.5" />
             <path d="M96 52L114 61L96 70V52Z" fill="currentColor" fillOpacity="0.3" />
             <rect x="174" y="38" width="90" height="10" rx="3" fill="currentColor" fillOpacity="0.18" />
             <rect x="174" y="56" width="72" height="8" rx="3" fill="currentColor" fillOpacity="0.12" />
