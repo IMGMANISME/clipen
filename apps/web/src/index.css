@@ -12260,3 +12260,147 @@ html.is-reviewing .rv-composer {
   color: var(--text);
   font-size: var(--fs-aux);
 }
+
+/* Template picker floating modal: expanding templates NEVER shifts or scrolls the Setup page behind it */
+.skill-picker-modal-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 40;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: var(--sp-6);
+  background: rgba(10, 9, 8, 0.76);
+}
+
+.skill-picker-modal {
+  display: flex;
+  flex-direction: column;
+  width: min(1120px, calc(100vw - 48px));
+  max-height: min(760px, calc(100dvh - 64px));
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-md);
+  background: var(--surface-1);
+  box-shadow: none;
+  overflow: hidden;
+}
+
+.skill-picker-modal-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--sp-4);
+  padding: var(--sp-4) var(--sp-6);
+  border-bottom: 1px solid var(--line);
+  background: var(--surface-1);
+  flex: 0 0 auto;
+}
+
+.skill-picker-modal-title {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: var(--sp-2) var(--sp-4);
+  min-width: 0;
+}
+
+.skill-picker-modal-title h3 {
+  margin: 0;
+  font-size: var(--fs-section);
+  font-weight: 600;
+  color: var(--text);
+}
+
+.skill-picker-modal-title p {
+  margin: 0;
+  font-size: var(--fs-aux);
+  color: var(--text-2);
+}
+
+.skill-picker-modal-title strong {
+  color: var(--text);
+  font-weight: 600;
+}
+
+.skill-picker-modal-head .button {
+  min-height: 36px;
+  padding: 0 var(--sp-4);
+  border-radius: var(--radius-sm);
+  font-size: var(--fs-aux);
+  flex: 0 0 auto;
+}
+
+.skill-picker-modal-body {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  padding: var(--sp-4) var(--sp-6) var(--sp-6);
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-4);
+}
+
+.skill-picker-modal-body .template-library {
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+}
+
+.skill-picker-modal-body .template-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: var(--sp-4);
+}
+
+.skill-picker-modal-body .template-card,
+.skill-picker-modal-body .skill-card {
+  border: 1px solid var(--line);
+  border-radius: var(--radius-md);
+  background: var(--surface-2);
+  box-shadow: none;
+}
+
+.skill-picker-modal-body .template-card.is-selected,
+.skill-picker-modal-body .skill-card.is-selected {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+  box-shadow: none;
+}
+
+.skill-picker-modal-body .template-filter-bar input {
+  border: 1px solid var(--line-input);
+  border-radius: var(--radius-sm);
+  background: var(--surface-0);
+  font-size: var(--fs-aux);
+}
+
+.skill-picker-modal-body .template-filter-tabs button,
+.skill-picker-modal-body .template-card .button {
+  border-radius: var(--radius-sm);
+  font-size: var(--fs-aux);
+}
+
+.skill-picker-modal-body .template-filter-tabs button[aria-pressed="true"],
+.skill-picker-modal-body .template-filter-tabs button.is-active {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+  color: var(--text);
+}
+
+@media (max-width: 960px) {
+  .skill-picker-modal-body .template-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (min-width: 1900px) {
+  .skill-picker-modal {
+    width: min(1360px, calc(100vw - 96px));
+    max-height: min(920px, calc(100dvh - 96px));
+  }
+
+  .skill-picker-modal-body .template-grid {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+}
