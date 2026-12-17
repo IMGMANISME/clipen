@@ -13369,3 +13369,147 @@ dialog.template-dialog .template-sample-chapters button.is-active {
 .ai-stage button {
   font-size: var(--fs-aux);
 }
+
+/* ============================================================================
+   Semantic Timeline Tracks — Category Color Bars, Inline Rename & Hover Tooltip
+   (DESIGN.md muted darkroom palette, no rainbow, zero blur/shadow)
+   ============================================================================ */
+
+.nle-corner,
+.nle-heads {
+  width: 124px;
+  min-width: 124px;
+  flex: 0 0 124px;
+}
+
+.nle-track[data-category='title_card'],
+.nle-track[data-category='caption'] {
+  --track-accent: #C89B4B;
+}
+
+.nle-track[data-category='location'] {
+  --track-accent: #6E95BF;
+}
+
+.nle-track[data-category='transition'] {
+  --track-accent: #B87A62;
+}
+
+.nle-track[data-category='light_fx'] {
+  --track-accent: #9883B0;
+}
+
+.nle-track[data-category='sticker'] {
+  --track-accent: #6B9A78;
+}
+
+.nle-track[data-category='shot'] {
+  --track-accent: #7D7870;
+}
+
+.nle-track[data-category='music'] {
+  --track-accent: #4E8A5E;
+}
+
+.nle-heads {
+  display: flex;
+  align-items: center;
+  padding: 0;
+  border-left: 3px solid var(--track-accent, var(--line-strong));
+  border-right: 1px solid var(--line);
+  background: var(--surface-1);
+  overflow: hidden;
+}
+
+.nle-head-btn {
+  display: flex;
+  align-items: center;
+  width: 100%;
+  height: 100%;
+  padding: 0 8px 0 9px;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  color: var(--text-1);
+  text-align: left;
+  cursor: text;
+  overflow: hidden;
+}
+
+.nle-head-btn:hover {
+  background: var(--surface-2);
+}
+
+.nle-head-btn strong {
+  font-size: var(--fs-floor);
+  font-weight: 600;
+  line-height: 1.2;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  color: var(--text-1);
+}
+
+.nle-head-input {
+  width: calc(100% - 8px);
+  height: 22px;
+  margin: 0 4px;
+  padding: 0 6px;
+  border: 1px solid var(--accent);
+  border-radius: 4px;
+  background: var(--surface-0);
+  color: var(--text-1);
+  font-size: var(--fs-floor);
+  font-weight: 500;
+  line-height: 1;
+  outline: none;
+}
+
+.nle-track.is-component .nle-clip {
+  border: 1px solid color-mix(in srgb, var(--track-accent, var(--line-strong)) 45%, var(--line));
+  background: color-mix(in srgb, var(--track-accent, var(--surface-2)) 12%, var(--surface-2));
+  color: var(--text-1);
+}
+
+.nle-track.is-component .nle-clip:hover {
+  border-color: color-mix(in srgb, var(--track-accent, var(--line-strong)) 78%, var(--line));
+}
+
+.nle-track.is-component .nle-clip.is-selected {
+  border: 1px solid var(--selected-border);
+  background: var(--selected-bg);
+}
+
+.nle-clip-tooltip {
+  position: fixed;
+  transform: translate(-50%, -100%);
+  z-index: 9999;
+  pointer-events: none;
+  max-width: 340px;
+  padding: 6px 10px;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-sm);
+  background: var(--surface-1);
+  box-shadow: none;
+  backdrop-filter: none;
+}
+
+.nle-clip-tooltip-meta {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  font-size: var(--fs-floor);
+  color: var(--text-2);
+  font-family: var(--mono);
+  font-variant-numeric: tabular-nums;
+}
+
+.nle-clip-tooltip-label {
+  margin-top: 2px;
+  font-size: var(--fs-aux);
+  font-weight: 500;
+  color: var(--text-1);
+  line-height: 1.35;
+  word-break: break-word;
+}
