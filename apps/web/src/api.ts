@@ -723,9 +723,6 @@ export function cancelFilmExport(csrf: string, projectId: string, runId: string)
 export function revealFilmExport(csrf: string, projectId: string, runId: string): Promise<unknown> {
   return command(`/api/projects/${projectId}/production/${runId}/workbench/film_export_reveal`, csrf, {})
 }
-export async function exportProduction(csrf: string, projectId: string, runId: string): Promise<{ download_url: string }> {
-  return command(`/api/projects/${projectId}/production/${runId}/workbench/export`, csrf, {})
-}
 export async function getProductionMusic(projectId: string): Promise<MusicAsset[]> {
   return (await request<{ assets: MusicAsset[] }>(`/api/projects/${projectId}/production/music`)).assets
 }
