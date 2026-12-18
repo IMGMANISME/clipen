@@ -1,4 +1,4 @@
-import { plural, t } from './i18n'
+import { locale, plural, t, useLocale } from './i18n'
 import { AnimatedNumber } from './AnimatedNumber'
 import { HelpPopover } from './HelpPopover'
 import { PowerNotice } from './PowerNotice'
@@ -65,9 +65,14 @@ function runCost(run: EditAgentRun): string | null {
   return time
 }
 
+// The last reading of each project's production, so coming back to the edit tab shows it at once
+// and refreshes it in place, instead of an empty loading panel each time.
+const lastStatus = new Map<string, { locale: string; value: EditAgentStatus }>()
+let lastSkills: { locale: string; value: ProductionSkill[] } | null = null
+
 export function ProductionSection({ projectId, projectName, requestedView, csrf, brief, sourceReady, sourceFolderName = null, usableClips = null, skippedClips = 0, viewSlot, toolSlot, onAddFootage }: Props) {
   const provider = useProvider()
-  const [skills, setSkills] = useState<ProductionSkill[]>([])
+  const [skills, setSkills] = useState<ProductionSkill[]>(() => lastSkills?.locale === locale ? lastSkills.value : [])
   const [musicId, setMusicId] = useState('')
   const [homeChoice] = useState(() => storedTemplateChoice(projectId))
   const [skillId, setSkillId] = useState(homeChoice?.skillId ?? 'clipen-basic')
@@ -105,7 +110,7 @@ export function ProductionSection({ projectId, projectName, requestedView, csrf,
   const followHomeTemplate = useEffectEvent((from: ProductionSkill[]) => {
     followTemplateBrief(homeChoice?.templateId ?? templateId, from, false)
   })
-  const [status, setStatus] = useState<EditAgentStatus | null>(null)
+  const [status, setStatus] = useState<EditAgentStatus | null>(() => { const seen = lastStatus.get(projectId); return seen?.locale === locale ? seen.value : null })
   // Asked once per AI and remembered; the person can untick it any time.
   const [, setConsent] = useConsent(provider.id)
   const [briefOpen, setBriefOpen] = useState(false)
@@ -138,7 +143,7 @@ export function ProductionSection({ projectId, projectName, requestedView, csrf,
   }, [view])
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
-  const [loading, setLoading] = useState(true)
+  const [loading, setLoading] = useState(() => status === null)
   const [connectionError, setConnectionError] = useState(false)
   const [refreshKey, setRefreshKey] = useState(0)
   const active = Boolean(status?.latest_run && ['queued', 'running'].includes(status.latest_run.state))
@@ -159,16 +164,19 @@ export function ProductionSection({ projectId, projectName, requestedView, csrf,
     }
     wasActive.current = active
   }, [active, status]) // eslint-disable-line react-hooks/exhaustive-deps
+  // The server words its status and skills in the page's language; ask again when it changes.
+  const lang = useLocale()
   useEffect(() => {
     let disposed = false
     void getProductionSkills().then((value) => {
       if (disposed) return
+      lastSkills = { locale, value }
       setSkills(value)
       followHomeTemplate(value)
     })
       .catch((caught) => { if (!disposed) setError(String(caught)) })
     return () => { disposed = true }
-  }, [projectId])
+  }, [projectId, lang])
   useEffect(() => {
     let disposed = false
     let timer: number | undefined
@@ -177,6 +185,7 @@ export function ProductionSection({ projectId, projectName, requestedView, csrf,
       try {
         const next = await getEditAgent(projectId)
         if (disposed) return
+        lastStatus.set(projectId, { locale, value: next })
         setStatus(next); setConnectionError(false)
         setMusicId((value) => value || next.production?.intent.music_choice?.asset_id || '')
         retry = Boolean(next.latest_run && (['queued', 'running'].includes(next.latest_run.state)
@@ -195,7 +204,7 @@ export function ProductionSection({ projectId, projectName, requestedView, csrf,
     }
     void poll()
     return () => { disposed = true; window.clearTimeout(timer) }
-  }, [projectId, refreshKey])
+  }, [projectId, refreshKey, lang])
 
   async function start() {
     if (busy || loading || connectionError || active || !sourceReady || !intent.trim() || !durationValid) return

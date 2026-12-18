@@ -3291,14 +3291,6 @@ body {
   }
 }
 
-.home-main,
-.stage-view,
-.studio-screen,
-.rv,
-.empty-projects {
-  animation: page-fade 120ms ease-out;
-}
-
 h1,
 .home-heading h1,
 .panel-heading h1,
@@ -10915,7 +10907,7 @@ dialog.template-dialog .template-sample-chapters button.is-active {
    only, no bounce / no spin / no glow, full prefers-reduced-motion support
    ============================================================================ */
 
-/* 1. Page / Stage Transitions & Choreographed Section Reveal (viteplus.dev-inspired darkroom cadence) */
+/* 1. Entrance for toasts; pages and tabs have none. */
 @keyframes motion-page-enter {
   from {
     opacity: 0;
@@ -10927,39 +10919,7 @@ dialog.template-dialog .template-sample-chapters button.is-active {
   }
 }
 
-.home-main,
-.stage-view,
-.production-workspace,
-.production-output,
-.production-editor {
-  animation: motion-page-enter var(--motion-base) var(--ease-standard) both;
-}
-
-/* Sequenced content reveal on page / tab switches (45ms cadence, capped ~135ms) */
-.home-heading,
-.materials-left,
-.production-status-line,
-.rv-stage {
-  animation: motion-page-enter var(--motion-base) var(--ease-standard) 0ms both;
-}
-
-.materials-right,
-.production-col-left,
-.overview-media,
-.rv-panel {
-  animation: motion-page-enter var(--motion-base) var(--ease-standard) 45ms both;
-}
-
-.production-col-right,
-.overview-side,
-.rv-composer {
-  animation: motion-page-enter var(--motion-base) var(--ease-standard) 90ms both;
-}
-
-.overview-actions,
-.rv-studio > .nle {
-  animation: motion-page-enter var(--motion-base) var(--ease-standard) 130ms both;
-}
+/* Pages and tabs appear at once: a view that fades or slides in each time it is opened reads as a reload. */
 
 /* 2. Hover Lift + Crisp Border Brighten & Press Feedback (no glow, no shadow, no bounce) */
 .button,

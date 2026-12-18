@@ -1,13 +1,13 @@
-import { english, intl, plural, t } from './i18n'
+import { english, intl, localized, plural, t } from './i18n'
 import type { EditAgentTimeline, RefinementReference } from './api'
 import { NOTES_HEADING, NOTES_HEADING_EN, overallInstruction } from './reviewDraft'
 
 type Kind = RefinementReference['kind']
-export const noteKinds: Array<[Kind, string]> = [['change', t('要修改', 'Change')], ['remove', t('拿掉', 'Remove')], ['keep', t('這樣可以', 'Keep')], ['highlight', t('加強爆點', 'Play up')], ['location', t('地點補充', 'Place')], ['audio', t('聲音', 'Sound')], ['note', t('其他', 'Other')]]
-export const kindLabel = Object.fromEntries(noteKinds) as Record<Kind, string>
+export const noteKinds: Array<[Kind, string]> = localized(() => [['change', t('要修改', 'Change')], ['remove', t('拿掉', 'Remove')], ['keep', t('這樣可以', 'Keep')], ['highlight', t('加強爆點', 'Play up')], ['location', t('地點補充', 'Place')], ['audio', t('聲音', 'Sound')], ['note', t('其他', 'Other')]])
+export const kindLabel = localized(() => Object.fromEntries(noteKinds) as Record<Kind, string>)
 // Only these say enough without a sentence.
 export const selfExplained: Kind[] = ['remove', 'keep']
-export const placeholders: Record<Kind, string> = {
+export const placeholders: Record<Kind, string> = localized(() => ({
   change: t('例如：這段字幕改成「第一次吃到」，晚一秒出現。', 'For example: change this caption to “first bite ever” and bring it in a second later.'),
   remove: t('可以不填；或補充原因，例如：直式畫面，和前後接不起來。', 'Optional. Or say why, for example: it is vertical and does not cut with the shots around it.'),
   keep: t('可以不填；例如：這段文字和時間都很好。', 'Optional. For example: the text and timing here are just right.'),
@@ -15,7 +15,7 @@ export const placeholders: Record<Kind, string> = {
   location: t('例如：這裡是銀座的某某店，不是淺草。', 'For example: this is a shop in Ginza, not Asakusa.'),
   audio: t('例如：風聲太大，壓低原音，讓配樂接上；保留說話內容。', 'For example: the wind is loud. Turn the original sound down and let the music carry; keep what is said.'),
   note: t('補充只有你知道的拍攝背景或想法。', 'Anything only you know about the shot or what you had in mind.'),
-}
+}))
 
 // The lines Clipen writes around review notes, in either language, so a version's title skips them.
 const CLIPEN_LINES = ['請依下面的審片注記', '審片注記', 'Change the current film as the review notes', 'Review notes']

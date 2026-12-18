@@ -1,5 +1,5 @@
-import { t } from './i18n'
-import { useEffect, useId, useMemo, useRef, useState } from 'react'
+import { t, useLocale } from './i18n'
+import { useEffect, useId, useRef, useState } from 'react'
 import type { KeyboardEvent } from 'react'
 import { getPowerStatus, setScreenAwake } from './api'
 import type { PowerStatus, ScreenAwake } from './api'
@@ -20,6 +20,7 @@ export function PowerNotice({ csrf, compact = false }: { csrf: string; compact?:
   const wrapRef = useRef<HTMLDivElement>(null)
   const triggerRef = useRef<HTMLButtonElement>(null)
 
+  const lang = useLocale()
   useEffect(() => {
     let disposed = false
     const load = () => void getPowerStatus().then((value) => { if (!disposed) setPower(value) }).catch(() => {})
@@ -27,7 +28,7 @@ export function PowerNotice({ csrf, compact = false }: { csrf: string; compact?:
     const timer = window.setInterval(load, 60000)
     window.addEventListener('focus', load)
     return () => { disposed = true; window.clearInterval(timer); window.removeEventListener('focus', load) }
-  }, [])
+  }, [lang])
 
   useEffect(() => {
     if (!open) return
@@ -49,11 +50,11 @@ export function PowerNotice({ csrf, compact = false }: { csrf: string; compact?:
     }
   }, [open])
 
-  const options = useMemo<PowerOption[]>(() => [
+  const options: PowerOption[] = [
     { value: 'plugged_in', label: t(`${compact ? '螢幕：' : ''}接著電源時保持亮著`, `${compact ? 'Screen: ' : ''}Keep on while plugged in`) },
     { value: 'always', label: t(`${compact ? '螢幕：' : ''}一律保持亮著（較耗電）`, `${compact ? 'Screen: ' : ''}Always keep on (uses more battery)`) },
     { value: 'system', label: t(`${compact ? '螢幕：' : ''}照系統設定`, `${compact ? 'Screen: ' : ''}Follow system settings`) },
-  ], [compact])
+  ]
 
   // Not a Mac, or the power source cannot be told: nothing to warn about or keep on.
   if (!power || power.on_battery === null) return null

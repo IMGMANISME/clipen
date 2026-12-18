@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import { useLocale } from './i18n'
 import { getProviderAccount } from './api'
 import type { ProviderAccount, QuotaWindow } from './api'
 
@@ -7,13 +8,14 @@ type Quota = NonNullable<ProviderAccount['quota']>
 /** The AI plan's live quota, read again every so often; null where the AI does not report one. */
 export function useQuota(every = 60_000): Quota | null {
   const [quota, setQuota] = useState<Quota | null>(null)
+  const lang = useLocale()
   useEffect(() => {
     let disposed = false
     const load = () => void getProviderAccount().then((account) => { if (!disposed) setQuota(account.quota) }).catch(() => { /* Keep the last reading. */ })
     load()
     const timer = window.setInterval(load, every)
     return () => { disposed = true; window.clearInterval(timer) }
-  }, [every])
+  }, [every, lang])
   return quota
 }
 

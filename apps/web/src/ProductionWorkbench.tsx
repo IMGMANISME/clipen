@@ -1,4 +1,4 @@
-import { plural, t } from './i18n'
+import { plural, t, useLocale } from './i18n'
 import { PowerNotice } from './PowerNotice'
 import { useEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
@@ -132,11 +132,12 @@ export function ProductionWorkbench({ visible, projectName, sourceFolderName = n
   }, [projectId, runId, revisionId])
   // Reload workbench data when the run finishes, records usage, or finishes rendering — not only when revisionId changes,
   // because the AI saves its last revision before finishing and writing its change report and history entry.
+  const lang = useLocale()
   useEffect(() => {
     let disposed = false
     void getProductionWorkbench(projectId, runId).then((next) => { if (!disposed) setData(next) }).catch((e) => { if (!disposed) setError(String(e)) })
     return () => { disposed = true }
-  }, [projectId, runId, revisionId, active, runState, runCompletedAt, providerAttemptId, latestRenderedId])
+  }, [projectId, runId, revisionId, active, runState, runCompletedAt, providerAttemptId, latestRenderedId, lang])
   useEffect(() => { if (!message) return; const timer = window.setTimeout(() => setMessage(''), 4000); return () => window.clearTimeout(timer) }, [message])
   // Note times are positions in the current version, so review only a film rendered from it.
   const revision = data?.revision.revision_id

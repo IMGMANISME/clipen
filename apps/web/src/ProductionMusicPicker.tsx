@@ -1,4 +1,4 @@
-import { t } from './i18n'
+import { t, useLocale } from './i18n'
 import { useEffect, useId, useRef, useState } from 'react'
 import { HelpPopover } from './HelpPopover'
 import { getFootageMusic, getProductionMusic, musicListenUrl, uploadProductionMusic, chooseFootageMusic } from './api'
@@ -34,11 +34,12 @@ export function ProductionMusicPicker({ projectId, csrf, value, onChange, disabl
   const earlier = musicChoices(assets.filter((asset) => !['user_footage', 'user_upload'].includes(asset.provenance?.source ?? '')), value)
   const uploads = musicChoices(assets.filter((asset) => asset.provenance?.source === 'user_upload'), value)
   const file = useRef<HTMLInputElement>(null)
+  const lang = useLocale()
   useEffect(() => {
     let disposed = false
     void getProductionMusic(projectId).then((rows) => { if (!disposed) setAssets(rows) }).catch((e) => { if (!disposed) setError(String(e)) })
     return () => { disposed = true }
-  }, [projectId, value])
+  }, [projectId, value, lang])
   useEffect(() => {
     let disposed = false
     void getFootageMusic(projectId).then((rows) => { if (!disposed) setFootage(rows) }).catch(() => { /* Footage music is an extra; the other ways still work. */ })

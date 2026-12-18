@@ -38,6 +38,7 @@ function harness(t, { values = new Map(), api = {} } = {}) {
       }
     },
     useId() { cursor++; return 'review' },
+    useSyncExternalStore(_subscribe, read) { return read() },
   }
   const load = createSourceLoader({ react, './api': api, './providerContext': {
     useProvider: () => ({ id: 'codex', name: 'Codex' }), providerName: (id) => id,

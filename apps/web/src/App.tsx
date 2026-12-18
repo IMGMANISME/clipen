@@ -1,4 +1,4 @@
-import { intl, locale, plural, setLocale, t } from './i18n'
+import { intl, intlFor, locale, localized, plural, setLocale, t, useLocale } from './i18n'
 import { AnimatedNumber } from './AnimatedNumber'
 import { HelpPopover } from './HelpPopover'
 import { ProviderBadge } from './ProviderBadge'
@@ -60,10 +60,10 @@ type ApplicationState =
 
 type WorkspaceStage = 'materials' | 'production'
 
-const stages: Array<{ id: WorkspaceStage; label: string }> = [
+const stages: Array<{ id: WorkspaceStage; label: string }> = localized(() => [
   { id: 'materials', label: t('素材', 'Footage') },
   { id: 'production', label: t('剪輯', 'Edit') },
-]
+])
 
 function providerHelp(state: Exclude<ProviderState, 'ready'>, name: string): string {
   return {
@@ -74,14 +74,14 @@ function providerHelp(state: Exclude<ProviderState, 'ready'>, name: string): str
   }[state]
 }
 
-const availabilityCopy: Record<DirectoryAvailability, { label: string; help: string }> = {
+const availabilityCopy: Record<DirectoryAvailability, { label: string; help: string }> = localized(() => ({
   available: { label: t('可使用', 'Available'), help: t('Clipen 只保存這個位置，不會修改裡面的檔案。', 'Clipen only remembers this folder and never changes the files in it.') },
   offline: { label: t('磁碟未連接', 'Drive not connected'), help: t('重新連接外接磁碟後，Clipen 會再次確認這個位置。', 'Reconnect the external drive and Clipen checks the folder again.') },
   changed: { label: t('位置已改變', 'Folder changed'), help: t('這個路徑現在指向不同資料夾，請重新選擇。', 'This path now points to a different folder. Choose it again.') },
   permission_required: { label: t('需要權限', 'Needs permission'), help: t('請重新選擇資料夾，讓 macOS 確認存取。', 'Choose the folder again so macOS can confirm access.') },
-}
+}))
 
-const inventoryErrorCopy: Record<string, string> = {
+const inventoryErrorCopy: Record<string, string> = localized(() => ({
   controller_restarted: t('Clipen 上次關閉時檢查尚未完成，請重新檢查。', 'The check was not finished when Clipen last closed. Check again.'),
   controller_stopped: t('Clipen 關閉時已安全停止檢查，請重新檢查。', 'Clipen stopped the check safely when it closed. Check again.'),
   probe_unavailable: t('找不到 FFprobe。請先安裝 FFmpeg，再重新檢查。', 'FFprobe was not found. Install FFmpeg, then check again.'),
@@ -92,9 +92,9 @@ const inventoryErrorCopy: Record<string, string> = {
   discovery_timeout: t('資料夾內容很多，這次檢查已安全停止。請整理後再試一次。', 'The folder holds so much that the check stopped safely. Tidy it up and try again.'),
   too_many_files: t('資料夾中的檔案超過安全檢查上限，請縮小素材範圍。', 'The folder has more files than the check allows. Choose a smaller folder.'),
   tree_too_deep: t('資料夾層級太深，請整理後再試一次。', 'The folder is nested too deeply. Tidy it up and try again.'),
-}
+}))
 
-const itemIssueCopy: Record<string, string> = {
+const itemIssueCopy: Record<string, string> = localized(() => ({
   entry_unreadable: t('無法讀取這個項目', 'Cannot read this item'),
   probe_unsupported: t('不支援的媒體格式', 'Unsupported format'),
   probe_unreadable: t('無法讀取媒體資訊', 'Cannot read media details'),
@@ -102,7 +102,7 @@ const itemIssueCopy: Record<string, string> = {
   probe_changed: t('檢查時檔案有變動', 'The file changed during the check'),
   probe_entry_unreadable: t('無法讀取檔案', 'Cannot read the file'),
   probe_entry_not_regular: t('檔案位置已改變', 'The file moved'),
-}
+}))
 
 function formatBytes(value: number | null): string {
   if (value === null) return t('大小未知', 'size unknown')
@@ -217,6 +217,7 @@ function ProjectHome({
   onProjects: (projects: Project[]) => void
   onOpen: (project: Project) => void
 }) {
+  const lang = useLocale()
   const [creating, setCreating] = useState(false)
   const [template, setTemplate] = useState<(TemplateChoice & { name: string }) | null>(null)
   const [query, setQuery] = useState('')
@@ -293,11 +294,11 @@ function ProjectHome({
       : projects
     const list = [...filtered]
     if (sortBy === 'created') list.sort((a, b) => Date.parse(b.created_at) - Date.parse(a.created_at))
-    else if (sortBy === 'name') list.sort((a, b) => a.name.localeCompare(b.name, intl))
+    else if (sortBy === 'name') list.sort((a, b) => a.name.localeCompare(b.name, intlFor(lang)))
     else if (sortBy === 'duration') list.sort((a, b) => (b.standing?.duration_seconds ?? -1) - (a.standing?.duration_seconds ?? -1))
     else list.sort((a, b) => Date.parse(b.last_activity_at ?? b.updated_at) - Date.parse(a.last_activity_at ?? a.updated_at))
     return list
-  }, [projects, query, sortBy])
+  }, [projects, query, sortBy, lang])
 
   function create(choice: (TemplateChoice & { name: string }) | null) {
     setTemplate(choice)
@@ -701,7 +702,7 @@ function DirectoryCard({
   )
 }
 
-const nextSteps = [t('建立作品', 'Create project'), t('選素材資料夾', 'Choose footage'), t('設定並開始製作', 'Set up & start')]
+const nextSteps = localized(() => [t('建立作品', 'Create project'), t('選素材資料夾', 'Choose footage'), t('設定並開始製作', 'Set up & start')])
 
 /** Three steps to a first film; the card names the one to do now and holds its button. Once a film
  * exists the same card leads to it, and making another is the quieter choice. */
@@ -1100,6 +1101,7 @@ function MaterialsWorkspace({
   onBack: () => void
   onDeleted: (projectId: string) => void
 }) {
+  const lang = useLocale()
   const [name, setName] = useState(project.name)
   const [brief, setBrief] = useState(project.brief)
   const [deleting, setDeleting] = useState(false)
@@ -1158,7 +1160,7 @@ function MaterialsWorkspace({
     let mounted = true
     getProject(project.project_id).then((latest) => { if (mounted) onProject(latest) }).catch(() => { /* The card's last reading stays. */ })
     return () => { mounted = false }
-  }, [showingMaterials, project.project_id]) // eslint-disable-line react-hooks/exhaustive-deps
+  }, [showingMaterials, project.project_id, lang]) // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => {
     let mounted = true
@@ -1167,7 +1169,7 @@ function MaterialsWorkspace({
       .catch((caught) => { if (mounted) setError(errorMessage(caught)) })
       .finally(() => { if (mounted) setInventoryLoading(false) })
     return () => { mounted = false }
-  }, [project.project_id, project.revision])
+  }, [project.project_id, project.revision, lang])
 
   const latestState = inventory?.latest?.state
   // "The check has started" is only true while it runs; once it ends the outcome speaks for itself.
@@ -1572,6 +1574,8 @@ function LanguageSwitch() {
 }
 
 function App() {
+  // Every string follows the language in place; nothing reloads when it changes.
+  const lang = useLocale()
   const [application, setApplication] = useState<ApplicationState>({ kind: 'connecting' })
   const [selectedProjectId, setSelectedProjectId] = useState<string | null>(projectFromUrl())
 
@@ -1595,6 +1599,19 @@ function App() {
     void connect()
     return () => controller.abort()
   }, [])
+
+  // What the server words (status, project cards) is asked again in the new language, over what is on screen.
+  const appReady = application.kind === 'ready'
+  const firstLang = useRef(lang)
+  useEffect(() => {
+    if (!appReady || lang === firstLang.current) return
+    firstLang.current = lang
+    let disposed = false
+    void Promise.all([getStatus(), listProjects()]).then(([status, projects]) => {
+      if (!disposed) setApplication((current) => current.kind === 'ready' ? { ...current, status, projects } : current)
+    }).catch(() => { /* The last reading stays. */ })
+    return () => { disposed = true }
+  }, [appReady, lang])
 
   useEffect(() => {
     const updateRoute = () => setSelectedProjectId(projectFromUrl())

@@ -1,6 +1,6 @@
 import { useEffect, useId, useState } from 'react'
 import { createPortal } from 'react-dom'
-import { plural, t } from './i18n'
+import { plural, t, useLocale } from './i18n'
 import { getProductionSkills } from './api'
 import type { ProductionSkill, VideoTemplate } from './api'
 import { TemplateLibrary } from './TemplateLibrary'
@@ -11,12 +11,13 @@ export function BuiltInTemplates({ defaultOpen = false, onStart }: { defaultOpen
   const id = useId()
   const [gallery, setGallery] = useState<ProductionSkill | null>(null)
   const [open, setOpen] = useState(defaultOpen)
+  const lang = useLocale()
   useEffect(() => {
     let disposed = false
     void getProductionSkills().then((skills) => { if (!disposed) setGallery(skills.find((skill) => skill.templates?.length) ?? null) })
       .catch(() => { /* The gallery is optional on the home page. */ })
     return () => { disposed = true }
-  }, [])
+  }, [lang])
   useEffect(() => {
     if (!open) return
     const onKeyDown = (event: KeyboardEvent) => {

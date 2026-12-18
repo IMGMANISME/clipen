@@ -1,5 +1,5 @@
-import { useEffect, useState } from 'react'
-import { t } from './i18n'
+import { useEffect, useRef, useState } from 'react'
+import { t, useLocale } from './i18n'
 import { HelpPopover } from './HelpPopover'
 import { fileSize, sizeRange } from './filmNames'
 import { addStyleSkill, cancelFilmExport, getFilmExport, revealFilmExport, startFilmExport } from './api'
@@ -25,14 +25,18 @@ export function FilmExport({ projectId, runId, csrf, revisionId, sourceFolderNam
   const [error, setError] = useState('')
   const [again, setAgain] = useState(false)
   const [styleAdded, setStyleAdded] = useState('')
+  const lang = useLocale()
+  // Asked again when the language changes; the choices already made stay.
+  const chosenFor = useRef<string | null>(null)
   useEffect(() => {
     let disposed = false
     void getFilmExport(projectId, runId).then((next) => {
       if (disposed) return
-      setOptions(next); setJob(next.job); setSize(next.default_resolution); setQuality(next.default_quality)
+      setOptions(next); setJob(next.job)
+      if (chosenFor.current !== `${projectId}:${runId}`) { chosenFor.current = `${projectId}:${runId}`; setSize(next.default_resolution); setQuality(next.default_quality) }
     }).catch((e) => { if (!disposed) setError(e instanceof Error ? e.message : String(e)) })
     return () => { disposed = true }
-  }, [projectId, runId])
+  }, [projectId, runId, lang])
   const running = job?.state === 'running'
   const [now, setNow] = useState(() => Date.now())
   useEffect(() => {
