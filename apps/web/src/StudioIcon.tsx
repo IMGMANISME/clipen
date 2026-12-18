@@ -25,7 +25,7 @@ const paths = {
   keyboard: 'M3 6h18v12H3zM7 10h.01M11 10h.01M15 10h.01M7 14h10',
   warning: 'M12 3 2 20h20L12 3Zm0 7v5m0 3h.01',
   minus: 'M5 12h14',
-  fit: 'M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5',
+  fit: 'M3 5v14M21 5v14M6 12h4M8 9l3 3-3 3M18 12h-4M16 9l-3 3 3 3',
   next: 'M5 5v14l10-7L5 5Zm14 0v14',
   stop: 'M6 6h12v12H6z',
   star: 'm12 3 2.8 5.7 6.2.9-4.5 4.4 1.1 6.2L12 17.3l-5.6 2.9 1.1-6.2L3 9.6l6.2-.9L12 3Z',

@@ -23,11 +23,11 @@ import { StarCard } from './StarAsk'
 import { useStarAsk } from './star'
 import { askToNotify, doneTitles, notifyDone } from './notice'
 import type { StudioIconName } from './StudioIcon'
-import { clock, composePrompt, spent, usageText, versionTitle, when } from './reviewModel'
+import { clips, clock, composePrompt, spent, usageText, versionTitle, when } from './reviewModel'
 import { hasCustomOrientationLayout, orientationFor, readReviewLayout, resetOrientationLayout, writeReviewLayout } from './reviewLayout'
 import type { OrientationLayout, StoredReviewLayout } from './reviewLayout'
 import { overallInstruction } from './reviewDraft'
-import { redoInstruction, slipFollowUp, waitingSlips } from './slipFollowUp'
+import { captionsIn, redoInstruction, slipFollowUp, waitingSlips } from './slipFollowUp'
 import type { SlippedShot } from './slipFollowUp'
 import { providerName, useProvider } from './providerContext'
 import { mainWindow, markRunStart, rememberRound, roundSpent, runSpent, useQuota } from './useQuota'
@@ -49,7 +49,10 @@ const slippedKey = (runId: string) => `clipen:slipped:${runId}`
 function readSlipped(runId: string): SlippedShot[] {
   try {
     const value: unknown = JSON.parse(localStorage.getItem(slippedKey(runId)) ?? '[]')
-    return Array.isArray(value) ? value.filter((entry): entry is SlippedShot => typeof entry?.id === 'string' && typeof entry?.source_start === 'number' && typeof entry?.at === 'string').slice(-40) : []
+    if (!Array.isArray(value)) return []
+    return value.filter((entry): entry is SlippedShot => typeof entry?.id === 'string' && typeof entry?.source_start === 'number' && typeof entry?.at === 'string').slice(-40)
+      .map((entry) => ({ ...entry, captions: Array.isArray(entry.captions) ? entry.captions.filter((caption) => typeof caption?.id === 'string'
+        && typeof caption.start === 'number' && typeof caption.end === 'number' && typeof caption.text === 'string') : undefined }))
   } catch { return [] }
 }
 // The DaVinci Resolve export is hidden for now; set this to true to offer it in the 匯出 menu again.
@@ -203,7 +206,7 @@ export function ProductionWorkbench({ visible, projectName, sourceFolderName = n
   // Slipped shots no AI round has had yet: what plays over them may no longer match their new picture.
   const lastAi = data?.history.find((version) => typeof version.kind === 'string' && version.kind.startsWith('ai_'))?.created_at ?? null
   const waitingShots = data ? waitingSlips(slippedList, data.revision.timeline, data.shots, lastAi) : []
-  const followUp = data && waitingShots.length ? slipFollowUp(data.revision.timeline, waitingShots.map((entry) => entry.id)) : null
+  const followUp = data && waitingShots.length ? slipFollowUp(data.revision.timeline, waitingShots.map((entry) => entry.id), waitingShots.flatMap((entry) => entry.captions ?? [])) : null
   // Why the AI cannot be handed the film yet: shown compactly beside the button so the composer stays one slim row.
   const waiting = noteOpen ? t('先存下或取消注記', 'Finish the open note first')
     : !prompt && !skillsChanged ? t('先記一筆或寫下要求', 'Add a note or request first')
@@ -445,14 +448,15 @@ export function ProductionWorkbench({ visible, projectName, sourceFolderName = n
     {starOpen && <StarCard onClose={closeStar} />}
     {data && <ReviewNotes side={side} layout={layoutPrefs} onLayoutChange={updateOrientationLayout} report={report} reportUnread={Boolean(fresh)} onReportOpen={() => { if (fresh) markRead(fresh.revision_id) }} composer={<footer className="rv-composer">
       {active ? <p className="rv-working" data-tip={t('AI 正在剪輯，畫面和時間軸會跟著它動；這段時間不能手動修改，想自己改就按上方的「停止製作」。', 'The AI is editing; the film and timeline follow it. Manual edits wait until it is done; press “Stop production” above to take over.')}><span className="rv-pulse" />{t('AI 剪輯中 · 暫不能手動修改', 'AI is editing · manual edits wait')}</p>
-        : rendering ? <p className="rv-working" data-tip={t('預覽更新中，好了就能交給 AI；畫面效果和注記可以繼續改。', 'The preview is updating; hand it to the AI once it is done. Graphics and notes can still be changed.')}><span className="rv-spinner" aria-hidden="true" />{t('預覽更新中', 'Updating the preview')}</p> : <>
+        : <>
         <textarea aria-label={t('整支片的總體要求（選填）', 'Overall request for the film (optional)')} rows={1} value={instruction} maxLength={MAX_INSTRUCTION} onChange={(e) => setInstruction(e.target.value)}
           placeholder={t('整支片的總體要求（選填）', 'Overall request for the film (optional)')} />
         <div className="rv-composer-end">
           {waiting && <span className="rv-send-why" title={waitingDetail}>{waiting}</span>}
           {roundCost && <span className="rv-send-cost" data-tip={t('這一輪修改預估用掉的 AI 額度', 'The AI usage this round is expected to take')}>{t(`預估額度 ${roundCost[0]}–${roundCost[1]}%`, `Usage ${roundCost[0]}–${roundCost[1]}%`)}</span>}
-          <span className="tip-wrap" data-tip={waitingDetail}>
-            <button type="button" className={`button ${handFirst ? 'primary' : 'secondary'}`} disabled={busy || Boolean(waiting)} onClick={() => setConfirming(true)}>
+          {/* While the preview updates, its line over the picture says so; the button only waits and says why on hover. */}
+          <span className="tip-wrap" data-tip={waitingDetail ?? (rendering ? t('預覽更新好就能交給 AI。', 'You can hand it to the AI once the preview is updated.') : undefined)}>
+            <button type="button" className={`button ${handFirst ? 'primary' : 'secondary'}`} disabled={busy || Boolean(waiting) || rendering} onClick={() => setConfirming(true)}>
               {newNotes.length ? t(`交給 AI 修改 · ${newNotes.length}`, `Hand to the AI · ${newNotes.length}`) : t('交給 AI 修改', 'Hand to the AI')}</button></span>
         </div>
       </>}
@@ -465,8 +469,11 @@ export function ProductionWorkbench({ visible, projectName, sourceFolderName = n
       onSaveSlip={(draft) => {
         const before = data.shots?.[draft.item_id]
         const fps = data.revision.timeline.frame_rate.num / data.revision.timeline.frame_rate.den
+        // The captions over the shot now: any the slip takes out stay marked where they were.
+        const shot = clips(data.revision.timeline).find((item) => item.item_id === draft.item_id)
+        const captions = shot ? captionsIn(data.revision.timeline, shot.start_frame, shot.start_frame + shot.duration_frames) : []
         return action(() => slipShot(csrf, projectId, runId, data.revision.revision_id, draft), t('已儲存 · 更新預覽中', 'Saved · updating the preview')).then((done) => {
-          if (done && before) rememberSlip({ id: draft.item_id, source_start: before.source_start_seconds + draft.frames / fps, at: new Date().toISOString() })
+          if (done && before) rememberSlip({ id: draft.item_id, source_start: before.source_start_seconds + draft.frames / fps, at: new Date().toISOString(), captions })
           return done
         })
       }}
@@ -529,23 +536,15 @@ export function ProductionWorkbench({ visible, projectName, sourceFolderName = n
   </section>
 }
 
-/** How far the preview has come, and roughly how long is left: over the picture, or as a slim line while the AI renders to check its work. */
+/** How far the preview has come: a slim line along the top of the picture with the share done, so nothing
+ * covers the film and the editing carries on under it. A newer save simply starts it again. */
 function RenderStatus({ job }: { job: FilmPreview }) {
-  const [now, setNow] = useState(() => Date.now())
-  useEffect(() => { const timer = window.setInterval(() => setNow(Date.now()), 1000); return () => window.clearInterval(timer) }, [])
   const progress = job.state === 'running' ? Math.max(0, Math.min(1, job.progress)) : 0
-  const started = Date.parse(job.started_at ?? job.created_at)
-  const elapsed = Number.isFinite(started) ? Math.max(0, (now - started) / 1000) : 0
-  // Only guess once there is enough progress to guess from.
-  const left = progress > .08 && elapsed > 3 ? Math.max(1, Math.round(elapsed * (1 - progress) / progress)) : null
-  const remaining = left === null ? t('正在估算時間', 'Estimating time') : left < 60 ? t(`約剩 ${left} 秒`, `about ${left}s left`) : t(`約剩 ${Math.ceil(left / 60)} 分鐘`, `about ${Math.ceil(left / 60)} min left`)
-  // Editing carries on while the preview updates, and a newer save simply starts it again.
-  return <div className="rv-render is-over" role="status" aria-live="polite">
-    <span className="rv-spinner" aria-hidden="true" />
-    <strong>{job.state === 'queued' ? t('準備更新預覽…', 'Getting ready to update the preview…') : t('正在更新預覽', 'Updating the preview')}</strong>
-    <div className="rv-render-bar" aria-hidden="true"><i style={{ width: `${Math.max(3, progress * 100)}%` }} /></div>
-    {job.state === 'running' && <span>{Math.round(progress * 100)}% · {remaining}</span>}
-    <span className="rv-render-note">{t('好了會自動播放，可以繼續調整', 'It plays once ready; you can keep editing')}</span>
+  const percent = Math.round(progress * 100)
+  return <div className="rv-render-line">
+    <div className="rv-render-bar" role="progressbar" aria-label={t('預覽更新進度', 'Preview update')} aria-valuemin={0} aria-valuemax={100}
+      aria-valuenow={job.state === 'running' ? percent : undefined}><i style={{ width: `${Math.max(3, progress * 100)}%` }} /></div>
+    <span>{job.state === 'queued' ? t('準備更新', 'Getting ready') : t(`更新中 ${percent}%`, `Updating ${percent}%`)}</span>
   </div>
 }
 

@@ -6071,16 +6071,31 @@ html.is-reviewing .rv-composer {
   gap: var(--sp-3);
 }
 
-/* While the preview updates, the picture dims under a loading card; the rest of the review stays usable. */
-/* ---- Stage Loading Overlay: Zero blur, neutral non-gold progress ---- */
+/* While the preview updates, a slim line runs along the top of the picture with the share done. It covers
+   nothing that can be pressed, and the player's own controls stay clear at the bottom. */
 .rv-stage-loading {
   position: absolute;
-  inset: 0;
+  top: 0;
+  left: 0;
+  right: 0;
   z-index: 3;
-  display: grid;
-  place-items: center;
-  background: var(--tone-50);
-  padding: var(--sp-4);
+  pointer-events: none;
+}
+.rv-render-line {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+  padding: var(--sp-2);
+}
+.rv-render-line .rv-render-bar { flex: 1; min-width: 0; }
+.rv-render-line > span {
+  flex: none;
+  padding: 0 var(--sp-2);
+  border-radius: var(--radius-sm);
+  background: var(--surface-1);
+  color: var(--text-2);
+  font-size: var(--fs-aux);
+  font-variant-numeric: tabular-nums;
 }
 
 .rv-motion-badge {
@@ -10357,6 +10372,16 @@ html.has-usage-banner .provider-quota-pill.is-limited { display: none; }
 .nle-stale-dot { flex: 0 0 auto; width: 8px; height: 8px; border-radius: var(--radius-sm); background: var(--warn); }
 .nle-clip > .nle-stale-dot { position: absolute; top: var(--sp-1); right: var(--sp-1); z-index: 2; }
 .nle-clip-tooltip-stale { margin-top: var(--sp-1); color: var(--warn); font-size: var(--fs-aux); }
+/* Where a caption was before a slip took its speech out of the shot: an empty dashed place, not a clip. */
+.nle-gone {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  border: 1px dashed var(--line-strong);
+  border-radius: var(--radius-sm);
+  background: transparent;
+}
+.nle-gone:hover { border-color: var(--warn); }
 
 /* Out of usage: one quiet line that counts down to the reset, or to the next look at the usage when the
    AI's account does not say. The ring fills as the wait passes and each digit rolls in as it changes. */

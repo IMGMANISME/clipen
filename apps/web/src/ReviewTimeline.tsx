@@ -57,6 +57,8 @@ type Props = { timeline: EditAgentTimeline; now: number; notes: Note[]; video: s
   slipNote?: string
   /** Captions and graphics over a slipped shot that the AI has not redone yet: they may no longer match the picture. */
   stale?: string[]
+  /** Where captions were before a slip took their speech out of the shot. */
+  gone?: { id: string; start: number; end: number; text: string }[]
   /** Asking the AI to redo only what plays over the slipped shots. */
   redo?: { shots: number; items: number; disabled: boolean; onRedo: () => void }
   /** Graphics left from the retired built-in templates: kept in the film's data, never drawn, so not shown. */
@@ -108,7 +110,7 @@ function useThumbnails(source: string | null, times: number[], ratio: number) {
 }
 
 /** An editing-app timeline under the review player: ruler, tracks, clips, note markers and a playhead. */
-export function ReviewTimeline({ timeline, now, notes, video, onSeek, selected = null, onSelect, draft = null, onPlace, looks = {}, unreviewed = [], liveCaptions = [], onSelectCaption, slipTool = false, onSlipTool, slip = null, onSlipDrag, onSlipSave, onSlipCancel, slipBusy = false, slipNote = '', stale = [], redo, hidden = [], fresh = [], onMark, markDisabled = false, onScrubChange }: Props) {
+export function ReviewTimeline({ timeline, now, notes, video, onSeek, selected = null, onSelect, draft = null, onPlace, looks = {}, unreviewed = [], liveCaptions = [], onSelectCaption, slipTool = false, onSlipTool, slip = null, onSlipDrag, onSlipSave, onSlipCancel, slipBusy = false, slipNote = '', stale = [], gone = [], redo, hidden = [], fresh = [], onMark, markDisabled = false, onScrubChange }: Props) {
   const unchecked = new Set(unreviewed)
   const fps = timeline.frame_rate.num / timeline.frame_rate.den
   const total = Math.max(1, timeline.duration_frames)
@@ -233,7 +235,7 @@ export function ReviewTimeline({ timeline, now, notes, video, onSeek, selected =
       kind: 'component',
       category: group.category,
     })),
-    ...(captions.length ? [{ id: 'v2', defaultName: categoryBaseName('caption', t), spans: captions, kind: 'caption', category: 'caption' as const }] : []),
+    ...(captions.length || gone.length ? [{ id: 'v2', defaultName: categoryBaseName('caption', t), spans: captions, kind: 'caption', category: 'caption' as const }] : []),
     { id: 'v1', defaultName: categoryBaseName('shot', t), spans: shots, kind: 'shot', category: 'shot' as const },
     ...(music.length ? [{ id: 'a1', defaultName: categoryBaseName('music', t), spans: music, kind: 'music', category: 'music' as const }] : []),
   ]
@@ -511,7 +513,7 @@ export function ReviewTimeline({ timeline, now, notes, video, onSeek, selected =
         <IconButton tone="ghost" icon="plus" label={zoom >= ZOOM_MAX ? t('已達最大縮放倍率', 'Maximum zoom reached') : t('放大（⌘／Ctrl＋滾輪，或觸控板捏合）', 'Zoom in (⌘/Ctrl + scroll, or pinch)')} onClick={() => setZoom(stepZoom(zoom, 1))} disabled={zoom >= ZOOM_MAX} />
         <span className="nle-zoom-hint">{zoom <= 0 ? t('顯示整支', 'Whole film') : zoom >= ZOOM_MAX ? t(`最大 ${zoomFactor(zoom)}×`, `Max ${zoomFactor(zoom)}×`) : t(`放大 ${zoomFactor(zoom)}×`, `${zoomFactor(zoom)}× zoom`)}</span>
         {/* Always pressable: at the whole-film scale it still brings the view back to the start. */}
-        <IconButton tone="ghost" icon="fit" label={t('看整支', 'Whole film')} onClick={() => { setZoom(0); if (scroller.current) scroller.current.scrollLeft = 0 }} />
+        <IconButton tone="ghost" icon="fit" label={t('時間軸縮回整支影片', 'Fit the whole film in the timeline')} onClick={() => { setZoom(0); if (scroller.current) scroller.current.scrollLeft = 0 }} />
       </span>
     </div>
     <div className="nle-scroll" ref={scroller} onScroll={() => setHoverTip(null)}>
@@ -626,6 +628,10 @@ export function ReviewTimeline({ timeline, now, notes, video, onSeek, selected =
                   </Fragment>
                 })
               })()}
+              {track.kind === 'caption' && gone.map((caption) => <span key={caption.id} className="nle-gone" role="img"
+                style={{ left: x(caption.start), width: Math.max(4, x(caption.end) - x(caption.start)) }}
+                aria-label={t(`原本的字幕「${caption.text}」已隨片段換掉`, `The original caption “${caption.text}” went with the old part`)}
+                data-tip={t('原本的字幕已隨片段換掉', 'The original caption went with the old part')} />)}
             </div>
           </div>
         })}

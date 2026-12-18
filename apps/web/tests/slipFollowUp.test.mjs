@@ -58,3 +58,15 @@ test('a redo limited to part of the film is estimated by how much of it may chan
   assert.deepEqual(scopedEstimate([10, 20], 300, 30), [5, 9])
   assert.deepEqual(scopedEstimate([1, 2], 300, 1), [1, 1])
 })
+
+test('captions a slip took out stay marked where they were, and the redo asks for them again', () => {
+  const before = [
+    { id: 'cap-b', start: 100, end: 140, text: 'second' },
+    { id: 'cap-gone', start: 150, end: 190, text: 'left the shot' },
+    { id: 'cap-gone', start: 150, end: 190, text: 'left the shot' },
+  ]
+  const follow = slipFollowUp(timeline, ['b'], before)
+  assert.deepEqual(follow.gone, [{ id: 'cap-gone', start: 150, end: 190, text: 'left the shot' }])
+  assert.deepEqual(slipFollowUp(timeline, ['a'], before).gone, [])
+  assert.match(redoInstruction(timeline, follow, undefined), /left the shot/)
+})

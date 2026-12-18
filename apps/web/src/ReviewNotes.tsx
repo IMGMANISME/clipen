@@ -784,7 +784,7 @@ export function ReviewNotes({ visible, projectId, csrf, runId, data, video, disa
       slipTool={slipTool} onSlipTool={ai ? undefined : pickSlipTool}
       slip={slip && slipRoom ? { id: slip.id, frames: slip.frames, earlier: slipRoom.earlier, later: slipRoom.later, sourceStart: slipRoom.source_start_seconds, src: slipSource, focus: slipped ? reframeOf(slipped) : undefined } : null}
       onSlipDrag={form || disabled || locked || ai || busy ? undefined : dragSlip}
-      stale={slipFollowUp?.items} redo={slipFollowUp && onRedoSlips ? { shots: slipFollowUp.shots.length, items: slipFollowUp.items.length, disabled: Boolean(disabled || locked) || slipPending, onRedo: onRedoSlips } : undefined}
+      stale={slipFollowUp?.items} gone={slipFollowUp?.gone} redo={slipFollowUp && onRedoSlips ? { shots: slipFollowUp.shots.length, items: slipFollowUp.items.length + slipFollowUp.gone.length, disabled: Boolean(disabled || locked) || slipPending, onRedo: onRedoSlips } : undefined}
       onSlipSave={saveSlip} onSlipCancel={cancelSlip} slipBusy={busy} slipNote={slipNote}
       hidden={ai ? [] : lanes(timeline).flatMap((track) => track.items).filter((item) => !editing?.components[item.item_id]).map((item) => item.item_id)}
       draft={selection ? { id: selection.id, start: selection.at, end: selection.at + selection.duration, lane: selection.lane } : null}
