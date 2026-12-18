@@ -547,9 +547,14 @@ export function ReviewNotes({ visible, projectId, csrf, runId, data, video, disa
   useEffect(() => {
     const element = stageBox.current
     if (!element || typeof ResizeObserver === 'undefined') return
-    const update = () => setStageHeight(element.clientHeight)
+    // The film's own box is measured where there is one: whatever else shares the stage, the picture fills that box's height.
+    const observer = new ResizeObserver(() => update())
+    const update = () => {
+      const film = element.querySelector<HTMLVideoElement>(':scope > video')
+      if (film) observer.observe(film)
+      setStageHeight(film && film.clientHeight > 0 ? film.clientHeight + 24 : element.clientHeight)
+    }
     update()
-    const observer = new ResizeObserver(update)
     observer.observe(element)
     return () => observer.disconnect()
   }, [visible])

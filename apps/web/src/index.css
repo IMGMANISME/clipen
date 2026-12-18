@@ -10243,12 +10243,8 @@ html.has-usage-banner .provider-quota-pill.is-limited { display: none; }
     background: var(--surface-1);
   }
 
-  /* With no notes yet the panel shrinks to its line, and the request moves up under it. */
-  html.is-reviewing .rv-studio.rv-studio.rv-studio.rv-studio > .rv-panel:has(.rv-empty) { height: auto; min-height: 0; align-self: start; }
-
-  html.is-reviewing .rv-studio.rv-studio.rv-studio.rv-studio:not(.is-wide):has(> .rv-panel .rv-empty) { grid-template-rows: auto minmax(0, 1fr) 8px var(--rv-timeline-h, fit-content(58%)); }
-
-  html.is-reviewing .rv-studio.rv-studio.rv-studio.rv-studio:not(.is-wide):has(> .rv-panel .rv-empty) > .rv-composer { align-self: start; }
+  /* The request stays at the foot of the column, like a chat's box; the notes, or the line saying there are none, fill the space above. */
+  html.is-reviewing .rv-studio.rv-studio.rv-studio.rv-studio:not(.is-wide) > .rv-composer { align-self: end; }
 
   html.is-reviewing .rv-studio.rv-studio.rv-studio.rv-studio > .rv-composer {
     height: auto;
