@@ -63,6 +63,7 @@ export function ReviewNotes({ visible, projectId, csrf, runId, data, video, disa
   const state = data.references ?? { version: 0, items: [] }
   const player = useRef<HTMLVideoElement>(null)
   const studio = useRef<HTMLElement>(null)
+  const stageBox = useRef<HTMLDivElement>(null)
   const draftKey = `clipen:review-note-draft:${projectId}:${runId}`
   const [draft, setDraft] = useState<NoteDraft | null>(() => {
     try { return readNoteDraft(localStorage.getItem(draftKey)) } catch { return null }
@@ -482,6 +483,22 @@ export function ReviewNotes({ visible, projectId, csrf, runId, data, video, disa
   // While the AI is editing, the saved sizes stay stored but are not applied: the default split keeps the
   // picture at its full share, and the panes can't be dragged until the AI hands the film back.
   const resolvedLayout = resolveReviewLayout(ai ? emptyReviewLayout() : layout ?? emptyReviewLayout(), orientation, studioBounds)
+  // An upright or square film only needs a stage as wide as the picture, so the stage is fitted to the
+  // picture's height and the width it frees goes to the notes column. A width the person dragged wins.
+  const [stageHeight, setStageHeight] = useState(0)
+  useEffect(() => {
+    const element = stageBox.current
+    if (!element || typeof ResizeObserver === 'undefined') return
+    const update = () => setStageHeight(element.clientHeight)
+    update()
+    const observer = new ResizeObserver(update)
+    observer.observe(element)
+    return () => observer.disconnect()
+  }, [visible])
+  const canvas = timeline.canvas
+  const fitStage = orientation === 'portrait' && resolvedLayout.panelWidth === undefined && canvas && canvas.height > 0 && stageHeight > 0
+    ? Math.round(Math.max(240, Math.min((stageHeight - 24) * (canvas.width / canvas.height) + 24, studioBounds.width - 8 - 360)))
+    : undefined
   type ResizeAxis = 'split' | 'composer' | 'timeline'
   const [dragAxis, setDragAxis] = useState<ResizeAxis | null>(null)
   const dragState = useRef<{ axis: ResizeAxis; startX: number; startY: number; startSize: number; composerH: number; timelineH: number; latest: Partial<OrientationLayout> } | null>(null)
@@ -581,17 +598,18 @@ export function ReviewNotes({ visible, projectId, csrf, runId, data, video, disa
     ...(resolvedLayout.panelWidth !== undefined ? { ['--rv-panel-w' as string]: `${resolvedLayout.panelWidth}px` } : {}),
     ...(resolvedLayout.composerHeight !== undefined ? { ['--rv-composer-h' as string]: `${resolvedLayout.composerHeight}px` } : {}),
     ...(resolvedLayout.timelineHeight !== undefined ? { ['--rv-timeline-h' as string]: `${resolvedLayout.timelineHeight}px` } : {}),
+    ...(fitStage !== undefined ? { ['--rv-fit-stage-w' as string]: `${fitStage}px` } : {}),
   }
 
   const resizable = Boolean(onLayoutChange) && !ai
   const showVerticalSplitter = resizable && panelShown
   const showTimelineSplitter = resizable
 
-  return <section ref={studio} style={studioStyle} data-orientation={orientation} data-custom-composer={resolvedLayout.composerHeight !== undefined ? '1' : undefined}
+  return <section ref={studio} style={studioStyle} data-orientation={orientation} data-fit-stage={fitStage !== undefined ? '1' : undefined} data-custom-composer={resolvedLayout.composerHeight !== undefined ? '1' : undefined}
     className={`rv-studio${panelShown ? '' : ' is-wide'}${ai ? ' is-ai-live' : ''}${dragAxis ? ` is-dragging is-dragging-${dragAxis === 'split' ? 'col' : 'row'}` : ''}`}
     aria-label={t('審片', 'Review')}>
     {ai && <AiCursor studio={studio} target={ai.changed[0] ?? null} step={ai.step} drawing={ai.fresh.includes(ai.changed[0] ?? '')} />}
-    <div className="rv-stage">
+    <div ref={stageBox} className="rv-stage">
       {ai && live && <AiDrawing key={live.call_id} over projectId={projectId} csrf={csrf} runId={runId} timeline={ai.timeline ?? timeline} drafting={live} upto={live.length ?? 0} />}
       {ai && ai.revisionId ? <AiStage projectId={projectId} csrf={csrf} runId={runId} ai={ai} drawn={drawn.current} onShown={setStageStep} />
         : stage ?? (slip && slipped

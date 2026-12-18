@@ -4,6 +4,7 @@ import { getDrafting, getEditingFrame } from './api'
 import type { Drafting } from './api'
 import type { AiLive } from './aiLive'
 import { AiDrawing } from './AiDrawing'
+import { FrameWait } from './FrameWait'
 
 type Props = { projectId: string; csrf: string; runId: string; ai: AiLive
   /** Graphics already watched being written live: their step only cuts to the result. */
@@ -19,6 +20,7 @@ type Replay = { step: number; drafting: Drafting }
 export function AiStage({ projectId, csrf, runId, ai, drawn, onShown }: Props) {
   const [shown, setShown] = useState<Shown | null>(null)
   const [replay, setReplay] = useState<Replay | null>(null)
+  const [missed, setMissed] = useState<number | null>(null)
   const { revisionId, frame, before, graphic, step } = ai
   const element = graphic ? ai.changed[0] ?? null : null
   useEffect(() => {
@@ -29,7 +31,7 @@ export function AiStage({ projectId, csrf, runId, ai, drawn, onShown }: Props) {
     const without = graphic && before && frame < before.timeline.duration_frames ? still(before.revisionId).catch(() => null) : Promise.resolve(null)
     void Promise.all([still(revisionId), without])
       .then(([after, earlier]) => { if (!abort.signal.aborted) setShown({ step, after, before: earlier, graphic }) })
-      .catch(() => undefined)
+      .catch(() => { if (!abort.signal.aborted) setMissed(step) })
     return () => abort.abort()
   }, [projectId, csrf, runId, revisionId, frame, step]) // eslint-disable-line react-hooks/exhaustive-deps
 
@@ -49,7 +51,8 @@ export function AiStage({ projectId, csrf, runId, ai, drawn, onShown }: Props) {
     return <AiDrawing key={step} projectId={projectId} csrf={csrf} runId={runId} timeline={ai.timeline} drafting={replay.drafting}
       saved={{ revisionId, elementId: element }} upto={replay.drafting.length ?? 0} />
   }
-  if (!shown) return null
+  // Until the first picture arrives the stage stays dark and says so, rather than standing empty.
+  if (!shown) return <FrameWait failed={missed === step} />
   const at = frame === null ? '' : t(`${Math.floor(ai.focus ?? 0)} 秒的畫面`, `The picture at ${Math.floor(ai.focus ?? 0)}s`)
   // A graphic just watched being written live is already drawn: its saved picture simply replaces the drawing.
   const draw = shown.before && !(element && drawn.has(element))
@@ -59,3 +62,4 @@ export function AiStage({ projectId, csrf, runId, ai, drawn, onShown }: Props) {
     {draw && <span className="rv-ai-pen" aria-hidden="true" />}
   </div>
 }
+

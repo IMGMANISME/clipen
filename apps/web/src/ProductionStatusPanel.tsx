@@ -129,13 +129,17 @@ export function ProductionStatusPanel({ status, busy, onResume, onCancel, onEdit
   return <section className={`production-status-line ${toneClass} ${beat ? `is-${beat.tone}` : ''}`} aria-label={t('製作狀態', 'Production status')}>
     <div className="production-status-top">
       <span className="production-status-dot" aria-hidden="true" />
-      {/* Only the title is announced; the ticking clock beside it would interrupt every second. */}
+      {/* One row: the state, the step and the time left, then the actions. Only the title is announced; the ticking clock beside it would interrupt every second. */}
       <p className="production-status-headline">
         <strong role="status">{title}</strong>
         {finishedAt && <span className="production-status-time">{finishedAt}</span>}
         {active && elapsed && <span className="production-elapsed">{elapsed}</span>}
         {beat && beat.tone !== 'working' && <span className="production-status-beat">{beat.text}</span>}
       </p>
+      {(detail || left || spentText) && <p className="production-status-detail">
+        {detail && <span data-tip={detail}>{detail}</span>}
+        {(left || spentText) && <span className="production-status-facts" data-tip={active ? t('只要 Clipen 開著且 Mac 不睡著，AI 會在背景繼續，完成會通知你。', 'As long as Clipen stays open and the Mac stays awake, the AI keeps going and tells you when it is done.') : undefined}>{[left, spentText].filter(Boolean).join(t('　·　', ' · '))}</span>}
+      </p>}
       <div className="production-status-actions">
         {active && csrf && <PowerNotice csrf={csrf} compact />}
         {active && <button className="button secondary production-stop" type="button" disabled={busy} onClick={onCancel}><StudioIcon name="stop" size={16} />{t('停止製作', 'Stop production')}</button>}
@@ -143,10 +147,6 @@ export function ProductionStatusPanel({ status, busy, onResume, onCancel, onEdit
         {(failed || stopped) && <button className="button secondary" type="button" disabled={busy} onClick={onEdit}><StudioIcon name="refresh" size={16} />{t('重新製作', 'Make it again')}</button>}
       </div>
     </div>
-    {(detail || left || spentText) && <p className="production-status-detail">
-      {detail && <span>{detail}</span>}
-      {(left || spentText) && <span className="production-status-facts" data-tip={active ? t('只要 Clipen 開著且 Mac 不睡著，AI 會在背景繼續，完成會通知你。', 'As long as Clipen stays open and the Mac stays awake, the AI keeps going and tells you when it is done.') : undefined}>{[left, spentText].filter(Boolean).join(t('　·　', ' · '))}</span>}
-    </p>}
     {active && <ol className="production-steps" aria-hidden="true">
       {planned.map((stage, index) => <li key={stage} className={index < step ? 'is-done' : index === step ? 'is-now' : ''} />)}
     </ol>}

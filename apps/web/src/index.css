@@ -714,6 +714,10 @@ input[type="radio"] {
   background: var(--surface-0);
 }
 
+/* While a picture is being made the stage stays dark and says so. */
+.rv-frame-wait { display: grid; place-items: center; background: var(--surface-0); color: var(--text-3); font-size: var(--fs-aux); }
+.rv-frame-wait p { margin: 0; }
+.rv-ai-drawing > .rv-frame-wait { position: absolute; inset: 0; width: auto; height: auto; min-height: 0; max-height: none; aspect-ratio: auto; }
 .rv-ai-drawing-page {
   position: absolute;
   left: 50%;
@@ -9700,9 +9704,10 @@ html.is-reviewing .workspace-page-tools .rv-menu > .button.icon-btn {
 
 .power-select:not(.is-compact) .provider-model-menu { position: static; margin-top: 4px; }
 
-.power-select.is-compact { min-width: 220px; }
+.power-select.is-compact { min-width: 0; }
+.power-select.is-compact .provider-model-menu { left: auto; right: 0; width: max-content; max-width: min(24rem, 90vw); }
 
-.power-select.is-compact .provider-model-trigger { min-height: 36px; padding: 4px 12px; }
+.power-select.is-compact .provider-model-trigger { min-height: 32px; padding: 0 var(--sp-2); gap: var(--sp-1); }
 
 @media (prefers-reduced-motion: reduce) {
   .tip-bubble,
@@ -10055,19 +10060,21 @@ html:has(.rv-panel .button.primary:not(:disabled)) .workspace-page-tools .button
 }
 
 /* ==========================================================================
-   Production status bar: one line saying what the AI is doing, with the
-   actions on the right; under it the step in words and a bar of the steps.
+   Production status bar: one row saying what the AI is doing, which step it
+   is on and the time left, with the actions on the right. The steps run as a
+   2px line along the bottom edge, so the bar stays about 40px tall.
    ========================================================================== */
 .production-status-line {
+  position: relative;
   display: flex;
   flex-direction: column;
-  gap: var(--sp-2);
-  padding: var(--sp-3) var(--sp-4);
+  gap: var(--sp-1);
+  padding: var(--sp-1) var(--sp-2) var(--sp-1) var(--sp-4);
   border: 1px solid var(--line);
   border-radius: var(--radius-md);
   background: var(--surface-1);
 }
-.production-status-top { display: flex; align-items: center; flex-wrap: wrap; gap: var(--sp-2) var(--sp-3); }
+.production-status-top { display: flex; align-items: center; flex-wrap: wrap; gap: var(--sp-1) var(--sp-3); min-height: 32px; }
 .production-status-dot { flex: none; width: 8px; height: 8px; border-radius: 50%; background: var(--text-2); }
 .production-status-line.is-active .production-status-dot { background: var(--ok); animation: live-pulse 1.6s ease-in-out infinite; }
 .production-status-line.is-active.is-quiet .production-status-dot { background: var(--text-3); animation: none; }
@@ -10077,12 +10084,12 @@ html:has(.rv-panel .button.primary:not(:disabled)) .workspace-page-tools .button
 .production-status-line.has-problem .production-status-dot,
 .production-status-line.is-stopped .production-status-dot { background: var(--danger); }
 .production-status-headline {
-  flex: 1 1 auto;
+  flex: 0 1 auto;
   min-width: 0;
   display: flex;
   align-items: baseline;
   flex-wrap: wrap;
-  gap: var(--sp-1) var(--sp-3);
+  gap: 0 var(--sp-3);
   margin: 0;
   font-size: var(--fs-body);
   line-height: 1.5;
@@ -10091,24 +10098,36 @@ html:has(.rv-panel .button.primary:not(:disabled)) .workspace-page-tools .button
 .production-elapsed,
 .production-status-time,
 .production-status-beat { font-size: var(--fs-aux); color: var(--text-2); font-variant-numeric: tabular-nums; }
-.production-status-actions { display: flex; align-items: center; flex-wrap: wrap; gap: var(--sp-2); margin-left: auto; }
-.production-status-actions .button { min-height: 36px; padding: 0 var(--sp-3); font-size: var(--fs-aux); white-space: nowrap; }
-.production-status-detail,
-.production-status-hint,
-.production-steps { margin: 0; padding-left: calc(8px + var(--sp-3)); }
 .production-status-detail {
+  flex: 1 1 16rem;
+  min-width: 0;
   display: flex;
-  flex-wrap: wrap;
-  justify-content: space-between;
-  gap: var(--sp-1) var(--sp-4);
+  align-items: baseline;
+  gap: var(--sp-4);
+  margin: 0;
   font-size: var(--fs-aux);
   line-height: 1.5;
   color: var(--text-2);
+  white-space: nowrap;
 }
-.production-status-facts { font-variant-numeric: tabular-nums; }
-.production-status-hint { font-size: var(--fs-aux); line-height: 1.5; color: var(--text-2); }
-.production-steps { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: var(--sp-1); list-style: none; }
-.production-steps li { height: 4px; border-radius: var(--radius-sm); background: var(--surface-3); }
+.production-status-detail > span:first-child:not(.production-status-facts) { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.production-status-facts { flex: none; margin-left: auto; font-variant-numeric: tabular-nums; }
+.production-status-actions { display: flex; align-items: center; flex-wrap: wrap; gap: var(--sp-2); margin-left: auto; }
+.production-status-actions .button { min-height: 32px; padding: 0 var(--sp-3); font-size: var(--fs-aux); white-space: nowrap; }
+.production-status-hint { margin: 0; padding-left: calc(8px + var(--sp-3)); font-size: var(--fs-aux); line-height: 1.5; color: var(--text-2); }
+.production-status-hint:last-child { padding-bottom: var(--sp-1); }
+.production-steps {
+  position: absolute;
+  inset: auto var(--sp-2) 0;
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: minmax(0, 1fr);
+  gap: 0;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.production-steps li { height: 2px; background: var(--surface-3); }
 .production-steps li.is-done { background: var(--text-2); }
 .production-steps li.is-now { background: var(--text); }
 @media (prefers-reduced-motion: reduce) {
@@ -10216,6 +10235,14 @@ html:has(.rv-panel .button.primary:not(:disabled)) .workspace-page-tools .button
     grid-template-rows: minmax(0, 1fr) auto 8px var(--rv-timeline-h, fit-content(58%));
     grid-template-areas: 'stage' 'composer' 'split-timeline' 'timeline';
   }
+
+  /* An upright or square film gets a stage as wide as its picture; the notes
+     column takes the rest. The timeline still runs under both. */
+  html.is-reviewing .rv-studio.rv-studio.rv-studio.rv-studio[data-fit-stage]:not(.is-wide) {
+    grid-template-columns: var(--rv-fit-stage-w) 8px minmax(0, 1fr);
+  }
+
+  html.is-reviewing .rv-studio[data-orientation='portrait'] .rv-ai-say { white-space: normal; overflow: visible; text-overflow: clip; }
 
   html.is-reviewing .rv-studio.rv-studio.rv-studio.rv-studio > .rv-stage {
     padding: var(--sp-3);
