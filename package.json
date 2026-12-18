@@ -47,7 +47,7 @@
   ],
   "scripts": {
     "prepack": "npm --prefix apps/web run build 1>&2",
-    "test": "node --test tests/npm/",
+    "test": "node --test tests/npm/*.test.mjs",
     "release": "node scripts/release.mjs"
   },
   "publishConfig": {
