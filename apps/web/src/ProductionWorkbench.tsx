@@ -18,7 +18,6 @@ import { FilmExport } from './FilmExport'
 import { previewFileName } from './filmNames'
 import { StudioIcon } from './StudioIcon'
 import { IconButton } from './Tip'
-import { ESCAPE_OWNERS, TYPING, fullscreenElement, windowFullscreenKey } from './focusMode'
 import { StarCard } from './StarAsk'
 import { useStarAsk } from './star'
 import { askToNotify, doneTitles, notifyDone } from './notice'
@@ -29,6 +28,8 @@ import type { OrientationLayout, StoredReviewLayout } from './reviewLayout'
 import { overallInstruction } from './reviewDraft'
 import { captionsIn, redoInstruction, slipFollowUp, waitingSlips } from './slipFollowUp'
 import type { SlippedShot } from './slipFollowUp'
+import { deliveryFixRequest } from './productionMessages'
+import type { DeliveryIssue } from './productionMessages'
 import { providerName, useProvider } from './providerContext'
 import { mainWindow, markRunStart, rememberRound, roundSpent, runSpent, useQuota } from './useQuota'
 import { rememberRevision, revisionEstimate, scopedEstimate } from './productionEstimate'
@@ -37,8 +38,11 @@ type Props = { visible: boolean; projectName: string; sourceFolderName?: string 
   aiReview?: { revision_id: string; total: number; unreviewed_item_ids: string[] } | null
   /** A request to start from when the box is empty, such as what the delivery checks need. */
   suggestion?: string | null
-  /** A draft the delivery checks held back: shown as a small status in the bar, opened for what failed and a way to make it again. */
-  delivery?: { count: number; title: string; hint: string; onRemake: () => void } | null
+  /** A draft the delivery checks held back: a small status in the bar that opens to each check it failed, where
+   *  in the film it is, and a way to hand just those fixes to the AI. */
+  delivery?: { title: string; issues: DeliveryIssue[] } | null
+  /** Start the film again from Settings; offered in the bar's more menu while the checks hold the draft back. */
+  onRemake?: () => void
   /** Jump to a specific second when arriving from the transcript list. */
   jumpTo?: { seconds: number; nonce: number; versionId?: string } | null
   /** The editing Skills on this film, and every Skill the person has, to add or take one off with a revision. */
@@ -61,7 +65,7 @@ function readSlipped(runId: string): SlippedShot[] {
 const RESOLVE_EXPORT = false
 
 /** Review the film: watch, note, reword graphics, and hand the notes to the AI. Everything else waits in menus. */
-export function ProductionWorkbench({ visible, projectName, sourceFolderName = null, toolSlot, onAddFootage, projectId, csrf, runId, revisionId, active, onChanged, musicId, onMusicChange, previews, runProvider, runState, runCompletedAt = null, providerAttemptId = null, aiReview = null, suggestion = null, delivery = null, jumpTo = null, editingSkills = [], skills = [], previous = null }: Props) {
+export function ProductionWorkbench({ visible, projectName, sourceFolderName = null, toolSlot, onAddFootage, projectId, csrf, runId, revisionId, active, onChanged, musicId, onMusicChange, previews, runProvider, runState, runCompletedAt = null, providerAttemptId = null, aiReview = null, suggestion = null, delivery = null, onRemake, jumpTo = null, editingSkills = [], skills = [], previous = null }: Props) {
   const provider = useProvider()
   // A revision may hand the draft to the AI Clipen was started with.
   const switching = Boolean(runProvider && provider.id && runProvider !== provider.id)
@@ -78,6 +82,24 @@ export function ProductionWorkbench({ visible, projectName, sourceFolderName = n
   const skillChoices = [...editingSkills.filter((each) => !skills.some((s) => s.skill_id === each.skill_id)), ...skills.filter(isEditingSkill)]
   const skillsChanged = editing !== null && editing.join('|') !== onFilm.join('|')
   // Fill an empty box once per suggestion; a cleared box stays cleared.
+  // A time picked in the delivery list moves the playhead; a newer jump from elsewhere takes over again.
+  const [seek, setSeek] = useState<{ seconds: number; nonce: number } | null>(null)
+  const [jumpSeen, setJumpSeen] = useState(jumpTo)
+  if (jumpTo !== jumpSeen) { setJumpSeen(jumpTo); setSeek(null) }
+  const requestBox = useRef<HTMLTextAreaElement>(null)
+  // The fixes the checks need go into the request box, after anything already written there, ready to send with
+  // the usual estimate; nothing is sent until the person hands it to the AI.
+  function askForFixes(issues: DeliveryIssue[]) {
+    const request = deliveryFixRequest(issues) ?? t('請先處理沒通過交付檢查的地方，其他部分保留。', 'First fix what failed the delivery checks. Keep everything else.')
+    const current = instruction.trim()
+    setInstruction(!current ? request : current.includes(request) ? instruction : `${current}\n${request}`)
+    window.requestAnimationFrame(() => {
+      const box = requestBox.current
+      if (!box) return
+      box.focus()
+      box.setSelectionRange(box.value.length, box.value.length)
+    })
+  }
   const offered = useRef<string | null>(null)
   useEffect(() => {
     if (suggestion && suggestion !== offered.current && !instruction.trim()) setInstruction(suggestion)
@@ -127,25 +149,6 @@ export function ProductionWorkbench({ visible, projectName, sourceFolderName = n
   // It starts open every time: the notes and the AI's report live there, and a folded panel hid them.
   const [side, setSide] = useState(true)
   const showSide = setSide
-  // Focus mode: the edit fills the browser window and the rest of Clipen steps aside. It never asks for the
-  // browser's full screen, so Escape stays here: whatever is in progress takes it first, focus mode only after.
-  const [focus, setFocus] = useState(false)
-  const focused = focus && visible
-  useEffect(() => {
-    const root = document.documentElement
-    root.classList.toggle('is-focus', focused)
-    if (!focused) return
-    function key(event: KeyboardEvent) {
-      if (event.key !== 'Escape' || event.repeat || fullscreenElement(document)) return
-      const target = event.target instanceof HTMLElement ? event.target : null
-      if (target?.closest(TYPING)) { target.blur(); return }
-      // A menu or dialog closing on this Escape is still on the page now; anything the edit cancelled says so.
-      const owned = Boolean(document.querySelector(ESCAPE_OWNERS))
-      window.setTimeout(() => { if (!event.defaultPrevented && !owned) setFocus(false) }, 0)
-    }
-    window.addEventListener('keydown', key)
-    return () => { window.removeEventListener('keydown', key); root.classList.remove('is-focus') }
-  }, [focused])
   // Remember user-dragged panel, composer and timeline sizes per film orientation (landscape vs portrait).
   const [layoutPrefs, setLayoutPrefs] = useState<StoredReviewLayout>(() => readReviewLayout())
   const orientation = data?.revision.timeline.canvas ? orientationFor(data.revision.timeline.canvas.width, data.revision.timeline.canvas.height) : 'landscape'
@@ -369,18 +372,22 @@ export function ProductionWorkbench({ visible, projectName, sourceFolderName = n
   const bar = <header className="rv-bar">
       <div className="rv-title"><h3>{t('審片', 'Review')}</h3>{data && <span>{current ? t(`已儲存 · ${when(current.created_at)}`, `Saved · ${when(current.created_at)}`) : t('目前的影片', 'Current film')} · {clock(seconds)}</span>}</div>
       <div className="rv-tools">
-        {delivery && <Menu className="rv-delivery" alert label={t(`${delivery.count} 項未通過`, `${delivery.count} ${plural(delivery.count, 'check', 'checks')} failed`)}>{(close) => <div className="rv-delivery-panel" role="group" aria-label={delivery.title}>
+        {delivery && <Menu className="rv-delivery" alert label={t(`${Math.max(1, delivery.issues.length)} 項未通過`, `${Math.max(1, delivery.issues.length)} ${plural(Math.max(1, delivery.issues.length), 'check', 'checks')} failed`)}>{(close) => <div className="rv-delivery-panel" role="group" aria-label={delivery.title}>
           <strong>{delivery.title}</strong>
-          <p>{delivery.hint}</p>
-          <button type="button" className="button secondary" onClick={() => { close(); delivery.onRemake() }}><StudioIcon name="refresh" size={16} />{t('重新製作', 'Make it again')}</button>
+          {delivery.issues.length > 0
+            ? <ul className="rv-delivery-list">{delivery.issues.map((issue) => <li key={issue.key}>
+              {issue.seconds !== null && <button type="button" className="rv-delivery-at" data-tip={t('播放頭跳到這裡', 'Move the playhead here')}
+                onClick={() => setSeek({ seconds: issue.seconds!, nonce: -Date.now() })}>{clock(issue.seconds)}</button>}
+              <span>{issue.what}</span></li>)}</ul>
+            : <p>{t('草稿已保留。交給 AI 時說明要怎麼處理沒通過的地方，其他部分會保留。', 'The draft is kept. Tell the AI how to handle what failed when you hand it over; everything else stays.')}</p>}
+          <button type="button" className="button secondary" disabled={active} onClick={() => { close(); askForFixes(delivery.issues) }}>
+            <StudioIcon name="sparkle" size={16} />{delivery.issues.length > 1 ? t('全部交給 AI 修', 'Have the AI fix them all') : t('讓 AI 補上', 'Have the AI fix it')}</button>
         </div>}</Menu>}
         {delivery && <span className="rv-tool-sep" aria-hidden="true" />}
         <IconButton className="rv-side-toggle" icon="sidebar" aria-pressed={side} onClick={() => showSide(!side)} badge={!side && notes.length ? notes.length : undefined}
           label={side ? t('收起注記欄', 'Hide the notes') : t(`顯示注記欄${notes.length ? `（${notes.length}）` : ''}`, `Show the notes${notes.length ? ` (${notes.length})` : ''}`)} />
         {hasCustomLayout && <IconButton tone="ghost" className="rv-layout-reset" icon="layout" disabled={!data}
           label={t('重設版面：回到預設的剪輯區域大小', 'Reset layout: restore default panel sizes')} onClick={resetLayout} />}
-        <IconButton tone="ghost" className="rv-focus-toggle" icon={focused ? 'focus-exit' : 'focus'} aria-pressed={focused} onClick={() => setFocus(!focused)}
-          label={focused ? t('離開專注模式（Esc）', 'Leave focus mode (Esc)') : t(`專注模式：只留剪輯畫面（整個螢幕按 ${windowFullscreenKey(navigator.userAgent)}）`, `Focus mode: just the edit (${windowFullscreenKey(navigator.userAgent)} for the whole screen)`)} />
         <span className="rv-tool-sep" aria-hidden="true" />
         <Menu label={t('外觀：字型和畫面效果的樣式', 'Looks: fonts and graphic styles')} icon="palette" iconOnly disabled={!data}>{() => <ComponentLooks looks={data?.component_editing?.looks ?? []} fonts={data?.component_editing?.font_choices ?? []} disabled={locked}
           onSave={(lookId, change) => action(() => editComponentLook(csrf, projectId, runId, data!.revision.revision_id, { look_id: lookId, ...change }), t('已儲存 · 更新預覽中', 'Saved · updating the preview'))} />}</Menu>
@@ -429,6 +436,7 @@ export function ProductionWorkbench({ visible, projectName, sourceFolderName = n
             : <button type="button" disabled><strong>{t('下載預覽版（畫質較低）', 'Download the preview (lower quality)')}</strong><span>{rendering ? t('預覽更新好就能下載', 'Ready to download once the preview is updated') : t('先按「更新預覽」，好了就能下載', 'Press “Update the preview” first, then download it')}</span></button>}
           {filmInfo?.export_url && <a href={filmInfo.export_url} download onClick={close}><strong>{t('下載剪輯資料', 'Download the edit data')}</strong><span>{t('時間軸、字幕和畫面效果的檔案', 'The timeline, captions and graphics as files')}</span></a>}
           {previous?.preview_url && <a href={previous.preview_url} download onClick={close}><strong>{t('下載上一支影片', 'Download the previous film')}</strong><span>{t('上一次製作完成的版本', 'The film the last production finished')}</span></a>}
+          {onRemake && <button type="button" disabled={active} onClick={() => { close(); onRemake() }}><strong>{t('重新製作', 'Make it again')}</strong><span>{t('回到設定，用同一批素材從頭再剪一支', 'Back to Settings to cut the film again from the same footage')}</span></button>}
         </div>}</Menu>
       </div>
     </header>
@@ -457,7 +465,7 @@ export function ProductionWorkbench({ visible, projectName, sourceFolderName = n
     {data && <ReviewNotes side={side} layout={layoutPrefs} onLayoutChange={updateOrientationLayout} report={report} reportUnread={Boolean(fresh)} onReportOpen={() => { if (fresh) markRead(fresh.revision_id) }} composer={<footer className="rv-composer">
       {active ? <p className="rv-working" data-tip={t('AI 正在剪輯，畫面和時間軸會跟著它動；這段時間不能手動修改，想自己改就按上方的「停止製作」。', 'The AI is editing; the film and timeline follow it. Manual edits wait until it is done; press “Stop production” above to take over.')}><span className="rv-pulse" />{t('AI 剪輯中 · 暫不能手動修改', 'AI is editing · manual edits wait')}</p>
         : <>
-        <textarea aria-label={t('整支片的總體要求（選填）', 'Overall request for the film (optional)')} rows={1} value={instruction} maxLength={MAX_INSTRUCTION} onChange={(e) => setInstruction(e.target.value)}
+        <textarea ref={requestBox} aria-label={t('整支片的總體要求（選填）', 'Overall request for the film (optional)')} rows={1} value={instruction} maxLength={MAX_INSTRUCTION} onChange={(e) => setInstruction(e.target.value)}
           placeholder={t('整支片的總體要求（選填）', 'Overall request for the film (optional)')} />
         <div className="rv-composer-end">
           {waiting && <span className="rv-send-why" title={waitingDetail}>{waiting}</span>}
@@ -468,7 +476,7 @@ export function ProductionWorkbench({ visible, projectName, sourceFolderName = n
               {newNotes.length ? t(`交給 AI 修改 · ${newNotes.length}`, `Hand to the AI · ${newNotes.length}`) : t('交給 AI 修改', 'Hand to the AI')}</button></span>
         </div>
       </>}
-    </footer>} jumpTo={jumpTo} unreviewed={aiReview && aiReview.revision_id === revision ? aiReview.unreviewed_item_ids : []} visible={visible} projectId={projectId} csrf={csrf} runId={runId} data={data} video={playable} disabled={busy || active} stage={comparing}
+    </footer>} jumpTo={seek ?? jumpTo} unreviewed={aiReview && aiReview.revision_id === revision ? aiReview.unreviewed_item_ids : []} visible={visible} projectId={projectId} csrf={csrf} runId={runId} data={data} video={playable} disabled={busy || active} stage={comparing}
       loading={job && !active ? <RenderStatus job={job} /> : undefined}
       ai={ai}
       onChanged={(references) => setData((value) => value ? { ...value, references } : value)} onDirty={setNoteOpen}

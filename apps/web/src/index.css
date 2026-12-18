@@ -2216,6 +2216,21 @@ video { background: var(--black); }
 .rv-delivery-panel { display: grid; gap: var(--sp-2); justify-items: start; }
 .rv-delivery-panel strong { font-size: var(--fs-body); color: var(--text); }
 .rv-delivery-panel p { margin: 0; font-size: var(--fs-aux); line-height: 1.5; color: var(--text-2); }
+.rv-delivery-list { display: grid; gap: var(--sp-1); width: 100%; margin: 0; padding: 0; list-style: none; }
+.rv-delivery-list li { display: flex; align-items: baseline; gap: var(--sp-2); font-size: var(--fs-aux); line-height: 1.5; color: var(--text); }
+.rv-delivery-at {
+  flex: none;
+  padding: 0 var(--sp-1);
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--text-2);
+  font: 14px var(--mono);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+  cursor: pointer;
+}
+.rv-delivery-at:hover { color: var(--text); background: var(--surface-2); }
 
 .rv-caret {
   width: 6px;
@@ -2766,16 +2781,6 @@ html:lang(en) .nle-lane.is-new::after { content: 'New lane'; }
 }
 
 .workspace-page-tools .rv-title span { white-space: nowrap; }
-
-/* Focus mode: the page header, the project steps, the notices and the footer step aside, and the edit grows
-   into the room they leave. The review's own tools stay in the bar, where focus mode is left again. */
-html.is-focus .topbar,
-html.is-focus .app-foot,
-html.is-focus .app-viewport > :not(.workspace-main),
-html.is-focus .workspace-bar > :not(.workspace-page-tools) { display: none; }
-html.is-focus .workspace-bar { top: 0; }
-html.is-focus .workspace-page-tools { flex: 1; }
-html.is-focus .workspace-page-tools .rv-bar { flex: 1; }
 
 @media (max-width: 1320px) {
   .workspace-page-tools .rv-title { display: none; }

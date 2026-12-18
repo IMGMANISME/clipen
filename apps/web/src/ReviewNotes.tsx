@@ -19,7 +19,7 @@ import type { SlipFollowUp } from './slipFollowUp'
 import { LiveFrame, PickLayer } from './LiveFrame'
 import { clips, clock, describeNote, kindLabel, noteKinds, parseClock, placeholders, selfExplained, targetsAt } from './reviewModel'
 import { clampSlip } from './slipMath'
-import { fullscreenElement, lockEscape, unlockEscape } from './focusMode'
+import { fullscreenElement, lockEscape, unlockEscape } from './fullscreenEscape'
 import { aspectKey, clampComposerHeight, clampSplitWidth, clampTimelineHeight, emptyReviewLayout, orientationFor, resolveReviewLayout } from './reviewLayout'
 import type { OrientationLayout, StoredReviewLayout } from './reviewLayout'
 import type { NoteDraft, NoteForm as Form } from './reviewDraft'
@@ -287,7 +287,7 @@ export function ReviewNotes({ visible, projectId, csrf, runId, data, video, disa
     if (!visible) return
     // "M" marks the current moment and the arrows nudge the playhead, like an editing app.
     function key(event: KeyboardEvent) {
-      // Escape cancels one thing at a time; a cancelled Escape tells focus mode it was used.
+      // Escape cancels one thing at a time, so each press undoes only the latest thing in progress.
       if (event.key === 'Escape' && selection) { event.preventDefault(); setSelection(null); return }
       if (event.key === 'Escape' && watching) { event.preventDefault(); setWatching(null); return }
       if (event.key === 'Escape' && slip) { event.preventDefault(); cancelSlip(); return }
@@ -552,26 +552,14 @@ export function ReviewNotes({ visible, projectId, csrf, runId, data, video, disa
   // While the AI is editing, the saved sizes stay stored but are not applied: the default split keeps the
   // picture at its full share, and the panes can't be dragged until the AI hands the film back.
   const resolvedLayout = resolveReviewLayout(ai ? emptyReviewLayout() : layout ?? emptyReviewLayout(), orientation, studioBounds)
-  // An upright or square film only needs a stage as wide as the picture, so the stage takes the whole height
-  // the timeline leaves and is made just wide enough for the picture at that height; the width it frees goes
-  // to the notes column. The height comes from the stage's own box, which the layout sizes, never from the
-  // picture inside it, so a narrow stage can't keep the picture small. A width the person dragged wins.
-  const [stageHeight, setStageHeight] = useState(0)
-  useEffect(() => {
-    const element = stageBox.current
-    if (!element || typeof ResizeObserver === 'undefined') return
-    const update = () => { if (element.clientHeight > 0) setStageHeight(element.clientHeight) }
-    update()
-    const observer = new ResizeObserver(update)
-    observer.observe(element)
-    return () => observer.disconnect()
-  }, [visible])
+  // An upright or square film's stage starts at half the width beside the notes column; the picture sits in its
+  // middle at the full height the timeline leaves. A width the person dragged wins.
   const canvas = timeline.canvas
   const shape = canvas && canvas.height > 0 ? aspectKey(canvas.width, canvas.height) : ''
   // A width dragged for this film shape wins; one dragged for another shape (a square film, say) does not carry over.
   const saved = orientation === 'portrait' && !ai && layout?.portrait.stageAspect === shape ? resolvedLayout.stageWidth : undefined
-  const fitStage = orientation === 'portrait' && canvas && canvas.height > 0 && stageHeight > 0
-    ? saved ?? Math.round(Math.max(240, Math.min((stageHeight - 24) * (canvas.width / canvas.height) + 24, studioBounds.width - 8 - 360)))
+  const fitStage = orientation === 'portrait' && canvas && canvas.height > 0
+    ? saved ?? Math.round(Math.max(240, Math.min((studioBounds.width - 8) / 2, studioBounds.width - 8 - 360)))
     : undefined
   // Every track shows without scrolling: a timeline height saved smaller than the tracks need grows to fit them,
   // up to the share of the screen the timeline gets by default.
@@ -732,7 +720,7 @@ export function ReviewNotes({ visible, projectId, csrf, runId, data, video, disa
         : !video
         ? <StillFrame projectId={projectId} csrf={csrf} runId={runId} revisionId={data.revision.revision_id} timeline={timeline} frame={editFrame} />
         : <>
-          <video ref={player} key={video.render_id} controls={!ai} controlsList="nofullscreen" preload="metadata"
+          <video ref={player} key={video.render_id} controls={!ai} preload="metadata"
             poster={`/api/projects/${encodeURIComponent(projectId)}/cover?v=${encodeURIComponent(video.render_id)}`}
             src={video.media_url} aria-label={t('審片用影片', 'Film under review')}
             onLoadedMetadata={(e) => { if (now > 0) e.currentTarget.currentTime = now }}
@@ -740,8 +728,8 @@ export function ReviewNotes({ visible, projectId, csrf, runId, data, video, disa
             onSeeked={(e) => setNow(e.currentTarget.currentTime)}
             onPlay={() => setPaused(false)} onPause={() => setPaused(true)} onEnded={() => setPaused(true)} />
           {/* The picture itself: a click plays or pauses as the player would, a double-click grabs the graphic there
-              instead of going full screen. The player's own controls stay below it, without their full-screen button:
-              focus mode stands in for it, so Escape stays with the edit. */}
+              instead of going full screen. The player's own controls stay below it, full-screen button included;
+              while the film is full screen a single Escape is kept for the edit where the browser allows it. */}
           {!ai && <div className="rv-hit" style={{ aspectRatio: `${timeline.canvas.width}/${timeline.canvas.height}`, width: `min(100%, calc(var(--review-frame-height, max(300px, 100vh - 350px)) * ${timeline.canvas.width / timeline.canvas.height}))` }}
             onClick={() => { const element = player.current; if (element) void (element.paused ? element.play().catch(() => undefined) : element.pause()) }} onDoubleClick={aimAt} />}
           {(paused || aim) && !scrubbing && !form && !ai && !disabled && !locked && pickable.length > 0 && <PickLayer projectId={projectId} runId={runId} revisionId={data.revision.revision_id} timeline={timeline} frame={frame} items={pickable} aim={aim} onAim={aimed} />}

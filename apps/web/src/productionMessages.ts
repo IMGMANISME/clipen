@@ -86,6 +86,41 @@ function deliveryBlocker(validation: Validation | null | undefined, frameRate: {
   }
   return null
 }
+/** One check a draft failed, said plainly, with where in the film it is when the check says so (the time is
+ *  shown beside the words, and is part of the fix sent to the AI). */
+export type DeliveryIssue = { key: string; what: string; fix: string; seconds: number | null }
+/** Every check that held a draft back, one line each: each place someone speaks without a caption is its own
+ *  line, so the person can jump to it. Checks with no plain wording are left out. */
+export function deliveryIssues(validation: Validation | null | undefined, frameRate: { num: number; den: number }): DeliveryIssue[] {
+  if (!validation || validation.valid) return []
+  const seconds = (frame: number) => frame * frameRate.den / frameRate.num
+  const lines: DeliveryIssue[] = []
+  const seen = new Set<string>()
+  const captionFrames = [...new Set(validation.issues.filter((each) => SPEECH_CAPTIONS.includes(each.code)).flatMap((each) => (each.ranges ?? []).map((range) => range.start_frame)))].sort((a, b) => a - b)
+  for (const issue of validation.issues) {
+    if (SPEECH_CAPTIONS.includes(issue.code)) {
+      if (seen.has('captions')) continue
+      seen.add('captions')
+      if (captionFrames.length === 0) lines.push({ key: 'captions', what: t('有說話的地方還沒有字幕', 'someone speaks without a caption'), fix: t('補上說話處的字幕', 'add the captions where someone speaks'), seconds: null })
+      for (const frame of captionFrames) {
+        const at = clock(seconds(frame))
+        lines.push({ key: `captions-${frame}`, what: t('有說話但沒有字幕', 'someone speaks without a caption'), fix: t(`補上 ${at} 說話處的字幕`, `add the caption where someone speaks at ${at}`), seconds: seconds(frame) })
+      }
+    } else if (PLAIN[issue.code] && !seen.has(issue.code)) {
+      seen.add(issue.code)
+      const [zh, en, zhFix, enFix] = PLAIN[issue.code]
+      const frame = issue.ranges?.[0]?.start_frame
+      lines.push({ key: issue.code, what: t(zh, en), fix: t(zhFix, enFix), seconds: frame === undefined ? null : seconds(frame) })
+    }
+  }
+  return lines
+}
+/** The revision request that fixes the given checks and keeps the rest. */
+export function deliveryFixRequest(issues: DeliveryIssue[]): string | null {
+  if (issues.length === 0) return null
+  const fixes = issues.map((issue) => issue.fix)
+  return t(`請先處理沒通過交付檢查的地方：${fixes.join('；')}。其他部分保留。`, `First fix what failed the delivery checks: ${fixes.join('; ')}. Keep everything else.`)
+}
 /** The status line under a draft the checks held back. */
 export function deliveryHint(validation: Validation | null | undefined, frameRate: { num: number; den: number }): string | null {
   const blocker = deliveryBlocker(validation, frameRate)
@@ -94,6 +129,5 @@ export function deliveryHint(validation: Validation | null | undefined, frameRat
 }
 /** The revision request that clears it, ready to send. */
 export function deliveryRequest(validation: Validation | null | undefined, frameRate: { num: number; den: number }): string | null {
-  const blocker = deliveryBlocker(validation, frameRate)
-  return blocker && t(`請先處理沒通過交付檢查的地方：${blocker.fix}。其他部分保留。`, `First fix what failed the delivery checks: ${blocker.fix}. Keep everything else.`)
+  return deliveryFixRequest(deliveryIssues(validation, frameRate))
 }

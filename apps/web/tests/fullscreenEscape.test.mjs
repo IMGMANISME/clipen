@@ -2,7 +2,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { createSourceLoader } from './sourceLoader.mjs'
 
-const { fullscreenElement, lockEscape, unlockEscape, windowFullscreenKey } = createSourceLoader()('focusMode')
+const { fullscreenElement, lockEscape, unlockEscape } = createSourceLoader()('fullscreenEscape')
 
 test('Escape is locked only where the browser offers Keyboard Lock', async () => {
   const calls = []
@@ -21,9 +21,4 @@ test('the full-screen element is read prefixed or not', () => {
   assert.equal(fullscreenElement({ fullscreenElement: film }), film)
   assert.equal(fullscreenElement({ fullscreenElement: null, webkitFullscreenElement: film }), film)
   assert.equal(fullscreenElement({ fullscreenElement: null }), null)
-})
-
-test('the window full-screen key follows the computer', () => {
-  assert.equal(windowFullscreenKey('Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7)'), '⌃⌘F')
-  assert.equal(windowFullscreenKey('Mozilla/5.0 (Windows NT 10.0; Win64; x64)'), 'F11')
 })
