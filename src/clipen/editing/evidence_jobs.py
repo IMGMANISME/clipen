@@ -434,6 +434,22 @@ def _round_scope(tools, timeline):
     return request["scope"], request["created_at"]
 
 
+def _captioned_cues(tools, timeline):
+    """The cue IDs each shot's captions were made from, by shot."""
+    from .production_media import load_text_styles
+
+    styles = load_text_styles(tools.repository.projects, tools.project_id)
+    captioned = {}
+    for track in timeline.tracks:
+        if track.track_id != "agent-subtitles":
+            continue
+        for caption in track.items:
+            profile = styles.get(caption.style_id, {})
+            if profile.get("anchor_item_id") and profile.get("cue_id"):
+                captioned.setdefault(profile["anchor_item_id"], set()).add(profile["cue_id"])
+    return captioned
+
+
 def local_cues(tools, timeline, *, include_drafts):
     """Map exact source word evidence into the selected cut, not ASR window fractions."""
     from .production_media import digest
@@ -444,6 +460,7 @@ def local_cues(tools, timeline, *, include_drafts):
             (tools.run_id,),
         ).fetchall()
     scope, since = _round_scope(tools, timeline)
+    captioned = _captioned_cues(tools, timeline) if scope is not None else {}
     cues = []
     limitations = []
     seen = set()
@@ -460,8 +477,17 @@ def local_cues(tools, timeline, *, include_drafts):
             rows = every_row
             if scope is not None and not in_scope(item.start_frame, item.duration_frames, scope):
                 # This round may not change this shot, so its speech stays mapped from the evidence its captions
-                # were made from: speech recognised again for a shot in the round can share its footage.
-                rows = [row for row in every_row if row["created_at"] <= since]
+                # were made from: speech recognised for another shot, in this round or an earlier one that was
+                # since undone, can share its footage and would re-key speech the shot already has captions for.
+                made_from = [
+                    row
+                    for row in every_row
+                    if any(
+                        digest([item.item_id, row["job_id"], n])[:24] in captioned.get(item.item_id, ())
+                        for n in range(len(json.loads(row["result_json"])["segments"]))
+                    )
+                ]
+                rows = made_from or [row for row in every_row if row["created_at"] <= since]
             span = item.source.span
             unit = Fraction(span.time_base.numerator, span.time_base.denominator)
             cut_left = float(int(span.start_pts) * unit)

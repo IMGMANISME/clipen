@@ -1605,6 +1605,78 @@ class SkillProductionTests(unittest.TestCase):
         # The shot in the round hears the new evidence; the one outside keeps what its captions were made from.
         self.assertEqual(heard(), {first.item_id: ["第一鏡新話"], second.item_id: ["第二鏡原話"]})
 
+    def test_speech_heard_again_before_a_limited_round_leaves_shots_outside_it_on_their_captions(self):
+        from fractions import Fraction
+
+        from clipen.editing.programme_review import caption_coverage
+        from clipen.projects.storage import utc_now
+
+        self.cut()
+        first, second = self.tools._video().items[:2]
+        span = self.tools._candidate(self.candidate).source
+        origin = float(int(span.start_pts) * Fraction(span.time_base.numerator, span.time_base.denominator))
+
+        def add(identifier, start, words):
+            segments = [
+                {
+                    "text": text,
+                    "start_seconds": at,
+                    "end_seconds": at + 1,
+                    "words": [
+                        {
+                            "text": text,
+                            "char_start": 0,
+                            "char_end": len(text),
+                            "start_seconds": at,
+                            "end_seconds": at + 1,
+                        }
+                    ],
+                }
+                for text, at in words
+            ]
+            value = {"source": span.to_storage(), "source_start_seconds": origin + start, "segments": segments}
+            with self.projects.connect(self.project.project_id) as db:
+                db.execute(
+                    "INSERT INTO production_evidence_jobs VALUES(?,?,?,?,?,?,?,?,?)",
+                    (
+                        identifier,
+                        self.run.run_id,
+                        identifier,
+                        "align",
+                        "succeeded",
+                        "{}",
+                        json.dumps(value),
+                        None,
+                        utc_now(),
+                    ),
+                )
+
+        def speech():
+            return self.call("list_transcripts", include_drafts=True).payload
+
+        # Each shot was heard on its own and captioned from that.
+        add("first-own", 0, [("第一鏡原話", 1)])
+        add("second-own", 4, [("第二鏡原話", 1)])
+        self.call(
+            "replace_subtitles",
+            captions=[{"cue_id": c["cue_id"], "text": c["text"]} for c in speech()["cues"]],
+            allow_asr_draft=True,
+            summary="字幕",
+        )
+        # An earlier round, since undone, heard the first shot's slipped footage, which runs into the second shot's.
+        add("undone-round", 0, [("第一鏡新話", 1), ("第二鏡新話", 5)])
+        self.tools._session_value()["intent"]["latest_revision_request"] = {
+            "created_at": utc_now(),
+            "scope": [{"start_frame": first.start_frame, "end_frame": first.start_frame + first.duration_frames}],
+        }
+        payload = speech()
+        heard = {
+            item: [c["text"] for c in payload["cues"] if c["item_id"] == item]
+            for item in (first.item_id, second.item_id)
+        }
+        self.assertEqual(heard, {first.item_id: ["第一鏡新話"], second.item_id: ["第二鏡原話"]})
+        self.assertEqual([m["item_id"] for m in caption_coverage(self.tools, payload)["missing_cues"]], [first.item_id])
+
     def test_caption_fragments_join_without_moving_word_boundaries(self):
         from clipen.editing.alignment import significant
         from clipen.editing.program_subtitles import aligned_pages
