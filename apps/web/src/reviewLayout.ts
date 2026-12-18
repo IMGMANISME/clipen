@@ -1,4 +1,4 @@
-export type ReviewOrientation = 'landscape' | 'portrait'
+type ReviewOrientation = 'landscape' | 'portrait'
 
 export type OrientationLayout = {
   /** Landscape right notes panel width (px). */
@@ -16,13 +16,13 @@ export type StoredReviewLayout = {
   portrait: OrientationLayout
 }
 
-export type StudioBounds = {
+type StudioBounds = {
   width: number
   height: number
 }
 
 export const REVIEW_LAYOUT_KEY = 'clipen:review-layout:v1'
-export const SPLITTER_SIZE = 10
+const SPLITTER_SIZE = 10
 
 export function orientationFor(width: number, height: number): ReviewOrientation {
   return width <= height ? 'portrait' : 'landscape'

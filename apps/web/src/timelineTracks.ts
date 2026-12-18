@@ -16,7 +16,7 @@ export type TrackCategory =
   | 'shot'
   | 'music'
 
-export type ComponentCategory = 'sticker' | 'light_fx' | 'transition' | 'location' | 'title_card'
+type ComponentCategory = 'sticker' | 'light_fx' | 'transition' | 'location' | 'title_card'
 
 export type PackableSpan = {
   id: string
@@ -31,7 +31,7 @@ export type PackableSpan = {
   unchecked?: boolean
 }
 
-export type GroupedTrack<T extends PackableSpan = PackableSpan> = {
+type GroupedTrack<T extends PackableSpan = PackableSpan> = {
   id: string
   category: ComponentCategory
   /** 1-based index within the same category (1 = first lane, 2 = overflow lane 2, etc.) */
@@ -54,7 +54,7 @@ const STICKER_RE =
   /貼圖|疊加|徽章|印章|圖示|標章|圖標|箭頭|指標|手繪|插畫|星星|通緝|角色|頭像|邊框|畫中畫|相框|拍立得|反應|爆點|sticker|overlay|badge|stamp|icon|emoji|arrow|sketch|draw|star|wanted|pip|polaroid|reaction|punch|callout|pointer/i
 
 /** Display order of semantic component categories from top to bottom above Captions/Picture/Music. */
-export const COMPONENT_CATEGORY_ORDER: readonly ComponentCategory[] = [
+const COMPONENT_CATEGORY_ORDER: readonly ComponentCategory[] = [
   'sticker',
   'light_fx',
   'transition',
@@ -109,7 +109,7 @@ export function categoryBaseName(
   }
 }
 
-export function formatCategoryTrackName(
+function formatCategoryTrackName(
   category: ComponentCategory,
   index: number,
   translate: (zh: string, en: string) => string,

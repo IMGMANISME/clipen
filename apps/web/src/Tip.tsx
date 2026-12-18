@@ -5,7 +5,7 @@ import { StudioIcon } from './StudioIcon'
 import type { StudioIconName } from './StudioIcon'
 
 /** Attributes that give an icon-only control its tooltip and its accessible name. */
-export function tipProps(text: string): { 'data-tip': string; 'aria-label': string } {
+function tipProps(text: string): { 'data-tip': string; 'aria-label': string } {
   return { 'data-tip': text, 'aria-label': text }
 }
 

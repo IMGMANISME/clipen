@@ -10,7 +10,7 @@ export const MARK = {
 /** A tile and the colour the mark is drawn in, referencing Clipen's darkroom role tokens. */
 export type BrandTheme = { name: string; tile: string; mark: string }
 
-export const THEMES = {
+const THEMES = {
   classic: { name: 'Classic gold', tile: 'var(--accent)', mark: 'var(--accent-ink)' },
 } satisfies Record<string, BrandTheme>
 
@@ -29,7 +29,7 @@ function resolveToken(value: string): string {
 }
 
 /** The mark on its tile as a standalone SVG, for the browser tab. */
-export function markSvg(theme: BrandTheme): string {
+function markSvg(theme: BrandTheme): string {
   const fill = resolveToken(theme.tile)
   const stroke = resolveToken(theme.mark)
   return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32"><rect width="32" height="32" rx="7" fill="${fill}"/>`

@@ -30,7 +30,7 @@ export function rememberSpent(entry: Spent) {
   } catch { /* Estimates keep using the measured start. */ }
 }
 
-export type Estimate = { minutes: [number, number]; percent: [number, number] | null; learned: boolean }
+type Estimate = { minutes: [number, number]; percent: [number, number] | null; learned: boolean }
 
 export function estimate(length: [number, number], provider: string, window?: QuotaWindow): Estimate {
   const [low, high] = length

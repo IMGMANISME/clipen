@@ -26,7 +26,7 @@ const AIM_WAIT_MS = 4000
 const SETTLE_MS = 250
 
 /** The draft as the page address carries it: base64url JSON, without the place, which moves the frame instead. */
-export function encode(component: ComponentDraft) {
+function encode(component: ComponentDraft) {
   const { x: _x, y: _y, ...rest } = component
   const bytes = new TextEncoder().encode(JSON.stringify(rest))
   return btoa(String.fromCharCode(...bytes)).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '')
@@ -161,7 +161,7 @@ export function LiveFrame(props: Props) {
 }
 
 /** A graphic on screen at the paused frame, as its saved settings draw it. */
-export type Pickable = { id: string; label: string; draft: ComponentDraft; at: number; x: number; y: number }
+type Pickable = { id: string; label: string; draft: ComponentDraft; at: number; x: number; y: number }
 
 /** Over the review player: each graphic on screen measures where it draws at this frame, in its own
  * hidden page, so double-clicking the picture opens the graphic drawn there without blocking single clicks or player controls. */
