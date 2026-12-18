@@ -23,6 +23,26 @@ def problem(message):
     return ProjectError("agent_input_invalid", message, status_code=422)
 
 
+def _refuse_same_language(cue, row, kept=frozenset()):
+    """A translation is for another language; rewording speech in its own language puts words on screen nobody says.
+
+    A caption already in the film and sent again unchanged is kept as it is: films made before this rule carry such
+    lines, and a round asked to leave them alone has to send them back to keep them."""
+    if row.get("translation") is None or (row["cue_id"], row["translation"]) in kept:
+        return
+    from .program_subtitles import writing_language
+
+    excerpt = row.get("source_excerpt")
+    original = cue["text"][excerpt["start"] : excerpt["end"]] if excerpt else cue["text"]
+    spoken = writing_language(original)
+    if spoken is not None and spoken == writing_language(row["translation"]):
+        raise ProjectError(
+            "subtitle_translation_same_language",
+            "translation 只用在字幕語言和原話不同時；同一種語言請讓字幕照原話寫，聽不清楚的字用 source_excerpt 略過，不要改寫。片中已有的字幕原樣重送不受影響。",
+            status_code=422,
+        )
+
+
 class ProductionTools:
     def production_call(self, name, arguments):
         arguments, trimmed = within_read_bounds(name, arguments)
@@ -543,8 +563,19 @@ class ProductionTools:
                 "cues"
             ]
         }
+        from .production_media import load_text_styles
         from .program_subtitles import make_subtitle_items
+        from .revision_scope import in_scope
 
+        scope = (self._session_value()["intent"].get("latest_revision_request") or {}).get("scope")
+        styles = load_text_styles(self.repository.projects, self.project_id)
+        kept_lines = {
+            (profile.get("cue_id"), profile["translation"])
+            for t in self._timeline().tracks
+            if t.track_id == "agent-subtitles"
+            for c in t.items
+            if (profile := styles.get(c.style_id, {})).get("translation") is not None
+        }
         captions = []
         # One cue may be split into sentences by non-overlapping excerpts, one row each.
         taken = {}
@@ -559,18 +590,8 @@ class ProductionTools:
             taken.setdefault(row["cue_id"], []).append((left, right))
             if len(row["text"]) > 80:
                 raise problem("單段字幕請分成可閱讀的句子，最多 80 字。")
-            if row.get("translation") is not None:
-                from .program_subtitles import writing_language
-
-                spoken = writing_language(cue["text"][left:right])
-                if spoken is not None and spoken == writing_language(row["translation"]):
-                    # A translation is for another language; rewording speech in its own language puts words on
-                    # screen that nobody says.
-                    raise ProjectError(
-                        "subtitle_translation_same_language",
-                        "translation 只用在字幕語言和原話不同時；同一種語言請讓字幕照原話寫，聽不清楚的字用 source_excerpt 略過，不要改寫。",
-                        status_code=422,
-                    )
+            if not scope or ("start_frame" in cue and in_scope(cue["start_frame"], cue["duration_frames"], scope)):
+                _refuse_same_language(cue, row, kept_lines)
             shown = row.get("translation") or row["text"]
             if any(word not in shown for word in row.get("emphasis", [])):
                 raise problem("重點字必須實際存在於字幕句內。")
@@ -582,10 +603,9 @@ class ProductionTools:
         from .production_limits import limits_for
 
         timeline = self._timeline()
-        scope = (self._session_value()["intent"].get("latest_revision_request") or {}).get("scope")
         if scope:
             # A round limited to parts of the film replaces only the captions there; the rest stay as they are.
-            from .revision_scope import describe_scope, in_scope
+            from .revision_scope import describe_scope
 
             fps = timeline.frame_rate.numerator / timeline.frame_rate.denominator
             stray = [c for c in captions if not in_scope(c.start_frame, c.duration_frames, scope)]
@@ -601,6 +621,10 @@ class ProductionTools:
                 if not in_scope(c.start_frame, c.duration_frames, scope)
             ]
             captions = sorted(kept + captions, key=lambda c: c.start_frame)
+        # Every row left is one this round may write; a row outside a limited round was refused for that first, so
+        # captions kept from an earlier version never trip this check.
+        for row in args["captions"]:
+            _refuse_same_language(available[row["cue_id"]], row, kept_lines)
         if len(captions) > limits_for(self).titles:
             raise problem("分句後超過本次製作的字幕上限。")
         retained = tuple(t for t in timeline.tracks if t.track_id != "agent-subtitles")

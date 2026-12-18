@@ -2585,6 +2585,87 @@ class SkillProductionTests(unittest.TestCase):
             )
         self.assertEqual(same.exception.code, "subtitle_translation_same_language")
 
+    def test_rewordings_kept_from_an_older_film_do_not_hold_up_a_round(self):
+        from fractions import Fraction
+        from unittest.mock import patch
+
+        from clipen.projects.storage import utc_now
+
+        self.cut()
+        first, second = self.tools._video().items[:2]
+        span = self.tools._candidate(self.candidate).source
+        origin = float(int(span.start_pts) * Fraction(span.time_base.numerator, span.time_base.denominator))
+        for identifier, start, text in (("first-own", 0, "Look at this"), ("second-own", 4, "Look for the changes")):
+            segment = {
+                "text": text,
+                "start_seconds": 1,
+                "end_seconds": 2,
+                "words": [{"text": text, "char_start": 0, "char_end": len(text), "start_seconds": 1, "end_seconds": 2}],
+            }
+            value = {"source": span.to_storage(), "source_start_seconds": origin + start, "segments": [segment]}
+            with self.projects.connect(self.project.project_id) as db:
+                db.execute(
+                    "INSERT INTO production_evidence_jobs VALUES(?,?,?,?,?,?,?,?,?)",
+                    (
+                        identifier,
+                        self.run.run_id,
+                        identifier,
+                        "align",
+                        "succeeded",
+                        "{}",
+                        json.dumps(value),
+                        None,
+                        utc_now(),
+                    ),
+                )
+        cues = {c["item_id"]: c for c in self.call("list_transcripts", include_drafts=True).payload["cues"]}
+        one, two = cues[first.item_id], cues[second.item_id]
+
+        def write(rows, summary):
+            return self.call("replace_subtitles", captions=rows, allow_asr_draft=True, summary=summary)
+
+        # A film made before same-language rewordings were refused still carries them.
+        with patch("clipen.editing.production_tools._refuse_same_language"):
+            write(
+                [
+                    {"cue_id": one["cue_id"], "text": one["text"], "translation": "Watch this"},
+                    {"cue_id": two["cue_id"], "text": two["text"], "translation": "Watch for shifts"},
+                ],
+                "舊字幕",
+            )
+        self.tools._session_value()["intent"]["latest_revision_request"] = {
+            "created_at": utc_now(),
+            "scope": [{"start_frame": second.start_frame, "end_frame": second.start_frame + second.duration_frames}],
+        }
+        # Sending the kept caption again is refused for being outside the round, not for its old rewording.
+        with self.assertRaises(ProjectError) as outside:
+            write(
+                [
+                    {"cue_id": one["cue_id"], "text": one["text"], "translation": "Watch this"},
+                    {"cue_id": two["cue_id"], "text": two["text"]},
+                ],
+                "整批重送",
+            )
+        self.assertEqual(outside.exception.code, "agent_input_invalid")
+        self.assertIn("範圍外的字幕會自動保留", outside.exception.message)
+        with self.assertRaises(ProjectError) as reworded:
+            write([{"cue_id": two["cue_id"], "text": two["text"], "translation": "Watch for changes"}], "改寫")
+        self.assertEqual(reworded.exception.code, "subtitle_translation_same_language")
+        write([{"cue_id": two["cue_id"], "text": two["text"]}], "照原話")
+        shown = {c.text for t in self.tools._timeline().tracks if t.track_id == "agent-subtitles" for c in t.items}
+        self.assertEqual(shown, {"Watch this", "Look for the changes"})
+
+        # A round on the whole film that should leave the other captions alone sends them back unchanged; that keeps
+        # them, while a new or changed rewording is still refused.
+        del self.tools._session_value()["intent"]["latest_revision_request"]["scope"]
+        kept = {"cue_id": one["cue_id"], "text": one["text"], "translation": "Watch this"}
+        with self.assertRaises(ProjectError) as changed:
+            write([{**kept, "translation": "Watch this now"}, {"cue_id": two["cue_id"], "text": two["text"]}], "改寫")
+        self.assertEqual(changed.exception.code, "subtitle_translation_same_language")
+        write([kept, {"cue_id": two["cue_id"], "text": two["text"]}], "保留其他字幕")
+        shown = {c.text for t in self.tools._timeline().tracks if t.track_id == "agent-subtitles" for c in t.items}
+        self.assertEqual(shown, {"Watch this", "Look for the changes"})
+
     def test_a_line_is_told_by_the_writing_it_is_mostly_in(self):
         from clipen.editing.program_subtitles import writing_language
 
