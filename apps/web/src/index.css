@@ -4150,25 +4150,6 @@ button.version-label:hover {
 
 .music-list li audio { width: 100%; max-width: none; }
 
-/* Which folder's projects are shown, and where else projects are when this one has none. */
-.home-other-locations {
-  display: grid;
-  gap: 8px;
-  color: var(--text-2);
-  font-size: var(--fs-aux);
-}
-
-.home-other-locations p,
-.home-other-locations ul {
-  margin: 0;
-}
-
-.home-other-locations ul { display: grid; gap: 4px; padding: 0; list-style: none; }
-
-.home-other-locations li { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 12px; }
-
-.home-other-path { min-width: 0; color: var(--text); overflow-wrap: anywhere; }
-
 /* ==========================================================================
    Clipen 1.1 — History Version Actions & Home Search / Sort / Card Menu
    ========================================================================== */
@@ -10510,4 +10491,110 @@ html.has-usage-banner .provider-quota-pill.is-limited { display: none; }
 @media (prefers-reduced-motion: reduce) {
   .nle-slip-handle { transition: none; }
   .nle-slip-handle.is-hinted { animation: none; }
+}
+
+/* The empty home: when the folder Clipen opened has no projects, one centred column sits under the heading,
+   holding the way to start, where else projects are, and the templates. It stays in the middle of the free
+   space on any window, so a wide screen no longer leaves everything in the top-left corner. */
+.home-main.is-empty > .empty-projects,
+.home-main.is-empty > .home-other-locations,
+.home-main.is-empty > .home-templates {
+  width: min(100%, 720px);
+  align-self: center;
+}
+
+.home-main.is-empty > .empty-projects { margin-top: auto; }
+
+.home-main.is-empty > .home-templates { margin-bottom: auto; }
+
+.home-main.is-empty .empty-projects {
+  grid-template-columns: minmax(0, 1fr);
+  justify-items: center;
+  gap: var(--sp-4);
+  padding: var(--sp-4) 0;
+  text-align: center;
+}
+
+.home-main.is-empty .empty-projects > .button {
+  grid-column: auto;
+  min-height: 44px;
+  padding: 0 var(--sp-6);
+  font-size: var(--fs-body);
+  font-weight: 600;
+}
+
+.home-main.is-empty .empty-logo { width: 48px; height: 48px; }
+
+.home-main.is-empty .empty-projects-text { gap: var(--sp-2); justify-items: center; }
+
+.home-main.is-empty .empty-projects h2 {
+  font-size: var(--fs-page);
+  line-height: 1.3;
+  letter-spacing: -0.01em;
+}
+
+.home-main.is-empty .empty-projects p {
+  max-width: 40ch;
+  font-size: var(--fs-body);
+}
+
+/* Other folders that hold projects: a plain list, each row its folder name, the full path under it,
+   how many projects, and a button that copies the path. */
+.home-other-locations {
+  display: grid;
+  gap: var(--sp-3);
+  color: var(--text-2);
+  font-size: var(--fs-aux);
+}
+
+.home-other-locations h2 {
+  margin: 0;
+  font-size: var(--fs-body);
+  font-weight: 600;
+  line-height: 1.4;
+  color: var(--text);
+}
+
+.home-other-locations p,
+.home-other-locations ul { margin: 0; }
+
+.home-other-locations ul {
+  display: grid;
+  padding: 0;
+  list-style: none;
+  border-top: 1px solid var(--line);
+}
+
+.home-other-locations li {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto auto;
+  align-items: center;
+  gap: var(--sp-4);
+  padding: var(--sp-3) 0;
+  border-bottom: 1px solid var(--line);
+}
+
+.home-other-place { display: grid; gap: var(--sp-1); min-width: 0; }
+
+.home-other-place strong {
+  font-size: var(--fs-body);
+  font-weight: 500;
+  color: var(--text);
+  overflow-wrap: anywhere;
+}
+
+.home-other-path { font-size: var(--fs-aux); color: var(--text-2); overflow-wrap: anywhere; }
+
+.home-other-count { color: var(--text-2); font-variant-numeric: tabular-nums; white-space: nowrap; }
+
+.home-other-copy {
+  min-height: 32px;
+  padding: 0 var(--sp-3);
+  font-size: var(--fs-aux);
+  white-space: nowrap;
+}
+
+@media (max-width: 600px) {
+  .home-other-locations li { grid-template-columns: minmax(0, 1fr) auto; }
+  .home-other-copy { grid-column: 1 / -1; justify-self: start; }
 }

@@ -394,7 +394,7 @@ function ProjectHome({
   }
 
   return (
-    <main className="home-main">
+    <main className={projects.length === 0 ? 'home-main is-empty' : 'home-main'}>
       <section className="home-heading">
         <div>
           <h1>{t('你的作品', 'Your projects')}</h1>
@@ -421,16 +421,20 @@ function ProjectHome({
       {projects.length === 0 && location && location.others.length > 0 && (
         // Clipen opens the folder it was started in, so another location is reached by starting it there.
         <section className="home-other-locations" role="status" aria-labelledby="other-locations-title">
-          <p id="other-locations-title">{t('其他資料位置有作品。要打開它們，關掉 Clipen 後在那個資料夾重新啟動：', 'Other locations have projects. To open one, quit Clipen and start it again in that folder:')}</p>
+          <h2 id="other-locations-title">{t('其他資料位置還有作品', 'Projects in other locations')}</h2>
           <ul>{location.others.slice(0, 3).map((other) => (
             <li key={other.path}>
-              <span className="home-other-path" title={other.path}>{other.path}</span>
+              <span className="home-other-place">
+                <strong>{folderName(other.path) || other.path}</strong>
+                <span className="home-other-path" title={other.path}>{other.path}</span>
+              </span>
               <span className="home-other-count">{t(`${other.project_count} 個作品`, `${other.project_count} ${plural(other.project_count, 'project', 'projects')}`)}</span>
-              <button type="button" className="link-button" onClick={() => {
+              <button type="button" className="button secondary home-other-copy" onClick={() => {
                 void navigator.clipboard?.writeText(other.path).then(() => setToast(t('已複製路徑。', 'Path copied.'))).catch(() => setToast(t('無法複製，請手動選取路徑。', 'Could not copy; select the path by hand.')))
               }}>{t('複製路徑', 'Copy path')}</button>
             </li>
           ))}</ul>
+          <p>{t('要打開它們，先關掉 Clipen，再到那個資料夾重新啟動。', 'To open one, quit Clipen and start it again in that folder.')}</p>
         </section>
       )}
 
