@@ -2755,6 +2755,16 @@ html:lang(en) .nle-lane.is-new::after { content: 'New lane'; }
 
 .workspace-page-tools .rv-title span { white-space: nowrap; }
 
+/* Focus mode: the page header, the project steps, the notices and the footer step aside, and the edit grows
+   into the room they leave. The review's own tools stay in the bar, where focus mode is left again. */
+html.is-focus .topbar,
+html.is-focus .app-foot,
+html.is-focus .app-viewport > :not(.workspace-main),
+html.is-focus .workspace-bar > :not(.workspace-page-tools) { display: none; }
+html.is-focus .workspace-bar { top: 0; }
+html.is-focus .workspace-page-tools { flex: 1; }
+html.is-focus .workspace-page-tools .rv-bar { flex: 1; }
+
 @media (max-width: 1320px) {
   .workspace-page-tools .rv-title { display: none; }
 }

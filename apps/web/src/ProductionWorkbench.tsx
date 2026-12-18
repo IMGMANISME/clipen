@@ -18,6 +18,7 @@ import { FilmExport } from './FilmExport'
 import { previewFileName } from './filmNames'
 import { StudioIcon } from './StudioIcon'
 import { IconButton } from './Tip'
+import { ESCAPE_OWNERS, TYPING, fullscreenElement, windowFullscreenKey } from './focusMode'
 import { StarCard } from './StarAsk'
 import { useStarAsk } from './star'
 import { askToNotify, doneTitles, notifyDone } from './notice'
@@ -121,6 +122,25 @@ export function ProductionWorkbench({ visible, projectName, sourceFolderName = n
   // It starts open every time: the notes and the AI's report live there, and a folded panel hid them.
   const [side, setSide] = useState(true)
   const showSide = setSide
+  // Focus mode: the edit fills the browser window and the rest of Clipen steps aside. It never asks for the
+  // browser's full screen, so Escape stays here: whatever is in progress takes it first, focus mode only after.
+  const [focus, setFocus] = useState(false)
+  const focused = focus && visible
+  useEffect(() => {
+    const root = document.documentElement
+    root.classList.toggle('is-focus', focused)
+    if (!focused) return
+    function key(event: KeyboardEvent) {
+      if (event.key !== 'Escape' || event.repeat || fullscreenElement(document)) return
+      const target = event.target instanceof HTMLElement ? event.target : null
+      if (target?.closest(TYPING)) { target.blur(); return }
+      // A menu or dialog closing on this Escape is still on the page now; anything the edit cancelled says so.
+      const owned = Boolean(document.querySelector(ESCAPE_OWNERS))
+      window.setTimeout(() => { if (!event.defaultPrevented && !owned) setFocus(false) }, 0)
+    }
+    window.addEventListener('keydown', key)
+    return () => { window.removeEventListener('keydown', key); root.classList.remove('is-focus') }
+  }, [focused])
   // Remember user-dragged panel, composer and timeline sizes per film orientation (landscape vs portrait).
   const [layoutPrefs, setLayoutPrefs] = useState<StoredReviewLayout>(() => readReviewLayout())
   const orientation = data?.revision.timeline.canvas ? orientationFor(data.revision.timeline.canvas.width, data.revision.timeline.canvas.height) : 'landscape'
@@ -348,6 +368,8 @@ export function ProductionWorkbench({ visible, projectName, sourceFolderName = n
           label={side ? t('收起注記欄', 'Hide the notes') : t(`顯示注記欄${notes.length ? `（${notes.length}）` : ''}`, `Show the notes${notes.length ? ` (${notes.length})` : ''}`)} />
         {hasCustomLayout && <IconButton tone="ghost" className="rv-layout-reset" icon="layout" disabled={!data}
           label={t('重設版面：回到預設的剪輯區域大小', 'Reset layout: restore default panel sizes')} onClick={resetLayout} />}
+        <IconButton tone="ghost" className="rv-focus-toggle" icon={focused ? 'focus-exit' : 'focus'} aria-pressed={focused} onClick={() => setFocus(!focused)}
+          label={focused ? t('離開專注模式（Esc）', 'Leave focus mode (Esc)') : t(`專注模式：只留剪輯畫面（整個螢幕按 ${windowFullscreenKey(navigator.userAgent)}）`, `Focus mode: just the edit (${windowFullscreenKey(navigator.userAgent)} for the whole screen)`)} />
         <span className="rv-tool-sep" aria-hidden="true" />
         <Menu label={t('外觀：字型和畫面效果的樣式', 'Looks: fonts and graphic styles')} icon="palette" iconOnly disabled={!data}>{() => <ComponentLooks looks={data?.component_editing?.looks ?? []} fonts={data?.component_editing?.font_choices ?? []} disabled={locked}
           onSave={(lookId, change) => action(() => editComponentLook(csrf, projectId, runId, data!.revision.revision_id, { look_id: lookId, ...change }), t('已儲存 · 更新預覽中', 'Saved · updating the preview'))} />}</Menu>

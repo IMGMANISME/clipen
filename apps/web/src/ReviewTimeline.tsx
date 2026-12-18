@@ -473,6 +473,7 @@ export function ReviewTimeline({ timeline, now, notes, video, onSeek, selected =
     const close = (event: Event) => {
       if (event instanceof KeyboardEvent && event.key !== 'Escape') return
       if (event.target instanceof Node && root.current?.ownerDocument.querySelector('.nle-menu')?.contains(event.target)) return
+      if (event instanceof KeyboardEvent) event.preventDefault()
       setMenu(null)
     }
     window.addEventListener('pointerdown', close, true)

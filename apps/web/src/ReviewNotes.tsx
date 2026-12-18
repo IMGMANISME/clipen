@@ -19,6 +19,7 @@ import type { SlipFollowUp } from './slipFollowUp'
 import { LiveFrame, PickLayer } from './LiveFrame'
 import { clips, clock, describeNote, kindLabel, noteKinds, parseClock, placeholders, selfExplained, targetsAt } from './reviewModel'
 import { clampSlip } from './slipMath'
+import { fullscreenElement, lockEscape, unlockEscape } from './focusMode'
 import { aspectKey, clampComposerHeight, clampSplitWidth, clampTimelineHeight, emptyReviewLayout, orientationFor, resolveReviewLayout } from './reviewLayout'
 import type { OrientationLayout, StoredReviewLayout } from './reviewLayout'
 import type { NoteDraft, NoteForm as Form } from './reviewDraft'
@@ -286,10 +287,12 @@ export function ReviewNotes({ visible, projectId, csrf, runId, data, video, disa
     if (!visible) return
     // "M" marks the current moment and the arrows nudge the playhead, like an editing app.
     function key(event: KeyboardEvent) {
-      if (event.key === 'Escape' && selection) { setSelection(null); return }
-      if (event.key === 'Escape' && watching) { setWatching(null); return }
-      if (event.key === 'Escape' && slip) { cancelSlip(); return }
-      if (event.key === 'Escape' && slipTool) { pickSlipTool(false); return }
+      // Escape cancels one thing at a time; a cancelled Escape tells focus mode it was used.
+      if (event.key === 'Escape' && selection) { event.preventDefault(); setSelection(null); return }
+      if (event.key === 'Escape' && watching) { event.preventDefault(); setWatching(null); return }
+      if (event.key === 'Escape' && slip) { event.preventDefault(); cancelSlip(); return }
+      if (event.key === 'Escape' && slipTool) { event.preventDefault(); pickSlipTool(false); return }
+      if (event.key === 'Escape' && aim) { event.preventDefault(); setAim(null); return }
       const field = (event.target as HTMLElement | null)?.closest('input, textarea, select, [contenteditable="true"]')
       const otherPlayer = (event.target as HTMLElement | null)?.closest('video')
       if (field || (otherPlayer && otherPlayer !== player.current) || disabled || busy || selection || event.metaKey || event.ctrlKey || event.altKey) return
@@ -322,6 +325,35 @@ export function ReviewNotes({ visible, projectId, csrf, runId, data, video, disa
     window.addEventListener('keydown', key)
     return () => window.removeEventListener('keydown', key)
   })
+  // Should the browser go full screen anyway (Safari's player button), Chromium keeps a single Escape for the
+  // edit and a held one for the browser. However full screen ends, nothing is left half done: an open graphic,
+  // caption or shot is put back as it was saved and the slip tool is put down.
+  useEffect(() => {
+    function settle() {
+      setSelection(null); setWatching(null); setSlip(null); setSlipPlaying(false); setSlipTool(false); setSlipNote(''); setAim(null)
+    }
+    let full = Boolean(fullscreenElement(document))
+    if (full) lockEscape(navigator)
+    function change() {
+      const now = Boolean(fullscreenElement(document))
+      if (now === full) return
+      full = now
+      if (now) { lockEscape(navigator); return }
+      unlockEscape(navigator)
+      settle()
+    }
+    // iPhone and iPad play full screen without the Fullscreen API and only say when it ends, on the film
+    // itself and without bubbling, so the document listens on the way down.
+    document.addEventListener('fullscreenchange', change)
+    document.addEventListener('webkitfullscreenchange', change)
+    document.addEventListener('webkitendfullscreen', settle, true)
+    return () => {
+      document.removeEventListener('fullscreenchange', change)
+      document.removeEventListener('webkitfullscreenchange', change)
+      document.removeEventListener('webkitendfullscreen', settle, true)
+      if (full) unlockEscape(navigator)
+    }
+  }, [])
   function edit(item: RefinementReference) {
     if (draft) return
     const range = item.current_range
@@ -705,7 +737,7 @@ export function ReviewNotes({ visible, projectId, csrf, runId, data, video, disa
         : !video
         ? <StillFrame projectId={projectId} csrf={csrf} runId={runId} revisionId={data.revision.revision_id} timeline={timeline} frame={editFrame} />
         : <>
-          <video ref={player} key={video.render_id} controls={!ai} preload="metadata"
+          <video ref={player} key={video.render_id} controls={!ai} controlsList="nofullscreen" preload="metadata"
             poster={`/api/projects/${encodeURIComponent(projectId)}/cover?v=${encodeURIComponent(video.render_id)}`}
             src={video.media_url} aria-label={t('審片用影片', 'Film under review')}
             onLoadedMetadata={(e) => { if (now > 0) e.currentTarget.currentTime = now }}
@@ -713,7 +745,8 @@ export function ReviewNotes({ visible, projectId, csrf, runId, data, video, disa
             onSeeked={(e) => setNow(e.currentTarget.currentTime)}
             onPlay={() => setPaused(false)} onPause={() => setPaused(true)} onEnded={() => setPaused(true)} />
           {/* The picture itself: a click plays or pauses as the player would, a double-click grabs the graphic there
-              instead of going full screen. The player's own controls stay below it. */}
+              instead of going full screen. The player's own controls stay below it, without their full-screen button:
+              focus mode stands in for it, so Escape stays with the edit. */}
           {!ai && <div className="rv-hit" style={{ aspectRatio: `${timeline.canvas.width}/${timeline.canvas.height}`, width: `min(100%, calc(var(--review-frame-height, max(300px, 100vh - 350px)) * ${timeline.canvas.width / timeline.canvas.height}))` }}
             onClick={() => { const element = player.current; if (element) void (element.paused ? element.play().catch(() => undefined) : element.pause()) }} onDoubleClick={aimAt} />}
           {(paused || aim) && !scrubbing && !form && !ai && !disabled && !locked && pickable.length > 0 && <PickLayer projectId={projectId} runId={runId} revisionId={data.revision.revision_id} timeline={timeline} frame={frame} items={pickable} aim={aim} onAim={aimed} />}

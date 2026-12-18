@@ -35,6 +35,8 @@ const paths = {
   lock: 'M5 11h14v10H5zM8 11V7a4 4 0 0 1 8 0v4',
   screen: 'M3 4h18v12H3zM8 20h8M12 16v4',
   slip: 'M4 5v14M20 5v14M8 12h8M10 9l-3 3 3 3M14 9l3 3-3 3',
+  focus: 'M14 4h6v6M20 4l-7 7M10 20H4v-6M4 20l7-7',
+  'focus-exit': 'M13 5v6h6M13 11l7-7M11 19v-6H5M11 13l-7 7',
   sliders: 'M4 6h9m4 0h3M4 12h3m4 0h9M4 18h11m4 0h1M15 4v4M9 10v4M17 16v4',
 }
 export type StudioIconName = keyof typeof paths
