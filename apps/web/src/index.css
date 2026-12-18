@@ -10079,8 +10079,6 @@ html:has(.rv-panel .button.primary:not(:disabled)) .workspace-page-tools .button
 .production-status-line.is-active .production-status-dot { background: var(--ok); animation: live-pulse 1.6s ease-in-out infinite; }
 .production-status-line.is-active.is-quiet .production-status-dot { background: var(--text-3); animation: none; }
 .production-status-line.is-done .production-status-dot { background: var(--ok); }
-.production-status-line.has-problem,
-.production-status-line.is-stopped { border-color: var(--danger); }
 .production-status-line.has-problem .production-status-dot,
 .production-status-line.is-stopped .production-status-dot { background: var(--danger); }
 .production-status-headline {
@@ -10112,6 +10110,10 @@ html:has(.rv-panel .button.primary:not(:disabled)) .workspace-page-tools .button
 }
 .production-status-detail > span:first-child:not(.production-status-facts) { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .production-status-facts { flex: none; margin-left: auto; font-variant-numeric: tabular-nums; }
+/* A stopped film says where it stopped and what to do in the same row; the red stays on the dot. */
+.production-status-line.has-problem .production-status-detail { white-space: normal; color: var(--text); }
+.production-status-line.has-problem .production-status-detail > span:first-child { overflow: visible; }
+html.has-usage-banner .provider-quota-pill.is-limited { display: none; }
 .production-status-actions { display: flex; align-items: center; flex-wrap: wrap; gap: var(--sp-2); margin-left: auto; }
 .production-status-actions .button { min-height: 32px; padding: 0 var(--sp-3); font-size: var(--fs-aux); white-space: nowrap; }
 .production-status-hint { margin: 0; padding-left: calc(8px + var(--sp-3)); font-size: var(--fs-aux); line-height: 1.5; color: var(--text-2); }
@@ -10342,3 +10344,18 @@ html:has(.rv-panel .button.primary:not(:disabled)) .workspace-page-tools .button
   html.is-reviewing .rv-studio > .nle .nle-track.is-shot { height: 56px; }
   html.is-reviewing .rv-studio > .nle .nle-track.is-music { height: 28px; }
 }
+
+/* The panel's two tabs are a plain switch; gold stays with the export button. */
+.rv-tabs button[aria-selected='true'] { border-color: var(--line-strong); background: var(--surface-2); color: var(--text); }
+
+/* With no notes yet, the line and its two help buttons sit together at the top, and the request follows right under. */
+.rv-empty { flex: none; height: auto; justify-content: flex-start; gap: var(--sp-2); }
+.rv-empty-help { margin-top: 0; }
+
+/* Where each graphic can be picked shows only while the pointer is over the picture. */
+.rv-pick-box { opacity: 0; transition: opacity var(--motion-fast) var(--ease-standard); }
+.rv-stage:hover .rv-pick-box { opacity: 1; }
+
+/* Track numbers as an editing app shows them: V1 is the main picture, A1 the first sound track. */
+.nle-head-btn { gap: var(--sp-2); }
+.nle-head-code { flex: none; min-width: 24px; color: var(--text-2); font-size: var(--fs-floor); font-weight: 600; font-variant-numeric: tabular-nums; }

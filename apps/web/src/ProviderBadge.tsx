@@ -258,7 +258,7 @@ export function ProviderBadge({ label, ready, providerReady, providerName, csrf,
         }
       }}
     >
-      <span aria-hidden="true" />{summary}{pill && <em className="provider-quota-pill">{pill}</em>}
+      <span aria-hidden="true" />{summary}{pill && <em className={`provider-quota-pill${quota?.limited ? ' is-limited' : ''}`}>{pill}</em>}
     </button>
     {open && <div className="provider-popover" role="dialog" aria-label={t('模型與額度', 'Model and usage')}>
       {account && (Boolean(account.models?.length) || account.selected_model) && <div className="provider-model-setting">

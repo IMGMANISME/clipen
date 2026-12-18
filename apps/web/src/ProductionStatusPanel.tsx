@@ -59,6 +59,12 @@ export function ProductionStatusPanel({ status, busy, onResume, onCancel, onEdit
     const timer = window.setInterval(() => setNow(Date.now()), 1000)
     return () => window.clearInterval(timer)
   }, [running])
+  const outOfUsage = status.latest_run?.state === 'failed' && status.latest_run.error_code === 'provider_usage_limit'
+  // The banner says the usage ran out, so the account badge's own "limit reached" stays quiet meanwhile.
+  useEffect(() => {
+    document.documentElement.classList.toggle('has-usage-banner', Boolean(outOfUsage))
+    return () => document.documentElement.classList.remove('has-usage-banner')
+  }, [outOfUsage])
   const quota = useQuota(running ? 60_000 : 600_000)
   const quotaWindow = mainWindow(quota)
   const runId = status.latest_run?.run_id
@@ -114,14 +120,15 @@ export function ProductionStatusPanel({ status, busy, onResume, onCancel, onEdit
   const finishedAt = done && run.completed_at ? when(run.completed_at) : null
   const stages = progress?.stages ?? []
   const reached = typeof progress?.reached === 'number' ? progress.reached : -1
-  const kept = failed && reached >= 0
-    ? stages.slice(0, reached + 1).map((stage) => STAGE_NAMES[stage]?.()).filter(Boolean).join(t('、', ', ')) : ''
+  // Where it stopped, in a few words, ahead of what to do next, so a stopped film reads as one line.
+  const stoppedBefore = failed && reached >= 0 && stages[reached + 1] ? STAGE_NAMES[stages[reached + 1]]?.() : undefined
+  const where = stoppedBefore ? t(`已停在${stoppedBefore}前。`, `Stopped before the ${stoppedBefore} step.`) : ''
 
   const toneClass = failed ? 'has-problem' : stopped ? 'is-stopped' : done ? 'is-done' : active ? 'is-active' : ''
   // The steps show from the first second, empty until the first one starts, so the bar never appears halfway through.
   const planned = stages.length > 0 ? stages : Object.keys(STAGE_NAMES)
   const step = active && reached >= 0 ? Math.min(reached, planned.length - 1) : -1
-  const detail = active ? [step >= 0 ? t(`第 ${step + 1}／${planned.length} 步：${STAGE_NAMES[planned[step]]?.() ?? planned[step]}`, `Step ${step + 1} of ${planned.length}: ${STAGE_NAMES[planned[step]]?.() ?? planned[step]}`)
+  const detail = failed ? [where, hint].filter(Boolean).join(t('', ' ')) : active ? [step >= 0 ? t(`第 ${step + 1}／${planned.length} 步：${STAGE_NAMES[planned[step]]?.() ?? planned[step]}`, `Step ${step + 1} of ${planned.length}: ${STAGE_NAMES[planned[step]]?.() ?? planned[step]}`)
     : t(`準備開始，共 ${planned.length} 步`, `Getting ready · ${planned.length} steps`),
     // The AI's last tool can lag behind the step it reports, so its words show only before the first step;
     // local work (speech, preview) always names itself.
@@ -150,7 +157,6 @@ export function ProductionStatusPanel({ status, busy, onResume, onCancel, onEdit
     {active && <ol className="production-steps" aria-hidden="true">
       {planned.map((stage, index) => <li key={stage} className={index < step ? 'is-done' : index === step ? 'is-now' : ''} />)}
     </ol>}
-    {kept && <p className="production-status-hint">{t(`已完成的部分都保留著：${kept}。`, `What was done is kept: ${kept}.`)}</p>}
-    {hint && <p className="production-status-hint">{hint}</p>}
+    {hint && !failed && <p className="production-status-hint">{hint}</p>}
   </section>
 }

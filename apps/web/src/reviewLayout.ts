@@ -5,6 +5,8 @@ export type OrientationLayout = {
   panelWidth?: number
   /** Portrait left vertical video stage width (px). */
   stageWidth?: number
+  /** The film shape the stage width was dragged for; another shape fits its stage to its own picture. */
+  stageAspect?: string
   /** Bottom overall-request composer height (px). */
   composerHeight?: number
   /** Bottom NLE timeline total height (px). */
@@ -50,6 +52,7 @@ function sanitizeOrientation(raw: unknown): OrientationLayout {
   if (stageWidth !== undefined) out.stageWidth = stageWidth
   if (composerHeight !== undefined) out.composerHeight = composerHeight
   if (timelineHeight !== undefined) out.timelineHeight = timelineHeight
+  if (typeof record.stageAspect === 'string' && /^\d{1,2}\.\d{3}$/.test(record.stageAspect)) out.stageAspect = record.stageAspect
   return out
 }
 
@@ -135,6 +138,11 @@ export function clampTimelineHeight(value: number, studioHeight: number, compose
   return Math.round(Math.max(min, Math.min(max, value)))
 }
 
+/** The film's shape as a short key, so a dragged stage width applies only to films of that shape. */
+export function aspectKey(width: number, height: number): string {
+  return (width / height).toFixed(3)
+}
+
 /** Resolve safe pixel overrides for the active orientation against the current studio viewport size. */
 export function resolveReviewLayout(
   layout: StoredReviewLayout,
@@ -148,8 +156,8 @@ export function resolveReviewLayout(
   if (orientation === 'portrait' && entry.stageWidth !== undefined) {
     resolved.stageWidth = clampSplitWidth('portrait', entry.stageWidth, w)
   }
-  // The notes panel sits beside the picture whatever the film's shape, so its width is kept for both.
-  if (entry.panelWidth !== undefined) {
+  // An upright film's stage hugs its picture, so only a landscape film keeps a dragged notes width.
+  if (orientation === 'landscape' && entry.panelWidth !== undefined) {
     resolved.panelWidth = clampSplitWidth('landscape', entry.panelWidth, w)
   }
   const estTimeline = entry.timelineHeight ?? Math.round(Math.max(176, Math.min(280, h * 0.24)))

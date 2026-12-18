@@ -17,7 +17,7 @@ import { AiDrawing } from './AiDrawing'
 import { AiStage } from './AiStage'
 import { LiveFrame, PickLayer } from './LiveFrame'
 import { clips, clock, describeNote, kindLabel, noteKinds, parseClock, placeholders, selfExplained, targetsAt } from './reviewModel'
-import { clampComposerHeight, clampSplitWidth, clampTimelineHeight, emptyReviewLayout, orientationFor, resolveReviewLayout } from './reviewLayout'
+import { aspectKey, clampComposerHeight, clampSplitWidth, clampTimelineHeight, emptyReviewLayout, orientationFor, resolveReviewLayout } from './reviewLayout'
 import type { OrientationLayout, StoredReviewLayout } from './reviewLayout'
 import type { NoteDraft, NoteForm as Form } from './reviewDraft'
 
@@ -496,9 +496,29 @@ export function ReviewNotes({ visible, projectId, csrf, runId, data, video, disa
     return () => observer.disconnect()
   }, [visible])
   const canvas = timeline.canvas
-  const fitStage = orientation === 'portrait' && resolvedLayout.panelWidth === undefined && canvas && canvas.height > 0 && stageHeight > 0
-    ? Math.round(Math.max(240, Math.min((stageHeight - 24) * (canvas.width / canvas.height) + 24, studioBounds.width - 8 - 360)))
+  const shape = canvas && canvas.height > 0 ? aspectKey(canvas.width, canvas.height) : ''
+  // A width dragged for this film shape wins; one dragged for another shape (a square film, say) does not carry over.
+  const saved = orientation === 'portrait' && !ai && layout?.portrait.stageAspect === shape ? resolvedLayout.stageWidth : undefined
+  const fitStage = orientation === 'portrait' && canvas && canvas.height > 0 && stageHeight > 0
+    ? saved ?? Math.round(Math.max(240, Math.min((stageHeight - 24) * (canvas.width / canvas.height) + 24, studioBounds.width - 8 - 360)))
     : undefined
+  // Every track shows without scrolling: a timeline height saved smaller than the tracks need grows to fit them,
+  // up to the share of the screen the timeline gets by default.
+  const [timelineNeed, setTimelineNeed] = useState(0)
+  useEffect(() => {
+    const nle = studio.current?.querySelector<HTMLElement>(':scope > .nle')
+    const scroll = nle?.querySelector<HTMLElement>('.nle-scroll')
+    const content = nle?.querySelector<HTMLElement>('.nle-canvas')
+    if (!nle || !scroll || !content || typeof ResizeObserver === 'undefined') return
+    const update = () => setTimelineNeed(Math.ceil(nle.offsetHeight - scroll.clientHeight + content.offsetHeight))
+    update()
+    const observer = new ResizeObserver(update)
+    observer.observe(nle)
+    observer.observe(content)
+    return () => observer.disconnect()
+  }, [visible])
+  const timelineHeight = resolvedLayout.timelineHeight === undefined ? undefined
+    : Math.max(resolvedLayout.timelineHeight, Math.min(timelineNeed, Math.round(studioBounds.height * 0.58)))
   type ResizeAxis = 'split' | 'composer' | 'timeline'
   const [dragAxis, setDragAxis] = useState<ResizeAxis | null>(null)
   const dragState = useRef<{ axis: ResizeAxis; startX: number; startY: number; startSize: number; composerH: number; timelineH: number; latest: Partial<OrientationLayout> } | null>(null)
@@ -518,7 +538,7 @@ export function ReviewNotes({ visible, projectId, csrf, runId, data, video, disa
     const composerH = measurePane('.rv-composer', resolvedLayout.composerHeight ?? 76, 'height')
     const timelineH = measurePane('.nle', resolvedLayout.timelineHeight ?? 200, 'height')
     const startSize = axis === 'split'
-      ? measurePane('.rv-panel', resolvedLayout.panelWidth ?? 320, 'width')
+      ? orientation === 'portrait' ? measurePane('.rv-stage', fitStage ?? 320, 'width') : measurePane('.rv-panel', resolvedLayout.panelWidth ?? 320, 'width')
       : axis === 'composer' ? composerH : timelineH
     dragState.current = { axis, startX: event.clientX, startY: event.clientY, startSize, composerH, timelineH, latest: {} }
     setDragAxis(axis)
@@ -533,7 +553,9 @@ export function ReviewNotes({ visible, projectId, csrf, runId, data, video, disa
     if (activeDrag.axis === 'split') {
       // The notes panel is on the right for every shape: dragging left widens it.
       const dx = event.clientX - activeDrag.startX
-      patch = { panelWidth: clampSplitWidth('landscape', activeDrag.startSize - dx, boundsW) }
+      patch = orientation === 'portrait'
+        ? { stageWidth: clampSplitWidth('portrait', activeDrag.startSize + dx, boundsW), stageAspect: shape }
+        : { panelWidth: clampSplitWidth('landscape', activeDrag.startSize - dx, boundsW) }
     } else if (activeDrag.axis === 'composer') {
       const dy = event.clientY - activeDrag.startY
       // Dragging the handle above the composer up makes the composer taller; dragging down shrinks it.
@@ -565,7 +587,7 @@ export function ReviewNotes({ visible, projectId, csrf, runId, data, video, disa
 
   function resetAxis(axis: ResizeAxis) {
     if (!onLayoutChange) return
-    if (axis === 'split') onLayoutChange({ panelWidth: undefined, stageWidth: undefined }, true)
+    if (axis === 'split') onLayoutChange({ panelWidth: undefined, stageWidth: undefined, stageAspect: undefined }, true)
     else if (axis === 'composer') onLayoutChange({ composerHeight: undefined }, true)
     else onLayoutChange({ timelineHeight: undefined }, true)
   }
@@ -581,8 +603,13 @@ export function ReviewNotes({ visible, projectId, csrf, runId, data, video, disa
     if (axis === 'split' && (event.key === 'ArrowLeft' || event.key === 'ArrowRight')) {
       event.preventDefault()
       const dir = event.key === 'ArrowRight' ? 1 : -1
-      const cur = measurePane('.rv-panel', resolvedLayout.panelWidth ?? 320, 'width')
-      onLayoutChange({ panelWidth: clampSplitWidth('landscape', cur - dir * step, boundsW) }, true)
+      if (orientation === 'portrait') {
+        const cur = measurePane('.rv-stage', fitStage ?? 320, 'width')
+        onLayoutChange({ stageWidth: clampSplitWidth('portrait', cur + dir * step, boundsW), stageAspect: shape }, true)
+      } else {
+        const cur = measurePane('.rv-panel', resolvedLayout.panelWidth ?? 320, 'width')
+        onLayoutChange({ panelWidth: clampSplitWidth('landscape', cur - dir * step, boundsW) }, true)
+      }
     } else if (axis !== 'split' && (event.key === 'ArrowUp' || event.key === 'ArrowDown')) {
       event.preventDefault()
       const dir = event.key === 'ArrowUp' ? 1 : -1
@@ -597,7 +624,7 @@ export function ReviewNotes({ visible, projectId, csrf, runId, data, video, disa
   const studioStyle: CSSProperties = {
     ...(resolvedLayout.panelWidth !== undefined ? { ['--rv-panel-w' as string]: `${resolvedLayout.panelWidth}px` } : {}),
     ...(resolvedLayout.composerHeight !== undefined ? { ['--rv-composer-h' as string]: `${resolvedLayout.composerHeight}px` } : {}),
-    ...(resolvedLayout.timelineHeight !== undefined ? { ['--rv-timeline-h' as string]: `${resolvedLayout.timelineHeight}px` } : {}),
+    ...(timelineHeight !== undefined ? { ['--rv-timeline-h' as string]: `${timelineHeight}px` } : {}),
     ...(fitStage !== undefined ? { ['--rv-fit-stage-w' as string]: `${fitStage}px` } : {}),
   }
 

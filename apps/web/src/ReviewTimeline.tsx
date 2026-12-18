@@ -214,6 +214,11 @@ export function ReviewTimeline({ timeline, now, notes, video, onSeek, selected =
     { id: 'v1', defaultName: categoryBaseName('shot', t), spans: shots, kind: 'shot', category: 'shot' as const },
     ...(music.length ? [{ id: 'a1', defaultName: categoryBaseName('music', t), spans: music, kind: 'music', category: 'music' as const }] : []),
   ]
+  // Tracks carry the numbers an editing app gives them: picture tracks V1 upwards from the main picture, sound tracks A1 down.
+  const pictureCount = tracks.filter((track) => track.kind !== 'music').length
+  const codes: Record<string, string> = {}
+  let pictureIndex = 0, soundIndex = 0
+  for (const track of tracks) codes[track.id] = track.kind === 'music' ? `A${++soundIndex}` : `V${pictureCount - pictureIndex++}`
 
   function beginRename(trackId: string, currentName: string) {
     setEditingTrack(trackId)
@@ -398,9 +403,10 @@ export function ReviewTimeline({ timeline, now, notes, video, onSeek, selected =
                 <button
                   type="button"
                   className="nle-head-btn"
-                  title={t(`${displayName}（點擊重新命名）`, `${displayName} (click to rename)`)}
+                  title={t(`${codes[track.id]} ${displayName}（點擊重新命名）`, `${codes[track.id]} ${displayName} (click to rename)`)}
                   onClick={() => beginRename(track.id, displayName)}
                 >
+                  <span className="nle-head-code">{codes[track.id]}</span>
                   <strong>{displayName}</strong>
                 </button>
               )}
