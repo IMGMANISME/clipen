@@ -46,7 +46,6 @@ type Props = {
   composer?: ReactNode
   /** While the AI edits: the cut it is working on, what its latest step changed, and how to stop it. */
   ai?: AiLive | null
-  onStopAi?: () => void
   /** User-adjusted panel, composer and timeline sizes per film orientation. */
   layout?: StoredReviewLayout
   onLayoutChange?: (patch: Partial<OrientationLayout>, commit: boolean) => void
@@ -55,7 +54,7 @@ type Props = {
 }
 
 /** Watch the film, note what to change, and edit its graphics: player, side panel and timeline. */
-export function ReviewNotes({ visible, projectId, csrf, runId, data, video, disabled, locked, onChanged, onDirty, onSaveComponent, onSaveCaption, onRemoveComponent, onSaveSlip, stage, loading, unreviewed = [], side = true, report, composer, ai = null, onStopAi, layout, onLayoutChange, jumpTo = null }: Props) {
+export function ReviewNotes({ visible, projectId, csrf, runId, data, video, disabled, locked, onChanged, onDirty, onSaveComponent, onSaveCaption, onRemoveComponent, onSaveSlip, stage, loading, unreviewed = [], side = true, report, composer, ai = null, layout, onLayoutChange, jumpTo = null }: Props) {
   const timeline = data.revision.timeline
   const fps = timeline.frame_rate.num / timeline.frame_rate.den
   const state = data.references ?? { version: 0, items: [] }
@@ -419,8 +418,8 @@ export function ReviewNotes({ visible, projectId, csrf, runId, data, video, disa
       <button type="button" className="button ghost" onClick={() => setForm(null)}>{t('取消', 'Cancel')}</button></div>
   </fieldset>
   else panel = <>
-    <div className="rv-panel-head"><h4>{t('注記', 'Notes')}</h4>{notes.length > 0 && <span className="rv-count"><AnimatedNumber value={notes.length} /></span>}
-      <button type="button" className="button secondary rv-mark" disabled={disabled || busy} onClick={mark}>{t('記一筆', 'Add note')}<kbd>M</kbd></button></div>
+    {/* Adding a note lives on the timeline, beside the moment it marks. */}
+    <div className="rv-panel-head"><h4>{t('注記', 'Notes')}</h4>{notes.length > 0 && <span className="rv-count"><AnimatedNumber value={notes.length} /></span>}</div>
     {outdated && <div className="rv-outdated" role="status"><p>{t(`上一版有一筆沒記下的注記：「${outdated.note}」`, `An unsaved note from the previous version: “${outdated.note}”`)}</p>
       <button type="button" className="button ghost" onClick={() => setForm(null)}>{t('不要了', 'Discard')}</button></div>}
     {notes.length ? <ol className="rv-notes">{notes.map(({ item, at, time, target: label }) => <li key={item.reference_id} className={`is-${item.kind}`}>
@@ -435,7 +434,7 @@ export function ReviewNotes({ visible, projectId, csrf, runId, data, video, disa
         <button type="button" className="rv-text-button" disabled={disabled || busy} onClick={() => void mutate({ delete_id: item.reference_id })}>{t('刪除', 'Delete')}</button></div>
     </li>)}</ol>
       : <div className="rv-empty">
-        <p className="rv-empty-line">{t('播放時按 ', 'Press ')}<kbd>M</kbd>{t(' 記一筆。', ' while playing to mark a moment.')}</p>
+        <p className="rv-empty-line">{t('還沒有注記。', 'No notes yet.')}</p>
         <div className="rv-empty-help">
           <HelpPopover label={t('怎麼用', 'How it works')}>
             <ol className="rv-help-steps">
@@ -463,7 +462,6 @@ export function ReviewNotes({ visible, projectId, csrf, runId, data, video, disa
 
   // Resizable studio panes: adapt automatically to landscape vs portrait films, clamp live on window resize.
   const orientation = timeline.canvas ? orientationFor(timeline.canvas.width, timeline.canvas.height) : 'landscape'
-  const upright = orientation === 'portrait'
   const [studioBounds, setStudioBounds] = useState({ width: 1440, height: 840 })
   useEffect(() => {
     const element = studio.current
@@ -500,7 +498,7 @@ export function ReviewNotes({ visible, projectId, csrf, runId, data, video, disa
     const composerH = measurePane('.rv-composer', resolvedLayout.composerHeight ?? 76, 'height')
     const timelineH = measurePane('.nle', resolvedLayout.timelineHeight ?? 200, 'height')
     const startSize = axis === 'split'
-      ? (upright ? measurePane('.rv-stage', resolvedLayout.stageWidth ?? 460, 'width') : measurePane('.rv-panel', resolvedLayout.panelWidth ?? 360, 'width'))
+      ? measurePane('.rv-panel', resolvedLayout.panelWidth ?? 320, 'width')
       : axis === 'composer' ? composerH : timelineH
     dragState.current = { axis, startX: event.clientX, startY: event.clientY, startSize, composerH, timelineH, latest: {} }
     setDragAxis(axis)
@@ -513,21 +511,13 @@ export function ReviewNotes({ visible, projectId, csrf, runId, data, video, disa
     const boundsH = studio.current?.clientHeight || studioBounds.height
     let patch: Partial<OrientationLayout>
     if (activeDrag.axis === 'split') {
+      // The notes panel is on the right for every shape: dragging left widens it.
       const dx = event.clientX - activeDrag.startX
-      if (upright) {
-        patch = { stageWidth: clampSplitWidth('portrait', activeDrag.startSize + dx, boundsW) }
-      } else {
-        patch = { panelWidth: clampSplitWidth('landscape', activeDrag.startSize - dx, boundsW) }
-      }
+      patch = { panelWidth: clampSplitWidth('landscape', activeDrag.startSize - dx, boundsW) }
     } else if (activeDrag.axis === 'composer') {
       const dy = event.clientY - activeDrag.startY
       // Dragging the handle above the composer up makes the composer taller; dragging down shrinks it.
       const nextH = clampComposerHeight(activeDrag.startSize - dy, boundsH, activeDrag.timelineH)
-      patch = { composerHeight: nextH }
-    } else if (upright && !panelShown) {
-      // When the side panel is hidden in portrait mode, the handle sits between composer (top) and timeline (bottom).
-      const dy = event.clientY - activeDrag.startY
-      const nextH = clampComposerHeight(activeDrag.composerH + dy, boundsH, 160)
       patch = { composerHeight: nextH }
     } else {
       const dy = event.clientY - activeDrag.startY
@@ -555,7 +545,7 @@ export function ReviewNotes({ visible, projectId, csrf, runId, data, video, disa
 
   function resetAxis(axis: ResizeAxis) {
     if (!onLayoutChange) return
-    if (axis === 'split') onLayoutChange(upright ? { stageWidth: undefined } : { panelWidth: undefined }, true)
+    if (axis === 'split') onLayoutChange({ panelWidth: undefined, stageWidth: undefined }, true)
     else if (axis === 'composer') onLayoutChange({ composerHeight: undefined }, true)
     else onLayoutChange({ timelineHeight: undefined }, true)
   }
@@ -571,13 +561,8 @@ export function ReviewNotes({ visible, projectId, csrf, runId, data, video, disa
     if (axis === 'split' && (event.key === 'ArrowLeft' || event.key === 'ArrowRight')) {
       event.preventDefault()
       const dir = event.key === 'ArrowRight' ? 1 : -1
-      if (upright) {
-        const cur = measurePane('.rv-stage', resolvedLayout.stageWidth ?? 460, 'width')
-        onLayoutChange({ stageWidth: clampSplitWidth('portrait', cur + dir * step, boundsW) }, true)
-      } else {
-        const cur = measurePane('.rv-panel', resolvedLayout.panelWidth ?? 360, 'width')
-        onLayoutChange({ panelWidth: clampSplitWidth('landscape', cur - dir * step, boundsW) }, true)
-      }
+      const cur = measurePane('.rv-panel', resolvedLayout.panelWidth ?? 320, 'width')
+      onLayoutChange({ panelWidth: clampSplitWidth('landscape', cur - dir * step, boundsW) }, true)
     } else if (axis !== 'split' && (event.key === 'ArrowUp' || event.key === 'ArrowDown')) {
       event.preventDefault()
       const dir = event.key === 'ArrowUp' ? 1 : -1
@@ -591,14 +576,12 @@ export function ReviewNotes({ visible, projectId, csrf, runId, data, video, disa
 
   const studioStyle: CSSProperties = {
     ...(resolvedLayout.panelWidth !== undefined ? { ['--rv-panel-w' as string]: `${resolvedLayout.panelWidth}px` } : {}),
-    ...(resolvedLayout.stageWidth !== undefined ? { ['--rv-stage-w' as string]: `${resolvedLayout.stageWidth}px` } : {}),
     ...(resolvedLayout.composerHeight !== undefined ? { ['--rv-composer-h' as string]: `${resolvedLayout.composerHeight}px` } : {}),
     ...(resolvedLayout.timelineHeight !== undefined ? { ['--rv-timeline-h' as string]: `${resolvedLayout.timelineHeight}px` } : {}),
   }
 
   const resizable = Boolean(onLayoutChange) && !ai
-  const showVerticalSplitter = resizable && (panelShown || upright)
-  const showComposerSplitter = resizable && (!upright || panelShown)
+  const showVerticalSplitter = resizable && panelShown
   const showTimelineSplitter = resizable
 
   return <section ref={studio} style={studioStyle} data-orientation={orientation} data-custom-composer={resolvedLayout.composerHeight !== undefined ? '1' : undefined}
@@ -656,18 +639,12 @@ export function ReviewNotes({ visible, projectId, csrf, runId, data, video, disa
       {error && <p role="alert" className="rv-error">{error}</p>}
       {showing === 'report' ? report : panel}
     </aside>}
-    {showComposerSplitter && <div role="separator" tabIndex={0} aria-orientation="horizontal"
-      aria-label={t('調整底部輸入區高度', 'Resize request input height')}
-      title={t('拖拉調整底部輸入區高度（雙擊回到預設）', 'Drag to resize request input height (double-click to reset)')}
-      data-resize="composer" className={`rv-splitter is-horizontal is-composer-split${dragAxis === 'composer' ? ' is-active' : ''}`}
-      onPointerDown={(e) => startResize('composer', e)} onPointerMove={moveResize} onPointerUp={endResize} onPointerCancel={endResize}
-      onDoubleClick={() => resetAxis('composer')} onKeyDown={(e) => keyResize('composer', e)}><span aria-hidden="true" /></div>}
+    {/* The request sits under the notes at its own size; only the picture, the panel and the timeline are dragged. */}
     {ai ? <footer className="rv-composer rv-ai-desk">
       <span className="rv-ai-badge"><span className="rv-pulse" aria-hidden="true" />{t('AI 正在剪輯', 'AI is editing')}</span>
       {live ? <Typing key={live.call_id} text={live.name ? t(`正在畫「${live.name}」`, `Drawing “${live.name}”`) : t('正在製作畫面效果', 'Drawing a graphic')} />
         : ai.summary ? <Typing key={ai.step} text={ai.summary} />
         : <p className="rv-ai-say">{t('暫不能手動修改', 'Manual edits wait until the AI is done')}</p>}
-      {onStopAi && <button type="button" className="button secondary rv-ai-stop" onClick={onStopAi}>{t('停止 AI', 'Stop the AI')}</button>}
     </footer> : composer}
     {showTimelineSplitter && <div role="separator" tabIndex={0} aria-orientation="horizontal"
       aria-label={t('調整時間線高度', 'Resize timeline height')}
@@ -704,7 +681,7 @@ function Typing({ text }: { text: string }) {
     const timer = window.setTimeout(() => setShown((value) => value + 1), 28)
     return () => window.clearTimeout(timer)
   }, [shown, text])
-  return <p className="rv-ai-say" aria-live="polite"><strong>AI</strong>{text.slice(0, shown)}<span className="rv-ai-caret" aria-hidden="true" /></p>
+  return <p className="rv-ai-say" aria-live="polite" data-tip={text}><strong>AI</strong>{text.slice(0, shown)}<span className="rv-ai-caret" aria-hidden="true" /></p>
 }
 
 /** A pointer the AI moves: it glides to what the latest step changed on the timeline and clicks it,

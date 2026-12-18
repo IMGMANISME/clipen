@@ -143,7 +143,8 @@ test('editing another note cannot replace an outdated draft; remarking retains i
   assert.equal(edit.props.disabled, true)
   edit.props.onClick() // Also check the handler guard, independent of disabled styling.
   assert.deepEqual(JSON.parse(h.values.get(draftKey)), oldDraft)
-  find(tree, (node) => node.type === 'button' && node.props.className?.includes('rv-mark')).props.onClick()
+  // Notes are added from the timeline's own button, beside the moment they mark.
+  find(tree, (node) => typeof node.props?.onMark === 'function').props.onMark()
   const relocated = JSON.parse(h.values.get(draftKey))
   assert.equal(relocated.revisionId, 'new')
   assert.equal(relocated.form.note, oldDraft.form.note)

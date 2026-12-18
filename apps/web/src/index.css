@@ -2912,47 +2912,6 @@ html:lang(en) .nle-lane.is-new::after { content: 'New lane'; }
   html.is-reviewing .rv-live-fallback { height: 100%; min-height: 0; }
 }
 
-/* Upright films take the full height on the left, sized to their shape; notes, request and timeline stack beside them. */
-/* With the side panel closed, the request sits on top and the timeline takes the rest, showing more lanes at once. */
-@media (min-width: 1001px) and (min-height: 640px) {
-  html.is-reviewing .production-workspace[data-upright] .rv-studio.is-wide > .nle {
-    display: flex;
-    flex-direction: column;
-    min-height: 0;
-  }
-}
-
-@media (min-width: 1001px) and (min-height: 640px) {
-  html.is-reviewing .production-workspace[data-upright] .rv-studio.is-wide > .nle .nle-scroll {
-    flex: 1;
-    max-height: none;
-  }
-}
-
-@media (min-width: 1001px) and (min-height: 640px) {
-  html.is-reviewing .production-workspace[data-upright] .rv-studio.is-wide > .nle .nle-canvas {
-    display: flex;
-    flex-direction: column;
-    min-height: 100%;
-  }
-}
-
-@media (min-width: 1001px) and (min-height: 640px) {
-  html.is-reviewing .production-workspace[data-upright] .rv-studio.is-wide > .nle .nle-track {
-    flex: 1 1 auto;
-    height: auto;
-    min-height: 26px;
-    max-height: 64px;
-  }
-}
-
-@media (min-width: 1001px) and (min-height: 640px) {
-  html.is-reviewing .production-workspace[data-upright] .rv-studio.is-wide > .nle .nle-track.is-shot {
-    min-height: 44px;
-    max-height: 120px;
-  }
-}
-
 /* A newer Clipen, and what this one changed: a line under the top bar, a button in it, and the notes. */
 .update-banner {
   display: flex;
@@ -3276,7 +3235,6 @@ legend,
 .nle-clock,
 .nle-duration,
 .nle-tick,
-.nle-playhead-flag,
 .template-sample-time,
 .template-sample-chapters time {
   font-family: var(--ui);
@@ -4446,14 +4404,6 @@ button.version-label:hover {
     height: 100%;
     max-height: 100%;
     min-height: 0;
-  }
-}
-
-@media (min-width: 1001px) and (min-height: 640px) {
-  html.is-reviewing .rv-splitter.is-composer-split {
-    grid-area: split-composer;
-    cursor: row-resize;
-    width: 100%;
   }
 }
 
@@ -6140,7 +6090,6 @@ html.is-reviewing .rv-studio {
 }
 
 @media (min-width: 1001px) and (min-height: 640px) {
-  html.is-reviewing .rv-splitter.is-composer-split,
   html.is-reviewing .rv-splitter.is-timeline-split {
     height: 8px;
     border-top: 1px solid var(--line);
@@ -6303,15 +6252,6 @@ html.is-reviewing .rv-composer {
   font-family: var(--ui);
   font-size: var(--fs-aux);
   padding: 0 var(--sp-2);
-  border-radius: var(--radius-sm);
-}
-
-.rv-mark {
-  margin-left: auto;
-  gap: 8px !important;
-  min-height: 36px;
-  padding: 0 var(--sp-3);
-  gap: var(--sp-2);
   border-radius: var(--radius-sm);
 }
 
@@ -6562,24 +6502,6 @@ html.is-reviewing .rv-composer {
 }
 
 .nle-playhead { background: var(--accent); }
-
-.nle-playhead-flag {
-  position: absolute;
-  top: 2px;
-  left: 1px;
-  transform: translateX(-50%);
-  font-weight: 600;
-  line-height: 1.25;
-  white-space: nowrap;
-  pointer-events: none;
-  background: var(--accent);
-  color: var(--accent-ink);
-  font-family: var(--mono);
-  font-size: var(--fs-floor);
-  font-variant-numeric: tabular-nums;
-  border-radius: var(--radius-sm);
-  padding: 0 var(--sp-2);
-}
 
 .nle-marker { background: var(--accent); border-radius: var(--radius-sm); }
 
@@ -8747,11 +8669,7 @@ html.is-reviewing .workspace-page-tools .rv-side-toggle,
 }
 
 /* Review Notes & Composer: ensure every non-timeline label, button & kbd >= 14px */
-.rv-panel .button.rv-mark,
-.rv-panel .rv-mark,
-.rv-mark,
 .rv-panel kbd,
-.rv-mark kbd,
 .rv-notes kbd,
 .rv-composer .button,
 .rv-composer .button.primary,
@@ -8764,7 +8682,6 @@ html.is-reviewing .workspace-page-tools .rv-side-toggle,
   font-size: var(--fs-aux);
 }
 
-.rv-mark kbd,
 .rv-notes kbd {
   min-width: 22px;
   height: 22px;
@@ -10161,7 +10078,6 @@ html:has(.rv-panel .button.primary:not(:disabled)) .workspace-page-tools .button
   background: transparent;
 }
 
-
 /* ==========================================================================
    Production status bar: one line saying what the AI is doing, with the
    actions on the right; under it the step in words and a bar of the steps.
@@ -10284,8 +10200,7 @@ html:has(.rv-panel .button.primary:not(:disabled)) .workspace-page-tools .button
 .overview-decisions-list li::before { content: ''; position: absolute; left: 0; top: 8px; width: 6px; height: 6px; border-radius: 50%; background: var(--text-2); }
 .overview-decisions-list li strong { font-weight: 600; color: var(--text); }
 .overview-ai-notes .rv-report-body { white-space: pre-line; }
-.overview-summary-text,
-.overview-meta-summary { margin: 0; font-size: var(--fs-body); line-height: 1.6; color: var(--text); }
+.overview-summary-text { margin: 0; font-size: var(--fs-body); line-height: 1.6; color: var(--text); }
 .overview-meta-card { display: flex; flex-direction: column; gap: var(--sp-2); }
 .overview-meta-card .overview-section-title { margin: 0; }
 .overview-meta-line,
@@ -10299,11 +10214,19 @@ html:has(.rv-panel .button.primary:not(:disabled)) .workspace-page-tools .button
 .overview-previous[open] { display: grid; gap: var(--sp-2); }
 .overview-previous video { width: 100%; max-height: 220px; border-radius: var(--radius-sm); background: var(--surface-0); }
 
-.overview-actions { display: flex; flex-direction: column; gap: var(--sp-2); padding: var(--sp-4); border-top: 1px solid var(--line); }
+.overview-actions { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2) var(--sp-2); padding: var(--sp-4); border-top: 1px solid var(--line); }
+
+.overview-actions .production-hint, .overview-actions .overview-link { flex: 1 0 100%; }
 .overview-actions .production-hint { margin: 0; font-size: var(--fs-aux); line-height: 1.5; color: var(--text-2); }
-.overview-export-btn { width: 100%; min-height: 44px; justify-content: center; }
-.overview-actions-secondary { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: var(--sp-2); }
-.overview-actions-secondary .button { min-height: 40px; justify-content: center; font-size: var(--fs-aux); white-space: normal; text-align: center; }
+.overview-actions .button { min-height: 40px; }
+
+.overview-link { display: inline-flex; align-items: center; justify-content: flex-start; gap: var(--sp-2); font-size: var(--fs-aux); color: var(--text-2); }
+
+.overview-report-more { margin-top: var(--sp-2); }
+
+.overview-report-more > summary { cursor: pointer; font-size: var(--fs-aux); color: var(--text-2); }
+
+.overview-report-more[open] > summary { margin-bottom: var(--sp-2); }
 
 /* Review before the first cut: a short note and the place the timeline will take. */
 .rv-pending { display: flex; flex-direction: column; gap: var(--sp-4); min-height: 360px; }
@@ -10351,4 +10274,158 @@ html:has(.rv-panel .button.primary:not(:disabled)) .workspace-page-tools .button
   html.is-overview .materials-panel,
   html.is-overview .production-workspace { gap: var(--sp-4); }
   html.is-overview .overview-body { grid-template-columns: 440px minmax(0, 1fr); gap: var(--sp-6); }
+}
+
+/* ── Review desk ─────────────────────────────────────────────
+   One frame: the picture on the left, the notes and the request
+   in a narrow column beside it, and the timeline across the full
+   width underneath, tall enough for its tracks. Both film shapes
+   share it; the picture fits itself inside its area. */
+.workspace-page-tools .rv-tools .button.icon-btn.has-text,
+.workspace-page-tools .rv-menu > .button.icon-btn.has-text { gap: var(--sp-1); padding: 0 var(--sp-2); }
+
+.icon-btn-text { font-size: var(--fs-aux); white-space: nowrap; }
+
+.rv-tool-sep { flex: none; width: 1px; height: 20px; margin: 0 var(--sp-1); background: var(--line); }
+
+@media (max-width: 1360px) {
+  .icon-btn-text { display: none; }
+}
+
+.rv-ai-say { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; overflow-wrap: normal; }
+
+.nle-tick.is-end { transform: translateX(-100%); padding: 4px 4px 0 0; border-left: 0; border-right: 1px solid var(--line); }
+
+/* The playhead marks the place with a small head; the time is read in the toolbar. */
+.nle-playhead::before { display: block; border-top-color: var(--accent); }
+
+.nle-canvas { overflow: clip; }
+
+.nle-track.is-component .nle-clip,
+.nle-track.is-caption .nle-clip,
+.nle-track.is-music .nle-clip {
+  border: 1px solid color-mix(in srgb, var(--track-accent, var(--line-strong)) 60%, var(--line));
+  background: color-mix(in srgb, var(--track-accent, var(--surface-2)) 20%, var(--surface-2));
+}
+
+.rv-composer-end .rv-send-cost { margin: 0; color: var(--text-3); opacity: 1; }
+
+@media (min-width: 1001px) and (min-height: 640px) {
+  html.is-reviewing .rv-studio.rv-studio.rv-studio.rv-studio {
+    grid-template-columns: minmax(0, 1fr) 8px var(--rv-panel-w, 320px);
+    grid-template-rows: minmax(0, 1fr) auto 8px var(--rv-timeline-h, fit-content(58%));
+    grid-template-areas:
+      'stage split panel'
+      'stage split composer'
+      'split-timeline split-timeline split-timeline'
+      'timeline timeline timeline';
+    border: 1px solid var(--line);
+    border-radius: var(--radius-md);
+    background: var(--surface-1);
+    overflow: hidden;
+  }
+
+  html.is-reviewing .rv-studio.rv-studio.rv-studio.rv-studio.is-wide {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: minmax(0, 1fr) auto 8px var(--rv-timeline-h, fit-content(58%));
+    grid-template-areas: 'stage' 'composer' 'split-timeline' 'timeline';
+  }
+
+  html.is-reviewing .rv-studio.rv-studio.rv-studio.rv-studio > .rv-stage {
+    padding: var(--sp-3);
+    border: 0;
+    border-radius: 0;
+    background: var(--surface-0);
+  }
+
+  html.is-reviewing .rv-studio.rv-studio.rv-studio.rv-studio > .rv-panel {
+    padding: var(--sp-3) var(--sp-4);
+    border: 0;
+    border-left: 1px solid var(--line);
+    border-radius: 0;
+    background: var(--surface-1);
+  }
+
+  /* With no notes yet the panel shrinks to its line, and the request moves up under it. */
+  html.is-reviewing .rv-studio.rv-studio.rv-studio.rv-studio > .rv-panel:has(.rv-empty) { height: auto; min-height: 0; align-self: start; }
+
+  html.is-reviewing .rv-studio.rv-studio.rv-studio.rv-studio:not(.is-wide):has(> .rv-panel .rv-empty) { grid-template-rows: auto minmax(0, 1fr) 8px var(--rv-timeline-h, fit-content(58%)); }
+
+  html.is-reviewing .rv-studio.rv-studio.rv-studio.rv-studio:not(.is-wide):has(> .rv-panel .rv-empty) > .rv-composer { align-self: start; }
+
+  html.is-reviewing .rv-studio.rv-studio.rv-studio.rv-studio > .rv-composer {
+    height: auto;
+    min-height: 0;
+    padding: var(--sp-3) var(--sp-4);
+    border: 0;
+    border-radius: 0;
+    background: var(--surface-1);
+    overflow: visible;
+  }
+
+  html.is-reviewing .rv-studio.rv-studio.rv-studio.rv-studio:not(.is-wide) > .rv-composer {
+    flex-direction: column;
+    align-items: stretch;
+    flex-wrap: nowrap;
+    gap: var(--sp-2);
+    border-left: 1px solid var(--line);
+    border-top: 1px solid var(--line);
+  }
+
+  html.is-reviewing .rv-studio.rv-studio.rv-studio.rv-studio.is-wide > .rv-composer { border-top: 1px solid var(--line); }
+
+  html.is-reviewing .rv-studio.rv-studio.rv-studio.rv-studio > .rv-composer textarea {
+    flex: 0 0 auto;
+    height: auto;
+    min-height: 40px;
+    max-height: 96px;
+    padding: var(--sp-2) var(--sp-3);
+    border: 1px solid var(--line-input);
+    border-radius: var(--radius-sm);
+    background: var(--surface-0);
+  }
+
+  html.is-reviewing .rv-studio.rv-studio.rv-studio.rv-studio.is-wide > .rv-composer textarea { flex: 1 1 auto; }
+
+  html.is-reviewing .rv-studio.rv-studio.rv-studio.rv-studio > .rv-composer textarea:focus { border-color: var(--line-strong); background: var(--surface-0); }
+
+  html.is-reviewing .rv-studio.rv-studio.rv-studio.rv-studio:not(.is-wide) > .rv-composer .rv-composer-end { flex-wrap: wrap; justify-content: flex-end; gap: var(--sp-2); }
+
+  html.is-reviewing .rv-studio.rv-studio.rv-studio.rv-studio:not(.is-wide) > .rv-composer .rv-send-why { flex: 1 0 100%; max-width: none; text-align: right; }
+
+  html.is-reviewing .rv-studio.rv-studio.rv-studio.rv-studio > .rv-composer.rv-ai-desk { flex-direction: row; align-items: center; }
+
+  html.is-reviewing .rv-studio.rv-studio.rv-studio.rv-studio > .nle {
+    height: 100%;
+    min-height: 0;
+    border: 0;
+    border-radius: 0;
+    background: var(--surface-1);
+  }
+
+  html.is-reviewing .rv-studio.rv-studio.rv-studio.rv-studio .rv-splitter { background: var(--surface-1); }
+
+  html.is-reviewing .rv-studio.rv-studio.rv-studio.rv-studio .rv-splitter.is-vertical > span { width: 4px; height: 32px; }
+
+  html.is-reviewing .rv-studio.rv-studio.rv-studio.rv-studio .rv-splitter.is-horizontal > span { width: 32px; height: 4px; }
+
+  html.is-reviewing .rv-studio.rv-studio.rv-studio.rv-studio .rv-splitter > span { background: var(--text-3); }
+
+  html.is-reviewing .rv-studio.rv-studio.rv-studio.rv-studio .rv-splitter:hover > span,
+  html.is-reviewing .rv-studio.rv-studio.rv-studio.rv-studio .rv-splitter.is-active > span { background: var(--text-2); }
+
+  /* Shorter tracks, so a film with many graphics still shows all of them. */
+  html.is-reviewing .rv-studio > .nle .nle-ruler { height: 28px; }
+  html.is-reviewing .rv-studio > .nle .nle-track { height: 28px; margin-top: 0; }
+  html.is-reviewing .rv-studio > .nle .nle-track.is-caption { height: 28px; }
+  html.is-reviewing .rv-studio > .nle .nle-track.is-shot { height: 44px; }
+  html.is-reviewing .rv-studio > .nle .nle-track.is-music { height: 24px; }
+}
+
+@media (min-width: 1900px) and (min-height: 760px) {
+  html.is-reviewing .rv-studio.rv-studio.rv-studio.rv-studio:not(.is-wide) { grid-template-columns: minmax(0, 1fr) 8px var(--rv-panel-w, 380px); }
+  html.is-reviewing .rv-studio > .nle .nle-track { height: 34px; }
+  html.is-reviewing .rv-studio > .nle .nle-track.is-caption { height: 32px; }
+  html.is-reviewing .rv-studio > .nle .nle-track.is-shot { height: 56px; }
+  html.is-reviewing .rv-studio > .nle .nle-track.is-music { height: 28px; }
 }

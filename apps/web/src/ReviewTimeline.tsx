@@ -244,6 +244,15 @@ export function ReviewTimeline({ timeline, now, notes, video, onSeek, selected =
   const step = STEPS.find((value) => value * perSecond >= 64) ?? 600
   const ticks = Array.from({ length: Math.floor(seconds / step) + 1 }, (_, index) => index * step)
 
+  // A film with many graphic tracks still opens with its shots in view: they are what the rest sits on.
+  useEffect(() => {
+    const element = scroller.current
+    const shot = element?.querySelector<HTMLElement>('.nle-track.is-shot')
+    if (!element || !shot) return
+    const bottom = shot.offsetTop + shot.offsetHeight
+    if (bottom > element.scrollTop + element.clientHeight) element.scrollTop = bottom - element.clientHeight
+  }, [timeline.timeline_id])
+
   // Keep the playhead in view when the film plays or jumps past the visible part of a zoomed timeline.
   useEffect(() => {
     const element = scroller.current
@@ -334,7 +343,7 @@ export function ReviewTimeline({ timeline, now, notes, video, onSeek, selected =
       <IconButton tone="ghost" icon="minus" label={zoom === 0 ? t('已顯示整支影片，無法再縮小', 'Already showing the whole film') : t('縮小', 'Zoom out')} onClick={() => setZoom(Math.max(0, zoom - 1))} disabled={zoom === 0} />
       <label className="nle-zoom"><input type="range" min={0} max={6} step={1} value={zoom} onChange={(event) => setZoom(Number(event.target.value))} aria-label={t('時間軸縮放', 'Timeline zoom')} /></label>
       <IconButton tone="ghost" icon="plus" label={zoom === 6 ? t('已達最大縮放倍率', 'Maximum zoom reached') : t('放大', 'Zoom in')} onClick={() => setZoom(Math.min(6, zoom + 1))} disabled={zoom === 6} />
-      <span className="nle-zoom-hint">{zoom === 0 ? t('已為整支', 'Full view') : zoom === 6 ? t('已達最大', 'Max zoom') : `${zoom + 1}×`}</span>
+      <span className="nle-zoom-hint">{zoom === 0 ? t('顯示整支', 'Whole film') : zoom === 6 ? t('最大 7×', 'Max 7×') : t(`放大 ${zoom + 1}×`, `${zoom + 1}× zoom`)}</span>
       {/* Always pressable: at the whole-film scale it still brings the view back to the start. */}
       <IconButton tone="ghost" icon="fit" label={t('看整支', 'Whole film')} onClick={() => { setZoom(0); if (scroller.current) scroller.current.scrollLeft = 0 }} />
     </div>
@@ -360,7 +369,8 @@ export function ReviewTimeline({ timeline, now, notes, video, onSeek, selected =
         <div className="nle-ruler">
           <div className="nle-corner" ref={corner} />
           <div className="nle-ruler-track" style={{ width }}>
-            {ticks.map((tick) => <span key={tick} className="nle-tick" style={{ left: tick * perSecond }}>{clock(tick)}</span>)}
+            {/* The last labels read leftwards from their mark, so the film's end never spills past the timeline. */}
+            {ticks.map((tick) => <span key={tick} className={`nle-tick${width - tick * perSecond < 48 ? ' is-end' : ''}`} style={{ left: tick * perSecond }}>{clock(tick)}</span>)}
             {notes.filter((note) => note.at !== null).map((note) => <button type="button" key={note.id} className={`nle-marker is-${note.kind}`} style={{ left: (note.at ?? 0) * perSecond }}
               title={`${clock(note.at ?? 0)} ${note.label}`} aria-label={t(`跳到注記 ${clock(note.at ?? 0)}：${note.label}`, `Go to the note at ${clock(note.at ?? 0)}: ${note.label}`)} onClick={() => onSeek(note.at ?? 0)} />)}
           </div>
@@ -398,13 +408,15 @@ export function ReviewTimeline({ timeline, now, notes, video, onSeek, selected =
             <div className="nle-lane" style={{ width }}>
               {(() => {
                 const sorted = [...track.spans].sort((a, b) => a.start - b.start)
+                // When every chip on a track would say the same word, its start time tells them apart.
+                const alike = sorted.length > 1 && sorted.every((span) => span.label === sorted[0].label)
                 return sorted.map((span, index) => {
                   const leftPx = x(span.start)
                   const rawWidth = Math.max(4, x(span.end) - leftPx)
                   const nextSpan = sorted[index + 1]
                   const room = nextSpan ? Math.max(rawWidth, x(nextSpan.start) - leftPx - 2) : Math.max(rawWidth, width - leftPx)
                   const visualWidth = track.kind === 'component' && !moving
-                    ? Math.min(room, Math.max(rawWidth, 56))
+                    ? Math.min(room, Math.max(rawWidth, 88))
                     : rawWidth
                   return <div
                     key={span.id}
@@ -418,16 +430,15 @@ export function ReviewTimeline({ timeline, now, notes, video, onSeek, selected =
                     onMouseEnter={(event) => showClipTip(event.currentTarget, span, displayName)}
                     onMouseLeave={() => setHoverTip(null)}
                     title={`${clock(span.start / fps)}–${clock(span.end / fps)} ［${displayName}］${span.label}${span.unchecked ? t('（AI 沒看過）', ' (the AI did not see this)') : ''}`}>
-                    {visualWidth >= 22 && <span>{span.label}</span>}
+                    {visualWidth >= 22 && <span>{alike && track.kind !== 'shot' ? clock(span.start / fps) : span.label}</span>}
                   </div>
                 })
               })()}
             </div>
           </div>
         })}
-        <span className={`nle-playhead${scrubbing ? ' is-scrubbing' : ''}`} style={{ left: 0, transform: `translateX(${headWidth + now * perSecond}px)` }} aria-hidden="true">
-          <span className="nle-playhead-flag">{clock(now, true)}</span>
-        </span>
+        {/* The time itself is in the toolbar; the playhead only marks the place. */}
+        <span className={`nle-playhead${scrubbing ? ' is-scrubbing' : ''}`} style={{ left: 0, transform: `translateX(${headWidth + now * perSecond}px)` }} aria-hidden="true" />
       </div>
     </div>
     {hoverTip && typeof document !== 'undefined' && createPortal(

@@ -92,7 +92,7 @@ export function writeReviewLayout(
 export function hasCustomOrientationLayout(layout: StoredReviewLayout, orientation: ReviewOrientation): boolean {
   const entry = layout[orientation]
   if (orientation === 'portrait') {
-    return entry.stageWidth !== undefined || entry.composerHeight !== undefined || entry.timelineHeight !== undefined
+    return entry.stageWidth !== undefined || entry.panelWidth !== undefined || entry.composerHeight !== undefined || entry.timelineHeight !== undefined
   }
   return entry.panelWidth !== undefined || entry.composerHeight !== undefined || entry.timelineHeight !== undefined
 }
@@ -148,7 +148,8 @@ export function resolveReviewLayout(
   if (orientation === 'portrait' && entry.stageWidth !== undefined) {
     resolved.stageWidth = clampSplitWidth('portrait', entry.stageWidth, w)
   }
-  if (orientation === 'landscape' && entry.panelWidth !== undefined) {
+  // The notes panel sits beside the picture whatever the film's shape, so its width is kept for both.
+  if (entry.panelWidth !== undefined) {
     resolved.panelWidth = clampSplitWidth('landscape', entry.panelWidth, w)
   }
   const estTimeline = entry.timelineHeight ?? Math.round(Math.max(176, Math.min(280, h * 0.24)))
