@@ -454,7 +454,7 @@ EXTRA_TOOLS = (
     ),
     schema(
         "replace_subtitles",
-        "Replace the editable subtitle track using returned cue IDs and faithful text; [] removes subtitles. source_excerpt selects an exact character range [start,end) in the source cue, with estimated timing, to omit uncertain ASR without inventing replacement speech; one cue may take several rows whose excerpts do not overlap, one per sentence. A row with translation shows that one line for the whole sentence instead of the original. Omit unreliable cues entirely when needed; original audio is preserved.",
+        "Replace the editable subtitle track using returned cue IDs and faithful text; [] removes subtitles. source_excerpt selects an exact character range [start,end) in the source cue, with estimated timing, to omit uncertain ASR without inventing replacement speech; one cue may take several rows whose excerpts do not overlap, one per sentence. A row with translation shows that one line for the whole sentence instead of the original. Omit unreliable cues entirely when needed; original audio is preserved. When intent.latest_revision_request.scope is present, only captions inside it are replaced and the rest are kept; send only those.",
         {
             "captions": {
                 "type": "array",

@@ -675,8 +675,10 @@ export function removeComponent(csrf: string, projectId: string, runId: string, 
 export function renderProduction(csrf: string, projectId: string, runId: string, expectedRevision: string): Promise<unknown> {
   return command(`/api/projects/${projectId}/production/${runId}/workbench/render`, csrf, { expected_revision_id: expectedRevision })
 }
-export function refineProduction(csrf: string, projectId: string, runId: string, expectedRevision: string, instruction: string, musicAssetId?: string, referencesVersion?: number, editingSkillIds?: string[]): Promise<unknown> {
-  return command(`/api/projects/${projectId}/production/${runId}/workbench/refine`, csrf, { request_id: crypto.randomUUID(), expected_revision_id: expectedRevision, instruction, consent: true, ...(musicAssetId ? { music_asset_id: musicAssetId } : {}), ...(referencesVersion !== undefined ? { expected_references_version: referencesVersion } : {}), ...(editingSkillIds ? { editing_skill_ids: editingSkillIds } : {}) })
+/** Frame ranges of the current version a change round is limited to; the AI's saves outside them are refused. */
+export type RevisionScope = Array<{ start_frame: number; end_frame: number }>
+export function refineProduction(csrf: string, projectId: string, runId: string, expectedRevision: string, instruction: string, musicAssetId?: string, referencesVersion?: number, editingSkillIds?: string[], scope?: RevisionScope): Promise<unknown> {
+  return command(`/api/projects/${projectId}/production/${runId}/workbench/refine`, csrf, { request_id: crypto.randomUUID(), expected_revision_id: expectedRevision, instruction, consent: true, ...(musicAssetId ? { music_asset_id: musicAssetId } : {}), ...(referencesVersion !== undefined ? { expected_references_version: referencesVersion } : {}), ...(editingSkillIds ? { editing_skill_ids: editingSkillIds } : {}), ...(scope ? { scope } : {}) })
 }
 export type ResolveExport = { folder: string; fcpxml: string; shots: number; burned: number; overlays: number; captions: number; music_layers: number; notes: string[] }
 /** Write a DaVinci Resolve package into「Clipen 匯出」inside the footage folder. */

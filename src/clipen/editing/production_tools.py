@@ -569,12 +569,36 @@ class ProductionTools:
             captions.extend(make_subtitle_items(self, available[row["cue_id"]], row, part))
         from .production_limits import limits_for
 
+        timeline = self._timeline()
+        scope = (self._session_value()["intent"].get("latest_revision_request") or {}).get("scope")
+        if scope:
+            # A round limited to parts of the film replaces only the captions there; the rest stay as they are.
+            from .revision_scope import describe_scope, in_scope
+
+            fps = timeline.frame_rate.numerator / timeline.frame_rate.denominator
+            stray = [c for c in captions if not in_scope(c.start_frame, c.duration_frames, scope)]
+            if stray:
+                raise problem(
+                    f"這次只能換 {describe_scope(scope, fps)} 之間的字幕；「{stray[0].text[:16]}」在範圍外。範圍外的字幕會自動保留，不必再送。"
+                )
+            kept = [
+                c
+                for t in timeline.tracks
+                if t.track_id == "agent-subtitles"
+                for c in t.items
+                if not in_scope(c.start_frame, c.duration_frames, scope)
+            ]
+            captions = sorted(kept + captions, key=lambda c: c.start_frame)
         if len(captions) > limits_for(self).titles:
             raise problem("分句後超過本次製作的字幕上限。")
-        timeline = self._timeline()
         retained = tuple(t for t in timeline.tracks if t.track_id != "agent-subtitles")
         if captions:
-            retained += (Track("agent-subtitles", TrackKind.TITLE, tuple(captions)),)
+            try:
+                retained += (Track("agent-subtitles", TrackKind.TITLE, tuple(captions)),)
+            except ValueError:
+                if not scope:
+                    raise
+                raise problem("新的字幕和範圍外保留的字幕時間重疊；請讓範圍內的字幕避開它們。") from None
         return self._save(replace(timeline, tracks=retained), args["summary"])
 
     def _production_remove_item(self, args):

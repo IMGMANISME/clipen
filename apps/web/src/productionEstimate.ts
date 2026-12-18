@@ -65,6 +65,17 @@ export function rememberRevision(entry: RevisionSpent) {
   } catch { /* Estimates keep using the start. */ }
 }
 
+/**
+ * A round limited to part of the film: it still reads the film and checks its work, about two fifths of a round,
+ * and the rest scales with how much of the film it may change.
+ */
+export function scopedEstimate(round: [number, number], filmFrames: number, scopeFrames: number): [number, number] {
+  const share = filmFrames > 0 ? Math.min(1, Math.max(0, scopeFrames / filmFrames)) : 1
+  const part = .4 + .6 * share
+  const low = Math.max(1, Math.round(round[0] * part))
+  return [low, Math.max(low, Math.round(round[1] * part))]
+}
+
 /** Roughly how much of the window one change round uses, or null where nothing can be said. */
 export function revisionEstimate(provider: string, window?: QuotaWindow): [number, number] | null {
   if (!window) return null

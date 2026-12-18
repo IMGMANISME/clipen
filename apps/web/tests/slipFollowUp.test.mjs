@@ -51,3 +51,10 @@ test('the request names each slipped shot and keeps the rest of the film', () =>
   assert.match(text, /12\.5–16\.5/)
   assert.match(text, /(保持原樣|as they are)/)
 })
+
+test('a redo limited to part of the film is estimated by how much of it may change', () => {
+  const { scopedEstimate } = createSourceLoader()('productionEstimate')
+  assert.deepEqual(scopedEstimate([10, 20], 300, 300), [10, 20])
+  assert.deepEqual(scopedEstimate([10, 20], 300, 30), [5, 9])
+  assert.deepEqual(scopedEstimate([1, 2], 300, 1), [1, 1])
+})

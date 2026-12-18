@@ -4,7 +4,7 @@ import { useEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import type { ReactNode } from 'react'
 import { addStyleSkill, exportToResolve, getProductionWorkbench, refineProduction, renderProduction, restoreProduction, editCaption, editComponent, editComponentLook, removeComponent, slipShot } from './api'
-import type { EditAgentRun, FilmPreview, FilmVersion, ProductionSkill, ProductionWorkbenchState, ResolveExport } from './api'
+import type { EditAgentRun, RevisionScope, FilmPreview, FilmVersion, ProductionSkill, ProductionWorkbenchState, ResolveExport } from './api'
 import { EditingSkills, isEditingSkill } from './EditingSkills'
 import { ProductionMusicPicker } from './ProductionMusicPicker'
 import { useAiLive } from './aiLive'
@@ -30,7 +30,7 @@ import { redoInstruction, slipFollowUp, waitingSlips } from './slipFollowUp'
 import type { SlippedShot } from './slipFollowUp'
 import { providerName, useProvider } from './providerContext'
 import { mainWindow, markRunStart, rememberRound, roundSpent, runSpent, useQuota } from './useQuota'
-import { rememberRevision, revisionEstimate } from './productionEstimate'
+import { rememberRevision, revisionEstimate, scopedEstimate } from './productionEstimate'
 
 type Props = { visible: boolean; projectName: string; sourceFolderName?: string | null; toolSlot?: Element | null; onAddFootage?: () => void; runProvider?: string; runState?: EditAgentRun['state']; runCompletedAt?: string | null; providerAttemptId?: string | null; projectId: string; csrf: string; runId: string; revisionId: string; active: boolean; onChanged: () => void; musicId: string; previews: Array<FilmPreview | null | undefined>; onMusicChange: (id: string) => void
   aiReview?: { revision_id: string; total: number; unreviewed_item_ids: string[] } | null
@@ -220,6 +220,9 @@ export function ProductionWorkbench({ visible, projectName, sourceFolderName = n
   const quota = useQuota()
   const quotaWindow = mainWindow(quota)
   const roundCost = revisionEstimate(provider.id ?? '', quotaWindow)
+  const redoScope: RevisionScope | undefined = followUp?.shots.map((shot) => ({ start_frame: shot.start, end_frame: shot.end }))
+  const redoCost = roundCost && data && redoScope
+    ? scopedEstimate(roundCost, data.revision.timeline.duration_frames, redoScope.reduce((sum, range) => sum + range.end_frame - range.start_frame, 0)) : null
   const revisingKey = `clipen:revising:${runId}`
   const wasActive = useRef(active)
   useEffect(() => {
@@ -228,9 +231,12 @@ export function ProductionWorkbench({ visible, projectName, sourceFolderName = n
         const since = localStorage.getItem(revisingKey)
         if (since) {
           const used = runSpent(runId, quotaWindow)
+          // A round limited to part of the film is not a measure of a whole round; it still counts for this film.
+          const scoped = since.startsWith('scoped:')
+          const began = scoped ? since.slice(7) : since
           if (used && !used.late && quotaWindow) {
-            rememberRevision({ provider: provider.id ?? '', kind: quotaWindow.kind, percent: used.percent })
-            if (since !== '1') rememberRound(runId, since, used.percent)
+            if (!scoped) rememberRevision({ provider: provider.id ?? '', kind: quotaWindow.kind, percent: used.percent })
+            if (began !== '1') rememberRound(runId, began, used.percent)
           }
           localStorage.removeItem(revisingKey)
         }
@@ -238,20 +244,27 @@ export function ProductionWorkbench({ visible, projectName, sourceFolderName = n
     }
     wasActive.current = active
   }, [active]) // eslint-disable-line react-hooks/exhaustive-deps
-  /** Hand the film to the AI: with the person's own request, or with `overall` in its place (the slipped-shot redo). */
-  function send(overall = instruction) {
+  /**
+   * Hand the film to the AI: with the person's own request, or with `overall` in its place and the round limited to
+   * `scope` (the slipped-shot redo), where the music and editing Skills stay as they are.
+   */
+  function send(overall = instruction, scope?: RevisionScope) {
     if (!data) return
     askToNotify()
     setConsent(true)
     markRunStart(runId, quotaWindow)
-    try { localStorage.setItem(revisingKey, new Date().toISOString()) } catch { /* Not learned from this time. */ }
+    try { localStorage.setItem(revisingKey, `${scope ? 'scoped:' : ''}${new Date().toISOString()}`) } catch { /* Not learned from this time. */ }
     const full = overall === instruction ? prompt : composePrompt(overall, newNotes, data.revision.timeline)
     // The notes travel as structured data too, so a very long list can fall back to the overall request.
     const text = full.length <= MAX_INSTRUCTION ? full : t(`${overall.trim() || '請依審片注記修改目前影片，其他部分保留。'}\n\n（共 ${newNotes.length} 筆審片注記，詳見附帶的注記資料。）`,
       `${overall.trim() || 'Change the current film as the review notes say; keep everything else.'}\n\n(${newNotes.length} review notes; see the attached note data.)`).slice(0, MAX_INSTRUCTION)
     const request = text || t('依選好的剪輯 Skill 修改目前影片，其他部分保留。', 'Change the film with the editing Skills chosen; keep everything else.')
     setConfirming(false); setRedoing(false)
-    void action(async () => { await refineProduction(csrf, projectId, runId, data.revision.revision_id, request, musicId || undefined, data.references?.version ?? 0, skillsChanged ? editing ?? undefined : undefined); setEditing(null) }, t('AI 開始修改了。', 'The AI has started on your changes.'))
+    void action(async () => {
+      await (scope ? refineProduction(csrf, projectId, runId, data.revision.revision_id, request, undefined, data.references?.version ?? 0, undefined, scope)
+        : refineProduction(csrf, projectId, runId, data.revision.revision_id, request, musicId || undefined, data.references?.version ?? 0, skillsChanged ? editing ?? undefined : undefined))
+      if (!scope) setEditing(null)
+    }, t('AI 開始修改了。', 'The AI has started on your changes.'))
   }
   // Any version without a preview (a hand edit, going back in History, an AI round that stopped early) gets one
   // on its own, once per version: a failed update waits for the 更新預覽 button rather than failing again and again.
@@ -450,14 +463,15 @@ export function ProductionWorkbench({ visible, projectName, sourceFolderName = n
     </Dialog>
     <Dialog open={redoing && Boolean(followUp)} label={t('請 AI 重做換過片段的地方', 'Ask the AI to redo the slipped shots')} onClose={() => setRedoing(false)}>
       <h3>{t('請 AI 重做換過片段的地方', 'Ask the AI to redo the slipped shots')}</h3>
-      {followUp && data && <p>{t(`只改${followUp.shots.map((shot) => `鏡頭 ${shot.number}（${clock(shot.start / (data.revision.timeline.frame_rate.num / data.revision.timeline.frame_rate.den))}）`).join('、')}這段時間裡的字幕、字卡和畫面效果，其他地方不動。現在這版會留在修改紀錄裡。`,
-        `Only the captions, title cards and graphics during ${followUp.shots.map((shot) => `shot ${shot.number} (${clock(shot.start / (data.revision.timeline.frame_rate.num / data.revision.timeline.frame_rate.den))})`).join(', ')} change; the rest stays. This version stays in History.`)}</p>}
-      {newNotes.length > 0 && <p className="rv-note">{t(`還沒交給 AI 的 ${newNotes.length} 筆注記也會一起交出去。`, `Your ${newNotes.length} ${plural(newNotes.length, 'note', 'notes')} not yet handed over go along too.`)}</p>}
-      {roundCost && <p className="rv-note">{t(`預估額度最多 ${roundCost[0]}–${roundCost[1]}%${quotaWindow ? `（目前剩 ${Math.max(0, Math.round(100 - quotaWindow.used_percent))}%）` : ''}`,
-        `Usage up to ${roundCost[0]}–${roundCost[1]}%${quotaWindow ? ` (${Math.max(0, Math.round(100 - quotaWindow.used_percent))}% left now)` : ''}`)}</p>}
+      {followUp && data && <p>{t(`只改${followUp.shots.map((shot) => `鏡頭 ${shot.number}（${clock(shot.start / (data.revision.timeline.frame_rate.num / data.revision.timeline.frame_rate.den))}）`).join('、')}這段時間裡的字幕、字卡和畫面效果；AI 改到其他地方會被擋下，其他地方保持原樣。現在這版會留在修改紀錄裡。`,
+        `Only the captions, title cards and graphics during ${followUp.shots.map((shot) => `shot ${shot.number} (${clock(shot.start / (data.revision.timeline.frame_rate.num / data.revision.timeline.frame_rate.den))})`).join(', ')} change; any change the AI makes elsewhere is refused, so the rest stays. This version stays in History.`)}</p>}
+      {newNotes.length > 0 && <p className="rv-note">{t(`還有 ${newNotes.length} 筆注記沒交給 AI。這次只能改換過片段的地方，注記可能落在範圍外，請先把注記交給 AI 或刪掉，再重做這段。`,
+        `${newNotes.length} ${plural(newNotes.length, 'note has', 'notes have')} not gone to the AI yet. This round may change only the slipped shots, and the notes may fall outside them: hand the notes to the AI or delete them first, then redo this part.`)}</p>}
+      {redoCost && <p className="rv-note">{t(`預估額度 ${redoCost[0]}–${redoCost[1]}%${quotaWindow ? `（目前剩 ${Math.max(0, Math.round(100 - quotaWindow.used_percent))}%）` : ''}`,
+        `Usage ${redoCost[0]}–${redoCost[1]}%${quotaWindow ? ` (${Math.max(0, Math.round(100 - quotaWindow.used_percent))}% left now)` : ''}`)}</p>}
       <PowerNotice csrf={csrf} />
       <div className="rv-row rv-dialog-actions"><button type="button" className="button ghost" onClick={() => setRedoing(false)}>{t('取消', 'Cancel')}</button>
-        <button type="button" className="button primary" disabled={busy || active || !followUp} onClick={() => { if (followUp && data) send(redoInstruction(data.revision.timeline, followUp, data.shots)) }}>{t('開始重做', 'Start the redo')}</button></div>
+        <button type="button" className="button primary" disabled={busy || active || !followUp || newNotes.length > 0} onClick={() => { if (followUp && data && redoScope) send(redoInstruction(data.revision.timeline, followUp, data.shots), redoScope) }}>{t('開始重做', 'Start the redo')}</button></div>
     </Dialog>
     <Dialog open={Boolean(reading)} label={t('AI 的修改說明', "The AI's report")} onClose={() => setReading(null)}>
       {reading?.report && <><h4>{versionTitle(reading)}<small> · {when(reading.created_at)}</small></h4>

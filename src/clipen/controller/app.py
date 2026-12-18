@@ -1198,7 +1198,7 @@ def create_app(
                 require_fields(
                     payload,
                     {"request_id", "expected_revision_id", "instruction", "consent"},
-                    {"music_asset_id", "expected_references_version", "editing_skill_ids"},
+                    {"music_asset_id", "expected_references_version", "editing_skill_ids", "scope"},
                 )
                 result = {
                     "run": (
@@ -1213,6 +1213,7 @@ def create_app(
                             payload.get("music_asset_id"),
                             payload.get("expected_references_version"),
                             payload.get("editing_skill_ids"),
+                            payload.get("scope"),
                         )
                     ).to_public()
                 }

@@ -386,6 +386,7 @@ class EditAgentCoordinator:
         music_asset_id=None,
         expected_references_version=None,
         editing_skill_ids=None,
+        scope=None,
     ):
         if consent is not True:
             raise ProjectError(
@@ -407,6 +408,7 @@ class EditAgentCoordinator:
                 expected_references_version,
                 provider=self.provider.provider_id,
                 editing_skill_ids=editing_skill_ids,
+                scope=scope,
             )
             if not created:
                 return run
