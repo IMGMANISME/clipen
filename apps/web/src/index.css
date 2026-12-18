@@ -10252,6 +10252,7 @@ html:has(.rv-panel .button.primary:not(:disabled)) .workspace-page-tools .button
     min-height: 0;
     display: flex;
     flex-direction: column;
+    align-items: stretch;
     width: 100%;
     max-width: none;
     padding: var(--sp-3) var(--sp-6);
@@ -10262,8 +10263,9 @@ html:has(.rv-panel .button.primary:not(:disabled)) .workspace-page-tools .button
   html.is-overview .production-status-line { flex: 0 0 auto; }
   html.is-overview .production-output:not([hidden]),
   html.is-overview .rv-pending { flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; }
-  html.is-overview .overview-body { flex: 1 1 auto; min-height: 0; display: grid; grid-template-columns: 380px minmax(0, 1fr); grid-template-rows: minmax(0, 1fr); gap: var(--sp-4); }
-  html.is-overview .overview-side { order: 0; min-height: 0; overflow: hidden; }
+  html.is-overview .overview-body { flex: 1 1 auto; min-height: 0; display: grid; grid-template-columns: 380px minmax(0, 1fr); grid-template-rows: minmax(0, 1fr); gap: var(--sp-6); }
+  /* The column is as tall as what it holds, and scrolls only once that passes the window. */
+  html.is-overview .overview-side { order: 0; align-self: start; max-height: 100%; min-height: 0; overflow: hidden; }
   html.is-overview .overview-scroll { flex: 1 1 auto; min-height: 0; overflow-y: auto; }
   html.is-overview .overview-media { order: 1; min-height: 0; display: grid; place-items: center; container-type: size; }
   html.is-overview .overview-frame { width: min(100cqw, calc(100cqh * var(--film-ratio, 1.7778))); margin: 0; }

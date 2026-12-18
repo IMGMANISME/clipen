@@ -112,8 +112,8 @@ export function ProductionStatusPanel({ status, busy, onResume, onCancel, onEdit
   const windowName = quotaWindow?.kind === 'weekly' ? t('每週額度', 'weekly limit') : t('5 小時額度', '5-hour limit')
   const spentPercent = spent ? `${spent.percent}%${spent.late ? '+' : ''}` : null
   const expected = expectedPercent ? `${expectedPercent[0]}–${expectedPercent[1]}%` : null
-  const spentText = spentPercent && active ? t(`到目前用掉${windowName} ${spentPercent}${expected ? `，預計 ${expected}` : ''}`, `${spentPercent} of the ${windowName} used so far${expected ? `; about ${expected} expected` : ''}`)
-    : spentPercent && done ? t(`這支片用掉${windowName} ${spentPercent}`, `This film used ${spentPercent} of the ${windowName}`) : null
+  const spentText = spentPercent && active ? t(`${windowName}已用 ${spentPercent}${expected ? `（預計 ${expected}）` : ''}`, `${spentPercent} of the ${windowName} used so far${expected ? `; about ${expected} expected` : ''}`)
+    : spentPercent && done ? t(`這支片用了${windowName} ${spentPercent}`, `This film used ${spentPercent} of the ${windowName}`) : null
   const finishedAt = done && run.completed_at ? when(run.completed_at) : null
   const stages = progress?.stages ?? []
   const reached = typeof progress?.reached === 'number' ? progress.reached : -1
