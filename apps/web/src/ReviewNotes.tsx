@@ -42,6 +42,9 @@ type Props = {
   side?: boolean
   /** The AI's report on its latest change, at the top of the side panel. */
   report?: ReactNode
+  /** The report is new since the person last opened it; the tab carries a dot until then. */
+  reportUnread?: boolean
+  onReportOpen?: () => void
   /** Where the next change is asked of the AI: under the side panel, or under the film when it is folded away. */
   composer?: ReactNode
   /** While the AI edits: the cut it is working on, what its latest step changed, and how to stop it. */
@@ -54,7 +57,7 @@ type Props = {
 }
 
 /** Watch the film, note what to change, and edit its graphics: player, side panel and timeline. */
-export function ReviewNotes({ visible, projectId, csrf, runId, data, video, disabled, locked, onChanged, onDirty, onSaveComponent, onSaveCaption, onRemoveComponent, onSaveSlip, stage, loading, unreviewed = [], side = true, report, composer, ai = null, layout, onLayoutChange, jumpTo = null }: Props) {
+export function ReviewNotes({ visible, projectId, csrf, runId, data, video, disabled, locked, onChanged, onDirty, onSaveComponent, onSaveCaption, onRemoveComponent, onSaveSlip, stage, loading, unreviewed = [], side = true, report, reportUnread = false, onReportOpen, composer, ai = null, layout, onLayoutChange, jumpTo = null }: Props) {
   const timeline = data.revision.timeline
   const fps = timeline.frame_rate.num / timeline.frame_rate.den
   const state = data.references ?? { version: 0, items: [] }
@@ -633,7 +636,7 @@ export function ReviewNotes({ visible, projectId, csrf, runId, data, video, disa
       onDoubleClick={() => resetAxis('split')} onKeyDown={(e) => keyResize('split', e)}><span aria-hidden="true" /></div>}
     {panelShown && <aside className={`rv-panel${tabs ? ' has-tabs' : ''}`}>
       {tabs && <div className="rv-tabs" role="tablist">
-        <button type="button" role="tab" aria-selected={showing === 'report'} onClick={() => setTab('report')}>{t('AI 說明', 'AI report')}<i aria-hidden="true" /></button>
+        <button type="button" role="tab" aria-selected={showing === 'report'} onClick={() => { setTab('report'); onReportOpen?.() }}>{t('AI 說明', 'AI notes')}{reportUnread && <i aria-hidden="true" />}</button>
         <button type="button" role="tab" aria-selected={showing === 'notes'} onClick={() => setTab('notes')}>{t('注記', 'Notes')}{notes.length > 0 && <span className="rv-count"><AnimatedNumber value={notes.length} /></span>}</button>
       </div>}
       {error && <p role="alert" className="rv-error">{error}</p>}

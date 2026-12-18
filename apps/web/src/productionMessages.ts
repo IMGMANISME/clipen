@@ -5,8 +5,8 @@ import { clock } from './reviewModel'
 type ProductionProblem = { title: string; next: string }
 const problems: Record<string, ProductionProblem> = {
   provider_protocol_error: { title: 'AI 未正常完成製作流程', next: '先確認保留的製作結果，再決定是否重新製作。' },
-  delivery_blocked: { title: '影片還沒通過交付檢查', next: '草稿已保留，可以先看影片。到「審片修改」看 AI 的說明，再寫下要怎麼處理，例如快剪段落改用配樂、對話段落保留完整句子。' },
-  provider_stopped_early: { title: 'AI 先停下來了', next: '到「審片修改」看 AI 的說明，照說明處理後再送出一次修改；如果只是中途停下，也可以按「繼續這份草稿」。' },
+  delivery_blocked: { title: '影片還沒通過交付檢查', next: '草稿已保留，可以先看影片。到「剪輯」看 AI 的說明，再寫下要怎麼處理，例如快剪段落改用配樂、對話段落保留完整句子。' },
+  provider_stopped_early: { title: 'AI 先停下來了', next: '到「剪輯」看 AI 的說明，照說明處理後再送出一次修改；如果只是中途停下，也可以按「繼續這份草稿」。' },
   provider_usage_limit: { title: '{provider} 額度暫時不足', next: '草稿已保留。待 {provider} 額度恢復後按「繼續這份草稿」接續製作；額度還沒恢復時會再次停止，草稿不受影響。' },
   provider_authentication_required: { title: '{provider} 需要重新登入', next: '在終端機執行 {login} 完成登入，再按「繼續這份草稿」接著做；不用重新啟動 Clipen，草稿不受影響。' },
   provider_network_error: { title: '與 AI 的連線中斷', next: '確認網路恢復，再重新製作。' },
@@ -25,8 +25,8 @@ const problems: Record<string, ProductionProblem> = {
 }
 const problemsEn: Record<string, ProductionProblem> = {
   provider_protocol_error: { title: 'The AI did not finish the production properly', next: 'Look at the draft that was kept, then decide whether to make it again.' },
-  delivery_blocked: { title: 'The film has not passed the delivery checks', next: 'The draft is kept and you can watch it. In “Review”, read the AI\'s explanation and say how to handle what is left, for example: let music carry the fast cuts, keep whole sentences where people talk.' },
-  provider_stopped_early: { title: 'The AI stopped early', next: 'Read the AI\'s explanation in “Review”, do what it asks, then send a revision; if it just stopped midway, press “Continue this draft”.' },
+  delivery_blocked: { title: 'The film has not passed the delivery checks', next: 'The draft is kept and you can watch it. In “Edit”, read the AI\'s explanation and say how to handle what is left, for example: let music carry the fast cuts, keep whole sentences where people talk.' },
+  provider_stopped_early: { title: 'The AI stopped early', next: 'Read the AI\'s explanation in “Edit”, do what it asks, then send a revision; if it just stopped midway, press “Continue this draft”.' },
   provider_usage_limit: { title: '{provider} is out of usage for now', next: 'The draft is kept. Once {provider} has usage again, press “Continue this draft”; before then it will stop again, and the draft stays safe.' },
   provider_authentication_required: { title: '{provider} needs you to sign in again', next: 'Run {login} in Terminal, then press “Continue this draft”. No need to restart Clipen; the draft stays safe.' },
   provider_network_error: { title: 'The connection to the AI dropped', next: 'Check the network is back, then make it again.' },
@@ -39,8 +39,8 @@ const problemsEn: Record<string, ProductionProblem> = {
   provider_mismatch: { title: 'This job belongs to another AI', next: 'Restart Clipen with the AI that started it to continue, or start a new production.' },
   controller_stopped: { title: 'Clipen closed during the production', next: 'The draft was kept. Press “Continue this draft” to pick up where it stopped.' },
   controller_restarted: { title: 'The last production did not finish', next: 'Look at the draft that was kept; making it again starts another job.' },
-  root_unavailable: { title: 'The footage drive cannot be read', next: 'Reconnect the drive, then check the folder and the footage on the Footage page.' },
-  root_changed: { title: 'The footage folder changed', next: 'Choose the folder again on the Footage page and check it.' },
+  root_unavailable: { title: 'The footage drive cannot be read', next: 'Reconnect the drive, then check the folder and the footage on the Media page.' },
+  root_changed: { title: 'The footage folder changed', next: 'Choose the folder again on the Media page and check it.' },
   ffmpeg_unavailable: { title: 'The video tools are missing', next: 'Make sure FFmpeg is installed and works, then make it again.' },
 }
 export function productionProblem(code?: string | null, provider = 'Codex', reason?: string | null): ProductionProblem {

@@ -15,15 +15,12 @@ type IconButtonProps = Omit<ButtonHTMLAttributes<HTMLButtonElement>, 'children'>
   glyph?: ReactNode
   badge?: ReactNode
   tone?: 'ghost' | 'secondary' | 'primary'
-  /** A short visible word beside the icon; it hides on narrow windows, where the tooltip carries it. */
-  text?: string
 }
 
 /** A button drawn as an icon; the text it replaces is its tooltip and its accessible name. */
-export function IconButton({ label, icon, glyph, badge, tone = 'secondary', className = '', type = 'button', text, ...rest }: IconButtonProps) {
-  return <button type={type} className={`button ${tone} icon-btn${text ? ' has-text' : ''} ${className}`.trim()} {...tipProps(label)} {...rest}>
+export function IconButton({ label, icon, glyph, badge, tone = 'secondary', className = '', type = 'button', ...rest }: IconButtonProps) {
+  return <button type={type} className={`button ${tone} icon-btn ${className}`.trim()} {...tipProps(label)} {...rest}>
     {icon ? <StudioIcon name={icon} size={16} /> : <span className="icon-btn-glyph" aria-hidden="true">{glyph}</span>}
-    {text && <span className="icon-btn-text" aria-hidden="true">{text}</span>}
     {badge !== undefined && badge !== null && badge !== false && <span className="icon-btn-badge" aria-hidden="true">{badge}</span>}
   </button>
 }

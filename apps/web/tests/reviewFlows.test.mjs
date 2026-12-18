@@ -223,7 +223,7 @@ test('finishing an AI run refreshes the report and history even when revisionId 
         label: 'Codex 打磨完成',
         number: 2,
         created_at: '2026-10-29T00:05:00Z',
-        report: { summary: '已加快節奏並換上新標題', notes: [], left: [] },
+        report: { summary: '已加快節奏並換上新標題', changes: [], notes: [], not_done: [] },
       },
       ...runningData.history,
     ],

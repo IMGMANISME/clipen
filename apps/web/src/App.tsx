@@ -40,7 +40,7 @@ import type {
   ProviderState,
   StatusPayload,
 } from './api'
-import { StudioIcon } from './StudioIcon'
+import { StudioIcon, type StudioIconName } from './StudioIcon'
 import { GitHubLink } from './StarAsk'
 import { BrandMark } from './BrandMark'
 import { UpdateBanner, WhatsNewButton } from './WhatsNew'
@@ -60,13 +60,12 @@ type ApplicationState =
 
 type WorkspaceStage = 'materials' | 'production'
 
-type ProductionView = 'overview' | 'edit' | 'new'
-/** The project's tabs never change: setup, film and review are there from the start, the last two open once a film is begun. */
-const stages: Array<{ id: WorkspaceStage | ProductionView; label: string; needsFilm?: boolean }> = localized(() => [
-  { id: 'materials', label: t('素材', 'Footage') },
-  { id: 'new', label: t('剪輯設定', 'Setup') },
-  { id: 'overview', label: t('成品', 'Film'), needsFilm: true },
-  { id: 'edit', label: t('審片修改', 'Review'), needsFilm: true },
+type ProductionView = 'edit' | 'new'
+/** The project's tabs never change: footage, setup and review are there from the start; review opens once a film is begun. */
+const stages: Array<{ id: WorkspaceStage | ProductionView; label: string; icon: StudioIconName; needsFilm?: boolean }> = localized(() => [
+  { id: 'materials', label: t('素材', 'Media'), icon: 'folder' },
+  { id: 'new', label: t('設定', 'Settings'), icon: 'sliders' },
+  { id: 'edit', label: t('剪輯', 'Edit'), icon: 'film', needsFilm: true },
 ])
 
 function providerHelp(state: Exclude<ProviderState, 'ready'>, name: string): string {
@@ -735,10 +734,10 @@ function NextStep({ step, usable, busy, checking, film, choosing, onInspect, onS
       <section className="next-step is-step-3 has-film" aria-label={t('下一步', 'Next step')}>
         <div className="next-step-body">
           <div><strong>{film === 'working' ? t('AI 正在剪這支片', 'The AI is cutting the film') : t('影片做好了', 'Your film is ready')}</strong>
-            <p>{film === 'working' ? t('可以去看進度，或先離開，做完會通知你。', 'Watch its progress, or leave it; you are told when it is done.') : t('看看成品、記下要改的地方，交給 AI 修改。', 'Watch it, note what to change and hand it to the AI.')}</p></div>
+            <p>{film === 'working' ? t('可以去看進度，或先離開，做完會通知你。', 'Watch its progress, or leave it; you are told when it is done.') : t('看看影片、記下要改的地方，交給 AI 修改。', 'Watch it, note what to change and hand it to the AI.')}</p></div>
           <div className="next-step-actions">
             {film === 'ready' && <button type="button" className="button secondary" disabled={busy} onClick={onAnother}>{t('重新剪一支', 'Make another film')}</button>}
-            <button type="button" className="button primary" disabled={busy} onClick={onWatch}>{film === 'working' ? t('看製作進度', 'See progress') : t('看完成的影片', 'Watch the finished film')}</button>
+            <button type="button" className="button primary" disabled={busy} onClick={onWatch}>{film === 'working' ? t('看製作進度', 'See progress') : t('看影片', 'Watch the film')}</button>
           </div>
         </div>
       </section>
@@ -1163,7 +1162,7 @@ function MaterialsWorkspace({
   const [inventoryActionBusy, setInventoryActionBusy] = useState(false)
   const [selectedStage, setSelectedStage] = useState<WorkspaceStage | null>(null)
   // Which production view shows, and whether a film has been begun, as the production section reports them.
-  const [shownView, setShownView] = useState<ProductionView>('overview')
+  const [shownView, setShownView] = useState<ProductionView>('edit')
   const [filmBegun, setFilmBegun] = useState<boolean | null>(null)
   // Where a view puts its own tools: the right end of the project bar, so the page below keeps its height.
   const [toolSlot, setToolSlot] = useState<HTMLDivElement | null>(null)
@@ -1182,8 +1181,8 @@ function MaterialsWorkspace({
 
   const source = project.directories.find((directory) => directory.role === 'source')
   // Which production view to open, asked again each time a button here leads there.
-  const [productionView, setProductionView] = useState<{ view: 'overview' | 'edit' | 'new'; nonce: number; seekSeconds?: number; seekVersionId?: string }>({ view: 'overview', nonce: 0 })
-  function openProduction(view: 'overview' | 'edit' | 'new', seekSeconds?: number, seekVersionId?: string) {
+  const [productionView, setProductionView] = useState<{ view: ProductionView; nonce: number; seekSeconds?: number; seekVersionId?: string }>({ view: 'edit', nonce: 0 })
+  function openProduction(view: ProductionView, seekSeconds?: number, seekVersionId?: string) {
     setProductionView((current) => ({ view, nonce: current.nonce + 1, seekSeconds, seekVersionId }))
     selectStage('production')
   }
@@ -1449,11 +1448,11 @@ function MaterialsWorkspace({
             const current = stage.id === currentTab
             const why = !footage ? t('先選擇素材資料夾並檢查素材', 'Choose the footage folder and check it first')
               : !available ? t('開始製作後就能使用', 'Opens once a film is started')
-                : stage.id === 'new' && hasFilm ? t('用同一批素材另剪一支，目前的成品會保留。', 'Cut another film from the same footage; the current one stays.') : undefined
+                : stage.id === 'new' && hasFilm ? t('用同一批素材另剪一支，目前的影片會保留。', 'Cut another film from the same footage; the current one stays.') : undefined
             return <li key={stage.id}>
               <button type="button" data-stage={stage.id} aria-disabled={!available} data-tip={why} className={current ? 'is-active' : ''} aria-current={current ? 'page' : undefined}
                 onClick={() => { if (!available && footage) return; if (stage.id === 'materials') selectStage('materials'); else openProduction(stage.id as ProductionView) }}>
-                {stage.label}{stage.id === 'materials' && currentInventoryId && <StudioIcon name="check" size={14} />}
+                <StudioIcon name={stage.icon} size={16} />{stage.label}{stage.id === 'materials' && currentInventoryId && <StudioIcon name="check" size={14} />}
               </button>
             </li>
           })}
@@ -1479,7 +1478,7 @@ function MaterialsWorkspace({
             checking={Boolean(inventory?.latest && ['queued', 'running', 'cancelling'].includes(inventory.latest.state))}
             film={filmStanding(project)} choosing={busyRole === 'source'}
             onInspect={() => void inspectMedia()} onStart={() => openProduction('new')}
-            onWatch={() => openProduction('overview')}
+            onWatch={() => openProduction('edit')}
             onAnother={() => { if (window.confirm(t('另做一支新影片，會再用一次製作的額度；目前這支保留。繼續？', 'Make another film from scratch? It uses about as much quota again; the current one stays.'))) openProduction('new') }} />
 
           {source && (

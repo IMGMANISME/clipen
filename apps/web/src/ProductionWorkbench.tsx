@@ -11,6 +11,7 @@ import { useAiLive } from './aiLive'
 import { usePromptDraft } from './usePromptDraft'
 import { useConsent } from './useConsent'
 import { ReviewNotes } from './ReviewNotes'
+import { MusicCredits } from './MusicCredits'
 import { ComponentLooks } from './ComponentLooks'
 import { ChangeReportView } from './ChangeReportView'
 import { FilmExport } from './FilmExport'
@@ -29,20 +30,22 @@ import { providerName, useProvider } from './providerContext'
 import { mainWindow, markRunStart, rememberRound, roundSpent, runSpent, useQuota } from './useQuota'
 import { rememberRevision, revisionEstimate } from './productionEstimate'
 
-type Props = { visible: boolean; projectName: string; sourceFolderName?: string | null; toolSlot?: Element | null; onStop?: () => void; onAddFootage?: () => void; runProvider?: string; runState?: EditAgentRun['state']; runCompletedAt?: string | null; providerAttemptId?: string | null; projectId: string; csrf: string; runId: string; revisionId: string; active: boolean; onChanged: () => void; musicId: string; previews: Array<FilmPreview | null | undefined>; onMusicChange: (id: string) => void
+type Props = { visible: boolean; projectName: string; sourceFolderName?: string | null; toolSlot?: Element | null; onAddFootage?: () => void; runProvider?: string; runState?: EditAgentRun['state']; runCompletedAt?: string | null; providerAttemptId?: string | null; projectId: string; csrf: string; runId: string; revisionId: string; active: boolean; onChanged: () => void; musicId: string; previews: Array<FilmPreview | null | undefined>; onMusicChange: (id: string) => void
   aiReview?: { revision_id: string; total: number; unreviewed_item_ids: string[] } | null
   /** A request to start from when the box is empty, such as what the delivery checks need. */
   suggestion?: string | null
   /** Jump to a specific second when arriving from the transcript list. */
   jumpTo?: { seconds: number; nonce: number; versionId?: string } | null
   /** The editing Skills on this film, and every Skill the person has, to add or take one off with a revision. */
-  editingSkills?: Array<{ skill_id: string; name: string }>; skills?: ProductionSkill[] }
+  editingSkills?: Array<{ skill_id: string; name: string }>; skills?: ProductionSkill[]
+  /** The film an earlier production finished, kept downloadable after a new one starts. */
+  previous?: { preview_url?: string | null; export_url?: string | null } | null }
 const MAX_INSTRUCTION = 8000
 // The DaVinci Resolve export is hidden for now; set this to true to offer it in the 匯出 menu again.
 const RESOLVE_EXPORT = false
 
 /** Review the film: watch, note, reword graphics, and hand the notes to the AI. Everything else waits in menus. */
-export function ProductionWorkbench({ visible, projectName, sourceFolderName = null, toolSlot, onAddFootage, projectId, csrf, runId, revisionId, active, onChanged, musicId, onMusicChange, previews, runProvider, runState, runCompletedAt = null, providerAttemptId = null, aiReview = null, suggestion = null, jumpTo = null, editingSkills = [], skills = [] }: Props) {
+export function ProductionWorkbench({ visible, projectName, sourceFolderName = null, toolSlot, onAddFootage, projectId, csrf, runId, revisionId, active, onChanged, musicId, onMusicChange, previews, runProvider, runState, runCompletedAt = null, providerAttemptId = null, aiReview = null, suggestion = null, jumpTo = null, editingSkills = [], skills = [], previous = null }: Props) {
   const provider = useProvider()
   // A revision may hand the draft to the AI Clipen was started with.
   const switching = Boolean(runProvider && provider.id && runProvider !== provider.id)
@@ -166,7 +169,9 @@ export function ProductionWorkbench({ visible, projectName, sourceFolderName = n
     : !prompt && !skillsChanged ? t('還沒有要改的地方：先在想改的時間點按「記一筆」，或寫下整支片的總體要求。', 'Nothing to change yet: add a note at the moment you want changed, or write what the whole film needs.')
       : undefined
   const current = data?.history.find((version) => version.revision_id === revision)
-  const fresh = current && current === data?.history[0] && current.kind === 'ai_complete' && current.report && read !== current.revision_id ? current : null
+  // The AI's notes on the version it finished last stay in the side panel; a dot marks them until opened.
+  const reported = current && current === data?.history[0] && current.kind === 'ai_complete' && current.report ? current : null
+  const fresh = reported && read !== reported.revision_id ? reported : null
   // A new report opens a folded side panel so it is seen; the folded choice is kept for later.
   const freshId = fresh?.revision_id
   useEffect(() => { if (freshId) setSide(true) }, [freshId])
@@ -301,20 +306,20 @@ export function ProductionWorkbench({ visible, projectName, sourceFolderName = n
   const bar = <header className="rv-bar">
       <div className="rv-title"><h3>{t('審片', 'Review')}</h3>{data && <span>{current ? t(`已儲存 · ${when(current.created_at)}`, `Saved · ${when(current.created_at)}`) : t('目前的影片', 'Current film')} · {clock(seconds)}</span>}</div>
       <div className="rv-tools">
-        <IconButton className="rv-side-toggle" icon="sidebar" text={t('注記', 'Notes')} aria-pressed={side} onClick={() => showSide(!side)} badge={!side && notes.length ? notes.length : undefined}
+        <IconButton className="rv-side-toggle" icon="sidebar" aria-pressed={side} onClick={() => showSide(!side)} badge={!side && notes.length ? notes.length : undefined}
           label={side ? t('收起注記欄', 'Hide the notes') : t(`顯示注記欄${notes.length ? `（${notes.length}）` : ''}`, `Show the notes${notes.length ? ` (${notes.length})` : ''}`)} />
         {hasCustomLayout && <IconButton tone="ghost" className="rv-layout-reset" icon="layout" disabled={!data}
-          label={t('重設版面：回到預設的審片區域大小', 'Reset layout: restore default panel sizes')} onClick={resetLayout} />}
+          label={t('重設版面：回到預設的剪輯區域大小', 'Reset layout: restore default panel sizes')} onClick={resetLayout} />}
         <span className="rv-tool-sep" aria-hidden="true" />
-        <Menu label={t('外觀：字型和畫面效果的樣式', 'Looks: fonts and graphic styles')} text={t('外觀', 'Looks')} icon="palette" iconOnly disabled={!data}>{() => <ComponentLooks looks={data?.component_editing?.looks ?? []} fonts={data?.component_editing?.font_choices ?? []} disabled={locked}
+        <Menu label={t('外觀：字型和畫面效果的樣式', 'Looks: fonts and graphic styles')} icon="palette" iconOnly disabled={!data}>{() => <ComponentLooks looks={data?.component_editing?.looks ?? []} fonts={data?.component_editing?.font_choices ?? []} disabled={locked}
           onSave={(lookId, change) => action(() => editComponentLook(csrf, projectId, runId, data!.revision.revision_id, { look_id: lookId, ...change }), t('已儲存 · 更新預覽中', 'Saved · updating the preview'))} />}</Menu>
-        <Menu label={t('配樂', 'Music')} text={t('配樂', 'Music')} icon="music" iconOnly disabled={!data || locked}>{() => <div className="rv-music">
+        <Menu label={t('配樂', 'Music')} icon="music" iconOnly disabled={!data || locked}>{() => <div className="rv-music">
           <ProductionMusicPicker projectId={projectId} csrf={csrf} value={musicId} onChange={onMusicChange} disabled={locked} defaultLabel={t('沿用目前配樂', 'Keep the current music')} /></div>}</Menu>
-        {skillChoices.length > 0 && <Menu label={(editing ?? onFilm).length ? t(`技巧（${(editing ?? onFilm).length}）`, `Skills (${(editing ?? onFilm).length})`) : t('技巧', 'Skills')} text={t('技巧', 'Skills')} icon="sparkle" iconOnly badge={(editing ?? onFilm).length || undefined} disabled={!data || locked}>{() => <div className="rv-editing-skills">
+        {skillChoices.length > 0 && <Menu label={(editing ?? onFilm).length ? t(`技巧（${(editing ?? onFilm).length}）`, `Skills (${(editing ?? onFilm).length})`) : t('技巧', 'Skills')} icon="sparkle" iconOnly badge={(editing ?? onFilm).length || undefined} disabled={!data || locked}>{() => <div className="rv-editing-skills">
           <EditingSkills skills={skillChoices} value={editing ?? onFilm} disabled={locked} onChange={setEditing} /></div>}</Menu>}
-        {onAddFootage && <IconButton icon="plus" text={t('素材', 'Footage')} disabled={locked} label={t('加入素材：新的影片或聲音，交給 AI 時它會看到', 'Add footage: new video or sound the AI sees when you hand the film over')} onClick={onAddFootage} />}
+        {onAddFootage && <IconButton icon="plus" disabled={locked} label={t('加入素材：新的影片或聲音，交給 AI 時它會看到', 'Add footage: new video or sound the AI sees when you hand the film over')} onClick={onAddFootage} />}
         <span className="rv-tool-sep" aria-hidden="true" />
-        <Menu label={t('修改紀錄', 'History')} text={t('紀錄', 'History')} icon="history" iconOnly disabled={!data}>{(close) => <>{(data?.ai_usage || data?.ai_seconds != null) && <p className="rv-usage-total">
+        <Menu label={t('修改紀錄', 'History')} icon="history" iconOnly disabled={!data}>{(close) => <>{(data?.ai_usage || data?.ai_seconds != null) && <p className="rv-usage-total">
             {data.ai_seconds != null && <span className="rv-usage-line" data-tip={t('這部片 AI 總共花的時間', 'Total AI time on this film')}>AI <strong>{spent(data.ai_seconds)}</strong></span>}
             {data.ai_usage && <details className="rv-usage-detail"><summary>{t('詳細資訊', 'Details')}</summary>{usageText(data.ai_usage).detail}</details>}</p>}
           <ol className="rv-versions" aria-label={t('修改紀錄，最新的在最上面', 'History, newest first')}>{data?.history.map((version, index) => {
@@ -340,7 +345,7 @@ export function ProductionWorkbench({ visible, projectName, sourceFolderName = n
           </li>
         })}</ol></>}</Menu>
         <span className="rv-tool-sep" aria-hidden="true" />
-        {data && !video && !rendering && <IconButton tone="secondary" icon="refresh" text={t('更新預覽', 'Preview')} disabled={locked} label={t('更新預覽', 'Update the preview')} onClick={render} />}
+        {data && !video && !rendering && <IconButton tone="secondary" icon="refresh" disabled={locked} label={t('更新預覽', 'Update the preview')} onClick={render} />}
         {/* One gold button per screen: Export leads until there is something to hand to the AI. While the AI edits it says when it opens. */}
         <span className="tip-wrap" data-tip={active ? t('AI 剪完這一輪就能匯出', 'Export opens once the AI finishes this round') : undefined}>
           <button type="button" className={`button ${handFirst || active ? 'secondary' : 'primary'}`} disabled={!data || busy || active} onClick={() => setFilmExport(true)}><StudioIcon name="download" />{active ? t('剪完後可匯出', 'Export when done') : t('匯出影片', 'Export the film')}</button></span>
@@ -351,11 +356,26 @@ export function ProductionWorkbench({ visible, projectName, sourceFolderName = n
           {RESOLVE_EXPORT && <button type="button" disabled={busy || active} onClick={() => { close(); exportResolve() }}><strong>DaVinci Resolve</strong><span>{t('自己動手細剪，素材、畫面效果和配樂一起帶過去', 'Fine-cut it yourself; footage, graphics and music come along')}</span></button>}
           {video ? <a href={video.media_url} download={previewFileName(projectName)} onClick={() => { close(); askForStar() }}><strong>{t('下載預覽版（畫質較低）', 'Download the preview (lower quality)')}</strong><span>{t('審片用的小檔，馬上就能下載', 'The small review file; downloads right away')}</span></a>
             : <button type="button" disabled><strong>{t('下載預覽版（畫質較低）', 'Download the preview (lower quality)')}</strong><span>{rendering ? t('預覽更新好就能下載', 'Ready to download once the preview is updated') : t('先按「更新預覽」，好了就能下載', 'Press “Update the preview” first, then download it')}</span></button>}
+          {filmInfo?.export_url && <a href={filmInfo.export_url} download onClick={close}><strong>{t('下載剪輯資料', 'Download the edit data')}</strong><span>{t('時間軸、字幕和畫面效果的檔案', 'The timeline, captions and graphics as files')}</span></a>}
+          {previous?.preview_url && <a href={previous.preview_url} download onClick={close}><strong>{t('下載上一支影片', 'Download the previous film')}</strong><span>{t('上一次製作完成的版本', 'The film the last production finished')}</span></a>}
         </div>}</Menu>
       </div>
     </header>
 
-  return <section className="rv" aria-label={t('審片修改', 'Review')}>
+  // AI notes: one line on what this version is, with the changes and the music credits folded underneath.
+  const filmInfo = video?.film_info
+  const lead = reported?.report?.summary || filmInfo?.summary
+  const changeCount = reported?.report ? reported.report.changes.length + reported.report.notes.length + reported.report.not_done.length : 0
+  const report = lead || changeCount > 0 || filmInfo?.music?.length ? <section className="rv-report" aria-label={t('AI 說明', 'AI notes')}>
+    {reported && <div className="rv-report-head"><span>{when(reported.created_at)}</span></div>}
+    {lead && <p className="rv-report-lead">{lead}</p>}
+    {reported?.report && changeCount > 0 && <details className="rv-report-more"><summary>{t(`看修改明細（${changeCount} 項）`, `See the details (${changeCount})`)}</summary>
+      <ChangeReportView report={reported.report} hideSummary /></details>}
+    {filmInfo?.music && filmInfo.music.length > 0 && <details className="rv-report-more"><summary>{t('配樂與授權', 'Music & licences')}</summary>
+      <MusicCredits music={filmInfo.music} /></details>}
+  </section> : undefined
+
+  return <section className="rv" aria-label={t('剪輯', 'Edit')}>
     {visible && toolSlot ? createPortal(bar, toolSlot) : bar}
     {data && !video && !rendering && !active && failed && <div className="rv-stale" role="status"><span>{t(`這一版的預覽沒有更新成功${playable ? `，現在播的是${earlierVersion ? `${when(earlierVersion.created_at)} ` : '上一版'}的影片` : ''}。按「更新預覽」再試一次。`,
       `The preview of this version did not update${playable ? `; this plays the film from ${earlierVersion ? when(earlierVersion.created_at) : 'the previous version'}` : ''}. Press “Update the preview” to try again.`)}</span>
@@ -363,12 +383,7 @@ export function ProductionWorkbench({ visible, projectName, sourceFolderName = n
     {error && <p className="rv-alert" role="alert">{error}<button type="button" className="rv-icon" aria-label={t('關閉', 'Close')} onClick={() => setError('')}>×</button></p>}
     {message && <p className="rv-toast" role="status">{message}</p>}
     {starOpen && <StarCard onClose={closeStar} />}
-    {data && <ReviewNotes side={side} layout={layoutPrefs} onLayoutChange={updateOrientationLayout} report={fresh?.report && <section className="rv-report" aria-label={t('AI 這次的修改說明', "The AI's report on this change")}>
-      <div className="rv-report-head"><strong>{t('AI 這次的修改說明', "The AI's report on this change")}</strong><span>{when(fresh.created_at)}</span>
-        <button type="button" className="rv-icon" aria-label={t('知道了', 'Got it')} onClick={() => markRead(fresh.revision_id)}>×</button></div>
-      <ChangeReportView report={fresh.report} />
-      <div className="rv-row"><button type="button" className="button ghost" onClick={() => markRead(fresh.revision_id)}>{t('知道了', 'Got it')}</button></div>
-    </section>} composer={<footer className="rv-composer">
+    {data && <ReviewNotes side={side} layout={layoutPrefs} onLayoutChange={updateOrientationLayout} report={report} reportUnread={Boolean(fresh)} onReportOpen={() => { if (fresh) markRead(fresh.revision_id) }} composer={<footer className="rv-composer">
       {active ? <p className="rv-working" data-tip={t('AI 正在剪輯，畫面和時間軸會跟著它動；這段時間不能手動修改，想自己改就按上方的「停止製作」。', 'The AI is editing; the film and timeline follow it. Manual edits wait until it is done; press “Stop production” above to take over.')}><span className="rv-pulse" />{t('AI 剪輯中 · 暫不能手動修改', 'AI is editing · manual edits wait')}</p>
         : rendering ? <p className="rv-working" data-tip={t('預覽更新中，好了就能交給 AI；畫面效果和注記可以繼續改。', 'The preview is updating; hand it to the AI once it is done. Graphics and notes can still be changed.')}><span className="rv-spinner" aria-hidden="true" />{t('預覽更新中', 'Updating the preview')}</p> : <>
         <textarea aria-label={t('整支片的總體要求（選填）', 'Overall request for the film (optional)')} rows={1} value={instruction} maxLength={MAX_INSTRUCTION} onChange={(e) => setInstruction(e.target.value)}
@@ -455,7 +470,7 @@ function RenderStatus({ job }: { job: FilmPreview }) {
 }
 
 /** A button that opens a small panel, closed by clicking outside or pressing Escape. */
-function Menu({ label, icon, iconOnly, text, badge, primary, disabled, up, children }: { label: string; icon?: StudioIconName; iconOnly?: boolean; text?: string; badge?: ReactNode; primary?: boolean; disabled?: boolean; up?: boolean; children: (close: () => void) => ReactNode }) {
+function Menu({ label, icon, iconOnly, badge, primary, disabled, up, children }: { label: string; icon?: StudioIconName; iconOnly?: boolean; badge?: ReactNode; primary?: boolean; disabled?: boolean; up?: boolean; children: (close: () => void) => ReactNode }) {
   const [open, setOpen] = useState(false)
   const root = useRef<HTMLDivElement>(null)
   useEffect(() => {
@@ -467,8 +482,8 @@ function Menu({ label, icon, iconOnly, text, badge, primary, disabled, up, child
   }, [open])
   return <div className="rv-menu" ref={root}>
     {iconOnly && icon
-      ? <button type="button" className={`button ${primary ? 'primary' : 'secondary'} icon-btn${text ? ' has-text' : ''}`} aria-expanded={open} aria-label={label} data-tip={open ? undefined : label} disabled={disabled} onClick={() => setOpen(!open)}>
-        <StudioIcon name={icon} size={16} />{text && <span className="icon-btn-text" aria-hidden="true">{text}</span>}{badge !== undefined && badge !== null && badge !== false && <span className="icon-btn-badge" aria-hidden="true">{badge}</span>}</button>
+      ? <button type="button" className={`button ${primary ? 'primary' : 'secondary'} icon-btn`} aria-expanded={open} aria-label={label} data-tip={open ? undefined : label} disabled={disabled} onClick={() => setOpen(!open)}>
+        <StudioIcon name={icon} size={16} />{badge !== undefined && badge !== null && badge !== false && <span className="icon-btn-badge" aria-hidden="true">{badge}</span>}</button>
       : <button type="button" className={`button ${primary ? 'primary' : 'secondary'}`} aria-expanded={open} disabled={disabled} onClick={() => setOpen(!open)}>{icon && <StudioIcon name={icon} size={16} />}{label}<span className="rv-caret" aria-hidden="true" /></button>}
     {open && <div className={`rv-menu-panel${up ? ' is-up' : ''}`}>{children(() => setOpen(false))}</div>}
   </div>

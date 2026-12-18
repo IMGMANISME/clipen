@@ -1292,8 +1292,6 @@ legend { font-weight: 600; padding-inline: 8px; }
 
 .skill-picker .skill-card.is-selected { border-color: var(--green); }
 
-.skill-picker-active { margin: 0 0 12px; font-size: 14px; }
-
 .skill-picker-mine { margin-bottom: 16px; }
 
 .skill-picker-mine h4 { margin: 0 0 8px; font-size: 14px; }
@@ -1445,7 +1443,8 @@ video { background: var(--black); }
 
 .workspace-steps button:hover:not(:disabled):not([aria-disabled='true']) { color: var(--text); }
 
-.workspace-steps button svg { color: var(--ok); }
+/* The leading icon takes the label colour; the check after it marks checked footage. */
+.workspace-steps button svg + svg { color: var(--ok); }
 
 .workspace-steps button:disabled,
 .workspace-steps button[aria-disabled='true'] {
@@ -2580,9 +2579,6 @@ video { background: var(--black); }
   gap: 8px;
 }
 
-/* In the panel the tab already says what this is; the heading keeps only its time and close. */
-.rv-panel .rv-report-head strong { display: none; }
-
 .rv-tabs button {
   flex: 1;
   display: inline-flex;
@@ -2598,8 +2594,6 @@ video { background: var(--black); }
 }
 
 .rv-report-head { display: flex; align-items: center; gap: 8px; }
-
-.rv-report-head .rv-icon { margin-left: auto; }
 
 .rv-report-body { display: grid; gap: 12px; line-height: 1.6; }
 
@@ -2724,8 +2718,6 @@ video { background: var(--black); }
 .next-step-body p { margin: 4px 0 0; }
 
 .next-step-body .button { flex: 0 0 auto; }
-
-.production-step > span { display: grid; place-items: center; font: 600 14px var(--ui); }
 
 .production-hint { margin: 4px 0 0; }
 
@@ -3598,15 +3590,6 @@ button.version-label:hover {
 }
 
 .production-brief > .production-step:first-of-type { margin-top: 0; }
-
-.production-step > span {
-  width: 24px;
-  height: 24px;
-  border-radius: var(--radius-tag);
-  font-size: var(--fs-aux);
-  font-weight: 600;
-  color: var(--accent-ink);
-}
 
 #production-intent { min-height: 82px; line-height: 1.55; padding: 8px 12px; }
 
@@ -8092,6 +8075,12 @@ html.is-reviewing .rv-composer {
 
 .setup-launch .setup-reuse { width: 100%; justify-content: center; }
 
+/* While the AI works the settings are a record: one line says so, and the values read as text. */
+.setup-locked { display: flex; align-items: flex-start; gap: var(--sp-2); margin: 0; padding-bottom: var(--sp-3); border-bottom: 1px solid var(--line); font-size: var(--fs-aux); line-height: 1.5; color: var(--text-2); }
+.setup-locked svg { flex: none; margin-top: 2px; }
+.setup-readonly { margin: 0; font-size: var(--fs-body); line-height: 1.6; color: var(--text); overflow-wrap: anywhere; }
+.setup-readonly.is-request { white-space: pre-line; color: var(--text-2); }
+
 .setup-launch-title { margin: 0; font-size: var(--fs-card); font-weight: 600; line-height: 1.4; color: var(--text); }
 
 .setup-launch-list { display: flex; flex-direction: column; gap: var(--sp-2); margin: 0; }
@@ -8192,21 +8181,6 @@ html.is-reviewing .rv-composer {
   color: var(--text);
 }
 
-.setup-main .production-step > span {
-  display: inline-grid;
-  place-items: center;
-  flex: none;
-  width: 24px;
-  height: 24px;
-  border: 1px solid var(--line-strong);
-  border-radius: var(--radius-sm);
-  background: transparent;
-  color: var(--text-2);
-  font: 600 var(--fs-aux)/1 var(--ui);
-}
-
-.setup-main .production-step > em { margin-left: var(--sp-1); font-size: var(--fs-aux); font-style: normal; font-weight: 400; color: var(--text-2); }
-
 .skill-picker-current { display: flex; align-items: center; justify-content: space-between; gap: var(--sp-4); }
 
 .skill-picker-current p { min-width: 0; margin: 0; }
@@ -8270,6 +8244,10 @@ html.is-reviewing .rv-composer {
 .aspect-picker button[aria-checked='true']:disabled, .length-choices button[aria-checked='true']:disabled { opacity: 1; }
 
 .aspect-picker strong { font-weight: 600; color: inherit; }
+/* Shape names read in the interface face, not as figures in a table. */
+.aspect-picker button,
+.length-choices button,
+.aspect-crop-caption { font-family: var(--ui); font-variant-numeric: normal; }
 
 .aspect-frame { display: inline-grid; place-items: center; flex: none; width: 16px; height: 16px; }
 
@@ -9908,8 +9886,6 @@ summary:hover,
   background: var(--surface-3);
 }
 
-.production-step > span { background: var(--surface-3); }
-
 .next-step-track li.is-now > span,
 .materials-desk .next-step-track li.is-now > span {
   border-color: var(--text);
@@ -10139,94 +10115,19 @@ html:has(.rv-panel .button.primary:not(:disabled)) .workspace-page-tools .button
   .production-status-line.is-active .production-status-dot { animation: none; }
 }
 
-/* ==========================================================================
-   Film page, and Review before its first cut, share one desk under the
-   status bar. The side panel holds the film's settings, notes and actions;
-   the frame takes the film's chosen shape, also before there is anything
-   to play. On narrow or short windows the two stack and the page scrolls.
-   ========================================================================== */
+/* The AI's notes in the review side panel: one line, with the changes and the music credits folded. */
 .production-output { display: block; scroll-margin-top: 80px; }
-.overview-body { display: flex; flex-direction: column; gap: var(--sp-4); min-width: 0; }
-.overview-media { min-width: 0; }
-.overview-frame {
-  display: grid;
-  place-items: center;
-  width: min(100%, calc(70dvh * var(--film-ratio, 1.7778)));
-  aspect-ratio: var(--film-aspect, 16 / 9);
-  margin: 0 auto;
-  border: 1px solid var(--line);
-  border-radius: var(--radius-md);
-  background: var(--surface-0);
-  overflow: hidden;
-}
-.overview-frame video { display: block; width: 100%; height: 100%; max-height: none; object-fit: contain; border: 0; border-radius: 0; background: var(--surface-0); }
-.overview-empty { margin: 0; padding: var(--sp-6); max-width: 28em; text-align: center; font-size: var(--fs-aux); line-height: 1.6; color: var(--text-2); }
+.music-credit { display: grid; gap: var(--sp-1); font-size: var(--fs-aux); line-height: 1.5; color: var(--text-2); }
+.music-credit strong { font-weight: 600; color: var(--text); }
+.music-credit p { margin: 0; overflow-wrap: anywhere; }
+.music-credit a { color: var(--text); text-decoration: underline; text-underline-offset: 2px; }
 
-.overview-side {
-  display: flex;
-  flex-direction: column;
-  min-width: 0;
-  border: 1px solid var(--line);
-  border-radius: var(--radius-md);
-  background: var(--surface-1);
-}
-.overview-head { display: flex; flex-direction: column; gap: var(--sp-1); padding: var(--sp-3) var(--sp-4); border-bottom: 1px solid var(--line); }
-.overview-head-row,
-.overview-head-sub { display: flex; align-items: baseline; justify-content: space-between; flex-wrap: wrap; gap: var(--sp-2); }
-.overview-head-sub { align-items: center; }
-.overview-head-sub .button { min-height: 32px; padding: 0 var(--sp-3); font-size: var(--fs-aux); }
-.film-version-now,
-.film-version-why,
-.overview-head .studio-version { font-size: var(--fs-aux); line-height: 1.5; color: var(--text-2); font-variant-numeric: tabular-nums; }
-.film-version-now strong { margin-left: var(--sp-1); font-weight: 600; color: var(--text); }
-.film-version-now small { margin-left: var(--sp-2); font-size: var(--fs-aux); }
+.rv-report-lead { margin: 0; font-size: var(--fs-body); line-height: 1.6; color: var(--text); }
+.rv-report-more { margin-top: var(--sp-2); }
 
-.overview-scroll { display: flex; flex-direction: column; min-width: 0; }
-.overview-scroll > section,
-.overview-scroll > details { margin: 0; padding: var(--sp-4); }
-.overview-scroll > * + * { border-top: 1px solid var(--line); }
-.overview-section-title { margin: 0 0 var(--sp-2); font-size: var(--fs-card); font-weight: 600; color: var(--text); }
-.overview-settings-list { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: var(--sp-2) var(--sp-4); margin: 0; }
-.overview-settings-list > div { display: contents; }
-.overview-settings-list dt { font-size: var(--fs-aux); line-height: 1.5; color: var(--text-2); }
-.overview-settings-list dd { margin: 0; font-size: var(--fs-aux); line-height: 1.5; color: var(--text); overflow-wrap: anywhere; }
+.rv-report-more > summary { cursor: pointer; font-size: var(--fs-aux); color: var(--text-2); }
 
-.overview-decisions { display: flex; flex-direction: column; gap: var(--sp-2); }
-.overview-decisions-head { display: flex; align-items: center; justify-content: space-between; gap: var(--sp-2); }
-.overview-decisions-head .overview-section-title { margin: 0; }
-.overview-decisions-head .button { min-height: 32px; padding: 0 var(--sp-3); font-size: var(--fs-aux); }
-.overview-decisions-list { display: flex; flex-direction: column; gap: var(--sp-2); margin: 0; padding: 0; list-style: none; }
-.overview-decisions-list li { position: relative; display: grid; gap: var(--sp-1); padding-left: var(--sp-4); font-size: var(--fs-aux); line-height: 1.5; color: var(--text-2); }
-.overview-decisions-list li::before { content: ''; position: absolute; left: 0; top: 8px; width: 6px; height: 6px; border-radius: 50%; background: var(--text-2); }
-.overview-decisions-list li strong { font-weight: 600; color: var(--text); }
-.overview-ai-notes .rv-report-body { white-space: pre-line; }
-.overview-summary-text { margin: 0; font-size: var(--fs-body); line-height: 1.6; color: var(--text); }
-.overview-meta-card { display: flex; flex-direction: column; gap: var(--sp-2); }
-.overview-meta-card .overview-section-title { margin: 0; }
-.overview-meta-line,
-.overview-cost-line { margin: 0; font-size: var(--fs-aux); line-height: 1.5; color: var(--text-2); }
-.overview-meta-links { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2) var(--sp-3); }
-.finishing-music-credit { display: grid; gap: var(--sp-1); font-size: var(--fs-aux); line-height: 1.5; color: var(--text-2); }
-.finishing-music-credit strong { font-weight: 600; color: var(--text); }
-.finishing-music-credit p { margin: 0; overflow-wrap: anywhere; }
-.finishing-music-credit a { color: var(--text); text-decoration: underline; text-underline-offset: 2px; }
-.overview-previous summary { cursor: pointer; font-size: var(--fs-aux); color: var(--text-2); }
-.overview-previous[open] { display: grid; gap: var(--sp-2); }
-.overview-previous video { width: 100%; max-height: 220px; border-radius: var(--radius-sm); background: var(--surface-0); }
-
-.overview-actions { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2) var(--sp-2); padding: var(--sp-4); border-top: 1px solid var(--line); }
-
-.overview-actions .production-hint, .overview-actions .overview-link { flex: 1 0 100%; }
-.overview-actions .production-hint { margin: 0; font-size: var(--fs-aux); line-height: 1.5; color: var(--text-2); }
-.overview-actions .button { min-height: 40px; }
-
-.overview-link { display: inline-flex; align-items: center; justify-content: flex-start; gap: var(--sp-2); font-size: var(--fs-aux); color: var(--text-2); }
-
-.overview-report-more { margin-top: var(--sp-2); }
-
-.overview-report-more > summary { cursor: pointer; font-size: var(--fs-aux); color: var(--text-2); }
-
-.overview-report-more[open] > summary { margin-bottom: var(--sp-2); }
+.rv-report-more[open] > summary { margin-bottom: var(--sp-2); }
 
 /* Review before the first cut: a short note and the place the timeline will take. */
 .rv-pending { display: flex; flex-direction: column; gap: var(--sp-4); min-height: 360px; }
@@ -10241,12 +10142,12 @@ html:has(.rv-panel .button.primary:not(:disabled)) .workspace-page-tools .button
 .rv-pending-track i { display: block; flex-grow: 0; flex-shrink: 1; border: 1px solid var(--line); border-radius: var(--radius-sm); background: var(--surface-2); }
 .rv-pending-track i.is-gap { border-color: transparent; background: transparent; }
 
-/* The desk: the status bar on top, the side panel left, the frame right. */
+/* Before the first cut: the status bar on top, the waiting frame and the timeline's outline below. */
 @media (min-width: 1120px) and (min-height: 700px) {
-  html.is-overview .app-shell { height: 100dvh; min-height: 0; overflow: hidden; }
-  html.is-overview .app-viewport { flex: 1 1 auto; min-height: 0; overflow: hidden; }
-  html.is-overview .workspace-main { flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; overflow: hidden; padding-bottom: 0; }
-  html.is-overview .workspace-layout,
+  html.is-pending-review .app-shell { height: 100dvh; min-height: 0; overflow: hidden; }
+  html.is-pending-review .app-viewport { flex: 1 1 auto; min-height: 0; overflow: hidden; }
+  html.is-pending-review .workspace-main { flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; overflow: hidden; padding-bottom: 0; }
+  html.is-pending-review .workspace-layout,
   html.is-reviewing .workspace-layout {
     flex: 1 1 auto;
     min-height: 0;
@@ -10258,26 +10159,16 @@ html:has(.rv-panel .button.primary:not(:disabled)) .workspace-page-tools .button
     padding: var(--sp-3) var(--sp-6);
     overflow: hidden;
   }
-  html.is-overview .materials-panel,
-  html.is-overview .production-workspace { flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; gap: var(--sp-3); padding: 0; border: 0; background: transparent; }
-  html.is-overview .production-status-line { flex: 0 0 auto; }
-  /* The settings and the film sit together in the middle, the film only as wide as its shape needs. */
-  html.is-overview .production-output:not([hidden]) { container-type: size; }
-  html.is-overview .production-output:not([hidden]),
-  html.is-overview .rv-pending { flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; }
-  html.is-overview .overview-body { flex: 1 1 auto; min-height: 0; display: grid; --overview-side: 380px; grid-template-columns: var(--overview-side) min(calc(100cqw - var(--overview-side) - var(--sp-6)), calc(100cqh * var(--film-ratio, 1.7778))); justify-content: center; grid-template-rows: minmax(0, 1fr); gap: var(--sp-6); }
-  /* The column is as tall as what it holds, and scrolls only once that passes the window. */
-  html.is-overview .overview-side { order: 0; align-self: start; max-height: 100%; min-height: 0; overflow: hidden; }
-  html.is-overview .overview-scroll { flex: 1 1 auto; min-height: 0; overflow-y: auto; }
-  html.is-overview .overview-media { order: 1; min-height: 0; display: grid; place-items: center; container-type: size; }
-  html.is-overview .overview-frame { width: min(100cqw, calc(100cqh * var(--film-ratio, 1.7778))); margin: 0; }
+  html.is-pending-review .materials-panel,
+  html.is-pending-review .production-workspace { flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; gap: var(--sp-3); padding: 0; border: 0; background: transparent; }
+  html.is-pending-review .production-status-line { flex: 0 0 auto; }
+  html.is-pending-review .rv-pending { flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; }
 }
 @media (min-width: 1900px) and (min-height: 700px) {
-  html.is-overview .workspace-layout,
+  html.is-pending-review .workspace-layout,
   html.is-reviewing .workspace-layout { padding: var(--sp-6) var(--sp-8); }
-  html.is-overview .materials-panel,
-  html.is-overview .production-workspace { gap: var(--sp-4); }
-  html.is-overview .overview-body { --overview-side: 440px; }
+  html.is-pending-review .materials-panel,
+  html.is-pending-review .production-workspace { gap: var(--sp-4); }
 }
 
 /* ── Review desk ─────────────────────────────────────────────
@@ -10285,16 +10176,7 @@ html:has(.rv-panel .button.primary:not(:disabled)) .workspace-page-tools .button
    in a narrow column beside it, and the timeline across the full
    width underneath, tall enough for its tracks. Both film shapes
    share it; the picture fits itself inside its area. */
-.workspace-page-tools .rv-tools .button.icon-btn.has-text,
-.workspace-page-tools .rv-menu > .button.icon-btn.has-text { gap: var(--sp-1); padding: 0 var(--sp-2); }
-
-.icon-btn-text { font-size: var(--fs-aux); white-space: nowrap; }
-
 .rv-tool-sep { flex: none; width: 1px; height: 20px; margin: 0 var(--sp-1); background: var(--line); }
-
-@media (max-width: 1360px) {
-  .icon-btn-text { display: none; }
-}
 
 .rv-ai-say { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; overflow-wrap: normal; }
 

@@ -8,9 +8,7 @@ import { StudioIcon } from './StudioIcon'
 import { when } from './reviewModel'
 import { mainWindow, markRunStart, runSpent, useQuota } from './useQuota'
 
-type Props = { status: EditAgentStatus; busy: boolean; onResume: () => void; onCancel: () => void; onEdit: () => void; onRefine?: () => void
-  /** Go to 審片修改, where the AI can be watched while it edits. */
-  onWatch?: () => void
+type Props = { status: EditAgentStatus; busy: boolean; onResume: () => void; onCancel: () => void; onEdit: () => void
   /** With the session token, the screen choice can be changed while the AI works. */
   csrf?: string
   /** About how many minutes a film like this takes, for a rough time left. */
@@ -47,11 +45,11 @@ function pulse(signals: Array<string | null | undefined>, now: number): Pulse | 
   if (seconds < THINKING_SECONDS) return { tone: 'working', text: t(`AI 正在工作 · ${ago}有動作`, `The AI is working · last move ${ago}`) }
   if (seconds < QUIET_SECONDS) return { tone: 'thinking', text: t(`AI 正在想下一步 · ${ago}有動作`, `The AI is thinking · last move ${ago}`) }
   return { tone: 'quiet', text: t(`已經 ${Math.floor(seconds / 60)} 分鐘沒有新動作`, `Nothing new for ${Math.floor(seconds / 60)} min`),
-    hint: t('一直沒變化可按停止，草稿會保留，之後可在審片頁接著改。', 'If nothing changes, stop it; the draft is kept to continue from Review.') }
+    hint: t('一直沒變化可按停止，草稿會保留，之後可在「剪輯」接著改。', 'If nothing changes, stop it; the draft is kept to continue in Edit.') }
 }
 
 /** One light line above the film, so the film keeps the screen: what the AI is doing, and what to do next. */
-export function ProductionStatusPanel({ status, busy, onResume, onCancel, onEdit, onRefine, onWatch, csrf, expectedMinutes, expectedPercent }: Props) {
+export function ProductionStatusPanel({ status, busy, onResume, onCancel, onEdit, csrf, expectedMinutes, expectedPercent }: Props) {
   const provider = useProvider()
   const [now, setNow] = useState(() => Date.now())
   const running = status.latest_run && ['queued', 'running'].includes(status.latest_run.state)
@@ -77,12 +75,11 @@ export function ProductionStatusPanel({ status, busy, onResume, onCancel, onEdit
   const canResume = (run.state === 'failed' && ['provider_timed_out', 'provider_usage_limit', 'provider_stopped_early', 'provider_authentication_required'].includes(run.error_code ?? ''))
     || (run.state === 'interrupted' && run.error_code === 'controller_stopped')
   // A draft held back by delivery checks, or an AI that stopped to ask for something, is fixed through a revision request.
-  const canRefine = run.state === 'failed' && ['delivery_blocked', 'provider_stopped_early', 'provider_mismatch'].includes(run.error_code ?? '')
   // Another AI made this draft: name both, and say how to hand it over.
   const mismatch = run.state === 'failed' && run.error_code === 'provider_mismatch'
   const problem = mismatch ? { title: t(`這支片是用 ${providerName(run.provider)} 做的`, `This film was made with ${providerName(run.provider)}`),
-    next: t(`到「審片修改」送出修改，就會改由 ${provider.name} 接手；想讓 ${providerName(run.provider)} 繼續，請用 clipen ${run.provider} 重新啟動 Clipen。`,
-      `Send a revision from “Review” and ${provider.name} takes over; to let ${providerName(run.provider)} carry on, restart Clipen with clipen ${run.provider}.`) }
+    next: t(`到「剪輯」送出修改，就會改由 ${provider.name} 接手；想讓 ${providerName(run.provider)} 繼續，請用 clipen ${run.provider} 重新啟動 Clipen。`,
+      `Send a revision from “Edit” and ${provider.name} takes over; to let ${providerName(run.provider)} carry on, restart Clipen with clipen ${run.provider}.`) }
     : productionProblem(run.error_code, provider.name, production.progress?.error_reason)
   const progress = production.progress
   const job = production.local_jobs.find((entry) => entry.state === 'running')
@@ -126,7 +123,9 @@ export function ProductionStatusPanel({ status, busy, onResume, onCancel, onEdit
   const step = active && reached >= 0 ? Math.min(reached, planned.length - 1) : -1
   const detail = active ? [step >= 0 ? t(`第 ${step + 1}／${planned.length} 步：${STAGE_NAMES[planned[step]]?.() ?? planned[step]}`, `Step ${step + 1} of ${planned.length}: ${STAGE_NAMES[planned[step]]?.() ?? planned[step]}`)
     : t(`準備開始，共 ${planned.length} 步`, `Getting ready · ${planned.length} steps`),
-    generic ? null : current].filter(Boolean).join(t('　·　', ' · ')) : ''
+    // The AI's last tool can lag behind the step it reports, so its words show only before the first step;
+    // local work (speech, preview) always names itself.
+    generic || (step >= 0 && !job && !previewRunning) ? null : current].filter(Boolean).join(t('　·　', ' · ')) : ''
   return <section className={`production-status-line ${toneClass} ${beat ? `is-${beat.tone}` : ''}`} aria-label={t('製作狀態', 'Production status')}>
     <div className="production-status-top">
       <span className="production-status-dot" aria-hidden="true" />
@@ -140,8 +139,6 @@ export function ProductionStatusPanel({ status, busy, onResume, onCancel, onEdit
       <div className="production-status-actions">
         {active && csrf && <PowerNotice csrf={csrf} compact />}
         {active && <button className="button secondary production-stop" type="button" disabled={busy} onClick={onCancel}><StudioIcon name="stop" size={16} />{t('停止製作', 'Stop production')}</button>}
-        {active && onWatch && <button className="button primary production-watch" type="button" onClick={onWatch}>{t('到審片修改看 AI 剪輯', 'Watch the AI in Review')}</button>}
-        {canRefine && onRefine && <button className="button secondary" type="button" disabled={busy} onClick={onRefine}>{mismatch ? t(`審片後用 ${provider.name} 修改`, `Review, then revise with ${provider.name}`) : t('審片並交給 AI 修改', 'Review and hand to the AI')}</button>}
         {canResume && <button className="button secondary" type="button" disabled={busy} onClick={onResume}>{t('繼續這份草稿', 'Continue this draft')}</button>}
         {(failed || stopped) && <button className="button secondary" type="button" disabled={busy} onClick={onEdit}><StudioIcon name="refresh" size={16} />{t('重新製作', 'Make it again')}</button>}
       </div>
