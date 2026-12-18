@@ -23,3 +23,10 @@ test('a passed draft has nothing to fix', () => {
   assert.deepEqual(deliveryIssues({ revision_id: 'r', valid: true, issues: [] }, rate), [])
   assert.equal(deliveryFixRequest([]), null)
 })
+
+test('collisions, gaps, silent music and an uncut film are each said plainly', () => {
+  const codes = ['text_layout_collision', 'program_component_collision', 'video_gap_or_overlap', 'music_effectively_silent', 'production_editing_required']
+  const issues = deliveryIssues({ revision_id: 'r', valid: false, issues: codes.map((code) => ({ code })) }, rate)
+  assert.deepEqual(issues.map((issue) => issue.key), codes)
+  assert.ok(issues.every((issue) => issue.what && issue.fix))
+})

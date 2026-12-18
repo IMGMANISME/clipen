@@ -65,6 +65,11 @@ const PLAIN: Record<string, [string, string, string, string]> = {
   user_music_mismatch: ['配樂不是你指定的那首', 'the music is not the track you chose', '改用我指定的配樂', 'use the music I chose'],
   production_duration_below_target: ['影片比你要的長度短', 'the film is shorter than you asked for', '把影片補到我要的長度', 'bring the film up to the length I asked for'],
   program_graphics_missing: ['影片還沒有片名、地名或其他畫面設計', 'the film has no graphics such as titles or place names yet', '依畫面加上適合的文字、圖像或特效', 'add words, a picture or an effect that fits the footage'],
+  production_editing_required: ['還沒有實際剪輯，只是在原片上加字', 'the footage has not actually been cut yet', '實際挑選片段並剪接，至少要有一個剪點', 'choose and cut the footage, with at least one cut'],
+  video_gap_or_overlap: ['鏡頭之間有空隙或互相重疊', 'there is a gap or an overlap between shots', '把鏡頭接緊，不留空隙也不重疊', 'close the gaps and overlaps between shots'],
+  music_effectively_silent: ['配樂幾乎聽不到', 'the music can hardly be heard', '把配樂調到聽得見的音量', 'make the music loud enough to hear'],
+  text_layout_collision: ['有兩段文字同時疊在同一個位置', 'two pieces of text show in the same place at once', '把疊在同一個位置的文字錯開時間或換位置', 'move the overlapping text apart in time or place'],
+  program_component_collision: ['有兩個畫面設計同時疊在一起', 'two graphics cover each other on screen', '把互相疊住的畫面設計錯開時間或位置', 'move the overlapping graphics apart in time or place'],
   production_transition_required: ['找不到跨過剪點的轉場', 'no transition carries one shot into the next', '在適合的剪點加入轉場，或用自訂的畫面效果把前一鏡的畫面帶到下一鏡', 'add a transition at a suitable cut or use a custom graphic that carries the outgoing image into the next shot'],
 }
 type Blocker = { what: string; fix: string }

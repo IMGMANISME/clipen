@@ -487,7 +487,7 @@ class SkillCompositionTests(CustomSkillProductionTests):
             },
         )
         behind = core["resources"]["editing-skills/behind-the-subject/SKILL.md"]
-        # A template that cites an editing Skill delivers it in full, after its own instructions.
+        # A template that cites an editing Skill names it, after its own instructions.
         run, session = self.start("cited", template_id="travel-vlog", skill_id="clipen-basic")
         self.assertEqual(
             session["skill"]["skill_chain"][-1]["editing_skills"],
@@ -505,9 +505,15 @@ class SkillCompositionTests(CustomSkillProductionTests):
             ],
         )
         content = self.read(run)["content"]
-        self.assertIn("Editing Skill cited by clipen-travel-vlog: behind-the-subject v1.3.0", content)
-        self.assertLess(content.index("# 旅遊 vlog"), content.index(behind))
-        # The ones it does not cite are listed by name only.
+        # A revision reads SKILL.md as often as a new film does, so the cited Skills are named, not repeated,
+        # after the template's own instructions.
+        self.assertNotIn(behind, content)
+        cited = content[
+            content.index("Editing Skills the selected Skills cite") : content.index("Other editing Skills")
+        ]
+        self.assertIn("behind-the-subject（字在主體後面）", cited)
+        self.assertLess(content.index("# 旅遊 vlog"), content.index("Editing Skills the selected Skills cite"))
+        # The ones it does not cite are listed by name too, apart from the cited ones.
         listed = content[content.index("Other editing Skills in the arsenal") :]
         self.assertIn("freeze-pop（定格彈出）", listed)
         self.assertNotIn("behind-the-subject（", listed)

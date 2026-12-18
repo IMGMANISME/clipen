@@ -3,7 +3,7 @@ import { HelpPopover } from './HelpPopover'
 import { PowerNotice } from './PowerNotice'
 import { useEffect, useEffectEvent, useRef, useState } from 'react'
 import type { CSSProperties } from 'react'
-import { cancelEditAgent, getEditAgent, getProductionSkills, resumeProduction, setAutoResume, startProduction } from './api'
+import { ApiError, cancelEditAgent, getEditAgent, getProductionSkills, resumeProduction, setAutoResume, startProduction } from './api'
 import type { AspectRatio, EditAgentStatus, ProductionSkill } from './api'
 import { AspectPicker } from './AspectPicker'
 import { ProductionStatusPanel } from './ProductionStatusPanel'
@@ -170,8 +170,11 @@ export function ProductionSection({ projectId, projectName, requestedView, csrf,
       forgetTemplateChoice(projectId)
       setStatus(await getEditAgent(projectId)); setBriefOpen(false); setView('edit')
     } catch (caught) {
-      setConnectionError(true)
-      setError(caught instanceof Error ? caught.message : t('無法確認是否已啟動，正在重新讀取狀態。', 'Could not confirm it started; reading the status again.'))
+      // Clipen answered and said why: show that, and leave the button for another try. Only a request
+      // that got no readable answer leaves it unknown whether the run started.
+      const answered = caught instanceof ApiError && caught.code !== 'response_invalid'
+      if (!answered) setConnectionError(true)
+      setError(answered ? caught.message : t('無法確認是否已啟動，正在重新讀取狀態。', 'Could not confirm it started; reading the status again.'))
     } finally { setBusy(false); setRefreshKey((value) => value + 1) }
   }
 
