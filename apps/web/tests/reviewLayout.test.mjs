@@ -80,3 +80,13 @@ test('saved pane sizes never squeeze the picture below half the studio height', 
     assert.ok(usable - timeline - composer >= Math.round(usable * 0.5) - 1, `picture keeps half at ${height}px`)
   }
 })
+
+test('a timeline height dragged by hand is remembered as such, and only with a height', () => {
+  const kept = parseReviewLayout('{"portrait":{"timelineHeight":180,"timelineByHand":true}}')
+  assert.equal(kept.portrait.timelineHeight, 180)
+  assert.equal(kept.portrait.timelineByHand, true)
+  const alone = parseReviewLayout('{"portrait":{"timelineByHand":true}}')
+  assert.equal(alone.portrait.timelineByHand, undefined)
+  const notTrue = parseReviewLayout('{"portrait":{"timelineHeight":180,"timelineByHand":"yes"}}')
+  assert.equal(notTrue.portrait.timelineByHand, undefined)
+})

@@ -11,6 +11,8 @@ export type OrientationLayout = {
   composerHeight?: number
   /** Bottom NLE timeline total height (px). */
   timelineHeight?: number
+  /** The timeline height was dragged by hand: it stands even where the tracks need more. */
+  timelineByHand?: boolean
 }
 
 export type StoredReviewLayout = {
@@ -52,6 +54,7 @@ function sanitizeOrientation(raw: unknown): OrientationLayout {
   if (stageWidth !== undefined) out.stageWidth = stageWidth
   if (composerHeight !== undefined) out.composerHeight = composerHeight
   if (timelineHeight !== undefined) out.timelineHeight = timelineHeight
+  if (record.timelineByHand === true && timelineHeight !== undefined) out.timelineByHand = true
   if (typeof record.stageAspect === 'string' && /^\d{1,2}\.\d{3}$/.test(record.stageAspect)) out.stageAspect = record.stageAspect
   return out
 }

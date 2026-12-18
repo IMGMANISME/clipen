@@ -36,3 +36,18 @@ export function slippedSource(sourceStart: number, frames: number, duration: num
   const from = sourceStart + frames / fps
   return [from, from + duration / fps]
 }
+
+/** The film's shape, and where a shot's picture is kept when its footage is another shape (0 to 1 each way). */
+export type Shape = { aspect: number; x: number; y: number }
+
+/**
+ * The part of a source frame that fills the film's frame, as the export cuts it: scaled to cover, the rest cut
+ * away around the kept point. Without a shape, the whole frame.
+ */
+export function coverCrop(width: number, height: number, shape?: Shape) {
+  if (!shape || !(shape.aspect > 0) || !(width > 0) || !(height > 0)) return { x: 0, y: 0, width, height }
+  const wide = width / height > shape.aspect
+  const cropW = wide ? height * shape.aspect : width
+  const cropH = wide ? height : width / shape.aspect
+  return { x: (width - cropW) * shape.x, y: (height - cropH) * shape.y, width: cropW, height: cropH }
+}

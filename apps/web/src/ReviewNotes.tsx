@@ -1,6 +1,5 @@
 import { t } from './i18n'
 import { HelpPopover } from './HelpPopover'
-import { IconButton } from './Tip'
 import { AnimatedNumber } from './AnimatedNumber'
 import { useEffect, useRef, useState } from 'react'
 import type { CSSProperties, KeyboardEvent as ReactKeyboardEvent, MouseEvent, PointerEvent, ReactNode, RefObject } from 'react'
@@ -18,7 +17,7 @@ import { AiStage } from './AiStage'
 import { SlipStage } from './SlipStage'
 import { LiveFrame, PickLayer } from './LiveFrame'
 import { clips, clock, describeNote, kindLabel, noteKinds, parseClock, placeholders, selfExplained, targetsAt } from './reviewModel'
-import { clampSlip, slipEdge } from './slipMath'
+import { clampSlip } from './slipMath'
 import { aspectKey, clampComposerHeight, clampSplitWidth, clampTimelineHeight, emptyReviewLayout, orientationFor, resolveReviewLayout } from './reviewLayout'
 import type { OrientationLayout, StoredReviewLayout } from './reviewLayout'
 import type { NoteDraft, NoteForm as Form } from './reviewDraft'
@@ -405,30 +404,6 @@ export function ReviewNotes({ visible, projectId, csrf, runId, data, video, disa
   if (selection && settings && editing) panel = <ComponentInspector edit={selection} settings={settings} editing={editing} fps={fps} busy={busy} disabled={disabled || Boolean(locked)} locked={locked}
     onChange={setSelection} onCancel={() => setSelection(null)} onSave={() => void finish(() => onSaveComponent(componentDraft(selection)), true)}
     onRemove={() => void finish(() => onRemoveComponent(selection.id))} />
-  else if (slip && slipped && slipRoom) {
-    const seconds = Math.abs(slip.frames) / fps
-    const from = slipRoom.source_start_seconds + slip.frames / fps
-    const edge = slipEdge(slip.frames, slipRoom.earlier, slipRoom.later)
-    panel = <div className="rv-inspector">
-      <div className="rv-panel-head"><h4>{t('換用片段', 'Use another part')}</h4><span className="rv-time">{clock(slipped.start_frame / fps)}</span>
-        <HelpPopover label={t('換用片段說明', 'About using another part')}><p>{t('鏡頭在影片裡的位置和長度不變，只換成同一段素材裡的其他畫面。在時間軸上把 V1 的鏡頭往右拖會用到前面的畫面，往左拖用到後面的畫面；這段的原音和字幕會跟著換，其他鏡頭都不受影響。',
-          'The shot keeps its place and length in the film and uses another part of the same footage. On the timeline, drag a V1 shot right for earlier footage or left for later footage; its sound and captions follow, and no other shot changes.')}</p></HelpPopover>
-        <button type="button" className="rv-icon" aria-label={t('關閉', 'Close')} onClick={cancelSlip}>×</button></div>
-      <p className="rv-slip-amount" aria-live="polite">{t(`用素材 ${clock(from, true)}–${clock(from + slipped.duration_frames / fps, true)}`, `Footage ${clock(from, true)}–${clock(from + slipped.duration_frames / fps, true)}`)}
-        <span>{slip.frames === 0 ? t('跟原本一樣', 'Same as before')
-          : slip.frames > 0 ? t(`比原本晚 ${seconds.toFixed(2)} 秒`, `${seconds.toFixed(2)} s later than before`) : t(`比原本早 ${seconds.toFixed(2)} 秒`, `${seconds.toFixed(2)} s earlier than before`)}</span></p>
-      <SlipMap earlier={slipRoom.earlier} later={slipRoom.later} length={slipped.duration_frames} frames={slip.frames} />
-      {edge && <p className="rv-slip-edge" role="status">{edge === 'both' ? t('這個鏡頭已用到素材的頭尾，沒有其他畫面可換。', 'This shot already uses its footage from start to end, so there is no other part to use.')
-        : edge === 'start' ? t('已到素材開頭，不能再早。', 'At the start of the footage; it cannot go earlier.') : t('已到素材結尾，不能再晚。', 'At the end of the footage; it cannot go later.')}</p>}
-      <div className="rv-slip-steps">
-        {([[-fps, t('早 1 秒', '1 s earlier'), '⇧,', '‹‹‹'], [-Math.round(fps / 2), t('早 ½ 秒', '½ s earlier'), '', '‹‹'], [-1, t('早 1 格', '1 frame earlier'), ',', '‹'],
-          [1, t('晚 1 格', '1 frame later'), '.', '›'], [Math.round(fps / 2), t('晚 ½ 秒', '½ s later'), '', '››'], [fps, t('晚 1 秒', '1 s later'), '⇧.', '›››']] as const).map(([amount, label, key, glyph]) =>
-          <IconButton key={label} glyph={glyph} label={key ? `${label} (${key})` : label} disabled={busy || (amount < 0 ? slip.frames <= -slipRoom.earlier : slip.frames >= slipRoom.later)}
-            onClick={() => nudgeSlip(Math.round(amount))} />)}
-      </div>
-      {slip.frames !== 0 && <button type="button" className="rv-link" onClick={() => slipTo(0)}>{t('回到原本的片段', 'Back to the original part')}</button>}
-    </div>
-  }
   else if (watched && captions[watched.item_id] && caption) {
     const facts = captions[watched.item_id]
     const draft = { element_id: watched.item_id, text: caption.text.trim(), delivery: caption.delivery, emphasis: caption.emphasis.split(/[、,，\s]+/).filter(Boolean) }
@@ -517,9 +492,9 @@ export function ReviewNotes({ visible, projectId, csrf, runId, data, video, disa
       <StillFrame projectId={projectId} csrf={csrf} runId={runId} revisionId={data.revision.revision_id} timeline={timeline} frame={at} slip={slip.frames ? { item_id: slip.id, frames: slip.frames } : undefined} />
       <figcaption>{label}</figcaption></figure>)}
   </div> : null
-  const panelShown = side || Boolean(form) || Boolean(selection) || Boolean(watched) || Boolean(slip)
+  const panelShown = side || Boolean(form) || Boolean(selection) || Boolean(watched)
   // The AI's report and the notes share the panel as two tabs; editing takes the whole panel.
-  const tabs = Boolean(report) && !form && !selection && !watched && !slip
+  const tabs = Boolean(report) && !form && !selection && !watched
   const showing = tabs ? tab : 'notes'
 
   // Resizable studio panes: adapt automatically to landscape vs portrait films, clamp live on window resize.
@@ -552,7 +527,9 @@ export function ReviewNotes({ visible, projectId, csrf, runId, data, video, disa
     const update = () => {
       const film = element.querySelector<HTMLVideoElement>(':scope > video')
       if (film) observer.observe(film)
-      setStageHeight(film && film.clientHeight > 0 ? film.clientHeight + 24 : element.clientHeight)
+      // While something else stands in for the film (a shot being changed, a still), the last size holds so the stage keeps its width.
+      if (film && film.clientHeight > 0) setStageHeight(film.clientHeight + 24)
+      else setStageHeight((last) => last || element.clientHeight)
     }
     update()
     observer.observe(element)
@@ -580,7 +557,9 @@ export function ReviewNotes({ visible, projectId, csrf, runId, data, video, disa
     observer.observe(content)
     return () => observer.disconnect()
   }, [visible])
+  // A height dragged by hand stands; only one saved before that rule is raised to show every track.
   const timelineHeight = resolvedLayout.timelineHeight === undefined ? undefined
+    : !ai && layout?.[orientation].timelineByHand ? resolvedLayout.timelineHeight
     : Math.max(resolvedLayout.timelineHeight, Math.min(timelineNeed, Math.round(studioBounds.height * 0.58)))
   type ResizeAxis = 'split' | 'composer' | 'timeline'
   const [dragAxis, setDragAxis] = useState<ResizeAxis | null>(null)
@@ -627,7 +606,7 @@ export function ReviewNotes({ visible, projectId, csrf, runId, data, video, disa
     } else {
       const dy = event.clientY - activeDrag.startY
       const nextH = clampTimelineHeight(activeDrag.startSize - dy, boundsH, activeDrag.composerH)
-      patch = { timelineHeight: nextH }
+      patch = { timelineHeight: nextH, timelineByHand: true }
     }
     activeDrag.latest = patch
     onLayoutChange(patch, false)
@@ -652,7 +631,7 @@ export function ReviewNotes({ visible, projectId, csrf, runId, data, video, disa
     if (!onLayoutChange) return
     if (axis === 'split') onLayoutChange({ panelWidth: undefined, stageWidth: undefined, stageAspect: undefined }, true)
     else if (axis === 'composer') onLayoutChange({ composerHeight: undefined }, true)
-    else onLayoutChange({ timelineHeight: undefined }, true)
+    else onLayoutChange({ timelineHeight: undefined, timelineByHand: undefined }, true)
   }
 
   function keyResize(axis: ResizeAxis, event: ReactKeyboardEvent<HTMLDivElement>) {
@@ -679,7 +658,7 @@ export function ReviewNotes({ visible, projectId, csrf, runId, data, video, disa
       if (axis === 'composer') {
         onLayoutChange({ composerHeight: clampComposerHeight(composerH + dir * step, boundsH, timelineH) }, true)
       } else {
-        onLayoutChange({ timelineHeight: clampTimelineHeight(timelineH + dir * step, boundsH, composerH) }, true)
+        onLayoutChange({ timelineHeight: clampTimelineHeight(timelineH + dir * step, boundsH, composerH), timelineByHand: true }, true)
       }
     }
   }
@@ -705,6 +684,7 @@ export function ReviewNotes({ visible, projectId, csrf, runId, data, video, disa
         : stage ?? (slip && slipped && slipSource && slipRoom
         ? <SlipStage key={slip.id} src={slipSource} from={slipRoom.source_start_seconds + slip.frames / fps} length={slipped.duration_frames / fps} fps={fps}
           at={Math.max(0, now - slipped.start_frame / fps)} playing={slipPlaying} onStop={() => setSlipPlaying(false)}
+          aspect={timeline.canvas.width / timeline.canvas.height} focus={reframeOf(slipped)}
           fallback={slipStills} />
         : slip && slipped
         ? slipStills
@@ -765,7 +745,7 @@ export function ReviewNotes({ visible, projectId, csrf, runId, data, video, disa
       onDoubleClick={() => resetAxis('timeline')} onKeyDown={(e) => keyResize('timeline', e)}><span aria-hidden="true" /></div>}
     <ReviewTimeline fresh={ai?.fresh ?? []} unreviewed={ai ? [] : unreviewed} timeline={ai?.timeline ?? timeline} now={ai && follow !== null ? follow : now} video={video?.media_url ?? null} selected={ai ? ai.changed[0] ?? null : selection?.id ?? watching ?? slip?.id ?? null} onSelect={form || ai ? undefined : select} liveCaptions={ai ? [] : Object.keys(captions)} onSelectCaption={form || ai ? undefined : watchCaption}
       slipTool={slipTool} onSlipTool={ai ? undefined : pickSlipTool}
-      slip={slip && slipRoom ? { id: slip.id, frames: slip.frames, earlier: slipRoom.earlier, later: slipRoom.later, sourceStart: slipRoom.source_start_seconds, src: slipSource } : null}
+      slip={slip && slipRoom ? { id: slip.id, frames: slip.frames, earlier: slipRoom.earlier, later: slipRoom.later, sourceStart: slipRoom.source_start_seconds, src: slipSource, focus: slipped ? reframeOf(slipped) : undefined } : null}
       onSlipDrag={form || disabled || locked || ai || busy ? undefined : dragSlip}
       onSlipSave={saveSlip} onSlipCancel={cancelSlip} slipBusy={busy} slipNote={slipNote}
       hidden={ai ? [] : lanes(timeline).flatMap((track) => track.items).filter((item) => !editing?.components[item.item_id]).map((item) => item.item_id)}
@@ -834,13 +814,9 @@ function AiCursor({ studio, target, step, drawing }: { studio: RefObject<HTMLEle
   </span>
 }
 
-type SlipMapProps = { earlier: number; later: number; length: number; frames: number }
-/** The shot's whole footage as a bar, with the stretch the film uses marked on it; the shot itself is slipped on the timeline. */
-function SlipMap({ earlier, later, length, frames }: SlipMapProps) {
-  const total = earlier + length + later
-  const at = (value: number) => `${(value / total) * 100}%`
-  return <div className="rv-slip-bar" aria-hidden="true">
-    <span className="rv-slip-origin" style={{ left: at(earlier), width: at(length) }} />
-    <span className="rv-slip-window" style={{ left: at(earlier + frames), width: at(length) }} />
-  </div>
+/** Where in its footage a shot's picture is kept when the footage is another shape than the film: the middle unless the AI chose. */
+function reframeOf(item: { effects?: Array<{ effect_id: string; parameters: Record<string, unknown> }> }) {
+  const frame = item.effects?.find((effect) => effect.effect_id === 'video.reframe')?.parameters ?? {}
+  const part = (value: unknown) => Math.min(1, Math.max(0, typeof value === 'number' ? value : .5))
+  return { x: part(frame.x), y: part(frame.y) }
 }

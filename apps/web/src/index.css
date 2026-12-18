@@ -2190,48 +2190,6 @@ video { background: var(--black); }
 
 .rv-slip-stage figcaption { text-align: center; }
 
-.rv-slip-amount { margin: 4px 0; color: var(--text); font: 600 18px var(--mono); }
-
-.rv-slip-steps { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 4px; }
-
-.rv-slip-steps .button {
-  gap: 4px;
-  min-height: 34px;
-  padding: 4px 4px;
-  font-size: var(--fs-aux);
-}
-
-.rv-slip-steps kbd { color: var(--text-3); font: 14px var(--mono); }
-
-/* The footage map: the whole take, the original part dashed, the part in use boxed. It only shows; the shot is dragged on the timeline. */
-.rv-slip-bar {
-  position: relative;
-  height: 24px;
-  margin: 4px 0 8px;
-  border-radius: var(--radius-sm);
-  background: var(--surface-0);
-}
-
-.rv-slip-origin {
-  position: absolute;
-  top: 4px;
-  bottom: 4px;
-  border: 1px dashed var(--line-strong);
-  border-radius: var(--radius-sm);
-  pointer-events: none;
-}
-
-.rv-slip-window {
-  position: absolute;
-  top: 0;
-  bottom: 0;
-  min-width: 6px;
-  border: 2px solid var(--accent);
-  border-radius: var(--radius-sm);
-  background: var(--accent-soft);
-  box-sizing: border-box;
-}
-
 .rv-composer textarea {
   font: inherit;
   resize: none;
@@ -6425,6 +6383,7 @@ html.is-reviewing .rv-composer {
   color: var(--text-2);
   white-space: nowrap;
   padding: 0 var(--sp-2);
+  min-width: 88px;
 }
 
 /* F11: Give timeline ruler room so 0:00.0 playhead badge never covers 0:00 tick or intro note pins */
@@ -9521,8 +9480,6 @@ html.is-reviewing .workspace-page-tools .rv-menu > .button.icon-btn {
   font-variant-numeric: tabular-nums;
 }
 
-.rv-slip-steps .button.icon-btn { flex: 1; min-height: 32px; }
-
 .help-pop {
   display: inline-flex;
   align-items: center;
@@ -10349,59 +10306,30 @@ html.has-usage-banner .provider-quota-pill.is-limited { display: none; }
   top: 0;
   bottom: 0;
   overflow: hidden;
-  border: 1px dashed var(--line-strong);
+  border: 1px solid var(--line);
   border-radius: var(--radius-sm);
   background: var(--surface-0);
-  opacity: .45;
+  opacity: .25;
   pointer-events: none;
 }
+/* While a shot is being changed, everything else steps back so it stands out. */
+.nle.has-slip .nle-clip:not(.is-slipping) { opacity: .4; }
+.nle-slip-readout { color: var(--text); font-variant-numeric: tabular-nums; }
+.nle-slip-readout.is-at-edge { color: var(--warn); }
+.nle-slip-unsaved { color: var(--text-2); font-weight: 600; }
 .nle-slip-strip { position: absolute; inset: 0; display: flex; }
 .nle-slip-strip > img, .nle-slip-strip > i { flex: 1 1 0; min-width: 0; height: 100%; object-fit: cover; background: var(--surface-2); }
 .nle-slip-window { position: absolute; top: 0; bottom: 0; pointer-events: none; }
 .nle-clip.is-slipping { z-index: 2; outline: 2px solid var(--accent); outline-offset: -1px; }
 .nle-clip.is-slip-pending { outline-style: dashed; }
-.nle-slip-offset {
-  position: absolute;
-  top: var(--sp-1);
-  z-index: 3;
-  display: flex;
-  gap: var(--sp-2);
-  margin-left: var(--sp-1);
-  padding: 0 var(--sp-2);
-  border: 1px solid var(--line-strong);
-  border-radius: var(--radius-sm);
-  background: var(--surface-0);
-  color: var(--text);
-  font: 400 var(--fs-floor)/1.5 var(--ui);
-  font-variant-numeric: tabular-nums;
-  white-space: nowrap;
-  pointer-events: none;
-}
-.nle-slip-offset.is-at-edge { border-color: var(--warn); }
-.nle-slip-offset b { font-weight: 600; color: var(--text-2); }
-.nle-slip-bar { display: flex; align-items: center; gap: var(--sp-2); margin-left: auto; white-space: nowrap; font-size: var(--fs-aux); color: var(--text-2); }
+.nle-slip-bar { display: flex; align-items: center; gap: var(--sp-2); margin-left: var(--sp-2); min-width: 0; white-space: nowrap; font-size: var(--fs-aux); color: var(--text-2); }
 .nle-slip-bar.is-note { color: var(--text); }
-.nle-toolbar:has(.nle-slip-bar) .nle-zoom,
-.nle-toolbar:has(.nle-slip-bar) .nle-zoom-hint { display: none; }
-.rv-slip-amount span { display: block; color: var(--text-2); font: 400 var(--fs-aux) var(--ui); }
-.rv-slip-edge { margin: 0 0 var(--sp-2); color: var(--text); font-size: var(--fs-aux); }
-.rv-slip-live { position: relative; display: grid; place-items: center; width: 100%; height: 100%; min-height: 0; background: var(--surface-0); }
-.rv-slip-live video { width: 100%; height: 100%; min-height: 0; object-fit: contain; }
-.rv-slip-ends {
-  position: absolute;
-  left: var(--sp-2);
-  bottom: var(--sp-2);
-  display: flex;
-  gap: var(--sp-2);
-  padding: var(--sp-1);
-  border: 1px solid var(--line);
-  border-radius: var(--radius-md);
-  background: var(--surface-0);
-}
-.rv-slip-ends figure { display: grid; gap: var(--sp-1); margin: 0; }
-.rv-slip-ends img, .rv-slip-ends-wait { display: block; height: 64px; border-radius: var(--radius-sm); }
-.rv-slip-ends-wait { width: 112px; background: var(--surface-2); }
-.rv-slip-ends figcaption { text-align: center; color: var(--text-2); font-size: var(--fs-floor); }
+/* While a slip waits for Save, the toolbar keeps −, + and the whole-film button; the slider and its label give way. */
+.nle-toolbar:has(.nle-slip-unsaved) .nle-zoom input,
+.nle-toolbar:has(.nle-slip-unsaved) .nle-zoom-hint { display: none; }
+.rv-slip-live { position: relative; display: grid; place-items: center; width: 100%; height: 100%; min-height: 0; }
+.rv-slip-frame { max-height: 100%; overflow: hidden; background: var(--black); }
+.rv-slip-frame video { display: block; width: 100%; height: 100%; object-fit: cover; }
 .rv-slip-live-key {
   position: absolute;
   right: var(--sp-2);

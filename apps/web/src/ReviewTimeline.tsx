@@ -1,7 +1,7 @@
 import { t } from './i18n'
 import { IconButton } from './Tip'
 import { StudioIcon } from './StudioIcon'
-import { Fragment, useEffect, useRef, useState } from 'react'
+import { Fragment, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import type { PointerEvent } from 'react'
 import type { EditAgentTimeline } from './api'
@@ -9,6 +9,7 @@ import { lanes } from './componentEdit'
 import { clips, clock } from './reviewModel'
 import { slipEdge, slipFromDrag } from './slipMath'
 import { useSourceStills } from './sourceStills'
+import { ZOOM_MAX, anchoredScroll, pinchZoom, stepZoom, wheelZoom, zoomFactor } from './timelineZoom'
 import {
   categoryBaseName,
   groupComponentTracks,
@@ -47,7 +48,7 @@ type Props = { timeline: EditAgentTimeline; now: number; notes: Note[]; video: s
   /** The tool for changing which part of a shot's footage is used (Y), as an editing app's slip tool. */
   slipTool?: boolean; onSlipTool?: (on: boolean) => void
   /** The shot being changed: how far it has moved and can move each way in frames, where its footage starts in seconds, and its file. */
-  slip?: { id: string; frames: number; earlier: number; later: number; sourceStart: number; src?: string } | null
+  slip?: { id: string; frames: number; earlier: number; later: number; sourceStart: number; src?: string; focus?: { x: number; y: number } } | null
   /** A shot dragged with the tool: the frames it should move, and on the first touch the film time under the pointer. */
   onSlipDrag?: (id: string, frames: number, at?: number) => void
   /** Saving or dropping the unsaved change, and whether a save is under way. */
@@ -112,7 +113,7 @@ export function ReviewTimeline({ timeline, now, notes, video, onSeek, selected =
   const corner = useRef<HTMLDivElement>(null)
   const [headWidth, setHeadWidth] = useState(HEAD)
   const [viewport, setViewport] = useState(800)
-  const [zoom, setZoom] = useState(0)  // 0 fits the whole film; each step doubles the scale
+  const [zoom, setZoom] = useState(0)  // 0 fits the whole film; each whole step doubles the scale, a pinch can stop between steps
   const dragging = useRef(false)
   const grab = useRef<{ id: string; mode: 'move' | 'left' | 'right'; x: number; y: number; row: number; from: Place; moved: boolean } | null>(null)
   // A shot or caption pressed: a click opens it, a drag scrubs through it like the empty timeline.
@@ -262,9 +263,22 @@ export function ReviewTimeline({ timeline, now, notes, video, onSeek, selected =
   // under the shot like a window over the footage, so the strip itself never has to be cut again while dragging.
   const slipShot = slip ? shots.find((shot) => shot.id === slip.id) : undefined
   const footage = slip && slipShot ? { seconds: (slip.earlier + (slipShot.end - slipShot.start) + slip.later) / fps, start: slip.sourceStart - slip.earlier / fps } : null
-  const tiles = footage ? Math.max(2, Math.min(48, Math.ceil((footage.seconds * perSecond) / (54 * (timeline.canvas.width / timeline.canvas.height))))) : 0
+  // The stills are cut to the film's shape, as the export cuts the footage.
+  const filmShape = timeline.canvas.width / timeline.canvas.height
+  const tiles = footage ? Math.max(2, Math.min(48, Math.ceil((footage.seconds * perSecond) / (54 * filmShape)))) : 0
   const strip = useSourceStills(footage && slip?.src ? slip.src : null,
-    footage ? Array.from({ length: tiles }, (_, index) => footage.start + ((index + .5) * footage.seconds) / tiles) : [], 63, 200)
+    footage ? Array.from({ length: tiles }, (_, index) => footage.start + ((index + .5) * footage.seconds) / tiles) : [], 63, 200,
+    { aspect: filmShape, x: slip?.focus?.x ?? .5, y: slip?.focus?.y ?? .5 })
+  // The one readout while a shot is being changed: which part of its footage it now uses, or that it has reached an end.
+  const slipReadout = slip && slipShot ? (() => {
+    const edge = slipEdge(slip.frames, slip.earlier, slip.later)
+    const used = slip.sourceStart + slip.frames / fps, until = used + (slipShot.end - slipShot.start) / fps
+    const text = edge === 'both' ? t('這個鏡頭已用到素材的頭尾', 'This shot already uses all its footage')
+      : edge === 'start' && slip.frames < 0 ? t('已到素材開頭', 'Start of the footage')
+      : edge === 'end' && slip.frames > 0 ? t('已到素材結尾', 'End of the footage')
+      : t(`用素材 ${clock(used, true)}–${clock(until, true)}`, `Footage ${clock(used, true)}–${clock(until, true)}`)
+    return { text, edge: Boolean(edge && (edge === 'both' || (edge === 'start' ? slip.frames < 0 : slip.frames > 0))), pending: slip.frames !== 0 && !slipHeld }
+  })() : null
   const stripRow = footage && strip.stills.length ? <div className="nle-slip-strip" aria-hidden="true">
     {strip.stills.map((still, index) => still ? <img key={index} src={still} alt="" /> : <i key={index} />)}</div> : null
 
@@ -280,6 +294,51 @@ export function ReviewTimeline({ timeline, now, notes, video, onSeek, selected =
     const bottom = shot.offsetTop + shot.offsetHeight
     if (bottom > element.scrollTop + element.clientHeight) element.scrollTop = bottom - element.clientHeight
   }, [timeline.timeline_id])
+
+  const zoomNow = useRef(zoom)
+  useEffect(() => { zoomNow.current = zoom }, [zoom])
+
+  // Cmd/Ctrl with the wheel, or a trackpad pinch, zooms the timeline instead of the page. Chrome and Firefox report a
+  // pinch as a wheel with Ctrl held; Safari reports it as a gesture with a scale. Both need a listener that may cancel.
+  useEffect(() => {
+    const element = scroller.current
+    if (!element) return
+    let pinchFrom = 0
+    const wheel = (event: WheelEvent) => {
+      if (!event.ctrlKey && !event.metaKey) return
+      event.preventDefault()
+      setZoom((current) => wheelZoom(current, event.deltaY, event.deltaMode))
+    }
+    const gestureStart = (event: Event) => {
+      event.preventDefault()
+      pinchFrom = zoomNow.current
+    }
+    const gestureChange = (event: Event) => {
+      event.preventDefault()
+      const scale = (event as Event & { scale?: number }).scale ?? 1
+      setZoom(pinchZoom(pinchFrom, scale))
+    }
+    element.addEventListener('wheel', wheel, { passive: false })
+    element.addEventListener('gesturestart', gestureStart)
+    element.addEventListener('gesturechange', gestureChange)
+    return () => {
+      element.removeEventListener('wheel', wheel)
+      element.removeEventListener('gesturestart', gestureStart)
+      element.removeEventListener('gesturechange', gestureChange)
+    }
+  }, [])
+
+  // When the scale changes, keep the playhead where it was on screen, so zooming happens around it.
+  const lastScale = useRef(perSecond)
+  useLayoutEffect(() => {
+    const element = scroller.current
+    const before = lastScale.current
+    lastScale.current = perSecond
+    if (!element || before === perSecond) return
+    const onScreen = now * before - element.scrollLeft
+    if (onScreen < 0 || onScreen > element.clientWidth - headWidth) return
+    element.scrollLeft = anchoredScroll(now, before, perSecond, element.scrollLeft, element.scrollWidth - element.clientWidth)
+  }, [perSecond, now, headWidth])
 
   // Keep the playhead in view when the film plays or jumps past the visible part of a zoomed timeline.
   useEffect(() => {
@@ -371,17 +430,21 @@ export function ReviewTimeline({ timeline, now, notes, video, onSeek, selected =
       {unseen.length > 0 && <span className="nle-unseen" data-tip={t('AI 這一版只看過部分畫面；虛線框的字幕與畫面效果它沒有看過，建議先檢查。', 'The AI looked at only part of this version; it never saw the dashed captions and graphics. Check them first.')}>
         <StudioIcon name="warning" size={16} /><span className="nle-unseen-key" aria-hidden="true" />{t(`AI 沒看過 ${unseen.length} 處`, `${unseen.length} the AI did not see`)}
         <IconButton tone="ghost" icon="next" label={t('跳到下一處', 'Next one')} onClick={nextUnseen} /></span>}
-      {slip && slip.frames !== 0 && onSlipSave && onSlipCancel ? <span className="nle-slip-bar">
-        <span>{t('換用的片段還沒儲存', 'The new part is not saved')}</span>
+      {slipReadout ? <span className="nle-slip-bar">
+        <span className={`nle-slip-readout${slipReadout.edge ? ' is-at-edge' : ''}`} role="status">{slipReadout.text}</span>
+        {slipReadout.pending && onSlipSave && onSlipCancel && <>
+        <span className="nle-slip-unsaved">{t('未儲存', 'Unsaved')}</span>
         <button type="button" className="button ghost" disabled={slipBusy} onClick={onSlipCancel}>{t('取消', 'Cancel')}<kbd>Esc</kbd></button>
-        <button type="button" className="button primary" disabled={slipBusy} onClick={onSlipSave}>{slipBusy ? t('儲存中…', 'Saving…') : t('儲存', 'Save')}<kbd>↵</kbd></button>
+        <button type="button" className="button primary" disabled={slipBusy} onClick={onSlipSave}>{slipBusy ? t('儲存中…', 'Saving…') : t('儲存', 'Save')}<kbd>↵</kbd></button></>}
       </span> : slipTool && slipNote ? <span className="nle-slip-bar is-note" role="status">{slipNote}</span> : null}
-      <IconButton tone="ghost" icon="minus" label={zoom === 0 ? t('已顯示整支影片，無法再縮小', 'Already showing the whole film') : t('縮小', 'Zoom out')} onClick={() => setZoom(Math.max(0, zoom - 1))} disabled={zoom === 0} />
-      <label className="nle-zoom"><input type="range" min={0} max={6} step={1} value={zoom} onChange={(event) => setZoom(Number(event.target.value))} aria-label={t('時間軸縮放', 'Timeline zoom')} /></label>
-      <IconButton tone="ghost" icon="plus" label={zoom === 6 ? t('已達最大縮放倍率', 'Maximum zoom reached') : t('放大', 'Zoom in')} onClick={() => setZoom(Math.min(6, zoom + 1))} disabled={zoom === 6} />
-      <span className="nle-zoom-hint">{zoom === 0 ? t('顯示整支', 'Whole film') : zoom === 6 ? t('最大 7×', 'Max 7×') : t(`放大 ${zoom + 1}×`, `${zoom + 1}× zoom`)}</span>
-      {/* Always pressable: at the whole-film scale it still brings the view back to the start. */}
-      <IconButton tone="ghost" icon="fit" label={t('看整支', 'Whole film')} onClick={() => { setZoom(0); if (scroller.current) scroller.current.scrollLeft = 0 }} />
+      <span className="nle-zoom">
+        <IconButton tone="ghost" icon="minus" label={zoom <= 0 ? t('已顯示整支影片，無法再縮小', 'Already showing the whole film') : t('縮小（⌘／Ctrl＋滾輪，或觸控板捏合）', 'Zoom out (⌘/Ctrl + scroll, or pinch)')} onClick={() => setZoom(stepZoom(zoom, -1))} disabled={zoom <= 0} />
+        <input type="range" min={0} max={ZOOM_MAX} step={0.25} value={zoom} onChange={(event) => setZoom(Number(event.target.value))} aria-label={t('時間軸縮放', 'Timeline zoom')} aria-valuetext={zoom <= 0 ? t('顯示整支', 'Whole film') : `${zoomFactor(zoom)}×`} />
+        <IconButton tone="ghost" icon="plus" label={zoom >= ZOOM_MAX ? t('已達最大縮放倍率', 'Maximum zoom reached') : t('放大（⌘／Ctrl＋滾輪，或觸控板捏合）', 'Zoom in (⌘/Ctrl + scroll, or pinch)')} onClick={() => setZoom(stepZoom(zoom, 1))} disabled={zoom >= ZOOM_MAX} />
+        <span className="nle-zoom-hint">{zoom <= 0 ? t('顯示整支', 'Whole film') : zoom >= ZOOM_MAX ? t(`最大 ${zoomFactor(zoom)}×`, `Max ${zoomFactor(zoom)}×`) : t(`放大 ${zoomFactor(zoom)}×`, `${zoomFactor(zoom)}× zoom`)}</span>
+        {/* Always pressable: at the whole-film scale it still brings the view back to the start. */}
+        <IconButton tone="ghost" icon="fit" label={t('看整支', 'Whole film')} onClick={() => { setZoom(0); if (scroller.current) scroller.current.scrollLeft = 0 }} />
+      </span>
     </div>
     <div className="nle-scroll" ref={scroller} onScroll={() => setHoverTip(null)}>
       <div className="nle-canvas" style={{ width: width + headWidth }}
@@ -468,12 +531,10 @@ export function ReviewTimeline({ timeline, now, notes, video, onSeek, selected =
                     ? Math.min(room, Math.max(rawWidth, 88))
                     : rawWidth
                   const slipped = track.kind === 'shot' && slip?.id === span.id ? slip : null
-                  const edge = slipped ? slipEdge(slipped.frames, slipped.earlier, slipped.later) : null
                   // A slipped shot shows its whole footage faintly around it, so the room left each way is plain.
                   const ghostLeft = slipped ? ((slipped.earlier + slipped.frames) / fps) * perSecond : 0
                   const ghostWidth = slipped ? visualWidth + ((slipped.earlier + slipped.later) / fps) * perSecond : 0
                   const ghost = slipped ? <span className="nle-slip-ghost" aria-hidden="true" style={{ left: leftPx - ghostLeft, width: ghostWidth }}>{stripRow}</span> : null
-                  const used = slipped ? slipped.sourceStart + slipped.frames / fps : 0
                   const pending = Boolean(slipped && slipped.frames !== 0 && !slipHeld)
                   return <Fragment key={span.id}>{ghost}<div
                     data-id={span.id}
@@ -489,12 +550,6 @@ export function ReviewTimeline({ timeline, now, notes, video, onSeek, selected =
                     {slipped && stripRow && <div className="nle-slip-window" style={{ left: -ghostLeft, width: ghostWidth }}>{stripRow}</div>}
                     {visualWidth >= 22 && !slipped && <span>{alike && track.kind !== 'shot' ? clock(span.start / fps) : span.label}</span>}
                   </div>
-                  {slipped && <em className={`nle-slip-offset${edge ? ' is-at-edge' : ''}`} style={{ left: leftPx }} role="status">
-                    {edge === 'both' ? t('素材已用到頭尾', 'No other part to use')
-                      : edge === 'start' && slipped.frames < 0 ? t('已到素材開頭', 'Start of the footage')
-                      : edge === 'end' && slipped.frames > 0 ? t('已到素材結尾', 'End of the footage')
-                      : t(`用素材 ${clock(used, true)}–${clock(used + (span.end - span.start) / fps, true)}`, `Footage ${clock(used, true)}–${clock(used + (span.end - span.start) / fps, true)}`)}
-                    {pending && <b>{t('未儲存', 'Unsaved')}</b>}</em>}
                   </Fragment>
                 })
               })()}

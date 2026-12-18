@@ -2,7 +2,8 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { createSourceLoader } from './sourceLoader.mjs'
 
-const { slipFromDrag, clampSlip, slipEdge, slipLabel, slippedSource } = createSourceLoader()('slipMath')
+const slip = createSourceLoader()('slipMath')
+const { slipFromDrag, clampSlip, slipEdge, slipLabel, slippedSource } = slip
 
 test('dragging right brings in earlier footage, left later footage, as with an editing app', () => {
   // 100px a second at 30 fps: 50px is half a second, 15 frames.
@@ -41,4 +42,18 @@ test('the offset reads as signed minutes, seconds and frames', () => {
 test('the shot keeps its length and reads a moved stretch of its footage', () => {
   assert.deepEqual(slippedSource(12, 30, 90, 30), [13, 16])
   assert.deepEqual(slippedSource(12, -60, 90, 30), [10, 13])
+})
+
+test('the film-shaped part of a source frame matches the export crop', () => {
+  // A 16:9 source in a 9:16 film: full height, a centred upright slice.
+  const middle = slip.coverCrop(1920, 1080, { aspect: 9 / 16, x: .5, y: .5 })
+  assert.equal(middle.height, 1080)
+  assert.ok(Math.abs(middle.width - 607.5) < 1e-6)
+  assert.ok(Math.abs(middle.x - (1920 - 607.5) / 2) < 1e-6)
+  // Kept to the left edge, and an upright source in a wide film kept at the top.
+  assert.equal(slip.coverCrop(1920, 1080, { aspect: 9 / 16, x: 0, y: .5 }).x, 0)
+  const top = slip.coverCrop(1080, 1920, { aspect: 16 / 9, x: .5, y: 0 })
+  assert.equal(top.y, 0); assert.equal(top.width, 1080)
+  // No shape: the whole frame.
+  assert.deepEqual(slip.coverCrop(640, 480), { x: 0, y: 0, width: 640, height: 480 })
 })
