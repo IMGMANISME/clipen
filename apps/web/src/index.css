@@ -2205,6 +2205,18 @@ video { background: var(--black); }
 
 .rv-menu > .button { gap: 8px; }
 
+/* A draft the delivery checks held back: a red dot and a count in the bar; what failed opens from it. */
+.rv-alert-dot {
+  flex: none;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--danger);
+}
+.rv-delivery-panel { display: grid; gap: var(--sp-2); justify-items: start; }
+.rv-delivery-panel strong { font-size: var(--fs-body); color: var(--text); }
+.rv-delivery-panel p { margin: 0; font-size: var(--fs-aux); line-height: 1.5; color: var(--text-2); }
+
 .rv-caret {
   width: 6px;
   height: 6px;
@@ -5761,6 +5773,11 @@ summary,
   html.is-reviewing .workspace-page-tools .rv-title { display: none; }
 }
 
+/* The review bar now also carries the logo and the AI badge, so a long project name gives up room first. */
+@media (max-width: 1440px) {
+  html.is-reviewing .workspace-name { max-width: 120px; }
+}
+
 /* F07: Always keep Edit/Delete actions visible on saved review notes */
 .rv-note-actions {
   position: absolute;
@@ -6986,6 +7003,28 @@ html.is-reviewing .rv-composer {
   min-width: 32px;
   min-height: 32px;
   border-radius: var(--radius-sm);
+}
+
+/* Inside a project the page header folds into this bar: the logo rides on the back button and the AI badge
+   closes the row on the right, so the bar is the only row above the work. */
+.app-shell.is-in-project .workspace-bar { top: 0; }
+.workspace-back.has-brand {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--sp-2);
+  width: auto;
+  height: 32px;
+}
+.workspace-account { display: flex; align-items: center; flex: none; }
+.workspace-page-tools + .workspace-account { margin-left: var(--sp-2); }
+.workspace-account .connection-badge,
+.workspace-account .connection-badge.is-ready {
+  gap: var(--sp-2);
+  padding: var(--sp-1) var(--sp-3);
+  border-radius: var(--radius-sm);
+  font-size: var(--fs-aux);
+  border-color: var(--line-strong);
+  white-space: nowrap;
 }
 
 .workspace-steps {

@@ -9,7 +9,7 @@ import { AspectPicker } from './AspectPicker'
 import { ProductionStatusPanel } from './ProductionStatusPanel'
 import { ProductionMusicPicker } from './ProductionMusicPicker'
 import { ProductionWorkbench } from './ProductionWorkbench'
-import { deliveryRequest } from './productionMessages'
+import { deliveryHint, deliveryRequest, productionProblem } from './productionMessages'
 import { PromptHistory } from './PromptHistory'
 import { SkillPicker } from './SkillPicker'
 import { forgetTemplateChoice, storedTemplateChoice } from './templateChoice'
@@ -210,6 +210,19 @@ export function ProductionSection({ projectId, projectName, requestedView, csrf,
   const timeline = production?.draft.timeline
   // A draft the delivery checks held back opens review with the fix already written.
   const blockedRequest = run?.state === 'failed' && run.error_code === 'delivery_blocked' && production ? deliveryRequest(production.validation, production.draft.timeline.frame_rate) : null
+  // On the edit page a draft the checks held back is a small status in the review bar, not a banner over the
+  // film: what failed and the way to make it again open from it, and the request above still fills the box.
+  const blockedDraft = run?.state === 'failed' && run.error_code === 'delivery_blocked' && Boolean(timeline && timeline.duration_frames > 0)
+  const remake = () => {
+    setBriefOpen(true); setView('new')
+    window.requestAnimationFrame(() => document.getElementById('production-intent')?.focus())
+  }
+  const delivery = blockedDraft && production ? {
+    count: Math.max(1, production.validation?.issues.length ?? 0),
+    title: productionProblem('delivery_blocked').title,
+    hint: deliveryHint(production.validation, production.draft.timeline.frame_rate) ?? productionProblem('delivery_blocked').next,
+    onRemake: remake,
+  } : null
   // The film page and the review page before its first cut share one frame, so the status bar stays put between them.
   const pendingReview = Boolean(production) && view === 'edit' && (!run || !timeline || timeline.duration_frames <= 0)
   const begun = Boolean(production)
@@ -301,12 +314,9 @@ export function ProductionSection({ projectId, projectName, requestedView, csrf,
       <button type="button" className="button secondary" onClick={() => setRefreshKey((value) => value + 1)}>{t('立即重試連線', 'Reconnect now')}</button>
     </div>}
     {/* The bar is for work in progress and for problems. */}
-    {status?.production && ((view === 'edit' && (!timeline || timeline.duration_frames <= 0)) || active || ['failed', 'interrupted'].includes(run?.state ?? '')) && <ProductionStatusPanel status={status} busy={busy} csrf={csrf} expectedMinutes={expectedMinutes} expectedPercent={madePlan?.percent ?? null}
+    {status?.production && !(view === 'edit' && delivery) && ((view === 'edit' && (!timeline || timeline.duration_frames <= 0)) || active || ['failed', 'interrupted'].includes(run?.state ?? '')) && <ProductionStatusPanel status={status} busy={busy} csrf={csrf} expectedMinutes={expectedMinutes} expectedPercent={madePlan?.percent ?? null}
       onResume={() => void resume()} onCancel={() => void cancel()} onAutoResume={(enabled) => void autoResume(enabled)}
-      onEdit={() => {
-        setBriefOpen(true); setView('new')
-        window.requestAnimationFrame(() => document.getElementById('production-intent')?.focus())
-      }} />}
+      onEdit={remake} />}
     {pendingReview && <section className="rv-pending" aria-labelledby="rv-pending-title">
       <div className="rv-pending-message">
         <h3 id="rv-pending-title">{active ? t('等待初剪', 'Waiting for the first cut') : t('還沒有可以審的剪輯', 'Nothing to review yet')}</h3>
@@ -323,7 +333,7 @@ export function ProductionSection({ projectId, projectName, requestedView, csrf,
         </span>)}
       </div>
     </section>}
-    {production && run && timeline && timeline.duration_frames > 0 && <div hidden={view !== 'edit'}><ProductionWorkbench key={run.run_id} projectName={projectName} sourceFolderName={sourceFolderName} visible={view === 'edit'} previous={status?.result && status.result.run_id !== status.latest_run?.run_id ? status.result : null} toolSlot={toolSlot} onAddFootage={onAddFootage} runProvider={run.provider} runState={run.state} runCompletedAt={run.completed_at} providerAttemptId={run.provider_attempt_id} projectId={projectId} csrf={csrf} runId={run.run_id} revisionId={production.draft.revision_id} previews={[production.preview, production.draft_preview, production.finished_preview, production.last_successful_preview]} editingSkills={production.skill.editing_skills ?? []} skills={skills} aiReview={production.ai_review ?? null} suggestion={blockedRequest} jumpTo={requestedView?.view === 'edit' && requestedView.seekSeconds !== undefined ? { seconds: requestedView.seekSeconds, nonce: requestedView.nonce, versionId: requestedView.seekVersionId } : null} active={active} onChanged={() => setRefreshKey((value) => value + 1)} musicId={musicId} onMusicChange={setMusicId} /></div>}
+    {production && run && timeline && timeline.duration_frames > 0 && <div hidden={view !== 'edit'}><ProductionWorkbench key={run.run_id} projectName={projectName} sourceFolderName={sourceFolderName} visible={view === 'edit'} previous={status?.result && status.result.run_id !== status.latest_run?.run_id ? status.result : null} toolSlot={toolSlot} onAddFootage={onAddFootage} runProvider={run.provider} runState={run.state} runCompletedAt={run.completed_at} providerAttemptId={run.provider_attempt_id} projectId={projectId} csrf={csrf} runId={run.run_id} revisionId={production.draft.revision_id} previews={[production.preview, production.draft_preview, production.finished_preview, production.last_successful_preview]} editingSkills={production.skill.editing_skills ?? []} skills={skills} aiReview={production.ai_review ?? null} suggestion={blockedRequest} delivery={delivery} jumpTo={requestedView?.view === 'edit' && requestedView.seekSeconds !== undefined ? { seconds: requestedView.seekSeconds, nonce: requestedView.nonce, versionId: requestedView.seekVersionId } : null} active={active} onChanged={() => setRefreshKey((value) => value + 1)} musicId={musicId} onMusicChange={setMusicId} /></div>}
     {!loading && <details className="production-editor" hidden={Boolean(production) && view !== 'new'} open={!production || briefOpen}
       onToggle={(event) => setBriefOpen(event.currentTarget.open)}>
       <summary className="sr-only">{production ? active ? t('本次製作需求', 'This production') : t('製作下一支影片', 'Make another film') : t('設定你的影片', 'Set up your film')}</summary>

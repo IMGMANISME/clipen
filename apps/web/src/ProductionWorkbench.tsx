@@ -37,6 +37,8 @@ type Props = { visible: boolean; projectName: string; sourceFolderName?: string 
   aiReview?: { revision_id: string; total: number; unreviewed_item_ids: string[] } | null
   /** A request to start from when the box is empty, such as what the delivery checks need. */
   suggestion?: string | null
+  /** A draft the delivery checks held back: shown as a small status in the bar, opened for what failed and a way to make it again. */
+  delivery?: { count: number; title: string; hint: string; onRemake: () => void } | null
   /** Jump to a specific second when arriving from the transcript list. */
   jumpTo?: { seconds: number; nonce: number; versionId?: string } | null
   /** The editing Skills on this film, and every Skill the person has, to add or take one off with a revision. */
@@ -59,7 +61,7 @@ function readSlipped(runId: string): SlippedShot[] {
 const RESOLVE_EXPORT = false
 
 /** Review the film: watch, note, reword graphics, and hand the notes to the AI. Everything else waits in menus. */
-export function ProductionWorkbench({ visible, projectName, sourceFolderName = null, toolSlot, onAddFootage, projectId, csrf, runId, revisionId, active, onChanged, musicId, onMusicChange, previews, runProvider, runState, runCompletedAt = null, providerAttemptId = null, aiReview = null, suggestion = null, jumpTo = null, editingSkills = [], skills = [], previous = null }: Props) {
+export function ProductionWorkbench({ visible, projectName, sourceFolderName = null, toolSlot, onAddFootage, projectId, csrf, runId, revisionId, active, onChanged, musicId, onMusicChange, previews, runProvider, runState, runCompletedAt = null, providerAttemptId = null, aiReview = null, suggestion = null, delivery = null, jumpTo = null, editingSkills = [], skills = [], previous = null }: Props) {
   const provider = useProvider()
   // A revision may hand the draft to the AI Clipen was started with.
   const switching = Boolean(runProvider && provider.id && runProvider !== provider.id)
@@ -367,6 +369,12 @@ export function ProductionWorkbench({ visible, projectName, sourceFolderName = n
   const bar = <header className="rv-bar">
       <div className="rv-title"><h3>{t('審片', 'Review')}</h3>{data && <span>{current ? t(`已儲存 · ${when(current.created_at)}`, `Saved · ${when(current.created_at)}`) : t('目前的影片', 'Current film')} · {clock(seconds)}</span>}</div>
       <div className="rv-tools">
+        {delivery && <Menu className="rv-delivery" alert label={t(`${delivery.count} 項未通過`, `${delivery.count} ${plural(delivery.count, 'check', 'checks')} failed`)}>{(close) => <div className="rv-delivery-panel" role="group" aria-label={delivery.title}>
+          <strong>{delivery.title}</strong>
+          <p>{delivery.hint}</p>
+          <button type="button" className="button secondary" onClick={() => { close(); delivery.onRemake() }}><StudioIcon name="refresh" size={16} />{t('重新製作', 'Make it again')}</button>
+        </div>}</Menu>}
+        {delivery && <span className="rv-tool-sep" aria-hidden="true" />}
         <IconButton className="rv-side-toggle" icon="sidebar" aria-pressed={side} onClick={() => showSide(!side)} badge={!side && notes.length ? notes.length : undefined}
           label={side ? t('收起注記欄', 'Hide the notes') : t(`顯示注記欄${notes.length ? `（${notes.length}）` : ''}`, `Show the notes${notes.length ? ` (${notes.length})` : ''}`)} />
         {hasCustomLayout && <IconButton tone="ghost" className="rv-layout-reset" icon="layout" disabled={!data}
@@ -549,7 +557,7 @@ function RenderStatus({ job }: { job: FilmPreview }) {
 }
 
 /** A button that opens a small panel, closed by clicking outside or pressing Escape. */
-function Menu({ label, icon, iconOnly, badge, primary, disabled, up, children }: { label: string; icon?: StudioIconName; iconOnly?: boolean; badge?: ReactNode; primary?: boolean; disabled?: boolean; up?: boolean; children: (close: () => void) => ReactNode }) {
+function Menu({ label, icon, iconOnly, badge, primary, disabled, up, alert, className, children }: { label: string; icon?: StudioIconName; iconOnly?: boolean; badge?: ReactNode; primary?: boolean; disabled?: boolean; up?: boolean; alert?: boolean; className?: string; children: (close: () => void) => ReactNode }) {
   const [open, setOpen] = useState(false)
   const root = useRef<HTMLDivElement>(null)
   useEffect(() => {
@@ -559,11 +567,11 @@ function Menu({ label, icon, iconOnly, badge, primary, disabled, up, children }:
     document.addEventListener('mousedown', away); document.addEventListener('keydown', escape)
     return () => { document.removeEventListener('mousedown', away); document.removeEventListener('keydown', escape) }
   }, [open])
-  return <div className="rv-menu" ref={root}>
+  return <div className={`rv-menu${className ? ` ${className}` : ''}`} ref={root}>
     {iconOnly && icon
       ? <button type="button" className={`button ${primary ? 'primary' : 'secondary'} icon-btn`} aria-expanded={open} aria-label={label} data-tip={open ? undefined : label} disabled={disabled} onClick={() => setOpen(!open)}>
         <StudioIcon name={icon} size={16} />{badge !== undefined && badge !== null && badge !== false && <span className="icon-btn-badge" aria-hidden="true">{badge}</span>}</button>
-      : <button type="button" className={`button ${primary ? 'primary' : 'secondary'}`} aria-expanded={open} disabled={disabled} onClick={() => setOpen(!open)}>{icon && <StudioIcon name={icon} size={16} />}{label}<span className="rv-caret" aria-hidden="true" /></button>}
+      : <button type="button" className={`button ${primary ? 'primary' : 'secondary'}`} aria-expanded={open} disabled={disabled} onClick={() => setOpen(!open)}>{alert && <span className="rv-alert-dot" aria-hidden="true" />}{icon && <StudioIcon name={icon} size={16} />}{label}<span className="rv-caret" aria-hidden="true" /></button>}
     {open && <div className={`rv-menu-panel${up ? ' is-up' : ''}`}>{children(() => setOpen(false))}</div>}
   </div>
 }

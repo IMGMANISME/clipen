@@ -552,22 +552,17 @@ export function ReviewNotes({ visible, projectId, csrf, runId, data, video, disa
   // While the AI is editing, the saved sizes stay stored but are not applied: the default split keeps the
   // picture at its full share, and the panes can't be dragged until the AI hands the film back.
   const resolvedLayout = resolveReviewLayout(ai ? emptyReviewLayout() : layout ?? emptyReviewLayout(), orientation, studioBounds)
-  // An upright or square film only needs a stage as wide as the picture, so the stage is fitted to the
-  // picture's height and the width it frees goes to the notes column. A width the person dragged wins.
+  // An upright or square film only needs a stage as wide as the picture, so the stage takes the whole height
+  // the timeline leaves and is made just wide enough for the picture at that height; the width it frees goes
+  // to the notes column. The height comes from the stage's own box, which the layout sizes, never from the
+  // picture inside it, so a narrow stage can't keep the picture small. A width the person dragged wins.
   const [stageHeight, setStageHeight] = useState(0)
   useEffect(() => {
     const element = stageBox.current
     if (!element || typeof ResizeObserver === 'undefined') return
-    // The film's own box is measured where there is one: whatever else shares the stage, the picture fills that box's height.
-    const observer = new ResizeObserver(() => update())
-    const update = () => {
-      const film = element.querySelector<HTMLVideoElement>(':scope > video')
-      if (film) observer.observe(film)
-      // While something else stands in for the film (a shot being changed, a still), the last size holds so the stage keeps its width.
-      if (film && film.clientHeight > 0) setStageHeight(film.clientHeight + 24)
-      else setStageHeight((last) => last || element.clientHeight)
-    }
+    const update = () => { if (element.clientHeight > 0) setStageHeight(element.clientHeight) }
     update()
+    const observer = new ResizeObserver(update)
     observer.observe(element)
     return () => observer.disconnect()
   }, [visible])

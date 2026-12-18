@@ -1126,12 +1126,14 @@ function MaterialsWorkspace({
   onProject,
   onBack,
   onDeleted,
+  account,
 }: {
   project: Project
   csrf: string
   onProject: (project: Project) => void
   onBack: () => void
   onDeleted: (projectId: string) => void
+  account?: ReactNode
 }) {
   const lang = useLocale()
   const [name, setName] = useState(project.name)
@@ -1437,7 +1439,7 @@ function MaterialsWorkspace({
   return (
     <main className="workspace-main">
       <nav className="workspace-bar" aria-label={t('作品階段', 'Project steps')}>
-        <button type="button" className="workspace-back" onClick={onBack} data-tip={t('回到所有作品', 'Back to all projects')} aria-label={t('回到所有作品', 'Back to all projects')}><StudioIcon name="arrow-left" size={16} /></button>
+        <button type="button" className="workspace-back has-brand" onClick={onBack} data-tip={t('回到所有作品', 'Back to all projects')} aria-label={t('回到所有作品', 'Back to all projects')}><StudioIcon name="arrow-left" size={16} /><BrandMark size={24} /></button>
         <strong className="workspace-name">{project.name}</strong>
         <IconButton icon="more" tone="ghost" className="workspace-more" label={t('作品設定：名稱與刪除', 'Project settings: name and delete')}
           aria-haspopup="dialog" aria-expanded={projectSettingsOpen} onClick={() => setProjectSettingsOpen(true)} />
@@ -1458,6 +1460,7 @@ function MaterialsWorkspace({
           })}
         </ol>
         <div className="workspace-page-tools" ref={setToolSlot} />
+        {account && <div className="workspace-account">{account}</div>}
       </nav>
       <div className="workspace-layout">
         <section className="materials-panel" aria-label={t('作品工作區', 'Project')}>
@@ -1699,18 +1702,23 @@ function App() {
   const updates = useUpdates(ready)
   const providerReady = ready && application.status.provider.state === 'ready'
 
+  // Inside a project the page header folds into the project bar: the logo rides on the back button and the AI
+  // badge sits at the bar's right end, so the edit gets the header's whole row back.
+  const inProject = ready && Boolean(selectedProject)
+  const account = (
+    <ProviderBadge ready={ready} providerReady={providerReady}
+      csrf={ready ? application.status.session.csrf_token : ''}
+      providerName={ready ? application.status.provider.name : ''}
+      label={application.kind === 'connecting' ? t('正在連接', 'Connecting') : t('連線中斷', 'Disconnected')}
+      footer={<div className="provider-popover-settings"><WhatsNewButton status={updates} /><GitHubLink /><LanguageSwitch /></div>} />
+  )
+
   return (
-    <div className="app-shell">
-      <header className="topbar">
+    <div className={`app-shell${inProject ? ' is-in-project' : ''}`}>
+      {!inProject && <header className="topbar">
         <button className="brand" onClick={() => navigate(null)} aria-label={t('Clipen 作品首頁', 'Clipen home')}><BrandMark />clipen</button>
-        <div className="topbar-end">
-        <ProviderBadge ready={ready} providerReady={providerReady}
-          csrf={ready ? application.status.session.csrf_token : ''}
-          providerName={ready ? application.status.provider.name : ''}
-          label={application.kind === 'connecting' ? t('正在連接', 'Connecting') : t('連線中斷', 'Disconnected')}
-          footer={<div className="provider-popover-settings"><WhatsNewButton status={updates} /><GitHubLink /><LanguageSwitch /></div>} />
-        </div>
-      </header>
+        <div className="topbar-end">{account}</div>
+      </header>}
 
       <div className="app-viewport">
         {application.kind === 'connecting' && (
@@ -1728,7 +1736,7 @@ function App() {
             {selectedProjectId && !selectedProject ? (
               <main className="system-main"><section className="system-card warning"><span className="notice-symbol">!</span><div><h1>{t('這個作品不存在或無法讀取', 'This project does not exist or cannot be read')}</h1><button className="button primary" onClick={() => navigate(null)}>{t('回到作品首頁', 'Back to home')}</button></div></section></main>
             ) : selectedProject ? (
-              <MaterialsWorkspace key={selectedProject.project_id} project={selectedProject} csrf={application.status.session.csrf_token} onProject={replaceProject} onBack={() => navigate(null)} onDeleted={removeProject} />
+              <MaterialsWorkspace key={selectedProject.project_id} project={selectedProject} csrf={application.status.session.csrf_token} onProject={replaceProject} onBack={() => navigate(null)} onDeleted={removeProject} account={account} />
             ) : (
               <ProjectHome
                 projects={application.projects}
