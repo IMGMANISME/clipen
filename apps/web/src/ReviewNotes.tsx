@@ -15,6 +15,7 @@ import type { AiLive } from './aiLive'
 import { AiDrawing } from './AiDrawing'
 import { AiStage } from './AiStage'
 import { SlipStage } from './SlipStage'
+import type { SlipFollowUp } from './slipFollowUp'
 import { LiveFrame, PickLayer } from './LiveFrame'
 import { clips, clock, describeNote, kindLabel, noteKinds, parseClock, placeholders, selfExplained, targetsAt } from './reviewModel'
 import { clampSlip } from './slipMath'
@@ -33,6 +34,9 @@ type Props = {
   onRemoveComponent: (elementId: string) => Promise<boolean>
   /** Show a shot from another stretch of its footage, keeping its place in the film. */
   onSaveSlip: (draft: SlipDraft) => Promise<boolean>
+  /** Slipped shots no AI round has had yet, and what plays over them; with the button that asks the AI to redo only that. */
+  slipFollowUp?: SlipFollowUp | null
+  onRedoSlips?: () => void
   /** Shown in place of the player, e.g. an older version being compared. */
   stage?: ReactNode
   /** Laid over the film while its preview updates; editing a graphic or caption keeps its own view. */
@@ -63,7 +67,7 @@ const SLIP_HINT_SEEN = 'clipen.slip-hint-seen'
 function slipHintSeen() { try { return localStorage.getItem(SLIP_HINT_SEEN) === '1' } catch { return true } }
 function markSlipHintSeen() { try { localStorage.setItem(SLIP_HINT_SEEN, '1') } catch { /* The hint only shows again next time. */ } }
 
-export function ReviewNotes({ visible, projectId, csrf, runId, data, video, disabled, locked, onChanged, onDirty, onSaveComponent, onSaveCaption, onRemoveComponent, onSaveSlip, stage, loading, unreviewed = [], side = true, report, reportUnread = false, onReportOpen, composer, ai = null, layout, onLayoutChange, jumpTo = null }: Props) {
+export function ReviewNotes({ visible, projectId, csrf, runId, data, video, disabled, locked, onChanged, onDirty, onSaveComponent, onSaveCaption, onRemoveComponent, onSaveSlip, slipFollowUp = null, onRedoSlips, stage, loading, unreviewed = [], side = true, report, reportUnread = false, onReportOpen, composer, ai = null, layout, onLayoutChange, jumpTo = null }: Props) {
   const timeline = data.revision.timeline
   const fps = timeline.frame_rate.num / timeline.frame_rate.den
   const state = data.references ?? { version: 0, items: [] }
@@ -747,6 +751,7 @@ export function ReviewNotes({ visible, projectId, csrf, runId, data, video, disa
       slipTool={slipTool} onSlipTool={ai ? undefined : pickSlipTool}
       slip={slip && slipRoom ? { id: slip.id, frames: slip.frames, earlier: slipRoom.earlier, later: slipRoom.later, sourceStart: slipRoom.source_start_seconds, src: slipSource, focus: slipped ? reframeOf(slipped) : undefined } : null}
       onSlipDrag={form || disabled || locked || ai || busy ? undefined : dragSlip}
+      stale={slipFollowUp?.items} redo={slipFollowUp && onRedoSlips ? { shots: slipFollowUp.shots.length, items: slipFollowUp.items.length, disabled: Boolean(disabled || locked) || slipPending, onRedo: onRedoSlips } : undefined}
       onSlipSave={saveSlip} onSlipCancel={cancelSlip} slipBusy={busy} slipNote={slipNote}
       hidden={ai ? [] : lanes(timeline).flatMap((track) => track.items).filter((item) => !editing?.components[item.item_id]).map((item) => item.item_id)}
       draft={selection ? { id: selection.id, start: selection.at, end: selection.at + selection.duration, lane: selection.lane } : null}

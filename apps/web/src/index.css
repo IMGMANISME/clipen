@@ -10341,3 +10341,9 @@ html.has-usage-banner .provider-quota-pill.is-limited { display: none; }
   color: var(--text-2);
   font-size: var(--fs-floor);
 }
+
+/* After a slip: what plays over the shot may need the AI again. A small mark, the count and one button. */
+.nle-redo { display: flex; align-items: center; gap: var(--sp-2); margin-left: var(--sp-2); white-space: nowrap; font-size: var(--fs-aux); color: var(--text-2); }
+.nle-stale-dot { flex: 0 0 auto; width: 8px; height: 8px; border-radius: var(--radius-sm); background: var(--warn); }
+.nle-clip > .nle-stale-dot { position: absolute; top: var(--sp-1); right: var(--sp-1); z-index: 2; }
+.nle-clip-tooltip-stale { margin-top: var(--sp-1); color: var(--warn); font-size: var(--fs-aux); }

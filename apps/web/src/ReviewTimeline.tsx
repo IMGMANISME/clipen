@@ -33,7 +33,7 @@ type Span = {
 }
 type Place = { id: string; start: number; end: number; lane: number }
 type Note = { id: string; at: number | null; label: string; kind: string }
-type HoverTip = { label: string; range: string; category: string; x: number; y: number }
+type HoverTip = { label: string; range: string; category: string; x: number; y: number; stale?: boolean }
 type Props = { timeline: EditAgentTimeline; now: number; notes: Note[]; video: string | null; onSeek: (seconds: number) => void; selected?: string | null; onSelect?: (id: string) => void
   /** The graphic being edited, where it would sit now. */
   draft?: Place | null
@@ -55,6 +55,10 @@ type Props = { timeline: EditAgentTimeline; now: number; notes: Note[]; video: s
   onSlipSave?: () => void; onSlipCancel?: () => void; slipBusy?: boolean
   /** A one-line note in the toolbar while the tool is on: the first-time hint, or why a press did nothing. */
   slipNote?: string
+  /** Captions and graphics over a slipped shot that the AI has not redone yet: they may no longer match the picture. */
+  stale?: string[]
+  /** Asking the AI to redo only what plays over the slipped shots. */
+  redo?: { shots: number; items: number; disabled: boolean; onRedo: () => void }
   /** Graphics left from the retired built-in templates: kept in the film's data, never drawn, so not shown. */
   hidden?: string[]
   /** What the AI just added, drawn in from its start while it is added. */
@@ -104,7 +108,7 @@ function useThumbnails(source: string | null, times: number[], ratio: number) {
 }
 
 /** An editing-app timeline under the review player: ruler, tracks, clips, note markers and a playhead. */
-export function ReviewTimeline({ timeline, now, notes, video, onSeek, selected = null, onSelect, draft = null, onPlace, looks = {}, unreviewed = [], liveCaptions = [], onSelectCaption, slipTool = false, onSlipTool, slip = null, onSlipDrag, onSlipSave, onSlipCancel, slipBusy = false, slipNote = '', hidden = [], fresh = [], onMark, markDisabled = false, onScrubChange }: Props) {
+export function ReviewTimeline({ timeline, now, notes, video, onSeek, selected = null, onSelect, draft = null, onPlace, looks = {}, unreviewed = [], liveCaptions = [], onSelectCaption, slipTool = false, onSlipTool, slip = null, onSlipDrag, onSlipSave, onSlipCancel, slipBusy = false, slipNote = '', stale = [], redo, hidden = [], fresh = [], onMark, markDisabled = false, onScrubChange }: Props) {
   const unchecked = new Set(unreviewed)
   const fps = timeline.frame_rate.num / timeline.frame_rate.den
   const total = Math.max(1, timeline.duration_frames)
@@ -415,6 +419,7 @@ export function ReviewTimeline({ timeline, now, notes, video, onSeek, selected =
       label: span.label,
       range: `${clock(span.start / fps, true)} – ${clock(span.end / fps, true)}`,
       category: categoryLabel,
+      stale: stale.includes(span.id),
       x: Math.max(16, Math.min(window.innerWidth - 16, rect.left + rect.width / 2)),
       y: Math.max(12, rect.top - 8),
     })
@@ -436,7 +441,13 @@ export function ReviewTimeline({ timeline, now, notes, video, onSeek, selected =
         <span className="nle-slip-unsaved">{t('未儲存', 'Unsaved')}</span>
         <button type="button" className="button ghost" disabled={slipBusy} onClick={onSlipCancel}>{t('取消', 'Cancel')}<kbd>Esc</kbd></button>
         <button type="button" className="button primary" disabled={slipBusy} onClick={onSlipSave}>{slipBusy ? t('儲存中…', 'Saving…') : t('儲存', 'Save')}<kbd>↵</kbd></button></>}
-      </span> : slipTool && slipNote ? <span className="nle-slip-bar is-note" role="status">{slipNote}</span> : null}
+      </span> : slipTool && slipNote ? <span className="nle-slip-bar is-note" role="status">{slipNote}</span>
+        : redo ? <span className="nle-redo">
+          <i className="nle-stale-dot" aria-hidden="true" />
+          <span>{redo.items ? t(`${redo.items} 處可能要更新`, `${redo.items} may need updating`) : redo.shots > 1 ? t(`${redo.shots} 個鏡頭換過片段`, `${redo.shots} shots slipped`) : t('鏡頭換過片段', 'Shot slipped')}</span>
+          <span className="tip-wrap" data-tip={t('只重做換過片段的鏡頭時間內的字幕、字卡和畫面效果，其他地方不動。按了會先確認。', 'Redoes only the captions, title cards and graphics during the slipped shots; nothing else changes. You confirm first.')}>
+            <button type="button" className="button secondary" disabled={redo.disabled} onClick={redo.onRedo}>{redo.shots > 1 ? t(`請 AI 重做這 ${redo.shots} 段`, `Ask AI to redo these ${redo.shots}`) : t('請 AI 重做這段', 'Ask AI to redo this part')}</button></span>
+        </span> : null}
       <span className="nle-zoom">
         <IconButton tone="ghost" icon="minus" label={zoom <= 0 ? t('已顯示整支影片，無法再縮小', 'Already showing the whole film') : t('縮小（⌘／Ctrl＋滾輪，或觸控板捏合）', 'Zoom out (⌘/Ctrl + scroll, or pinch)')} onClick={() => setZoom(stepZoom(zoom, -1))} disabled={zoom <= 0} />
         <input type="range" min={0} max={ZOOM_MAX} step={0.25} value={zoom} onChange={(event) => setZoom(Number(event.target.value))} aria-label={t('時間軸縮放', 'Timeline zoom')} aria-valuetext={zoom <= 0 ? t('顯示整支', 'Whole film') : `${zoomFactor(zoom)}×`} />
@@ -539,14 +550,15 @@ export function ReviewTimeline({ timeline, now, notes, video, onSeek, selected =
                   return <Fragment key={span.id}>{ghost}<div
                     data-id={span.id}
                     data-category={track.category}
-                    className={`nle-clip${span.selectable || span.watchable ? ' is-pickable' : ''}${span.selectable && onPlace ? ' is-movable' : ''}${span.id === selected ? ' is-selected' : ''}${span.unchecked ? ' is-unseen' : ''}${fresh.includes(span.id) ? ' is-ai-new' : ''}${slipped ? ' is-slipping' : ''}${pending ? ' is-slip-pending' : ''}${slipped && stripRow ? ' has-strip' : ''}`}
+                    className={`nle-clip${span.selectable || span.watchable ? ' is-pickable' : ''}${span.selectable && onPlace ? ' is-movable' : ''}${span.id === selected ? ' is-selected' : ''}${span.unchecked ? ' is-unseen' : ''}${fresh.includes(span.id) ? ' is-ai-new' : ''}${slipped ? ' is-slipping' : ''}${pending ? ' is-slip-pending' : ''}${slipped && stripRow ? ' has-strip' : ''}${stale.includes(span.id) ? ' is-stale' : ''}`}
                     data-pick={span.selectable ? span.id : undefined}
                     data-watch={span.watchable ? span.id : undefined}
                     data-shot={track.kind === 'shot' && span.watchable ? '1' : undefined}
                     style={{ left: leftPx, width: visualWidth, ...(track.kind === 'shot' && thumbs[index] && !(slipped && stripRow) ? { backgroundImage: `url(${thumbs[index]})` } : {}) }}
                     onMouseEnter={(event) => showClipTip(event.currentTarget, span, displayName)}
                     onMouseLeave={() => setHoverTip(null)}
-                    title={`${clock(span.start / fps)}–${clock(span.end / fps)} ［${displayName}］${span.label}${span.unchecked ? t('（AI 沒看過）', ' (the AI did not see this)') : ''}`}>
+                    title={`${clock(span.start / fps)}–${clock(span.end / fps)} ［${displayName}］${span.label}${span.unchecked ? t('（AI 沒看過）', ' (the AI did not see this)') : ''}${stale.includes(span.id) ? t('（鏡頭換過片段，可能要更新）', ' (its shot was slipped; it may need updating)') : ''}`}>
+                    {stale.includes(span.id) && <i className="nle-stale-dot" aria-hidden="true" />}
                     {slipped && stripRow && <div className="nle-slip-window" style={{ left: -ghostLeft, width: ghostWidth }}>{stripRow}</div>}
                     {visualWidth >= 22 && !slipped && <span>{alike && track.kind !== 'shot' ? clock(span.start / fps) : span.label}</span>}
                   </div>
@@ -571,6 +583,7 @@ export function ReviewTimeline({ timeline, now, notes, video, onSeek, selected =
           <span>{hoverTip.range}</span>
         </div>
         <div className="nle-clip-tooltip-label">{hoverTip.label}</div>
+        {hoverTip.stale && <div className="nle-clip-tooltip-stale">{t('鏡頭換過片段，可能要更新', 'Its shot was slipped; it may need updating')}</div>}
       </div>,
       document.body,
     )}
