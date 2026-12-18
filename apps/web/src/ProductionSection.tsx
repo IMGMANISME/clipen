@@ -31,7 +31,7 @@ import { estimate, minutesText, rememberSpent } from './productionEstimate'
 import { mainWindow, markRunStart, rememberRound, roundSpent, runSpent, useQuota } from './useQuota'
 
 /** viewSlot is where the film, review and new-film views are offered: the project bar when there is one. */
-type Props = { projectId: string; projectName: string; requestedView?: { view: 'overview' | 'edit' | 'new'; nonce: number; seekSeconds?: number; seekVersionId?: string }; csrf: string; brief: string; sourceReady: boolean; sourceFolderName?: string | null; usableClips?: number | null; skippedClips?: number; viewSlot?: Element | null; toolSlot?: Element | null; onAddFootage?: () => void }
+type Props = { projectId: string; projectName: string; requestedView?: { view: 'overview' | 'edit' | 'new'; nonce: number; seekSeconds?: number; seekVersionId?: string }; csrf: string; brief: string; sourceReady: boolean; sourceFolderName?: string | null; usableClips?: number | null; viewSlot?: Element | null; toolSlot?: Element | null; onAddFootage?: () => void }
 
 type MusicCredit = NonNullable<NonNullable<NonNullable<EditAgentStatus['production']>['finished_preview']>['film_info']>['music'][number]
 
@@ -70,7 +70,7 @@ function runCost(run: EditAgentRun): string | null {
 const lastStatus = new Map<string, { locale: string; value: EditAgentStatus }>()
 let lastSkills: { locale: string; value: ProductionSkill[] } | null = null
 
-export function ProductionSection({ projectId, projectName, requestedView, csrf, brief, sourceReady, sourceFolderName = null, usableClips = null, skippedClips = 0, viewSlot, toolSlot, onAddFootage }: Props) {
+export function ProductionSection({ projectId, projectName, requestedView, csrf, brief, sourceReady, sourceFolderName = null, usableClips = null, viewSlot, toolSlot, onAddFootage }: Props) {
   const provider = useProvider()
   const [skills, setSkills] = useState<ProductionSkill[]>(() => lastSkills?.locale === locale ? lastSkills.value : [])
   const [musicId, setMusicId] = useState('')
@@ -479,74 +479,13 @@ export function ProductionSection({ projectId, projectName, requestedView, csrf,
       onToggle={(event) => setBriefOpen(event.currentTarget.open)}>
       <summary className="sr-only">{production ? active ? t('本次製作需求', 'This production') : t('製作下一支影片', 'Make another film') : t('設定你的影片', 'Set up your film')}</summary>
       <div className="production-brief">
-      <div className="setup-intro-bar">
-        <div className="setup-intro-title-row">
-          <h2>{production ? active ? t('本次製作需求', 'This production') : t('製作下一支影片', 'Make another film') : t('設定你的影片', 'Set up your film')}</h2>
-        </div>
-        <div className="setup-intro-end">
-          {!production && usableClips !== null && <span className="setup-footage-pill" role="status">
-            <StudioIcon name="check" size={14} />
-            {sourceFolderName
-              ? t(`${sourceFolderName} · ${usableClips.toLocaleString()} 段可用素材${skippedClips > 0 ? `（略過 ${skippedClips}）` : ''}`, `${sourceFolderName} · ${usableClips.toLocaleString()} usable${skippedClips > 0 ? ` (${skippedClips} skipped)` : ''}`)
-              : t(`${usableClips.toLocaleString()} 段可用素材`, `${usableClips.toLocaleString()} usable clips`)}
-          </span>}
-          {production && !active && <button type="button" className="button secondary" disabled={busy} onClick={() => reuseSettings()}>{t('沿用目前影片的設定', "Use this film's settings")}</button>}
-        </div>
-      </div>
-      <div className="production-brief-scroll">
-      <div className="production-columns setup-clean-grid">
-      <div className="production-col-left setup-col-creative">
-      <h3 className="production-step"><span>1</span>{t('選剪輯樣板', 'Choose a template')}<em>{t('選填', 'Optional')}</em></h3>
-      {active && production ? <p className="skill-picker-active">{t('本次使用的剪輯樣板：', 'Template for this film: ')}<strong>{production.skill.name}</strong></p>
-        : skills.length > 0 && <SkillPicker skills={skills} skillId={skillId} templateId={templateId} disabled={busy} onChoose={(choice) => {
-          setSkillId(choice.skillId); setTemplateId(choice.templateId); setVisualStyleId(choice.visualStyleId); setFontStyleId(choice.fontStyleId)
-          followTemplateBrief(choice.templateId, skills)
-          if (choice.defaultDurationSeconds) { setTargetSeconds(String(choice.defaultDurationSeconds)); setCustomLength(!LENGTH_CHOICES.includes(choice.defaultDurationSeconds)) }
-        }} />}
-      <div className="inline-title-help">
-        <h3 className="production-step"><span>2</span>{t('想剪成什麼樣子？', 'What film do you want?')}</h3>
-        <HelpPopover label={t('需求撰寫說明', 'About your request')}>
-          <p>{t('可補充節奏或風格（例：日系雜誌、手寫筆記、輕鬆快節奏）。', 'Add pacing or mood (e.g. calm vlog, snappy highlights).')}</p>
-          {!active && !replaced && typedBrief && <p>{t('你寫的內容，切換樣板時不會被覆蓋。', 'Written by you; switching templates leaves it alone.')}</p>}
-          {!active && chosenTemplate?.verified === false && <p>{t('這個樣板還在打磨，第一版可能需要多一點注記調整。', 'This template is still being refined; the first cut may need a few more review notes.')}</p>}
-        </HelpPopover>
-      </div>
-      <textarea id="production-intent" aria-label={t('想剪成什麼樣子？', 'What film do you want?')} placeholder={t('補充節奏或風格（例：日系雜誌、輕鬆快節奏）', 'Add pacing or mood (e.g. calm vlog, snappy highlights)')} value={active ? production?.intent.brief ?? intent : intent} maxLength={8000} rows={2} disabled={Boolean(active) || busy} onChange={(event) => { setIntent(event.target.value); setReplaced(null) }} />
-      {!active && replaced && <p className="production-brief-note" role="status">{t(`已套用「${replaced.template}」預設需求。`, `Using ${replaced.template}'s default.`)}
-        <button type="button" className="link-button" onClick={() => { setIntent(replaced.previous); setReplaced(null) }}>{t('復原', 'Undo')}</button></p>}
-      <div className="setup-intent-foot">
-        <PromptHistory projectId={projectId} csrf={csrf} kind="production" text={intent} onUse={setIntent} disabled={active || busy} />
-      </div>
-      </div>
-      <div className="production-col-left setup-col-format">
-      <div className="inline-title-help">
-        <h3 className="production-step"><span>3</span>{t('畫面比例與片長', 'Shape & length')}</h3>
-        <HelpPopover label={t('比例與構圖說明', 'About shape and framing')}>
-          <p>{t('橫直素材都能混剪，AI 會自動對準畫面主角；這支片與後續修改會沿用這個比例。', 'Landscape and vertical clips mix smoothly—AI keeps the subject framed and keeps this ratio for revisions.')}</p>
-        </HelpPopover>
-      </div>
-      <AspectPicker value={active ? production?.intent.aspect_ratio ?? '16:9' : aspect} disabled={active || busy} projectId={projectId} onChange={setAspect} />
-      {!active && suggestedAspect && suggestedAspect !== aspect && <p className="production-brief-note" role="status">{t(`「${templateName}」預設為 ${suggestedAspect}，用 ${aspect} 也沒問題，AI 會自動重新構圖。`, `${templateName} defaults to ${suggestedAspect}; ${aspect} works too and AI will reframe.`)}
-        <button type="button" className="link-button" onClick={() => setAspect(suggestedAspect)}>{t(`改回 ${suggestedAspect}`, `Use ${suggestedAspect}`)}</button></p>}
-      <div className="setup-length-block">
-        <span className="setup-sub-label">{t('片長', 'Length')}</span>
-        <div className="length-choices" role="radiogroup" aria-label={t('片長', 'Length')}>
-          <button type="button" role="radio" aria-checked={autoDuration && !customLength} disabled={active || busy} onClick={() => { setTargetSeconds(''); setCustomLength(false) }}>
-            {autoRange ? t(`自動（約 ${rangeText(autoRange)}）`, `Auto (~${rangeText(autoRange)})`) : t('自動', 'Auto')}</button>
-          {LENGTH_CHOICES.map((seconds) => <button key={seconds} type="button" role="radio" aria-checked={!customLength && targetDuration === seconds && !autoDuration} disabled={active || busy} onClick={() => { setTargetSeconds(String(seconds)); setCustomLength(false) }}>{lengthText(seconds)}</button>)}
-          <button type="button" role="radio" aria-checked={customLength} disabled={active || busy} onClick={() => { setCustomLength(true); window.requestAnimationFrame(() => document.getElementById('production-duration')?.focus()) }}>{t('自訂', 'Custom')}</button>
-        </div>
-        {customLength && <><label htmlFor="production-duration">{t('片長（秒）', 'Length (seconds)')}</label>
-          <input id="production-duration" type="number" min={30} max={1200} step={1} inputMode="numeric"
-            value={active ? production?.intent.target_duration_seconds ?? '' : targetSeconds} placeholder={t('例如 75', 'For example 75')}
-            disabled={active || busy} aria-describedby="production-duration-hint" aria-invalid={!active && !durationValid}
-            onChange={(event) => setTargetSeconds(event.target.value)} /></>}
-        {(!active && !durationValid) && <p id="production-duration-hint" className="production-hint is-error" role="alert">{t('請輸入 30–1200 秒，或選「自動」。', 'Enter 30 to 1200 seconds, or choose Auto.')}</p>}
-      </div>
-      </div>
-      <aside className="production-col-right setup-launch-col" aria-label={t('製作確認與選項', 'Launch summary and options')}>
-      {!sourceReady && <p className="inline-message" role="status">{t('讀不到素材資料夾。回到「素材」確認磁碟有接上，再開始製作。', 'The footage folder cannot be read. Check the drive is connected on the Footage page, then start.')}</p>}
-      {!active && <div className="setup-launch-card">
+      <h2 className="sr-only">{production ? active ? t('本次製作需求', 'This production') : t('製作下一支影片', 'Make another film') : t('設定你的影片', 'Set up your film')}</h2>
+      <div className="setup-desk">
+      <aside className="setup-side" aria-label={t('製作確認與選項', 'Launch summary and options')}>
+      <div className="setup-launch">
+        {production && !active && <button type="button" className="button secondary setup-reuse" disabled={busy} onClick={() => reuseSettings()}>{t('沿用目前影片的設定', "Use this film's settings")}</button>}
+        {!sourceReady && <p className="inline-message" role="status">{t('讀不到素材資料夾。回到「素材」確認磁碟有接上，再開始製作。', 'The footage folder cannot be read. Check the drive is connected on the Footage page, then start.')}</p>}
+        {!active && <>
         <div className="inline-title-help">
           <h3 className="setup-launch-title">{t('準備開始製作', 'Ready to start')}</h3>
           <HelpPopover label={t('隱私與本機處理說明', 'Privacy & local processing')}>
@@ -556,33 +495,91 @@ export function ProductionSection({ projectId, projectName, requestedView, csrf,
         <dl className="setup-launch-list" aria-label={t('這次的設定', 'Your settings')}>
           <div><dt>{t('樣板', 'Template')}</dt><dd>{templateName}</dd></div>
           <div><dt>{t('比例與片長', 'Shape & length')}</dt><dd>{aspect} · {autoDuration ? (autoRange ? t(`自動（約 ${rangeText(autoRange)}）`, `Auto (~${rangeText(autoRange)})`) : t('自動', 'Auto')) : durationValid ? lengthText(targetDuration) : t('還沒填好', 'Not set')}</dd></div>
-          <div><dt>{t('配樂', 'Music')}</dt><dd>{musicLabel || t('讓 AI 找配樂', 'Let the AI find music')}</dd></div>
-          {usableClips !== null && <div><dt>{t('素材', 'Footage')}</dt><dd><AnimatedNumber value={usableClips} />{t(' 段可用', ' usable')}{sourceFolderName ? ` · ${sourceFolderName}` : ''}</dd></div>}
+          {usableClips !== null && <div><dt>{t('素材', 'Footage')}</dt><dd>{t(`${usableClips.toLocaleString()} 個可用`, `${usableClips.toLocaleString()} usable`)}{sourceFolderName ? ` · ${sourceFolderName}` : ''}</dd></div>}
         </dl>
-        {plan && <p className="production-estimate">{t('粗估 ', 'Est. ')}{minutesText(plan.minutes)}
-          {plan.percent
-            ? <span data-tip={`${windowName}${quotaWindow ? ` · ${t(`剩 ${Math.max(0, Math.round(100 - quotaWindow.used_percent))}%`, `${Math.max(0, Math.round(100 - quotaWindow.used_percent))}% left`)}` : ''}`}> · {plan.percent[0]}–{plan.percent[1]}%</span>
-            : t(` · 使用本機 ${provider.name} 額度`, ` · uses local ${provider.name} quota`)}
-          <HelpPopover label={t('預估說明', 'About the estimate')}>
-            <p>{quotaWindow ? t('依實測推算，方案不同會有差距。', 'Estimated from test runs; plans differ.') : t(`可點右上角「${provider.name}」查看目前額度與模型。`, `Click “${provider.name}” top-right for quota & model.`)}</p>
-            {production && <p>{t('會另外做一支新影片，目前這支會保留。', 'Makes a new film; the current one stays.')}</p>}
-          </HelpPopover></p>}
-        {plan?.percent && quotaWindow && plan.percent[1] > 100 - quotaWindow.used_percent && <p className="production-hint is-error" role="status">{t('剩下的額度可能不夠一次做完；草稿會保留，恢復後可接著做。', 'What is left may not be enough to finish in one go; the draft is kept for when it resets.')}</p>}
-        <button className="button primary setup-launch-btn" disabled={busy || loading || connectionError || !sourceReady || !intent.trim() || !durationValid || skills.length === 0} onClick={() => void start()}>{busy ? t('正在啟動…', 'Starting…') : t('開始製作', 'Start production')}</button>
-      </div>}
-      <details className="setup-fold">
-        <summary><span>{t('配樂設定', 'Music')}</span><small>{musicLabel || t('讓 AI 找配樂', 'Let the AI find music')}</small></summary>
-        <div className="setup-fold-body">
-          <ProductionMusicPicker projectId={projectId} csrf={csrf} value={musicId} onChange={setMusicId} disabled={active || busy} onInUse={setMusicLabel} />
-        </div>
-      </details>
-      {!active && <details className="setup-fold">
-        <summary><span>{t('進階選項', 'Advanced')}</span><small>{t('螢幕不休眠等', 'Screen awake, etc.')}</small></summary>
-        <div className="setup-fold-body">
-          <PowerNotice csrf={csrf} />
-        </div>
-      </details>}
+        </>}
+        <details className="setup-fold">
+          <summary><span>{t('配樂', 'Music')}</span><small>{musicLabel || t('讓 AI 找配樂', 'Let the AI find music')}</small></summary>
+          <div className="setup-fold-body">
+            <ProductionMusicPicker projectId={projectId} csrf={csrf} value={musicId} onChange={setMusicId} disabled={active || busy} onInUse={setMusicLabel} />
+          </div>
+        </details>
+        {!active && <details className="setup-fold">
+          <summary><span>{t('進階選項', 'Advanced')}</span><small>{t('螢幕不休眠等', 'Screen awake, etc.')}</small></summary>
+          <div className="setup-fold-body">
+            <PowerNotice csrf={csrf} />
+          </div>
+        </details>}
+        {!active && <div className="setup-launch-foot">
+          {plan && <dl className="setup-launch-list setup-estimate">
+            <div><dt>{t('預計時間', 'Est. time')}</dt><dd>{minutesText(plan.minutes)}</dd></div>
+            <div><dt>{t('預計用量', 'Est. usage')}</dt><dd>{plan.percent
+              ? t(`${windowName}的 ${plan.percent[0]}–${plan.percent[1]}%`, `${plan.percent[0]}–${plan.percent[1]}% of the ${windowName}`)
+              : t(`本機 ${provider.name} 額度`, `Local ${provider.name} quota`)}
+              <HelpPopover label={t('預估說明', 'About the estimate')}>
+                {quotaWindow && <p>{t(`${windowName}目前剩 ${Math.max(0, Math.round(100 - quotaWindow.used_percent))}%。`, `${Math.max(0, Math.round(100 - quotaWindow.used_percent))}% of the ${windowName} is left.`)}</p>}
+                <p>{quotaWindow ? t('依實測推算，方案不同會有差距。', 'Estimated from test runs; plans differ.') : t(`可點右上角「${provider.name}」查看目前額度與模型。`, `Click “${provider.name}” top-right for quota & model.`)}</p>
+                {production && <p>{t('會另外做一支新影片，目前這支會保留。', 'Makes a new film; the current one stays.')}</p>}
+              </HelpPopover></dd></div>
+          </dl>}
+          {plan?.percent && quotaWindow && plan.percent[1] > 100 - quotaWindow.used_percent && <p className="production-hint is-error" role="status">{t('剩下的額度可能不夠一次做完；草稿會保留，恢復後可接著做。', 'What is left may not be enough to finish in one go; the draft is kept for when it resets.')}</p>}
+          <button className="button primary setup-launch-btn" disabled={busy || loading || connectionError || !sourceReady || !intent.trim() || !durationValid || skills.length === 0} onClick={() => void start()}>{busy ? t('正在啟動…', 'Starting…') : t('開始製作', 'Start production')}</button>
+        </div>}
+      </div>
       </aside>
+      <div className="setup-main">
+      <section className="setup-block" aria-labelledby="setup-step-template">
+        <h3 className="production-step" id="setup-step-template"><span>1</span>{t('選剪輯樣板', 'Choose a template')}<em>{t('選填', 'Optional')}</em></h3>
+        {active && production ? <p className="skill-picker-active">{t('本次使用的剪輯樣板：', 'Template for this film: ')}<strong>{production.skill.name}</strong></p>
+          : skills.length > 0 && <SkillPicker skills={skills} skillId={skillId} templateId={templateId} disabled={busy} onChoose={(choice) => {
+            setSkillId(choice.skillId); setTemplateId(choice.templateId); setVisualStyleId(choice.visualStyleId); setFontStyleId(choice.fontStyleId)
+            followTemplateBrief(choice.templateId, skills)
+            if (choice.defaultDurationSeconds) { setTargetSeconds(String(choice.defaultDurationSeconds)); setCustomLength(!LENGTH_CHOICES.includes(choice.defaultDurationSeconds)) }
+          }} />}
+      </section>
+      <section className="setup-block" aria-labelledby="setup-step-intent">
+        <div className="inline-title-help">
+          <h3 className="production-step" id="setup-step-intent"><span>2</span>{t('想剪成什麼樣子？', 'What film do you want?')}</h3>
+          <HelpPopover label={t('需求撰寫說明', 'About your request')}>
+            <p>{t('可補充節奏或風格（例：日系雜誌、手寫筆記、輕鬆快節奏）。', 'Add pacing or mood (e.g. calm vlog, snappy highlights).')}</p>
+            {!active && !replaced && typedBrief && <p>{t('你寫的內容，切換樣板時不會被覆蓋。', 'Written by you; switching templates leaves it alone.')}</p>}
+            {!active && chosenTemplate?.verified === false && <p>{t('這個樣板還在打磨，第一版可能需要多一點注記調整。', 'This template is still being refined; the first cut may need a few more review notes.')}</p>}
+          </HelpPopover>
+        </div>
+        <textarea id="production-intent" aria-label={t('想剪成什麼樣子？', 'What film do you want?')} placeholder={t('補充節奏或風格（例：日系雜誌、輕鬆快節奏）', 'Add pacing or mood (e.g. calm vlog, snappy highlights)')} value={active ? production?.intent.brief ?? intent : intent} maxLength={8000} rows={3} disabled={Boolean(active) || busy} onChange={(event) => { setIntent(event.target.value); setReplaced(null) }} />
+        {!active && replaced && <p className="production-brief-note" role="status">{t(`已套用「${replaced.template}」預設需求。`, `Using ${replaced.template}'s default.`)}
+          <button type="button" className="link-button" onClick={() => { setIntent(replaced.previous); setReplaced(null) }}>{t('復原', 'Undo')}</button></p>}
+        <div className="setup-intent-foot">
+          <PromptHistory projectId={projectId} csrf={csrf} kind="production" text={intent} onUse={setIntent} disabled={active || busy} />
+        </div>
+      </section>
+      <section className="setup-block" aria-labelledby="setup-step-shape">
+        <div className="inline-title-help">
+          <h3 className="production-step" id="setup-step-shape"><span>3</span>{t('畫面比例與片長', 'Shape & length')}</h3>
+          <HelpPopover label={t('比例與構圖說明', 'About shape and framing')}>
+            <p>{t('橫直素材都能混剪，AI 會自動對準畫面主角；這支片與後續修改會沿用這個比例。', 'Landscape and vertical clips mix smoothly—AI keeps the subject framed and keeps this ratio for revisions.')}</p>
+          </HelpPopover>
+        </div>
+        <AspectPicker value={active ? production?.intent.aspect_ratio ?? '16:9' : aspect} disabled={active || busy} projectId={projectId} onChange={setAspect}>
+          {!active && suggestedAspect && suggestedAspect !== aspect && <p className="production-brief-note" role="status">{t(`「${templateName}」預設為 ${suggestedAspect}，用 ${aspect} 也沒問題，AI 會自動重新構圖。`, `${templateName} defaults to ${suggestedAspect}; ${aspect} works too and AI will reframe.`)}
+            <button type="button" className="link-button" onClick={() => setAspect(suggestedAspect)}>{t(`改回 ${suggestedAspect}`, `Use ${suggestedAspect}`)}</button></p>}
+          <div className="setup-length-block">
+            <span className="setup-sub-label" id="setup-length-label">{t('片長', 'Length')}</span>
+            <div className="length-choices" role="radiogroup" aria-labelledby="setup-length-label">
+              <button type="button" role="radio" aria-checked={autoDuration && !customLength} disabled={active || busy} onClick={() => { setTargetSeconds(''); setCustomLength(false) }}>
+                {autoRange ? t(`自動（約 ${rangeText(autoRange)}）`, `Auto (~${rangeText(autoRange)})`) : t('自動', 'Auto')}</button>
+              {LENGTH_CHOICES.map((seconds) => <button key={seconds} type="button" role="radio" aria-checked={!customLength && targetDuration === seconds && !autoDuration} disabled={active || busy} onClick={() => { setTargetSeconds(String(seconds)); setCustomLength(false) }}>{lengthText(seconds)}</button>)}
+              <button type="button" role="radio" aria-checked={customLength} disabled={active || busy} onClick={() => { setCustomLength(true); window.requestAnimationFrame(() => document.getElementById('production-duration')?.focus()) }}>{t('自訂', 'Custom')}</button>
+            </div>
+            {customLength && <div className="setup-length-custom"><label htmlFor="production-duration">{t('片長（秒）', 'Length (seconds)')}</label>
+              <input id="production-duration" type="number" min={30} max={1200} step={1} inputMode="numeric"
+                value={active ? production?.intent.target_duration_seconds ?? '' : targetSeconds} placeholder={t('例如 75', 'For example 75')}
+                disabled={active || busy} aria-describedby="production-duration-hint" aria-invalid={!active && !durationValid}
+                onChange={(event) => setTargetSeconds(event.target.value)} /></div>}
+            {(!active && !durationValid) && <p id="production-duration-hint" className="production-hint is-error" role="alert">{t('請輸入 30–1200 秒，或選「自動」。', 'Enter 30 to 1200 seconds, or choose Auto.')}</p>}
+          </div>
+        </AspectPicker>
+      </section>
       </div>
       </div>
     </div></details>}

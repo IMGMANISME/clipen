@@ -2797,23 +2797,11 @@ video { background: var(--black); }
 
 .next-step-body .button { flex: 0 0 auto; }
 
-.aspect-picker button:disabled { cursor: default; opacity: .6; }
-
-.aspect-picker button[aria-checked='true']:disabled { opacity: 1; }
-
-.aspect-picker small { line-height: 1.35; text-align: center; }
-
 .production-step > span { display: grid; place-items: center; font: 600 14px var(--ui); }
 
 .production-hint { margin: 4px 0 0; }
 
 .production-hint.is-error { color: var(--error); }
-
-.skill-picker-current p { margin: 0; }
-
-.skill-picker-current p span { display: block; margin-top: 4px; }
-
-.skill-picker-current .button { flex: 0 0 auto; }
 
 @keyframes live-pulse { 0%, 100% { opacity: 1; } 50% { opacity: .45; } }
 
@@ -3240,8 +3228,6 @@ button.version-label { cursor: pointer; }
   flex-wrap: wrap;
 }
 
-.length-choices button { font: inherit; cursor: pointer; }
-
 .production-estimate small { display: block; }
 
 .production-brief-note {
@@ -3363,7 +3349,6 @@ legend,
 .prompt-history li span,
 .consent-check,
 .production-workspace .consent-check,
-.skill-picker-current p span,
 .skill-picker-heading p,
 .skill-card p,
 .template-library-heading p,
@@ -3371,7 +3356,6 @@ legend,
 .template-category,
 .template-tags span,
 .template-dialog-copy p,
-.aspect-picker small,
 .provider-popover dt,
 .provider-popover p,
 .provider-model-setting label,
@@ -3512,7 +3496,6 @@ select:focus,
 .system-card,
 .materials-panel,
 .studio-screen,
-.production-editor,
 .production-output,
 .provider-popover,
 .rv-menu-panel,
@@ -3812,139 +3795,6 @@ button.version-label:hover {
 
 #production-intent { min-height: 82px; line-height: 1.55; padding: 8px 12px; }
 
-.aspect-layout.no-preview { grid-template-columns: minmax(0, 1fr); }
-
-.aspect-picker { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; }
-@media (max-width: 640px) {
-  .aspect-picker { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-}
-
-.aspect-picker button {
-  cursor: pointer;
-  display: grid;
-  justify-items: center;
-  align-content: center;
-  gap: 8px;
-  padding: 16px 12px;
-  border: 1px solid var(--line);
-  border-radius: var(--radius-card);
-  background: var(--surface-1);
-  color: var(--text-2);
-  font-size: 14px;
-  transition: border-color 120ms ease, background-color 120ms ease;
-}
-
-.aspect-picker button:hover:not(:disabled) { border-color: var(--line-strong); color: var(--text); }
-
-.aspect-picker button[aria-checked='true'] {
-  border: 2px solid var(--accent);
-  background: var(--surface-2);
-  color: var(--text);
-}
-
-.aspect-picker button[aria-checked='true'] .aspect-shape { border-color: var(--accent); }
-
-.aspect-frame {
-  display: grid;
-  place-items: center;
-  height: 44px;
-  margin-bottom: 0;
-}
-
-.aspect-shape {
-  display: block;
-  border: 2px solid currentColor;
-  box-sizing: border-box;
-  border-width: 2px;
-  border-radius: var(--radius-sm);
-}
-
-.aspect-crop-demo {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-  padding: 12px;
-  border: 1px solid var(--line);
-  border-radius: var(--radius-card);
-  background: var(--surface-2);
-}
-
-.aspect-crop-frame {
-  position: relative;
-  flex: 1;
-  min-height: 112px;
-  display: grid;
-  place-items: center;
-  overflow: hidden;
-  border-radius: var(--radius-tag);
-  background: var(--surface-0);
-}
-
-.aspect-crop-stage {
-  position: relative;
-  max-width: 100%;
-  max-height: 132px;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-}
-
-.aspect-crop-stage img {
-  display: block;
-  max-width: 100%;
-  max-height: 132px;
-  width: auto;
-  height: auto;
-  opacity: .38;
-}
-
-.aspect-crop-window {
-  position: absolute;
-  left: 50%;
-  top: 50%;
-  transform: translate(-50%, -50%);
-  border: 2px solid var(--accent);
-  border-radius: var(--radius-sm);
-  overflow: hidden;
-  pointer-events: none;
-}
-
-.aspect-crop-window img {
-  position: absolute;
-  left: 50%;
-  top: 50%;
-  transform: translate(-50%, -50%);
-  max-width: none;
-  max-height: none;
-  opacity: 1;
-}
-
-.aspect-crop-caption {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-  color: var(--text-2);
-}
-
-.aspect-crop-caption strong {
-  font-family: var(--ui);
-  font-variant-numeric: tabular-nums;
-  color: var(--accent);
-  font-weight: 600;
-}
-
-/* Aspect picker + live footage crop demonstration */
-.aspect-layout {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) 240px;
-  gap: 16px;
-  align-items: stretch;
-}
-@media (max-width: 960px) {
-  .aspect-layout { grid-template-columns: minmax(0, 1fr); }
-}
-
 /* Template cards: poster with dark bottom bar holding name + 1-line description, 2px gold selected border */
 .template-library { min-width: 0; padding-block: 4px; }
 
@@ -4215,30 +4065,6 @@ button.version-label:hover {
   font-size: var(--fs-aux);
   font-weight: 500;
   color: inherit;
-}
-
-/* New-film form behaviour: quick lengths, the settings summary and a start bar that stays in reach.
-   Layout only; colours and finish belong to the UI list. */
-/* Length choices, Music picker, and non-obstructing sticky start bar */
-.length-choices { display: flex; flex-wrap: wrap; gap: 8px; }
-
-.length-choices button {
-  padding: 4px 12px;
-  border: 1px solid var(--line);
-  border-radius: var(--radius-control);
-  background: var(--surface-1);
-  color: var(--text-2);
-  font-size: 14px;
-  transition: border-color 120ms ease;
-}
-
-.length-choices button:hover:not(:disabled) { border-color: var(--line-strong); color: var(--text); }
-
-.length-choices button[aria-checked="true"] {
-  border: 2px solid var(--accent);
-  background: var(--surface-2);
-  color: var(--text);
-  font-weight: 500;
 }
 
 .production-music-picker {
@@ -4615,113 +4441,9 @@ button.version-label:hover {
 /* 2. New Film Setup: collapsed template drawer + 2-column editing desk so Steps 1–5 + Start bar fit 1512×982 */
 .skill-picker { margin: 0 0 8px; }
 
-.skill-picker-current {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 16px;
-  border: 1px solid var(--line);
-  background: var(--surface-2);
-  padding: 8px 12px;
-  border-radius: var(--radius-control);
-}
-
-.production-brief {
-  background: var(--surface-1);
-  border: 0;
-  display: flex;
-  flex-direction: column;
-  gap: 0;
-  padding: 0;
-}
-
-/* Setup desk: balanced spacing and controls on large monitors */
-.production-columns { display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; }
-@media (min-width: 1120px) {
-  .production-columns {
-    grid-template-columns: minmax(0, 1.12fr) minmax(0, 1fr);
-    gap: 24px;
-    align-items: start;
-  }
-}
-@media (min-width: 1920px) and (min-height: 1050px) {
-  .production-columns { gap: 32px; }
-}
-@media (min-width: 2300px) and (min-height: 1250px) {
-  .production-columns { gap: 40px; }
-}
-
-.production-col-left,
-.production-col-right {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-  min-width: 0;
-}
-
-.production-col-left > .production-step:first-child,
-.production-col-right > .production-step:first-child {
-  margin-top: 0;
-}
-@media (min-width: 1120px) {
-  .production-col-left > .production-step:first-child,
-  .production-col-right > .production-step:first-child {
-    margin-top: 0;
-  }
-}
 
 @media (min-width: 1120px) {
-  .production-col-left .aspect-picker button { padding: 8px 4px; gap: 4px; }
-  .production-col-right .length-choices button { padding: 4px 8px; font-size: var(--fs-aux); }
   .production-editor > summary { padding: 8px 0; }
-}
-
-@media (min-width: 1120px) {
-  .production-col-left .production-step,
-  .production-col-right .production-step {
-    margin: 12px 0 4px;
-  }
-}
-
-@media (min-width: 1120px) {
-  .production-col-left .aspect-frame { height: 36px; }
-}
-
-@media (min-width: 1120px) {
-  .production-col-left .aspect-crop-frame,
-  .production-col-left .aspect-crop-stage,
-  .production-col-left .aspect-crop-stage img {
-    max-height: 104px;
-    min-height: 88px;
-  }
-}
-
-@media (min-width: 1120px) {
-  .production-col-left .prompt-history { gap: 4px; }
-}
-
-@media (min-width: 1120px) {
-  .production-col-left .prompt-history summary { padding: 4px 0; }
-}
-
-@media (min-width: 1120px) {
-  .production-col-right .length-choices { gap: 4px; }
-}
-
-@media (min-width: 1120px) {
-  .production-col-right .production-music-picker { padding: 8px 12px; gap: 4px; }
-}
-
-@media (min-width: 1120px) {
-  .production-col-right .music-ways { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 4px; }
-}
-
-@media (min-width: 1120px) {
-  .production-col-right .production-estimate { margin: 0; font-size: var(--fs-aux); line-height: 1.45; }
-}
-
-@media (min-width: 1120px) {
-  .production-col-right .production-hint { margin: 0; line-height: 1.45; }
 }
 
 /* Native <details> does not propagate flex height reliably to slotted content in Chromium,
@@ -5383,8 +5105,6 @@ button.version-label:hover {
   letter-spacing: .02em;
   white-space: nowrap;
 }
-
-.skill-picker-current .template-experimental { margin-left: 8px; vertical-align: 1px; }
 
 .template-dialog-heading .template-experimental { margin-left: 8px; vertical-align: 1px; }
 
@@ -6070,11 +5790,6 @@ button.version-label:hover {
   }
 }
 
-/* New Film Setup: compact 2x2 aspect ratio cards + bigger live crop preview */
-@media (min-width: 1001px) {
-  .production-col-left .aspect-picker button { align-items: center; }
-}
-
 /* Empty & Populated Transcript page: stay within single-screen viewport with clean internal scroll */
 
 /* Review empty-notes state: centered, calm studio guide instead of tiny corner text */
@@ -6131,8 +5846,6 @@ button.version-label:hover {
   .add-footage-body { gap: 16px; padding: 0; }
   .add-footage-body > .add-footage-icon { flex: 0 0 56px; width: 56px; height: 56px; }
   .production-brief textarea { min-height: 148px; line-height: 1.6; }
-  .production-col-right .length-choices button { padding: 8px 12px; }
-  .production-col-left .aspect-picker button { padding: 12px 16px; }
   /* Finished Film: wide AI reading column at 18px, zero empty middle column */
   html.is-overview .overview-body {
     grid-template-columns: minmax(0, 1.3fr) minmax(640px, 0.9fr);
@@ -6159,13 +5872,6 @@ button.version-label:hover {
   .rv-studio > .nle .nle-track.is-music {
     height: 36px;
   }
-}
-
-@media (min-width: 1120px) {
-  .production-col-right .music-way { padding: 4px 8px; font-size: var(--fs-aux); }
-}
-@media (min-width: 2300px) and (min-height: 1250px) {
-  .production-col-right .music-way { padding: 8px 12px; }
 }
 
 @media (min-width: 2300px) and (min-height: 1250px) {
@@ -6243,123 +5949,6 @@ button.version-label:hover {
   flex-direction: column;
   justify-content: center;
   min-height: 120px;
-}
-
-
-/* Transcript page: no full-height frame around both columns. The left cards follow their content and the
-   transcript list fills the height, so a short left column never leaves an empty framed area. */
-
-/* Transcript with results: compact summary bar above a full-height scrollable transcript list. */
-
-/* New film setup: compact ratio cards, crop preview large enough to judge the framing. */
-@media (min-width: 1001px) {
-  .production-col-left .aspect-picker button {
-    display: grid;
-    grid-template-columns: 30px minmax(0, 1fr);
-    grid-template-rows: auto auto;
-    column-gap: 8px;
-    row-gap: 4px;
-    justify-items: start;
-    align-content: center;
-    min-height: 0;
-    padding: 8px 12px;
-    text-align: left;
-  }
-}
-
-@media (min-width: 1120px) {
-  .production-col-left .aspect-layout { grid-template-columns: minmax(0, 1fr) 176px; gap: 8px; }
-}
-@media (min-width: 1920px) and (min-height: 1050px) {
-  .production-col-left .aspect-layout { grid-template-columns: minmax(0, 1fr) 310px; gap: 16px; }
-}
-@media (min-width: 2300px) and (min-height: 1250px) {
-  .production-col-left .aspect-layout { grid-template-columns: minmax(0, 1fr) 410px; gap: 20px; }
-}
-@media (min-width: 1001px) {
-  .production-col-left .aspect-layout {
-    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
-    gap: 12px;
-    align-items: stretch;
-  }
-}
-
-@media (min-width: 1120px) {
-  .production-col-left .aspect-picker { gap: 8px; }
-}
-@media (min-width: 2300px) and (min-height: 1250px) {
-  .production-col-left .aspect-picker { gap: 12px; }
-}
-@media (min-width: 1001px) {
-  .production-col-left .aspect-picker {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-    grid-auto-rows: auto;
-    align-self: center;
-    align-content: start;
-    gap: 8px;
-  }
-}
-
-@media (min-width: 1001px) {
-  .production-col-left .aspect-picker button .aspect-frame {
-    justify-self: center;
-    grid-row: 1 / span 2;
-    height: 30px;
-    width: 30px;
-  }
-}
-
-@media (min-width: 1001px) {
-  .production-col-left .aspect-picker button .aspect-shape { max-width: 24px; max-height: 24px; }
-}
-
-@media (min-width: 1001px) {
-  .production-col-left .aspect-picker button small { text-align: left; }
-}
-
-@media (min-width: 1001px) {
-  .production-col-left .aspect-crop-demo { padding: 8px; }
-}
-
-@media (min-width: 1920px) and (min-height: 1050px) {
-  .production-col-left .aspect-crop-frame { min-height: 190px; max-height: 230px; }
-}
-@media (min-width: 2300px) and (min-height: 1250px) {
-  .production-col-left .aspect-crop-frame { min-height: 244px; max-height: 296px; }
-}
-@media (min-width: 1001px) {
-  .production-col-left .aspect-crop-frame { min-height: max(170px, 19vh); max-height: none; }
-}
-@media (min-width: 1800px) and (min-height: 1000px) {
-  .production-col-left .aspect-crop-frame { min-height: 28vh; }
-}
-
-@media (min-width: 1920px) and (min-height: 1050px) {
-  .production-col-left .aspect-crop-stage,
-  .production-col-left .aspect-crop-stage img {
-    min-height: 160px;
-    max-height: 210px;
-  }
-}
-@media (min-width: 2300px) and (min-height: 1250px) {
-  .production-col-left .aspect-crop-stage,
-  .production-col-left .aspect-crop-stage img {
-    min-height: 210px;
-    max-height: 276px;
-  }
-}
-@media (min-width: 1001px) {
-  .production-col-left .aspect-crop-stage,
-  .production-col-left .aspect-crop-stage img {
-    min-height: 0;
-    max-height: max(170px, 19vh);
-  }
-}
-@media (min-width: 1800px) and (min-height: 1000px) {
-  .production-col-left .aspect-crop-stage,
-  .production-col-left .aspect-crop-stage img {
-    max-height: 28vh;
-  }
 }
 
 /* Film page on large screens: comfortable spacing while keeping unified readable type baseline. */
@@ -6584,8 +6173,6 @@ h3,
 .production-hint,
 .production-estimate,
 .production-brief-note,
-.aspect-picker small,
-.aspect-crop-caption,
 .rv-tabs button,
 .rv-note-target,
 .rv-hint,
@@ -6973,14 +6560,6 @@ summary,
 
 /* F05: Footage loaded confirmation banner inside Setup */
 
-/* F09: Consistent gold selection ring on all length radio buttons (including 30s, 45s, etc.) */
-.length-choices button[aria-checked='true'],
-.production-col-right .length-choices button[aria-checked='true'] {
-  border-color: var(--accent) !important;
-  background: color-mix(in srgb, var(--accent) 14%, transparent) !important;
-  color: var(--text-1) !important;
-}
-
 /* F01 / F16: Prevent 1512px Review toolbar overflow/collision with Transcripts button */
 @media (max-width: 1640px) {
   .workspace-name { max-width: 160px; }
@@ -7085,101 +6664,6 @@ summary,
   padding-bottom: 8px;
 }
 
-/* ==========================================================================
-   Setup Page Cleanup: Responsive 2-Col Zero-Scroll (14") / 3-Col Studio (2K/4K)
-   ========================================================================== */
-/* 2K / 4K wide displays (>= 1900px): true responsive 3-column studio desk reflow (fills width cleanly) */
-.production-editor {
-  width: 100%;
-  max-width: none;
-  margin-inline: 0;
-  padding: 16px 20px 16px;
-}
-@media (min-width: 1900px) {
-  .production-editor { padding: 20px 24px 24px; }
-}
-
-.setup-intro-bar {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px 16px;
-  max-width: none;
-  margin-bottom: 8px;
-  padding-bottom: 8px;
-  border-bottom: 1px solid var(--line);
-}
-
-.setup-intro-title-row {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: baseline;
-  gap: 4px 12px;
-}
-
-.setup-intro-title-row h2 {
-  margin: 0;
-  font-size: 20px;
-  font-weight: 600;
-  color: var(--text-1);
-}
-
-.setup-intro-end {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  flex-wrap: wrap;
-}
-
-.setup-footage-pill {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  padding: 4px 12px;
-  border-radius: var(--radius-md);
-  border: 1px solid color-mix(in srgb, var(--ok, var(--tone-48)) 38%, var(--line));
-  background: color-mix(in srgb, var(--ok, var(--tone-48)) 10%, var(--surface-1));
-  color: var(--text-1);
-  font-size: var(--fs-aux);
-  line-height: 1.35;
-}
-
-@media (min-width: 1120px) {
-  .setup-col-creative { grid-area: creative; }
-}
-
-@media (min-width: 1120px) {
-  .setup-col-format { grid-area: format; }
-}
-
-@media (min-width: 1900px) {
-  .setup-col-format > .production-step:first-child { margin-top: 4px; }
-}
-
-.setup-col-creative textarea { min-height: 68px; padding: 8px 12px; line-height: 1.45; }
-
-.setup-clean-grid .aspect-crop-stage { min-height: 0; }
-
-.setup-clean-grid .aspect-crop-stage > img { min-height: 0; }
-
-.setup-sub-label { font-size: 14px; font-weight: 600; color: var(--text-2); }
-
-/* The setup form packs its rows at the top: a fixed-height grid otherwise shares spare height between them,
-   leaving a gap above the form and stretching the 沿用目前影片的設定 button into a tall block. */
-/* F03: Prevent template drawer cards and setup footer hints from clipping */
-.production-brief-scroll {
-  display: grid;
-  gap: 8px;
-  align-content: start;
-  padding: 0;
-}
-
-.setup-fold > summary::-webkit-details-marker { display: none; }
-
-.setup-fold[open] > summary::after { transform: rotate(180deg); }
-
-.setup-fold-body .production-music-picker > legend { display: none; }
 
 /* ==========================================================================
    DESIGN.md Round 1 — Unified Darkroom Editing-Desk Base + Review Template
@@ -8855,11 +8339,9 @@ html.is-reviewing .rv-composer {
   overflow-y: auto;
 }
 
-
 .materials-desk .materials-music-head h2 { font-size: var(--fs-card); margin: 0; }
 
 .materials-desk .materials-music-count { font-size: var(--fs-aux); line-height: 1.4; margin: 0; }
-
 
 /* Project settings small floating modal */
 .project-settings-modal-backdrop {
@@ -9408,30 +8890,6 @@ html.is-reviewing .rv-composer {
   color: var(--text-2);
 }
 
-@media (min-width: 1120px) and (min-height: 680px) {
-  .workspace-main:has(.production-editor[open]:not([hidden])) .production-brief-scroll {
-    flex: 1 1 auto;
-    min-height: 0;
-    overflow-y: auto;
-    padding: 4px 4px 8px 0;
-  }
-}
-@media (min-width: 1001px) {
-  .workspace-main:has(.production-editor[open]:not([hidden])) .production-brief-scroll { flex: 0 1 auto; }
-}
-@media (min-width: 1120px) {
-  .workspace-main:has(.production-editor[open]:not([hidden])) .production-brief-scroll {
-    flex: 1 1 auto;
-    min-height: 0;
-    display: flex;
-    flex-direction: column;
-    gap: var(--sp-3);
-    padding: 0;
-    border-radius: 0;
-    overflow-y: auto;
-  }
-}
-
 /* ==========================================================================
    ROUND 4 — SETUP PAGE (DESIGN.md: Darkroom Editing Desk, 14" 1-Screen & 2K/4K 3-Col)
    - Matches Home & Materials full-width darkroom desk framing (zero dead-black lower half).
@@ -9461,310 +8919,316 @@ html.is-reviewing .rv-composer {
   }
 }
 
-@media (min-width: 1120px) and (min-height: 680px) {
-  .workspace-main:has(.production-editor[open]:not([hidden])) .workspace-layout { padding: 12px 32px; }
-}
-@media (min-width: 1120px) {
-  .workspace-main:has(.production-editor[open]:not([hidden])) .workspace-layout {
-    width: 100%;
-    max-width: none;
-    flex: 1 1 auto;
-    min-height: 0;
-    display: flex;
-    flex-direction: column;
-    padding: var(--sp-3) var(--sp-6);
-    overflow: hidden;
-  }
-}
-@media (min-width: 1900px) {
-  .workspace-main:has(.production-editor[open]:not([hidden])) .workspace-layout {
-    padding: var(--sp-6) var(--sp-8);
-  }
-}
-
-/* Setup card hugs its content up to one viewport — never an empty half-screen box */
-/* Match exact outer chrome + padding (56 topbar + 48 subbar + 49 footer + 24 layout pad + 26 editor pad/border = 203px)
-     and strip legacy 18px border-radius + overflow:hidden so no invisible rounded clipping exists inside .production-editor. */
-/* 56 topbar + 56 subbar + 49 footer + 48 layout pad + 50 editor pad/border = 259px */
-@media (min-width: 1120px) and (min-height: 680px) {
-  .workspace-main:has(.production-editor[open]:not([hidden])) .production-editor[open]:not([hidden]) > .production-brief {
-    display: flex;
-    flex-direction: column;
-    height: calc(100dvh - 232px);
-    max-height: calc(100dvh - 232px);
-    overflow: hidden;
-  }
-}
-@media (min-width: 1920px) and (min-height: 1050px) {
-  .workspace-main:has(.production-editor[open]:not([hidden])) .production-editor[open]:not([hidden]) > .production-brief {
-    height: calc(100dvh - 252px);
-    max-height: calc(100dvh - 252px);
-  }
-}
-@media (min-width: 1001px) {
-  .workspace-main:has(.production-editor[open]:not([hidden])) .production-editor[open]:not([hidden]) > .production-brief {
-    height: auto;
-    max-height: calc(100dvh - 208px);
-  }
-}
-@media (min-width: 1120px) {
-  .workspace-main:has(.production-editor[open]:not([hidden])) .production-editor[open]:not([hidden]) > .production-brief {
-    flex: 1 1 auto;
-    min-height: 0;
-    height: auto;
-    max-height: calc(100dvh - 204px);
-    display: flex;
-    flex-direction: column;
-    gap: var(--sp-3);
-    padding: 0;
-    border: 0;
-    border-radius: 0;
-    background: transparent;
-    overflow: visible;
-  }
-}
-@media (min-width: 1900px) {
-  .workspace-main:has(.production-editor[open]:not([hidden])) .production-editor[open]:not([hidden]) > .production-brief {
-    height: calc(100dvh - 260px);
-    max-height: calc(100dvh - 260px);
-  }
-}
-
-@media (min-width: 1120px) {
-  .workspace-main:has(.production-editor[open]:not([hidden])) .production-editor[open]:not([hidden]) {
-    flex: 1 1 auto;
-    min-height: 0;
-    display: flex;
-    flex-direction: column;
-    width: 100%;
-    max-width: none;
-    margin: 0;
-    padding: var(--sp-3) var(--sp-6);
-    border: 1px solid var(--line);
-    border-radius: var(--radius-md);
-    background: var(--surface-1);
-    overflow: visible;
-  }
-}
-@media (min-width: 1900px) {
-  .workspace-main:has(.production-editor[open]:not([hidden])) .production-editor[open]:not([hidden]) {
-    padding: var(--sp-6);
-  }
-}
-
-/* Header bar inside Setup */
-.production-editor .setup-intro-bar {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--sp-2) var(--sp-4);
-  margin: 0;
-  padding: 0 0 var(--sp-3);
-  border-bottom: 1px solid var(--line);
-  flex: 0 0 auto;
-}
-
-.production-editor .setup-intro-title-row {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: baseline;
-  gap: var(--sp-2) var(--sp-4);
-}
-
-.production-editor .setup-intro-title-row h2 {
-  margin: 0;
-  font-size: var(--fs-page);
-  font-weight: 600;
-  line-height: 1.25;
-  letter-spacing: -0.02em;
-  color: var(--text);
-}
-
-.production-editor .setup-intro-end {
-  display: flex;
-  align-items: center;
-  gap: var(--sp-2);
-  flex-wrap: wrap;
-}
-
-.production-editor .setup-footage-pill {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--sp-2);
-  padding: var(--sp-1) var(--sp-3);
-  border: 1px solid var(--ok);
-  border-radius: var(--radius-sm);
-  background: var(--ok-soft);
-  color: var(--text);
-  font-family: var(--ui);
-  font-size: var(--fs-aux);
-  font-variant-numeric: tabular-nums;
-  line-height: 1.4;
-}
-
-/* Default / 14-inch (1120px - 1899px): 2 columns, compact single-screen fit with ZERO vertical scroll */
-/* Columns: 2-col on 14" and 2K/4K (Steps 1+2 above Step 3 on the left, Launch rail on the right) */
-.production-columns.setup-clean-grid {
+/* ==========================================================================
+   Setup (the edit tab before a film starts) uses the materials desk's frame:
+   a side column with the launch panel, and one framed main panel holding
+   steps 1 to 3. The start button stays at the foot of the side panel.
+   ========================================================================== */
+.production-editor {
+  width: 100%;
   max-width: none;
-  flex: 1 1 auto;
-  min-height: 0;
-  display: grid;
-  gap: var(--sp-4);
-  align-items: start;
-}
-@media (min-width: 1120px) {
-  .production-columns.setup-clean-grid {
-    grid-template-columns: minmax(0, 1.55fr) 380px;
-    grid-template-areas: 'creative launch'
-      'format launch';
-    gap: var(--sp-3) var(--sp-6);
-    height: 100%;
-    align-items: stretch;
-  }
-}
-@media (min-width: 1900px) {
-  .production-columns.setup-clean-grid {
-    grid-template-columns: minmax(0, 1.55fr) 480px;
-    grid-template-rows: auto 1fr;
-    grid-template-areas: 'creative launch'
-      'format launch';
-    row-gap: 0;
-    column-gap: var(--sp-8);
-    align-items: stretch;
-  }
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
 }
 
-@media (min-width: 1120px) {
-  .production-columns.setup-clean-grid .setup-launch-col {
-    min-height: 0;
-    max-height: 100%;
-    overflow-y: auto;
-    padding-right: 4px;
-  }
-}
-
-@media (min-width: 1120px) {
-  .production-columns.setup-clean-grid .setup-launch-col > * { flex: 0 0 auto; }
-}
-
-@media (min-width: 1900px) {
-  .production-columns.setup-clean-grid .setup-col-creative,
-  .production-columns.setup-clean-grid .setup-col-format {
-    display: flex;
-    flex-direction: column;
-    padding-right: var(--sp-8);
-    border-right: 1px solid var(--line);
-  }
-}
-
-@media (min-width: 1900px) {
-  .production-columns.setup-clean-grid .setup-col-creative {
-    padding-bottom: var(--sp-6);
-    border-bottom: 1px solid var(--line);
-  }
-}
-
-@media (min-width: 1900px) {
-  .production-columns.setup-clean-grid .setup-col-format { padding-top: var(--sp-6); }
-}
-
-@media (min-width: 1900px) {
-  .production-columns.setup-clean-grid .setup-col-creative textarea {
-    min-height: 168px;
-    max-height: 280px;
-    flex: 0 1 auto;
-  }
-}
-
-/* Step headings: neutral darkroom badges (NO gold circles!)
-   Flex columns already use gap: var(--sp-2), so remove redundant margins to prevent double-spacing. */
-.setup-clean-grid .setup-col-creative,
-.setup-clean-grid .setup-col-format {
+.production-brief {
   display: flex;
   flex-direction: column;
-  gap: var(--sp-2);
+  gap: 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
 }
 
-.setup-clean-grid .skill-picker { margin: 0; }
+.setup-desk {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--sp-4);
+  min-width: 0;
+}
 
-.setup-clean-grid .production-step {
+.setup-side { order: 2; display: flex; flex-direction: column; min-width: 0; }
+
+.setup-launch {
+  flex: 1 1 auto;
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-3);
+  padding: var(--sp-4);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-md);
+  background: var(--surface-1);
+}
+
+.setup-launch .setup-reuse { width: 100%; justify-content: center; }
+
+.setup-launch-title { margin: 0; font-size: var(--fs-card); font-weight: 600; line-height: 1.4; color: var(--text); }
+
+.setup-launch-list { display: flex; flex-direction: column; gap: var(--sp-2); margin: 0; }
+
+.setup-launch-list > div { display: flex; align-items: baseline; justify-content: space-between; gap: var(--sp-3); }
+
+.setup-launch-list dt { flex: none; font-size: var(--fs-aux); color: var(--text-2); }
+
+.setup-launch-list dd {
+  display: flex;
+  align-items: baseline;
+  justify-content: flex-end;
+  gap: var(--sp-1);
+  min-width: 0;
+  margin: 0;
+  font-size: var(--fs-aux);
+  color: var(--text);
+  text-align: right;
+  overflow-wrap: anywhere;
+}
+
+.setup-fold { border-top: 1px solid var(--line); }
+
+.setup-fold > summary {
   display: flex;
   align-items: center;
-  gap: var(--sp-2);
-  margin: var(--sp-1) 0 0;
-  font-size: var(--fs-section);
-  font-weight: 600;
+  gap: var(--sp-3);
+  min-height: 44px;
+  padding: var(--sp-2) 0;
+  list-style: none;
+  cursor: pointer;
+  font-size: var(--fs-body);
+  font-weight: 500;
   color: var(--text);
 }
 
-.setup-clean-grid .setup-col-creative > .production-step:first-child,
-.setup-clean-grid .setup-col-format > .production-step:first-child {
-  margin-top: 0;
-}
+.setup-fold > summary::-webkit-details-marker { display: none; }
 
-/* Compact spacing inside 14-inch viewport so Steps 1, 2, 3 + Length all fit without scrolling */
-.setup-clean-grid .production-step > span {
-  place-items: center;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 24px;
-  height: 24px;
-  flex: 0 0 24px;
-  margin: 0;
-  border: 1px solid var(--line-strong);
-  border-radius: var(--radius-sm);
-  background: var(--surface-2);
-  color: var(--text);
-  font-family: var(--ui);
-  font-size: var(--fs-aux);
-  font-weight: 600;
-  line-height: 1;
-}
-
-.setup-clean-grid .production-step > em {
-  font-style: normal;
+.setup-fold > summary small {
+  min-width: 0;
+  margin-left: auto;
   font-size: var(--fs-aux);
   font-weight: 400;
   color: var(--text-2);
-  margin-left: var(--sp-1);
+  text-align: right;
+  overflow-wrap: anywhere;
 }
 
-/* Step 1: Skill picker current bar */
-.setup-clean-grid .skill-picker-current {
-  padding: var(--sp-3) var(--sp-4);
+.setup-fold > summary::after {
+  content: '';
+  flex: none;
+  width: 8px;
+  height: 8px;
+  margin: 0 var(--sp-1) var(--sp-1);
+  border-right: 1.5px solid var(--text-2);
+  border-bottom: 1.5px solid var(--text-2);
+  transform: rotate(45deg);
+  transition: transform 150ms ease;
+}
+
+.setup-fold[open] > summary::after { margin-bottom: 0; transform: rotate(-135deg); }
+
+.setup-launch-foot {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-3);
+  margin-top: auto;
+  padding-top: var(--sp-3);
+  border-top: 1px solid var(--line);
+}
+
+.setup-launch-foot .production-hint { margin: 0; }
+
+.setup-launch-btn { width: 100%; min-height: 44px; justify-content: center; font-size: var(--fs-body); }
+
+.setup-main {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  padding: var(--sp-4);
   border: 1px solid var(--line);
   border-radius: var(--radius-md);
-  background: var(--surface-2);
-  gap: var(--sp-3);
+  background: var(--surface-1);
 }
 
-.setup-clean-grid .skill-picker-current p,
-.setup-clean-grid .skill-picker-current strong,
-.setup-clean-grid .skill-picker-current span {
-  font-size: var(--fs-aux);
-  line-height: 1.45;
-  margin-top: 0;
+.setup-block { display: flex; flex-direction: column; gap: var(--sp-3); min-width: 0; }
+
+.setup-block + .setup-block { margin-top: var(--sp-4); padding-top: var(--sp-4); border-top: 1px solid var(--line); }
+
+.setup-main .production-step {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+  margin: 0;
+  font-size: var(--fs-section);
+  font-weight: 600;
+  line-height: 1.4;
+  color: var(--text);
 }
 
-.setup-clean-grid .skill-picker-current .button {
-  min-height: 36px;
-  padding: 0 var(--sp-3);
+.setup-main .production-step > span {
+  display: inline-grid;
+  place-items: center;
+  flex: none;
+  width: 24px;
+  height: 24px;
+  border: 1px solid var(--line-strong);
   border-radius: var(--radius-sm);
-  font-size: var(--fs-aux);
+  background: transparent;
+  color: var(--text-2);
+  font: 600 var(--fs-aux)/1 var(--ui);
 }
 
-/* Step 2: Intent textarea + prompt history controls */
-.production-editor .setup-col-creative textarea {
-  min-height: 64px;
+.setup-main .production-step > em { margin-left: var(--sp-1); font-size: var(--fs-aux); font-style: normal; font-weight: 400; color: var(--text-2); }
+
+.skill-picker-current { display: flex; align-items: center; justify-content: space-between; gap: var(--sp-4); }
+
+.skill-picker-current p { min-width: 0; margin: 0; }
+
+.skill-picker-current strong { font-size: var(--fs-body); font-weight: 600; color: var(--text); }
+
+.skill-picker-current p > span:not(.template-experimental) { display: block; margin-top: var(--sp-1); font-size: var(--fs-aux); line-height: 1.5; color: var(--text-2); }
+
+.skill-picker-current .template-experimental { margin-left: var(--sp-2); }
+
+.skill-picker-current .button { flex: none; }
+
+.setup-main textarea {
+  width: 100%;
+  min-height: 88px;
   padding: var(--sp-2) var(--sp-3);
   border: 1px solid var(--line-input);
   border-radius: var(--radius-sm);
   background: var(--surface-0);
   color: var(--text);
+  font: inherit;
   font-size: var(--fs-body);
-  line-height: 1.45;
+  line-height: 1.5;
+  resize: vertical;
+}
+
+.aspect-layout { display: grid; grid-template-columns: minmax(0, 1fr) 240px; gap: var(--sp-6); align-items: start; min-width: 0; }
+
+.aspect-layout.no-preview { grid-template-columns: minmax(0, 1fr); }
+
+.aspect-controls, .setup-length-block { display: flex; flex-direction: column; gap: var(--sp-2); min-width: 0; }
+
+.aspect-controls { gap: var(--sp-4); }
+
+.setup-sub-label { font-size: var(--fs-aux); font-weight: 600; color: var(--text-2); }
+
+.aspect-picker, .length-choices { display: flex; flex-wrap: wrap; gap: var(--sp-2); }
+
+.aspect-picker button, .length-choices button {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--sp-2);
+  min-height: 36px;
+  padding: 0 var(--sp-3);
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-sm);
+  background: var(--surface-2);
+  color: var(--text-2);
+  font: inherit;
+  font-size: var(--fs-aux);
+  cursor: pointer;
+  transition: border-color 120ms ease, color 120ms ease;
+}
+
+.aspect-picker button:hover:not(:disabled), .length-choices button:hover:not(:disabled) { border-color: var(--line-input); color: var(--text); }
+
+.aspect-picker button[aria-checked='true'], .length-choices button[aria-checked='true'] { border-color: var(--accent); background: var(--accent-soft); color: var(--text); }
+
+.aspect-picker button:disabled, .length-choices button:disabled { cursor: default; opacity: .6; }
+
+.aspect-picker button[aria-checked='true']:disabled, .length-choices button[aria-checked='true']:disabled { opacity: 1; }
+
+.aspect-picker strong { font-weight: 600; color: inherit; }
+
+.aspect-frame { display: inline-grid; place-items: center; flex: none; width: 16px; height: 16px; }
+
+.aspect-shape { display: block; box-sizing: border-box; border: 1.5px solid currentColor; border-radius: 2px; }
+
+.setup-length-custom { display: flex; align-items: center; gap: var(--sp-3); }
+
+.setup-length-custom label { font-size: var(--fs-aux); color: var(--text-2); }
+
+.setup-main .setup-length-custom input { width: 120px; min-height: 36px; padding: 0 var(--sp-3); border-radius: var(--radius-sm); font-size: var(--fs-body); }
+
+.aspect-crop-demo { display: flex; flex-direction: column; gap: var(--sp-2); min-width: 0; margin: 0; }
+
+.aspect-crop-frame {
+  display: grid;
+  place-items: center;
+  aspect-ratio: 16 / 9;
+  overflow: hidden;
+  border-radius: var(--radius-sm);
+  background: var(--surface-0);
+}
+
+.aspect-crop-stage { position: relative; max-width: 100%; max-height: 100%; }
+
+.aspect-crop-stage > img { display: block; width: 100%; height: 100%; opacity: .38; }
+
+.aspect-crop-window {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  overflow: hidden;
+  border: 2px solid var(--text);
+  border-radius: var(--radius-sm);
+  transform: translate(-50%, -50%);
+  pointer-events: none;
+}
+
+.aspect-crop-window img {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  max-width: none;
+  max-height: none;
+  transform: translate(-50%, -50%);
+}
+
+.aspect-crop-caption { display: flex; align-items: center; justify-content: space-between; gap: var(--sp-2); font-size: var(--fs-aux); color: var(--text-2); }
+
+.aspect-crop-caption strong { font-weight: 600; color: var(--text); }
+
+.setup-fold-body .production-music-picker > legend { display: none; }
+
+@media (max-width: 760px) {
+  .aspect-layout { grid-template-columns: minmax(0, 1fr); }
+  .skill-picker-current { flex-wrap: wrap; }
+}
+
+@media (min-width: 1120px) {
+  .workspace-main:has(.production-editor[open]:not([hidden])) .production-editor[open]:not([hidden]) {
+    flex: 1 1 auto;
+    min-height: 0;
+    display: flex;
+    flex-direction: column;
+  }
+  /* The cap is the window less the bars above and below (56 + 48 + 49) and the desk's own padding (24). */
+  .workspace-main:has(.production-editor[open]:not([hidden])) .production-editor[open]:not([hidden]) > .production-brief {
+    flex: 1 1 auto;
+    min-height: 0;
+    max-height: calc(100dvh - 180px);
+  }
+  .setup-desk {
+    flex: 1 1 auto;
+    min-height: 0;
+    grid-template-columns: 380px minmax(0, 1fr);
+    align-items: stretch;
+  }
+  .setup-side { order: 0; min-height: 0; overflow-y: auto; }
+  .setup-main { min-height: 0; overflow-y: auto; }
+}
+
+@media (min-width: 1900px) {
+  /* 56 + 56 + 49 bars, 48 of desk padding. */
+  .workspace-main:has(.production-editor[open]:not([hidden])) .production-editor[open]:not([hidden]) > .production-brief { max-height: calc(100dvh - 212px); }
+  .setup-desk { grid-template-columns: 440px minmax(0, 1fr); gap: var(--sp-6); }
+  .setup-launch, .setup-main { padding: var(--sp-6); }
+  .aspect-layout { grid-template-columns: minmax(0, 1fr) 320px; }
+  .setup-main textarea { min-height: 144px; }
 }
 
 .setup-intent-foot {
@@ -9795,269 +9259,7 @@ html.is-reviewing .rv-composer {
 
 .setup-intent-foot .prompt-history .button { min-height: 32px; padding: 0 var(--sp-3); }
 
-/* Step 3: Aspect picker + proportional 16:9 crop preview + Length pills */
-.setup-clean-grid .aspect-layout {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) 240px;
-  gap: var(--sp-4);
-  align-items: start;
-  min-width: 0;
-}
-@media (min-width: 1900px) {
-  .setup-clean-grid .aspect-layout {
-    grid-template-columns: minmax(0, 1fr) 400px;
-    gap: var(--sp-6);
-    align-items: start;
-  }
-}
-
-.setup-clean-grid .aspect-picker {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: var(--sp-2);
-}
-
-.setup-clean-grid .aspect-picker button:hover {
-  border-color: var(--line-input);
-  background: var(--surface-3);
-}
-
-.setup-clean-grid .aspect-picker button[aria-checked="true"],
-.setup-clean-grid .aspect-picker button.is-selected {
-  border-color: var(--accent);
-  background: var(--accent-soft);
-}
-
-.setup-clean-grid .aspect-picker button strong { font-family: var(--ui); font-size: var(--fs-aux); }
-
-.setup-clean-grid .aspect-picker button span { font-size: var(--fs-aux); }
-
-/* Keep 16:9 proportion on 2K/4K beside the 2x2 aspect grid */
-.setup-clean-grid .aspect-crop-demo {
-  overflow: hidden;
-  margin: 0;
-  padding: var(--sp-2);
-  gap: var(--sp-2);
-  border: 1px solid var(--line);
-  border-radius: var(--radius-md);
-  background: var(--surface-0);
-  width: 100%;
-  min-width: 0;
-}
-@media (min-width: 1900px) {
-  .setup-clean-grid .aspect-crop-demo { max-width: none; }
-}
-
-.setup-clean-grid .aspect-crop-frame {
-  flex: 0 0 auto;
-  min-height: 0;
-  width: 100%;
-  max-height: 100px;
-  aspect-ratio: 16 / 9;
-  border-radius: var(--radius-sm);
-  overflow: hidden;
-}
-
-.setup-clean-grid .aspect-crop-stage,
-.setup-clean-grid .aspect-crop-stage > img {
-  width: 100%;
-  height: 100%;
-  max-height: 100px;
-  object-fit: cover;
-}
-
-.setup-clean-grid .aspect-crop-demo figcaption {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  font-size: var(--fs-aux);
-  color: var(--text-2);
-}
-
-/* Remove gold from non-interactive aspect ratio caption */
-.setup-clean-grid .aspect-crop-demo figcaption strong,
-.setup-clean-grid .aspect-crop-demo figcaption span:last-child {
-  font-family: var(--ui);
-  font-size: var(--fs-aux);
-  color: var(--text);
-}
-
-.setup-clean-grid .aspect-picker button {
-  padding: var(--sp-2) var(--sp-3);
-  gap: var(--sp-2);
-  min-height: 56px;
-  border: 1px solid var(--line-strong);
-  border-radius: var(--radius-sm);
-  background: var(--surface-2);
-}
-@media (min-width: 1900px) {
-  .setup-clean-grid .aspect-picker button { min-height: 76px; padding: var(--sp-3) var(--sp-4); }
-}
-
-@media (min-width: 1900px) {
-  .setup-clean-grid .aspect-crop-frame,
-  .setup-clean-grid .aspect-crop-stage,
-  .setup-clean-grid .aspect-crop-stage > img {
-    max-height: 216px;
-  }
-}
-
-.setup-col-format > .production-hint { margin: 0; font-size: var(--fs-aux); color: var(--text-2); }
-
-.setup-length-block {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--sp-2);
-  margin-top: var(--sp-1);
-}
-
-.setup-length-block .length-choices { display: flex; flex-wrap: wrap; gap: var(--sp-2); }
-
-.setup-length-block .length-choices button {
-  min-height: 36px;
-  padding: 0 var(--sp-3);
-  border: 1px solid var(--line-strong);
-  border-radius: var(--radius-sm);
-  background: var(--surface-2);
-  color: var(--text-2);
-  font-family: var(--ui);
-  font-size: var(--fs-aux);
-  font-variant-numeric: tabular-nums;
-}
-
-.setup-length-block .length-choices button:hover { border-color: var(--line-input); color: var(--text); }
-
-.setup-length-block .length-choices button[aria-checked="true"],
-.setup-length-block .length-choices button.is-selected {
-  border-color: var(--accent);
-  background: var(--accent-soft);
-  color: var(--text);
-}
-
-/* Right column: Launch card + folded options (4px spacing, >=14px text, 6–8px radii) */
-.setup-launch-col {
-  align-content: start;
-  display: flex;
-  flex-direction: column;
-  gap: var(--sp-3);
-  position: static;
-}
-@media (min-width: 1120px) {
-  .setup-launch-col { grid-area: launch; top: 12px; }
-}
-
-.setup-launch-card {
-  display: flex;
-  flex-direction: column;
-  gap: var(--sp-3);
-  border: 1px solid var(--line-strong);
-  border-radius: var(--radius-md);
-  background: var(--surface-2);
-  padding: var(--sp-4) 0 0;
-}
-
-.setup-launch-title {
-  margin: 0;
-  font-size: var(--fs-section);
-  font-weight: 600;
-  color: var(--text);
-}
-
-.setup-launch-list {
-  display: flex;
-  flex-direction: column;
-  gap: var(--sp-2);
-  margin: 0;
-  padding: var(--sp-3) 0;
-  border-top: 1px solid var(--line);
-  border-bottom: 1px solid var(--line);
-}
-
-.setup-launch-list > div {
-  display: flex;
-  align-items: baseline;
-  justify-content: space-between;
-  gap: var(--sp-3);
-}
-
-.setup-launch-list dt { flex: 0 0 auto; color: var(--text-2); font-size: var(--fs-aux); }
-
-.setup-launch-list dd {
-  margin: 0;
-  color: var(--text);
-  font-size: var(--fs-aux);
-  font-weight: 500;
-  font-variant-numeric: tabular-nums;
-  text-align: right;
-}
-
-.setup-launch-card .production-estimate {
-  margin: 0;
-  font-size: var(--fs-aux);
-  line-height: 1.5;
-  color: var(--text-2);
-}
-
-.setup-launch-card .production-estimate small {
-  display: block;
-  margin-top: var(--sp-1);
-  font-size: var(--fs-aux);
-  color: var(--text-2);
-}
-
-.setup-launch-btn {
-  width: 100%;
-  min-height: 44px;
-  padding: 0 var(--sp-4);
-  border-radius: var(--radius-sm);
-  font-size: var(--fs-body);
-  font-weight: 600;
-  justify-content: center;
-}
-
-.setup-fold {
-  border: 1px solid var(--line);
-  border-radius: var(--radius-md);
-  background: var(--surface-2);
-  overflow: hidden;
-}
-
-.setup-fold > summary {
-  cursor: pointer;
-  list-style: none;
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--sp-3);
-  padding: var(--sp-3) var(--sp-4);
-  font-size: var(--fs-body);
-  font-weight: 500;
-  color: var(--text);
-}
-
-.setup-fold > summary small {
-  font-weight: 400;
-  margin-left: auto;
-  font-size: var(--fs-aux);
-  color: var(--text-2);
-}
-
-.setup-fold > summary::after {
-  content: '▾';
-  color: var(--text-3);
-  transition: transform 0.15s ease;
-  font-size: var(--fs-aux);
-  margin-left: var(--sp-2);
-}
-
-.setup-fold-body {
-  padding: var(--sp-3) var(--sp-4) var(--sp-4);
-  border-top: 1px solid var(--line);
-  display: flex;
-  flex-direction: column;
-  gap: var(--sp-3);
-}
+.setup-fold-body { display: flex; flex-direction: column; gap: var(--sp-3); padding-bottom: var(--sp-3); }
 
 .setup-fold-body .production-music-picker {
   background: transparent;
@@ -11096,32 +10298,27 @@ dialog[open].whats-new,
 }
 
 .rv-notes > li,
-.template-grid > *,
-.aspect-picker > button {
+.template-grid > * {
   animation: motion-item-enter var(--motion-base) var(--ease-standard) both;
 }
 
 .rv-notes > li:nth-child(1),
-.template-grid > *:nth-child(1),
-.aspect-picker > button:nth-child(1) {
+.template-grid > *:nth-child(1) {
   animation-delay: 0ms;
 }
 
 .rv-notes > li:nth-child(2),
-.template-grid > *:nth-child(2),
-.aspect-picker > button:nth-child(2) {
+.template-grid > *:nth-child(2) {
   animation-delay: 32ms;
 }
 
 .rv-notes > li:nth-child(3),
-.template-grid > *:nth-child(3),
-.aspect-picker > button:nth-child(3) {
+.template-grid > *:nth-child(3) {
   animation-delay: 64ms;
 }
 
 .rv-notes > li:nth-child(4),
-.template-grid > *:nth-child(4),
-.aspect-picker > button:nth-child(4) {
+.template-grid > *:nth-child(4) {
   animation-delay: 96ms;
 }
 
@@ -11345,8 +10542,6 @@ dialog[open].whats-new,
   .production-workspace,
   .production-output,
   .production-editor,
-  .production-col-left,
-  .production-col-right,
   .production-status-line,
   .overview-media,
   .overview-side,
@@ -11366,7 +10561,6 @@ dialog[open].whats-new,
   .rv-toast,
   .rv-notes > li,
   .template-grid > *,
-  .aspect-picker > button,
   .nle-clip.is-ai-new,
   .small-spinner,
   .rv-spinner,
@@ -11633,8 +10827,6 @@ html.is-reviewing .workspace-page-tools .rv-menu > .button.icon-btn {
 
 .power-select.is-compact .provider-model-trigger { min-height: 36px; padding: 4px 12px; }
 
-.setup-fold[open] { overflow: visible; }
-
 @media (prefers-reduced-motion: reduce) {
   .tip-bubble,
   .help-panel {
@@ -11747,15 +10939,6 @@ html.is-reviewing .rv-panel {
   border: 0;
   border-radius: var(--radius-md);
   background: var(--surface-0);
-}
-
-/* Setup: the launch row and the folded options read as parts of the brief, not cards within it. */
-.setup-launch-card,
-.setup-fold {
-  border: 0;
-  border-top: 1px solid var(--line);
-  border-radius: 0;
-  background: transparent;
 }
 
 /* Gold discipline: gold marks only the main button, a selection, the playhead and review notes.
@@ -11883,8 +11066,7 @@ summary:hover,
 }
 
 .rv-time,
-.rv-compare-bar strong,
-.aspect-crop-caption strong {
+.rv-compare-bar strong {
   color: var(--text);
 }
 

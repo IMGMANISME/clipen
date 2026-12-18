@@ -50,7 +50,7 @@ export function SkillPicker({ skills, skillId, templateId, disabled, onChoose }:
 
   return <section className="skill-picker" aria-labelledby={`${id}-title`}>
     <div className="skill-picker-heading"><h3 id={`${id}-title`} className="sr-only">{t('選一個剪輯樣板', 'Choose a template')}</h3>
-      <div className="skill-picker-current"><p>{t('目前選用：', 'Using: ')}<strong>{selected ?? t('尚未選擇', 'None yet')}</strong>{template?.verified === false && <span className="template-experimental">{t('實驗中', 'Experimental')}</span>}{description && <span>{description}</span>}</p>
+      <div className="skill-picker-current"><p><strong>{selected ?? t('尚未選擇', 'None yet')}</strong>{template?.verified === false && <span className="template-experimental">{t('實驗中', 'Experimental')}</span>}{description && <span>{description}</span>}</p>
         <button type="button" className="button secondary" aria-haspopup="dialog" aria-expanded={browsing} disabled={disabled} onClick={() => setBrowsing(!browsing)}>{browsing ? t('收起樣板', 'Hide templates') : isNone ? t('選擇樣板', 'Choose template') : t('換樣板', 'Change template')}</button></div></div>
     {browsing && createPortal(
       <div className="skill-picker-modal-backdrop" role="presentation" onClick={(event) => {
