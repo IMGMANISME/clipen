@@ -84,6 +84,9 @@ npx @clipen/clipen-cli
 | --- | --- |
 | `clipen` | 列出所有指令 |
 | `clipen claude`／`clipen codex`／`clipen antigravity` | 在目前資料夾啟動工作台 |
+| `clipen claude --detach`（或 `codex`、`antigravity`） | 在背景執行 Clipen，關掉 Terminal 也照跑；會印一行 `CLIPEN_READY` 網址給 AI 讀 |
+| `clipen stop` | 關閉正在執行的 Clipen，包括在背景的 |
+| `npx @clipen/clipen-cli install --yes` | 不逐項詢問直接安裝，給幫你安裝的 AI 用 |
 | `clipen update` | 更新到最新版，作品資料保留 |
 | `clipen uninstall` | 移除 Clipen 的程式、模型與指令，保留作品、毛片與匯出檔 |
 | `clipen language en`／`zh-TW`／`auto` | 指定 Clipen 的語言（Terminal、網頁與 AI 寫的字），`auto` 跟著系統；網頁右上角也能切換 |

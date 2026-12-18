@@ -35,6 +35,10 @@ class BootstrapTests(unittest.TestCase):
         has_chrome = mock.patch("clipen.bootstrap._chrome_ready", return_value=True)
         has_chrome.start()
         self.addCleanup(has_chrome.stop)
+        # The disk running the tests may be small; the space check has its own tests.
+        roomy = mock.patch("clipen.bootstrap.shutil.disk_usage", return_value=mock.Mock(free=50_000_000_000))
+        roomy.start()
+        self.addCleanup(roomy.stop)
         self.temporary = tempfile.TemporaryDirectory()
         self.root = Path(self.temporary.name)
         self.repo = self.root / "repo"
@@ -244,6 +248,114 @@ class BootstrapTests(unittest.TestCase):
                 stdin=io.StringIO(),
                 stdout=io.StringIO(),
             )
+
+    def test_yes_agrees_up_front_without_a_terminal(self) -> None:
+        output = io.StringIO()
+        with mock.patch.dict("os.environ", {bootstrap.ASSUME_YES: "1"}):
+            self.assertTrue(bootstrap._confirm_setup(io.StringIO(), output))
+        self.assertIn("需要下載約", output.getvalue())
+        self.assertIn("已用 --yes 同意安裝", output.getvalue())
+        self.assertNotIn("[Y/n]", output.getvalue())
+
+    def test_only_an_explicit_yes_agrees(self) -> None:
+        for value in ("", "0", "true"):
+            with self.subTest(value=value), mock.patch.dict("os.environ", {bootstrap.ASSUME_YES: value}):
+                with self.assertRaisesRegex(bootstrap.BootstrapError, "--yes"):
+                    bootstrap._confirm_setup(io.StringIO(), io.StringIO())
+
+    def test_too_little_disk_space_stops_before_anything_is_downloaded(self) -> None:
+        installs = []
+        with (
+            mock.patch("clipen.bootstrap.shutil.disk_usage", return_value=mock.Mock(free=1_500_000_000)),
+            mock.patch("clipen.bootstrap._install_runtime", side_effect=lambda *args: installs.append(args)),
+            mock.patch.dict("os.environ", {bootstrap.ASSUME_YES: "1"}),
+        ):
+            with self.assertRaises(bootstrap.BootstrapError) as raised:
+                bootstrap.ensure_runtime(self.repo, data_root=self.data, stdin=io.StringIO(), stdout=io.StringIO())
+        self.assertIn("4.0 GB", str(raised.exception))
+        self.assertIn("目前剩 1.5 GB", str(raised.exception))
+        self.assertIn("還差 2.5 GB", str(raised.exception))
+        self.assertEqual(installs, [])
+        self.assertEqual([p.name for p in (self.data / "runtimes").iterdir()], [".bootstrap.lock"])
+
+    def test_yes_finishes_a_first_install_and_its_command_without_a_terminal(self) -> None:
+        def fake_install(staging: Path, repo: Path, fingerprint: str, log_path: Path) -> None:
+            python = bootstrap.runtime_python(staging)
+            python.parent.mkdir(parents=True, exist_ok=True)
+            python.write_text("#!/bin/sh\n", encoding="utf-8")
+            python.chmod(0o700)
+            receipt = {"schema": 1, "fingerprint": fingerprint, "repo_root": str(repo.resolve())}
+            (staging / "clipen-runtime.json").write_text(json.dumps(receipt), encoding="utf-8")
+            log_path.write_text("ok", encoding="utf-8")
+
+        output = io.StringIO()
+        with (
+            mock.patch("clipen.bootstrap.platform.system", return_value="Darwin"),
+            mock.patch("clipen.bootstrap.platform.machine", return_value="arm64"),
+            mock.patch("clipen.bootstrap._install_runtime", side_effect=fake_install),
+            mock.patch("clipen.bootstrap.quick_release_is_ready", side_effect=(False, True)),
+            mock.patch("clipen.bootstrap._install_asr_bundle"),
+            mock.patch.dict("os.environ", {bootstrap.ASSUME_YES: "1"}),
+        ):
+            runtime = bootstrap.ensure_installation(
+                self.repo,
+                data_root=self.data,
+                home=self.home,
+                environment=self.environment,
+                stdin=io.StringIO(),
+                stdout=output,
+            )
+        self.assertIsNotNone(runtime)
+        self.assertIn(str(self.data / "bin"), (self.home / ".zshrc").read_text(encoding="utf-8"))
+        self.assertIn("已新增 clipen 指令", output.getvalue())
+        self.assertNotIn("[Y/n]", output.getvalue())
+
+    def test_yes_sets_up_the_command_a_ready_install_still_lacks(self) -> None:
+        def ready(*_args, **_kwargs) -> Path:
+            return self.root / "runtime"
+
+        common = dict(data_root=self.data, home=self.home, environment=self.environment, stdout=io.StringIO())
+        with (
+            mock.patch("clipen.bootstrap.platform.system", return_value="Darwin"),
+            mock.patch("clipen.bootstrap.platform.machine", return_value="arm64"),
+            mock.patch("clipen.bootstrap._ready_runtime", side_effect=ready),
+            mock.patch("clipen.bootstrap.quick_release_is_ready", return_value=True),
+        ):
+            # Without --yes and without a terminal, the PATH line is left alone, as before.
+            bootstrap.ensure_installation(self.repo, stdin=io.StringIO(), **common)
+            self.assertFalse((self.home / ".zshrc").exists())
+            with mock.patch.dict("os.environ", {bootstrap.ASSUME_YES: "1"}):
+                bootstrap.ensure_installation(self.repo, stdin=io.StringIO(), **common)
+        self.assertIn(str(self.data / "bin"), (self.home / ".zshrc").read_text(encoding="utf-8"))
+
+    def test_install_yes_and_detach_reach_the_installer_and_the_app(self) -> None:
+        with (
+            mock.patch.dict("os.environ", {}, clear=False),
+            mock.patch("clipen.bootstrap.ensure_installation", return_value=None) as setup,
+        ):
+            self.assertEqual(bootstrap.main(self.repo, ["install", "--yes"]), 0)
+            setup.assert_called_once_with(self.repo)
+            self.assertEqual(bootstrap.os.environ.get(bootstrap.ASSUME_YES), "1")
+        runtime = self.root / "runtime"
+        with (
+            mock.patch("clipen.bootstrap.completed_runtime", return_value=runtime),
+            mock.patch("clipen.bootstrap.os.execve") as execute,
+        ):
+            bootstrap.main(self.repo, ["claude", "--detach"])
+        self.assertEqual(execute.call_args.args[1][-2:], ["claude", "--detach"])
+        errors = io.StringIO()
+        with mock.patch("sys.stderr", errors):
+            self.assertEqual(bootstrap.main(self.repo, ["claude", "--yes"]), 2)
+
+    def test_stop_needs_no_runtime(self) -> None:
+        with (
+            mock.patch("clipen.bootstrap.clipen_data_root", return_value=self.data),
+            mock.patch("clipen.bootstrap.completed_runtime") as runtime,
+            mock.patch("sys.stdout", io.StringIO()) as output,
+        ):
+            self.assertEqual(bootstrap.main(self.repo, ["stop"]), 0)
+        runtime.assert_not_called()
+        self.assertIn("Clipen 沒有在執行", output.getvalue())
 
     def test_windows_fails_before_setup_creates_files_or_prompts(self) -> None:
         errors = io.StringIO()
@@ -459,6 +571,30 @@ class BootstrapTests(unittest.TestCase):
         self.assertIn("clipen.analysis.setup_cli", command)
         self.assertEqual(output.getvalue(), "│  正在建立…\n│  下載完成\n")
         self.assertEqual(log.read_text(encoding="utf-8"), "正在建立…\n下載完成\n")
+
+    def test_asr_progress_without_a_terminal_is_a_plain_line_each_tenth(self) -> None:
+        runtime = self.root / "runtime-plain"
+        python = bootstrap.runtime_python(runtime)
+        python.parent.mkdir(parents=True)
+        python.write_text("python", encoding="utf-8")
+        output = io.StringIO()
+        prefix = bootstrap.PROGRESS_RECORD_PREFIX
+        process = mock.Mock()
+        process.stdout = iter(
+            (
+                f"{prefix}─── 1%  下載模型 · 1 MB / 900 MB · 0 分 1 秒\n",
+                f"{prefix}─── 4%  下載模型 · 36 MB / 900 MB · 0 分 3 秒\n",
+                f"{prefix}━── 12%  下載模型 · 108 MB / 900 MB · 0 分 9 秒\n",
+                f"{prefix}━── 13%  建立環境 · 0 分 10 秒\n",
+                "✓ 安裝完成\n",
+            )
+        )
+        process.wait.return_value = 0
+        with mock.patch("clipen.bootstrap.subprocess.Popen", return_value=process):
+            bootstrap._install_asr_bundle(runtime, self.repo, self.data, self.root / "plain.log", output)
+        self.assertEqual(output.getvalue(), "│  1%  下載模型\n│  12%  下載模型\n│  13%  建立環境\n│\n◇  安裝完成\n")
+        self.assertNotIn("\r", output.getvalue())
+        self.assertNotIn("\033", output.getvalue())
 
     def test_asr_progress_refreshes_one_terminal_line_but_keeps_log_history(self) -> None:
         runtime = self.root / "runtime-progress"

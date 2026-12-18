@@ -36,8 +36,14 @@ const COMMANDS = [
   ['codex', ['在目前目錄用 Codex 開啟 Clipen', 'Open Clipen here with Codex']],
   ['claude', ['在目前目錄用 Claude Code 開啟 Clipen', 'Open Clipen here with Claude Code']],
   ['antigravity', ['在目前目錄用 Antigravity 開啟 Clipen', 'Open Clipen here with Antigravity']],
+  ['stop', ['關閉正在執行的 Clipen', 'Close the Clipen that is running']],
   ['uninstall', ['移除 Clipen 程式與執行環境（作品資料保留）', 'Remove the Clipen program and runtime (projects are kept)']],
 ]
+const PROVIDERS = ['codex', 'claude', 'antigravity']
+// Free space setup needs on the disk with the home folder; the Python installer checks the same.
+const MIN_FREE_BYTES = 4e9
+// With no terminal on screen (an AI running the command, a pipe, a log), progress is plain lines.
+const LIVE = Boolean(process.stdout.isTTY)
 const brand = chalk.hex('#e9b44c')
 // The same wordmark the Python side draws (src/clipen/terminal.py), gold warming to amber.
 const LOGO = [
@@ -80,6 +86,48 @@ const t = (zh, en) => (LANGUAGE === 'en' ? en : zh)
 
 // The spinner or progress bar on screen, so a failure can close it before the message is shown.
 let active = null
+
+/** A spinner or progress bar that writes one plain line per change instead of redrawing a line. */
+function plainIndicator() {
+  let current = ''
+  let done = 0
+  let shownTenth = -1
+  const line = (symbol, message) => console.log(`${symbol}  ${message}`)
+  return {
+    start(message) { current = message; line('◒', message) },
+    message(message) { if (message !== current) { current = message; line('│', message) } },
+    // A progress bar counts to 100; one line each time it passes another tenth.
+    advance(step) {
+      done += step
+      const tenth = Math.min(10, Math.floor(done / 10))
+      if (tenth > shownTenth) { shownTenth = tenth; line('│', `${tenth * 10}%  ${current}`) }
+    },
+    stop(message) { line('◇', message) },
+    error(message) { line('■', message) },
+  }
+}
+const spinner = () => (LIVE ? p.spinner() : plainIndicator())
+const progress = (options) => (LIVE ? p.progress(options) : plainIndicator())
+
+function freeBytes() {
+  try {
+    const stats = fs.statfsSync(os.homedir())
+    return Number(stats.bavail) * Number(stats.bsize)
+  } catch {
+    return null
+  }
+}
+const gigabytes = (bytes) => `${(bytes / 1e9).toFixed(1)} GB`
+
+/** Stop before anything is downloaded when the disk cannot hold the setup. */
+function checkFreeSpace() {
+  const free = freeBytes()
+  if (free === null || free >= MIN_FREE_BYTES) return
+  throw new SetupError(t(
+    `硬碟空間不夠：Clipen 需要至少 ${gigabytes(MIN_FREE_BYTES)} 可用空間，目前剩 ${gigabytes(free)}，還差 ${gigabytes(MIN_FREE_BYTES - free)}。清出空間後再安裝一次。`,
+    `Not enough disk space: Clipen needs at least ${gigabytes(MIN_FREE_BYTES)} free and ${gigabytes(free)} is left, ${gigabytes(MIN_FREE_BYTES - free)} short. Free some space and install again.`,
+  ))
+}
 
 function begin(indicator, message) {
   indicator.start(message)
@@ -142,7 +190,7 @@ async function standalonePython() {
   fs.mkdirSync(root, { recursive: true, mode: 0o700 })
   const archive = path.join(root, `cpython-${PYTHON.tag}.tar.gz`)
   const label = t('正在下載 Clipen 安裝程式', 'Downloading the Clipen installer')
-  const bar = begin(p.progress({ max: 100, style: 'heavy' }), label)
+  const bar = begin(progress({ max: 100, style: 'heavy' }), label)
   let shown = 0
   await download(PYTHON.url, archive, PYTHON.sha256, (received, total) => {
     const percent = Math.floor((received * 100) / (total || PYTHON.bytes))
@@ -175,7 +223,7 @@ async function program() {
   fs.mkdirSync(root, { recursive: true, mode: 0o700 })
   const staging = `${target}.staging-${process.pid}`
   fs.rmSync(staging, { recursive: true, force: true })
-  const spin = begin(p.spinner(), t(`正在準備 Clipen ${VERSION}`, `Preparing Clipen ${VERSION}`))
+  const spin = begin(spinner(), t(`正在準備 Clipen ${VERSION}`, `Preparing Clipen ${VERSION}`))
   for (const entry of PROGRAM) {
     const from = path.join(PACKAGE, entry)
     if (!fs.existsSync(from)) throw new SetupError(t(`套件缺少 ${entry}。`, `The package is missing ${entry}.`))
@@ -194,11 +242,21 @@ async function program() {
   return target
 }
 
-async function launch(command) {
+/**
+ * `yes`: the person agreed to the whole setup up front (--yes), so nothing is asked; having no terminal
+ * never counts as agreeing. `extra`: what follows the command, such as --detach.
+ */
+async function launch(command, { yes = false, extra = [] } = {}) {
   if (process.platform !== 'darwin' || process.arch !== 'arm64') throw new SetupError(t('目前只支援 Apple 晶片（M 系列）的 Mac。', 'Clipen runs only on Apple silicon (M-series) Macs.'))
   let python = findPython()
   const programReady = fs.existsSync(path.join(dataRoot(), 'app', VERSION, '.clipen-npm'))
+  // Nothing was set up, so nothing is running to stop.
+  if (command === 'stop' && !(python && programReady)) {
+    console.log(`${chalk.green('◇')}  ${t('Clipen 沒有在執行', 'Clipen is not running')}`)
+    return 0
+  }
   const download = (python ? 0 : PYTHON.bytes) + (programReady ? 0 : 40e6)
+  if (download) checkFreeSpace()
   // Starting Clipen when everything is in place goes straight to the program, without a frame.
   const framed = command === 'install' || download > 0
   if (framed) {
@@ -206,8 +264,8 @@ async function launch(command) {
     p.intro(chalk.bgHex('#e9b44c').black(` Clipen ${VERSION} `))
   }
   // Asking to install is already the yes; only a download the person did not ask for is confirmed here.
-  if (download && command !== 'install') {
-    if (!process.stdin.isTTY) throw new SetupError(t('第一次設定需要在互動式 Terminal 中確認。', 'First-time setup needs confirming in an interactive Terminal.'))
+  if (download && command !== 'install' && !yes) {
+    if (!process.stdin.isTTY) throw new SetupError(t('第一次設定需要在互動式 Terminal 中確認，或加上 --yes 一次同意。', 'First-time setup needs confirming in an interactive Terminal, or agreeing up front with --yes.'))
     const proceed = await p.confirm({ message: t(`需要先下載 Clipen 程式（約 ${megabytes(download)} MB），要繼續嗎？`, `Clipen needs to download its program first (about ${megabytes(download)} MB). Continue?`), active: t('是', 'Yes'), inactive: t('否', 'No'), initialValue: true })
     if (p.isCancel(proceed) || !proceed) {
       p.cancel(t('已取消，沒有下載任何東西。', 'Cancelled; nothing was downloaded.'))
@@ -218,9 +276,9 @@ async function launch(command) {
   const target = await program()
   if (command !== 'install' && framed) p.outro(chalk.dim(t(`正在開啟 clipen ${command}…`, `Opening clipen ${command}…`)))
   // The installer continues this frame instead of drawing its own logo.
-  const env = command === 'install' ? { ...process.env, CLIPEN_FRAME_OPEN: '1' } : process.env
+  const env = { ...process.env, ...(command === 'install' ? { CLIPEN_FRAME_OPEN: '1' } : {}), ...(yes ? { CLIPEN_ASSUME_YES: '1' } : {}) }
   // -I: the person's PYTHONPATH, PYTHONHOME and user site never reach Clipen's Python.
-  const run = spawnSync(python, ['-I', path.join(target, 'clipen'), command], { stdio: 'inherit', env })
+  const run = spawnSync(python, ['-I', path.join(target, 'clipen'), command, ...extra], { stdio: 'inherit', env })
   return run.status ?? 1
 }
 
@@ -264,6 +322,7 @@ function formatHelp(command, helper) {
     ...rows(helper.visibleOptions(command), (option) => option.flags, (option) => option.description),
     '',
     chalk.dim(t('第一次使用：npx @clipen/clipen-cli', 'First time: npx @clipen/clipen-cli')),
+    chalk.dim(t('在背景執行：clipen claude --detach，用 clipen stop 關閉', 'In the background: clipen claude --detach; clipen stop closes it')),
     `${brand('★')} ${chalk.dim(t('喜歡 Clipen 的話，到 GitHub 給顆星：', 'Like Clipen? Give it a star on GitHub: '))}https://github.com/IMGMANISME/clipen`,
     '',
   ].join('\n')
@@ -279,9 +338,15 @@ async function main() {
     .configureHelp({ formatHelp })
     .configureOutput({ outputError: () => {} })
     .exitOverride()
-    .action(async () => { status = await launch('install') })
+    .option('-y, --yes', t('一次同意安裝和設定，不再逐項詢問', 'Agree to the install and setup up front, without being asked'))
+    .action(async () => { status = await launch('install', { yes: Boolean(cli.opts().yes) }) })
   for (const [name, summary] of COMMANDS) {
-    cli.command(name).description(t(...summary)).helpOption(false).action(async () => { status = await launch(name) })
+    const command = cli.command(name).description(t(...summary)).helpOption(false)
+    // --detach: run Clipen in the background, so it keeps going after the terminal closes; clipen stop closes it.
+    if (PROVIDERS.includes(name)) command.option('--detach', t('在背景執行，關掉 Terminal 也照跑', 'Run in the background, even after the terminal closes'))
+    command.action(async (options) => {
+      status = await launch(name, { yes: Boolean(cli.opts().yes), extra: options.detach ? ['--detach'] : [] })
+    })
   }
   cli.command('language').argument('[choice]').description(t('顯示或設定介面語言：en、zh-TW 或 auto', 'Show or set the language: en, zh-TW or auto')).helpOption(false)
     .action((choice) => { status = language(choice) })

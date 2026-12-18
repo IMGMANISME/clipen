@@ -84,6 +84,9 @@ npx @clipen/clipen-cli
 | --- | --- |
 | `clipen` | Lists every command |
 | `clipen claude` / `clipen codex` / `clipen antigravity` | Opens the workbench for the current folder |
+| `clipen claude --detach` (or `codex`, `antigravity`) | Runs Clipen in the background, so it keeps going after the Terminal closes; prints a `CLIPEN_READY` line with the address for an AI to read |
+| `clipen stop` | Closes any running Clipen, including one in the background |
+| `npx @clipen/clipen-cli install --yes` | Installs without asking, for an AI setting Clipen up for you |
 | `clipen update` | Updates to the latest version; your projects are kept |
 | `clipen uninstall` | Removes Clipen's program, models and command; keeps projects, footage and exports |
 | `clipen language en` / `zh-TW` / `auto` | Sets Clipen's language (Terminal, web and what the AI writes); `auto` follows the system. The web page can switch it too, top right |

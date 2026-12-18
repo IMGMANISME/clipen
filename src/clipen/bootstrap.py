@@ -44,6 +44,11 @@ _RUNTIME_SCHEMA = 1
 _RUNTIME_DOWNLOAD_BYTES = 80_000_000
 # Playwright's headless Chromium for macOS arm64 (build 1187) is an 86 MB download.
 _CHROMIUM_DOWNLOAD_BYTES = 86_000_000
+# Free space setup needs on the disk that holds the home folder: the downloads, unpacked, with room to spare.
+_MIN_FREE_BYTES = 4_000_000_000
+# Set by `--yes`: the person (or the AI acting for them) agreed to the whole setup up front, so no question
+# is asked. Only an explicit --yes sets it; having no terminal never counts as agreeing.
+ASSUME_YES = "CLIPEN_ASSUME_YES"
 _PIP_VERSION = "26.2.1"
 _SETUPTOOLS_VERSION = "84.0.0"
 _WHEEL_VERSION = "0.48.0"
@@ -232,6 +237,27 @@ def _ready_runtime(root: Path, fingerprint: str, repo_root: Path) -> Path | None
     return None
 
 
+def _assume_yes() -> bool:
+    return os.environ.get(ASSUME_YES) == "1"
+
+
+def _check_free_space(folder: Path) -> None:
+    """Stop before anything is downloaded when the disk cannot hold the setup."""
+    try:
+        free = shutil.disk_usage(folder).free
+    except OSError:
+        return
+    if free < _MIN_FREE_BYTES:
+        raise BootstrapError(
+            tr(
+                f"硬碟空間不夠：Clipen 需要至少 {_size(_MIN_FREE_BYTES)} 可用空間，目前剩 {_size(free)}，"
+                f"還差 {_size(_MIN_FREE_BYTES - free)}。清出空間後再安裝一次。",
+                f"Not enough disk space: Clipen needs at least {_size(_MIN_FREE_BYTES)} free and "
+                f"{_size(free)} is left, {_size(_MIN_FREE_BYTES - free)} short. Free some space and install again.",
+            )
+        )
+
+
 def _confirm_setup(
     stdin: TextIO,
     stdout: TextIO,
@@ -243,6 +269,7 @@ def _confirm_setup(
     include_ffmpeg: bool = False,
 ) -> bool:
     """One short screen: how much is downloaded, how long it takes, and what changes on the Mac."""
+    _check_free_space(Path.home())
     terminal = Terminal(stdout)
     download = (_RUNTIME_DOWNLOAD_BYTES if include_runtime else 0) + (DOWNLOAD_BYTES if asr_root is not None else 0)
     if include_ffmpeg:
@@ -285,11 +312,14 @@ def _confirm_setup(
         lines,
         fine_print,
     )
+    if _assume_yes():
+        terminal.step(tr("已用 --yes 同意安裝", "Agreed to the install with --yes"))
+        return True
     if not stdin.isatty():
         raise BootstrapError(
             tr(
-                "第一次設定需要在互動式 Terminal 中確認。",
-                "First-time setup needs confirming in an interactive Terminal.",
+                "第一次設定需要在互動式 Terminal 中確認，或加上 --yes 一次同意。",
+                "First-time setup needs confirming in an interactive Terminal, or agreeing up front with --yes.",
             )
         )
     return terminal.confirm(tr("開始安裝？", "Start the install?"), stdin)
@@ -715,6 +745,8 @@ def _install_asr_bundle(
     terminal = Terminal(stdout)
     progress_active = False
     frame = 0
+    # Without a terminal the progress is plain lines, one each time it moves on by a tenth or a step.
+    last_plain = None
     try:
         with log_path.open("w", encoding="utf-8") as log:
             process = subprocess.Popen(
@@ -749,6 +781,13 @@ def _install_asr_bundle(
                     progress_active = True
                     frame += 1
                     continue
+                if is_progress:
+                    plain = _plain_progress(visible_line)
+                    if plain is not None:
+                        if plain[0] != last_plain:
+                            last_plain = plain[0]
+                            terminal.write(f"{terminal.paint('90', '│')}  {plain[1]}")
+                        continue
                 if progress_active:
                     terminal.write()
                     progress_active = False
@@ -779,6 +818,15 @@ def _install_asr_bundle(
                 f"Setting up local speech recognition failed; log: {log_path}",
             )
         )
+
+
+def _plain_progress(line: str) -> tuple[tuple[int, str], str] | None:
+    """A progress record as one plain line, keyed by its tenth and step so repeats can be dropped."""
+    match = re.match(r"[━─]+ +(\d+)% +([^·]*)", line)
+    if match is None:
+        return None
+    percent, step = int(match.group(1)), match.group(2).strip()
+    return (percent // 10, step), f"{percent}%  {step}"
 
 
 def _progress_display(terminal: Terminal, line: str, frame: int) -> str:
@@ -921,12 +969,13 @@ def ensure_installation(
             Terminal(stdout).step(tr("已新增 clipen 指令", "Added the clipen command"))
         return runtime
 
-    if stdin.isatty():
+    agreed = _assume_yes()
+    if stdin.isatty() or agreed:
         _ensure_chrome(runtime, selected_data_root, selected_home, stdout)
         _ensure_ffmpeg(selected_data_root, selected_environment, stdout)
 
     if not command_ready:
-        if not stdin.isatty():
+        if not stdin.isatty() and not agreed:
             return runtime
         terminal = Terminal(stdout)
         profile_path = _shell_profile(selected_home, selected_environment)
@@ -940,7 +989,7 @@ def ensure_installation(
                 tr(f"將更新 PATH：{profile_path}", f"Updates PATH in: {profile_path}"),
             ],
         )
-        if not terminal.confirm(tr("完成設定？", "Finish setting up?"), stdin):
+        if not agreed and not terminal.confirm(tr("完成設定？", "Finish setting up?"), stdin):
             terminal.warn(
                 tr(
                     f"已略過；可再次執行 {_install_hint(repo_root)} 完成指令設定。",
@@ -1173,6 +1222,7 @@ def _print_usage(stream: TextIO, repo_root: Path | None = None) -> None:
     other = [
         *([] if npm else [("clipen install", tr("安裝", "Install"))]),
         ("clipen update", tr("更新到最新版", "Update to the latest version")),
+        ("clipen stop", tr("關閉正在執行的 Clipen", "Close the Clipen that is running")),
         ("clipen language", tr("介面語言：en、zh-TW 或 auto", "Language: en, zh-TW or auto")),
         ("clipen uninstall", tr("移除 Clipen，作品資料保留", "Remove Clipen; projects are kept")),
     ]
@@ -1345,7 +1395,15 @@ def _main(repo_root: Path, arguments: Sequence[str]) -> int:
 
     if list(arguments) == ["update"]:
         return _update(repo_root)
-    launch = len(arguments) == 1 and arguments[0] in PROVIDERS
+    arguments = list(arguments)
+    if arguments[:1] == ["install"] and arguments[1:] in (["--yes"], ["-y"]):
+        os.environ[ASSUME_YES] = "1"
+        arguments = ["install"]
+    if arguments == ["stop"]:
+        from clipen.running import stop_all
+
+        return stop_all(clipen_data_root(), Terminal())
+    launch = (len(arguments) == 1 or arguments[1:] == ["--detach"]) and arguments[0] in PROVIDERS
     if list(arguments) not in (["install"], ["uninstall"]) and not launch:
         terminal = Terminal(sys.stderr)
         terminal.write(
@@ -1413,7 +1471,7 @@ def _main(repo_root: Path, arguments: Sequence[str]) -> int:
     }
     os.execve(
         python,
-        [str(python), "-m", "clipen.cli", arguments[0]],
+        [str(python), "-m", "clipen.cli", *arguments],
         environment,
     )
     return 1
