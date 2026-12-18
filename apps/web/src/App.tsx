@@ -405,22 +405,29 @@ function ProjectHome({
         )}
       </section>
 
-      {projects.length === 0 && location && location.others.length > 0 && (
-        <section className="home-other-locations" role="status">
-          <div className="inline-title-help">
-            <p>{t(`這裡（${location.path}）還沒有作品，其他資料位置有：`, `No projects here (${location.path}); other locations have some:`)}</p>
-            <HelpPopover label={t('如何切換資料位置', 'How to open another location')}>
-              <p>{t('Clipen 讀的是啟動時所在資料夾裡的作品。關掉 Clipen，在終端機切到該資料夾（cd）後再啟動即可；資料都保留著。', 'Clipen reads projects from the folder it was started in. Quit Clipen, cd to that folder in Terminal, and start again. Nothing was moved or deleted.')}</p>
-            </HelpPopover>
-          </div>
-          <ul>{location.others.slice(0, 3).map((other) => <li key={other.path}><strong>{other.path}</strong>{t(`：${other.project_count} 個作品`, `: ${other.project_count} ${other.project_count === 1 ? 'project' : 'projects'}`)}</li>)}</ul>
-        </section>
-      )}
       {projects.length === 0 && (
         <section className="empty-projects" aria-labelledby="empty-title">
-          <img className="empty-logo" src="/favicon.svg" alt="Clipen" width={40} height={40} />
-          <h2 id="empty-title">{t('把素材丟進來，AI 幫你剪第一版', 'Drop your footage in, and AI cuts your first version')}</h2>
+          <img className="empty-logo" src="/favicon.svg" alt="" width={40} height={40} />
+          <div className="empty-projects-text">
+            <h2 id="empty-title">{t('把素材丟進來，AI 幫你剪第一版', 'Drop your footage in, and AI cuts your first version')}</h2>
+            <p>{t('建立作品後選一個素材資料夾，Clipen 會先檢查哪些檔案能剪。', 'Create a project and choose a footage folder; Clipen first checks which files can be cut.')}</p>
+          </div>
           <button className="button primary" onClick={() => create(null)}>{t('建立第一個作品', 'Create your first project')}</button>
+        </section>
+      )}
+      {projects.length === 0 && location && location.others.length > 0 && (
+        // Clipen opens the folder it was started in, so another location is reached by starting it there.
+        <section className="home-other-locations" role="status" aria-labelledby="other-locations-title">
+          <p id="other-locations-title">{t('其他資料位置有作品。要打開它們，關掉 Clipen 後在那個資料夾重新啟動：', 'Other locations have projects. To open one, quit Clipen and start it again in that folder:')}</p>
+          <ul>{location.others.slice(0, 3).map((other) => (
+            <li key={other.path}>
+              <span className="home-other-path" title={other.path}>{other.path}</span>
+              <span className="home-other-count">{t(`${other.project_count} 個作品`, `${other.project_count} ${plural(other.project_count, 'project', 'projects')}`)}</span>
+              <button type="button" className="link-button" onClick={() => {
+                void navigator.clipboard?.writeText(other.path).then(() => setToast(t('已複製路徑。', 'Path copied.'))).catch(() => setToast(t('無法複製，請手動選取路徑。', 'Could not copy; select the path by hand.')))
+              }}>{t('複製路徑', 'Copy path')}</button>
+            </li>
+          ))}</ul>
         </section>
       )}
 
@@ -706,15 +713,13 @@ const nextSteps = localized(() => [t('建立作品', 'Create project'), t('選�
 
 /** Three steps to a first film; the card names the one to do now and holds its button. Once a film
  * exists the same card leads to it, and making another is the quieter choice. */
-function NextStep({ step, usable, busy, checking, film, choosing, onCancelChoose, onChoose, onInspect, onStart, onWatch, onAnother }: {
+function NextStep({ step, usable, busy, checking, film, choosing, onInspect, onStart, onWatch, onAnother }: {
   step: 1 | 2 | 3
   usable: number | null
   busy: boolean
   checking: boolean
   choosing: boolean
-  onCancelChoose: () => void
   film: 'none' | 'working' | 'ready'
-  onChoose: () => void
   onInspect: () => void
   onStart: () => void
   onWatch: () => void
@@ -734,28 +739,32 @@ function NextStep({ step, usable, busy, checking, film, choosing, onCancelChoose
       </section>
     )
   }
-  const [title, detail, button, act] = step === 1
-    ? [t('選擇素材資料夾', 'Choose footage folder'), t('選好後自動檢查可用素材。', 'Usable files are checked automatically.'), t('選擇素材資料夾', 'Choose footage folder'), onChoose]
+  // The three steps read down the card; the one to do now says what it needs and, past the first, holds its button.
+  // Choosing the folder happens on the right, in the media bin, so it is said here and not repeated.
+  const [title, detail, action] = step === 1
+    ? [nextSteps[1], choosing ? t('macOS 的選擇視窗開著，選好資料夾就會自動檢查素材。', 'The macOS window is open; footage is checked once you pick a folder.') : t('在右邊選擇素材資料夾，選好後自動檢查可用素材。', 'Choose the footage folder on the right; usable files are checked automatically.'), null]
     : step === 2
-      ? [checking ? t('正在檢查素材…', 'Checking footage…') : t('檢查素材', 'Check footage'), checking ? t('完成後會自動前往設定。', 'Moves to setup once done.') : t('確認哪些影音檔可用。', 'See which files can be edited.'), t('檢查素材', 'Check footage'), onInspect]
-      : [t('素材準備好了', 'Footage ready'), usable !== null ? t(`${usable.toLocaleString()} 段可用，可開始設定影片。`, `${usable.toLocaleString()} usable clips ready.`) : t('可以開始設定影片。', 'Ready to set up your film.'), t('前往設定與製作', 'Set up & start'), onStart]
-  const displayStep = step === 3 ? 3 : 2
+      ? [checking ? t('正在檢查素材…', 'Checking footage…') : t('檢查素材', 'Check footage'), checking ? t('完成後會自動前往設定。', 'Moves to setup once done.') : t('確認哪些影音檔可用。', 'See which files can be edited.'), checking ? null : <button key="inspect" type="button" className="button primary" disabled={busy} onClick={onInspect}>{t('檢查素材', 'Check footage')}</button>]
+      : [nextSteps[2], usable !== null ? t(`${usable.toLocaleString()} 段可用，可開始設定影片。`, `${usable.toLocaleString()} usable clips ready.`) : t('可以開始設定影片。', 'Ready to set up your film.'), <button key="start" type="button" className="button primary" disabled={busy} onClick={onStart}>{t('前往設定與製作', 'Set up & start')}</button>]
+  const now = step === 3 ? 3 : 2
   return (
-    <section className={`next-step is-step-${step}`} aria-label={t('下一步', 'Next step')}>
+    <section className={`next-step is-step-${step}`} aria-label={t('步驟', 'Steps')}>
       <ol className="next-step-track">
-        {nextSteps.map((name, index) => (
-          <li key={name} className={index + 1 < displayStep ? 'is-done' : index + 1 === displayStep ? 'is-now' : ''} aria-current={index + 1 === displayStep ? 'step' : undefined}>
-            <span aria-hidden="true">{index + 1 < displayStep ? <StudioIcon name="check" size={12} /> : index + 1}</span>{name}
-          </li>
-        ))}
+        {nextSteps.map((name, index) => {
+          const number = index + 1
+          const state = number < now ? 'is-done' : number === now ? 'is-now' : ''
+          return (
+            <li key={number} className={state} aria-current={number === now ? 'step' : undefined}>
+              <span className="next-step-mark" aria-hidden="true">{number < now ? <StudioIcon name="check" size={14} /> : number}</span>
+              <div className="next-step-text">
+                <strong>{number === now ? title : name}</strong>
+                {number === now && <p>{detail}</p>}
+                {number === now && action}
+              </div>
+            </li>
+          )
+        })}
       </ol>
-      <div className="next-step-body">
-        <div><strong>{title}</strong><p>{detail}</p></div>
-        {step === 1 && choosing ? <div className="next-step-actions">
-          <span className="next-step-waiting" role="status" data-tip={t('沒看到的話，視窗可能在瀏覽器後面。', 'If you cannot see it, check behind the browser.')}>{t('請在系統視窗選資料夾…', 'Choose in the system window…')}</span>
-          <button type="button" className="button secondary" onClick={onCancelChoose}>{t('取消', 'Cancel')}</button>
-        </div> : !(step === 2 && checking) && <button type="button" className="button primary" disabled={busy} onClick={act}>{button}</button>}
-      </div>
     </section>
   )
 }
@@ -881,6 +890,9 @@ function InventorySection({
   loadingMore,
   loadMoreError,
   addSlot,
+  choosing,
+  onChoose,
+  onCancelChoose,
 }: {
   projectId: string
   summary: InventorySummary | null
@@ -893,6 +905,10 @@ function InventorySection({
   onLoadMore: () => void
   loadingMore: boolean
   loadMoreError: string | null
+  /** The macOS folder picker is open for the footage folder. */
+  choosing: boolean
+  onChoose: () => void
+  onCancelChoose: () => void
   /** The drop-in tile for adding more footage; sits at the end of the bin like a free slot. */
   addSlot?: ReactNode
 }) {
@@ -944,16 +960,20 @@ function InventorySection({
       </div>
 
       {!sourceReady && (
-        <div className="inventory-empty muted-state">
-          <span className="inventory-empty-icon" aria-hidden="true"><StudioIcon name="folder" size={28} /></span>
-          <div className="inline-title-help">
-            <strong>{current ? t('重新確認素材資料夾', 'Confirm the footage folder again') : t('先選擇素材資料夾', 'Choose the footage folder first')}</strong>
-            <HelpPopover label={t('支援格式與讀取說明', 'Supported formats and privacy')}>
-              <p>{t('支援 MP4、MOV、WAV、MP3、JPG 等常見影音與照片格式。', 'Supports MP4, MOV, WAV, MP3, JPG, and other common media formats.')}</p>
-              <p>{t('只讀取素材資訊，不會移動、覆寫或刪除你的原始檔案。', 'Read-only scan — your original files are never moved, overwritten, or deleted.')}</p>
-            </HelpPopover>
-          </div>
-          <p>{t('選好後自動整理縮圖，不改動原始檔。', 'Thumbnails are organized automatically; originals stay untouched.')}</p>
+        // The whole area picks the folder; while macOS's window is open it says so in the same place.
+        <div className="inventory-empty inventory-choose-area">
+          <button type="button" className="inventory-choose" aria-busy={choosing} aria-describedby="inventory-choose-note"
+            onClick={() => { if (!choosing) onChoose() }}>
+            <span className="inventory-empty-icon" aria-hidden="true"><StudioIcon name="folder" size={28} /></span>
+            <strong>{current ? t('重新確認素材資料夾', 'Confirm the footage folder again') : t('選擇素材資料夾', 'Choose the footage folder')}</strong>
+            <span id="inventory-choose-note" className="inventory-choose-note">{choosing
+              ? t('請在 macOS 的視窗選資料夾。沒看到的話，它可能在瀏覽器後面。', 'Pick the folder in the macOS window. If you cannot see it, it may be behind the browser.')
+              : t('支援 MP4、MOV、WAV、MP3、JPG 等常見格式。Clipen 只讀取素材資訊，不會移動或改動原始檔。', 'MP4, MOV, WAV, MP3, JPG and other common formats. Clipen only reads them; your originals are never moved or changed.')}</span>
+            <span className="button primary inventory-choose-button">{choosing
+              ? <><span className="button-spinner" aria-hidden="true" />{t('等待選擇資料夾…', 'Waiting for a folder…')}</>
+              : current ? t('重新選擇資料夾', 'Choose the folder again') : t('選擇資料夾', 'Choose folder')}</span>
+          </button>
+          {choosing && <button type="button" className="link-button inventory-choose-cancel" onClick={onCancelChoose}>{t('取消選擇', 'Cancel')}</button>}
         </div>
       )}
 
@@ -1401,6 +1421,8 @@ function MaterialsWorkspace({
       <nav className="workspace-bar" aria-label={t('作品階段', 'Project steps')}>
         <button type="button" className="workspace-back" onClick={onBack} data-tip={t('回到所有作品', 'Back to all projects')} aria-label={t('回到所有作品', 'Back to all projects')}><StudioIcon name="arrow-left" size={16} /></button>
         <strong className="workspace-name">{project.name}</strong>
+        <IconButton icon="more" tone="ghost" className="workspace-more" label={t('作品設定：名稱與刪除', 'Project settings: name and delete')}
+          aria-haspopup="dialog" aria-expanded={projectSettingsOpen} onClick={() => setProjectSettingsOpen(true)} />
         <ol className="workspace-steps">
           {stages.map((stage) => {
             const available = stageAvailable(stage.id)
@@ -1416,20 +1438,7 @@ function MaterialsWorkspace({
       </nav>
       <div className="workspace-layout">
         <section className="materials-panel" aria-label={t('作品工作區', 'Project')}>
-          {activeStage === 'materials' && <div className="panel-heading">
-            <div>
-              <h1 id="materials-title">{filmStanding(project) === 'none' ? t('準備這次剪輯', 'Get ready to edit') : t('這支作品的素材', 'Footage for this project')}</h1>
-            </div>
-            <button
-              type="button"
-              className="button secondary project-settings-trigger"
-              aria-haspopup="dialog"
-              aria-expanded={projectSettingsOpen}
-              onClick={() => setProjectSettingsOpen(true)}
-            >
-              {t('作品名稱與刪除', 'Name and delete')}
-            </button>
-          </div>}
+          {activeStage === 'materials' && <h1 id="materials-title" className="sr-only">{filmStanding(project) === 'none' ? t('準備這次剪輯', 'Get ready to edit') : t('這支作品的素材', 'Footage for this project')}</h1>}
 
           {(error || notice) && (
             <div className={error ? 'inline-message error' : 'inline-message success'} role={error ? 'alert' : 'status'}>
@@ -1444,8 +1453,8 @@ function MaterialsWorkspace({
           <NextStep step={!source || source.availability !== 'available' ? 1 : currentInventoryId ? 3 : 2}
             usable={inventory?.current?.counts.usable ?? null} busy={Boolean(busyRole) || inventoryActionBusy}
             checking={Boolean(inventory?.latest && ['queued', 'running', 'cancelling'].includes(inventory.latest.state))}
-            film={filmStanding(project)} choosing={busyRole === 'source'} onCancelChoose={cancelChoose}
-            onChoose={() => void choose('source')} onInspect={() => void inspectMedia()} onStart={() => openProduction('new')}
+            film={filmStanding(project)} choosing={busyRole === 'source'}
+            onInspect={() => void inspectMedia()} onStart={() => openProduction('new')}
             onWatch={() => openProduction('overview')}
             onAnother={() => { if (window.confirm(t('另做一支新影片，會再用一次製作的額度；目前這支保留。繼續？', 'Make another film from scratch? It uses about as much quota again; the current one stays.'))) openProduction('new') }} />
 
@@ -1466,6 +1475,34 @@ function MaterialsWorkspace({
 
           <FootageMusicBin projectId={project.project_id} inventoryId={currentInventoryId ?? null} sourceReady={source?.availability === 'available'} />
 
+          </div>
+          <div className="materials-right">
+          <InventorySection
+            projectId={project.project_id}
+            summary={inventory}
+            page={visibleInventoryPage}
+            loading={inventoryLoading}
+            sourceReady={source?.availability === 'available'}
+            actionBusy={inventoryActionBusy}
+            onStart={() => void inspectMedia()}
+            onCancel={(run) => void stopInventory(run)}
+            onLoadMore={() => void loadMoreInventory()}
+            choosing={busyRole === 'source'}
+            onChoose={() => void choose('source')}
+            onCancelChoose={cancelChoose}
+            loadingMore={inventoryMoreLoading}
+            loadMoreError={inventoryMoreError}
+            addSlot={source?.availability === 'available' ? <AddFootage csrf={csrf} projectId={project.project_id}
+              hasFilm={filmStanding(project) !== 'none'}
+              disabled={inventoryActionBusy || Boolean(inventory?.latest && ['queued', 'running', 'cancelling'].includes(inventory.latest.state))}
+              onAdded={() => void inspectMedia()} /> : null}
+          />
+          </div>
+          </div></div>}
+          {activeStage === 'production' && currentInventoryId && <ProductionSection key={project.project_id} projectId={project.project_id} projectName={project.name} requestedView={productionView} csrf={csrf} brief={project.brief} sourceReady={source?.availability === 'available'} sourceFolderName={source?.display_name ?? null} usableClips={inventory?.current?.counts.usable ?? null} skippedClips={(inventory?.current?.counts.issues ?? 0) + (inventory?.current?.counts.ignored ?? 0)} viewSlot={viewSlot} toolSlot={toolSlot}
+            onAddFootage={() => { setSelectedStage('materials'); window.setTimeout(() => document.querySelector('.add-footage')?.scrollIntoView({ behavior: 'smooth', block: 'center' }), 60) }} />}
+        </section>
+      </div>
           {projectSettingsOpen && createPortal(
             <div
               className="project-settings-modal-backdrop"
@@ -1476,7 +1513,7 @@ function MaterialsWorkspace({
             >
               <div className="project-settings-modal" role="dialog" aria-modal="true" aria-labelledby="project-settings-modal-title">
                 <div className="project-settings-modal-head">
-                  <h2 id="project-settings-modal-title">{t('作品名稱與刪除', 'Name and delete')}</h2>
+                  <h2 id="project-settings-modal-title">{t('作品設定', 'Project settings')}</h2>
                   <button
                     type="button"
                     className="button secondary"
@@ -1533,31 +1570,6 @@ function MaterialsWorkspace({
             </div>,
             document.body,
           )}
-          </div>
-          <div className="materials-right">
-          <InventorySection
-            projectId={project.project_id}
-            summary={inventory}
-            page={visibleInventoryPage}
-            loading={inventoryLoading}
-            sourceReady={source?.availability === 'available'}
-            actionBusy={inventoryActionBusy}
-            onStart={() => void inspectMedia()}
-            onCancel={(run) => void stopInventory(run)}
-            onLoadMore={() => void loadMoreInventory()}
-            loadingMore={inventoryMoreLoading}
-            loadMoreError={inventoryMoreError}
-            addSlot={source?.availability === 'available' ? <AddFootage csrf={csrf} projectId={project.project_id}
-              hasFilm={filmStanding(project) !== 'none'}
-              disabled={inventoryActionBusy || Boolean(inventory?.latest && ['queued', 'running', 'cancelling'].includes(inventory.latest.state))}
-              onAdded={() => void inspectMedia()} /> : null}
-          />
-          </div>
-          </div></div>}
-          {activeStage === 'production' && currentInventoryId && <ProductionSection key={project.project_id} projectId={project.project_id} projectName={project.name} requestedView={productionView} csrf={csrf} brief={project.brief} sourceReady={source?.availability === 'available'} sourceFolderName={source?.display_name ?? null} usableClips={inventory?.current?.counts.usable ?? null} skippedClips={(inventory?.current?.counts.issues ?? 0) + (inventory?.current?.counts.ignored ?? 0)} viewSlot={viewSlot} toolSlot={toolSlot}
-            onAddFootage={() => { setSelectedStage('materials'); window.setTimeout(() => document.querySelector('.add-footage')?.scrollIntoView({ behavior: 'smooth', block: 'center' }), 60) }} />}
-        </section>
-      </div>
     </main>
   )
 }

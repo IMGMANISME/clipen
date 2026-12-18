@@ -64,6 +64,8 @@
   --motion-slow: 250ms;
   --ease-standard: cubic-bezier(0.22, 1, 0.36, 1);
   --mono: ui-monospace, 'SF Mono', Menlo, Consolas, monospace;
+  /* Numbers in labels and counts read in the interface face, kept aligned by tabular figures; only timecode stays monospace. */
+  --ui: -apple-system, BlinkMacSystemFont, 'PingFang TC', 'Noto Sans TC', 'Segoe UI', sans-serif;
   font-family: -apple-system, BlinkMacSystemFont, 'PingFang TC', 'Noto Sans TC', 'Segoe UI', sans-serif;
   font-size: 16px;
   font-weight: 400;
@@ -1617,7 +1619,7 @@ video { background: var(--black); }
 
 .nle-marker.is-keep { background: var(--ok); }
 
-.nle-heads strong { font: 500 14px var(--mono); }
+.nle-heads strong { font: 500 14px var(--ui); }
 
 .nle-lane { position: relative; flex: 0 0 auto; }
 
@@ -1986,7 +1988,7 @@ video { background: var(--black); }
 
 .rv-panel-head { display: flex; align-items: center; min-height: 32px; }
 
-.rv-count { color: var(--text-2); background: var(--surface-3); font: 500 14px/18px var(--mono); }
+.rv-count { color: var(--text-2); background: var(--surface-3); font: 500 14px/18px var(--ui); }
 
 .rv-error {
   margin: 0;
@@ -2440,7 +2442,9 @@ video { background: var(--black); }
 
 @keyframes rv-pop { from { opacity: 0; transform: translateY(4px); } }
 
-.rv-dialog-body { display: grid; gap: 12px; padding: 20px 24px; }
+.rv-dialog-body { display: grid; gap: 12px; min-width: 0; padding: var(--sp-6); }
+
+.rv-dialog-body input:not([type='checkbox']):not([type='radio']) { width: 100%; min-width: 0; }
 
 .rv-dialog h3 { font-size: 17px; font-weight: 600; }
 
@@ -2772,7 +2776,7 @@ video { background: var(--black); }
   height: 20px;
   border: 1px solid var(--line-strong);
   border-radius: 50%;
-  font: 600 14px var(--mono);
+  font: 600 14px var(--ui);
 }
 
 .next-step-track li.is-done { color: var(--text-2); }
@@ -2799,7 +2803,7 @@ video { background: var(--black); }
 
 .aspect-picker small { line-height: 1.35; text-align: center; }
 
-.production-step > span { display: grid; place-items: center; font: 600 14px var(--mono); }
+.production-step > span { display: grid; place-items: center; font: 600 14px var(--ui); }
 
 .production-hint { margin: 4px 0 0; }
 
@@ -3107,7 +3111,8 @@ html:lang(en) .nle-lane.is-new::after { content: 'New lane'; }
 .version-label {
   display: inline-flex;
   align-items: center;
-  font: 12px var(--mono);
+  font: inherit;
+  font-variant-numeric: tabular-nums;
   white-space: nowrap;
 }
 
@@ -3266,6 +3271,7 @@ button.version-label { cursor: pointer; }
 /* Base typography, surfaces, spacing (4px scale), radii (10 / 8 / 6), and disabled controls */
 body {
   margin: 0;
+  font-variant-numeric: tabular-nums;
   min-width: 320px;
   min-height: 100vh;
   background: var(--bg);
@@ -3427,7 +3433,7 @@ legend,
 .nle-playhead-flag,
 .template-sample-time,
 .template-sample-chapters time {
-  font-family: var(--mono);
+  font-family: var(--ui);
   font-variant-numeric: tabular-nums;
 }
 
@@ -3503,7 +3509,6 @@ select:focus,
   background: var(--tone-20);
 }
 
-.empty-projects,
 .system-card,
 .materials-panel,
 .studio-screen,
@@ -3623,19 +3628,18 @@ html.is-reviewing .app-foot { display: none; }
 .star-link,
 .version-label,
 .whats-new-button {
-  height: 30px;
+  height: 32px;
   padding: 0 8px;
   border-radius: var(--radius-tag);
-  font-size: 13px;
-  border: 1px solid var(--line);
-  background: var(--surface-1);
+  font-size: var(--fs-aux);
+  border: 1px solid transparent;
+  background: transparent;
   color: var(--text-2);
   transition: border-color 120ms ease, color 120ms ease;
 }
 
 .star-link:hover,
 button.version-label:hover {
-  border-color: var(--line-strong);
   color: var(--text);
 }
 
@@ -3645,10 +3649,10 @@ button.version-label:hover {
 
 .language-switch {
   display: inline-flex;
-  padding: 4px;
-  border: 1px solid var(--line);
-  border-radius: var(--radius-control);
-  background: var(--surface-1);
+  gap: 4px;
+  padding: 0;
+  border: 0;
+  background: transparent;
 }
 
 .language-switch button {
@@ -3665,7 +3669,6 @@ button.version-label:hover {
 .language-switch button[aria-pressed='true'] {
   background: var(--surface-2);
   color: var(--text);
-  border: 1px solid var(--line-strong);
 }
 
 .workspace-steps button,
@@ -3734,18 +3737,21 @@ button.version-label:hover {
 
 .create-panel-template strong { color: var(--text); }
 
+/* The empty home: one row across the page, read left to right like the rest of it, with no frame. */
 .empty-projects {
-  justify-content: center;
-  max-width: 640px;
-  min-height: 0;
-  margin: 0 auto 20px;
-  padding: 24px 24px;
-  display: flex;
-  flex-direction: column;
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
   align-items: center;
-  gap: 12px;
-  text-align: center;
+  gap: 16px;
+  margin: 0;
+  padding: 8px 0;
 }
+@media (max-width: 600px) {
+  .empty-projects { grid-template-columns: auto minmax(0, 1fr); }
+  .empty-projects > .button { grid-column: 1 / -1; }
+}
+
+.empty-projects-text { display: grid; gap: 4px; min-width: 0; }
 
 .empty-logo {
   display: block;
@@ -3922,7 +3928,7 @@ button.version-label:hover {
 }
 
 .aspect-crop-caption strong {
-  font-family: var(--mono);
+  font-family: var(--ui);
   font-variant-numeric: tabular-nums;
   color: var(--accent);
   font-weight: 600;
@@ -4389,7 +4395,7 @@ button.version-label:hover {
   height: 20px;
   border: 1px solid var(--line-strong);
   border-radius: 50%;
-  font: 500 14px/1 var(--mono);
+  font: 500 14px/1 var(--ui);
   font-variant-numeric: tabular-nums;
   color: var(--text-2);
   background: var(--surface-2);
@@ -4602,7 +4608,7 @@ button.version-label:hover {
   background: var(--surface-2);
 }
 
-.home-templates-count { font: 500 14px/1.4 var(--mono); }
+.home-templates-count { font: 500 14px/1.4 var(--ui); }
 
 .home-templates-bar .button { flex: 0 0 auto; }
 
@@ -4803,12 +4809,9 @@ button.version-label:hover {
 /* Which folder's projects are shown, and where else projects are when this one has none. */
 .home-other-locations {
   display: grid;
-  gap: 4px;
-  padding: 12px 16px;
-  border: 1px solid var(--line);
-  border-radius: var(--radius-card);
-  background: var(--surface-1);
-  font-size: 14px;
+  gap: 8px;
+  color: var(--text-2);
+  font-size: var(--fs-aux);
 }
 
 .home-other-locations p,
@@ -4816,7 +4819,11 @@ button.version-label:hover {
   margin: 0;
 }
 
-.home-other-locations strong { overflow-wrap: anywhere; }
+.home-other-locations ul { display: grid; gap: 4px; padding: 0; list-style: none; }
+
+.home-other-locations li { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 12px; }
+
+.home-other-path { min-width: 0; color: var(--text); overflow-wrap: anywhere; }
 
 /* ==========================================================================
    Clipen 1.1 — History Version Actions & Home Search / Sort / Card Menu
@@ -6723,6 +6730,65 @@ h3,
   padding: 32px 24px;
 }
 
+/* Choosing the footage folder: one dashed area, the whole of it a button; it waits in place while macOS asks. */
+.materials-desk .inventory-section:has(.inventory-choose-area) { padding: 0; border-color: transparent; background: transparent; }
+
+.materials-desk .inventory-section:has(.inventory-choose-area) .inventory-heading { padding-bottom: 0; border-bottom: 0; }
+
+.inventory-empty.inventory-choose-area {
+  flex: 1 1 auto;
+  min-height: 0;
+  margin: 0;
+  padding: 0;
+  gap: 12px;
+  border: 0;
+  background: transparent;
+}
+
+.inventory-choose {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  width: 100%;
+  min-height: 280px;
+  padding: 32px 24px;
+  border: 1px dashed var(--line-strong);
+  border-radius: var(--radius-md);
+  background: transparent;
+  color: var(--text-2);
+  text-align: center;
+  cursor: pointer;
+  transition: border-color 120ms ease, background-color 120ms ease;
+}
+
+.inventory-choose:hover { border-color: var(--line-input); background: var(--surface-1); }
+
+.inventory-choose:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+
+.inventory-choose[aria-busy='true'] { border-style: solid; border-color: var(--line); background: var(--surface-1); cursor: progress; }
+
+.inventory-choose-area .inventory-choose strong { margin: 0; color: var(--text); font-size: var(--fs-card); font-weight: 600; }
+
+.inventory-choose-note { max-width: 48ch; font-size: var(--fs-aux); line-height: 1.5; }
+
+.inventory-choose-button { min-width: 240px; min-height: 40px; margin-top: 4px; gap: 8px; }
+
+.button-spinner {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: currentColor;
+  animation: rv-pulse 1s ease-in-out infinite;
+}
+@media (prefers-reduced-motion: reduce) {
+  .button-spinner { animation: none; }
+}
+
+.inventory-choose-cancel { align-self: center; color: var(--text-2); font-size: var(--fs-aux); }
+
 /* 3. Materials banner & skipped system files line: eliminate 1800px empty middle gulf */
 .next-step { justify-content: flex-start; gap: 24px; }
 
@@ -7273,7 +7339,7 @@ html.is-reviewing .workspace-bar .studio-view-nav button[aria-pressed='true'],
 .workspace-page-tools .rv-bar { flex-wrap: nowrap; gap: var(--sp-2); }
 
 .workspace-page-tools .rv-bar > div > span {
-  font-family: var(--mono);
+  font-family: var(--ui);
   font-size: var(--fs-aux);
   font-variant-numeric: tabular-nums;
   color: var(--text-2);
@@ -7473,7 +7539,7 @@ html.is-reviewing .rv-composer {
 
 .rv-render > span:not(.rv-spinner) {
   white-space: nowrap;
-  font-family: var(--mono);
+  font-family: var(--ui);
   font-variant-numeric: tabular-nums;
 }
 
@@ -7540,7 +7606,7 @@ html.is-reviewing .rv-composer {
 .rv-panel-head h4 { font-size: var(--fs-section); font-weight: 600; color: var(--text); }
 
 .rv-count {
-  font-family: var(--mono);
+  font-family: var(--ui);
   font-size: var(--fs-aux);
   padding: 0 var(--sp-2);
   border-radius: var(--radius-sm);
@@ -7751,7 +7817,7 @@ html.is-reviewing .rv-composer {
 .nle-zoom input[type='range'] { accent-color: var(--text-2); }
 
 .nle-zoom-hint {
-  font-family: var(--mono);
+  font-family: var(--ui);
   font-size: var(--fs-aux);
   color: var(--text-2);
   white-space: nowrap;
@@ -7840,7 +7906,7 @@ html.is-reviewing .rv-composer {
   padding: var(--sp-6);
   display: flex;
   flex-direction: column;
-  gap: var(--sp-4);
+  gap: var(--sp-6);
 }
 @media (min-width: 900px) and (min-height: 640px) {
   .home-main { min-height: 0; height: 100%; overflow: hidden; }
@@ -7889,7 +7955,7 @@ html.is-reviewing .rv-composer {
 .home-location {
   margin: var(--sp-1) 0 0;
   font-size: var(--fs-aux);
-  font-family: var(--mono);
+  font-family: var(--ui);
   color: var(--text-2);
 }
 
@@ -7939,7 +8005,7 @@ html.is-reviewing .rv-composer {
 }
 
 .project-count {
-  font-family: var(--mono);
+  font-family: var(--ui);
   font-size: var(--fs-aux);
   font-variant-numeric: tabular-nums;
   color: var(--text-2);
@@ -8078,7 +8144,7 @@ html.is-reviewing .rv-composer {
   border: 1px solid var(--line-strong);
   background: var(--tone-51);
   color: var(--text);
-  font-family: var(--mono);
+  font-family: var(--ui);
   font-size: var(--fs-aux);
   font-variant-numeric: tabular-nums;
   line-height: 1.5;
@@ -8145,7 +8211,7 @@ html.is-reviewing .rv-composer {
 .project-time {
   position: static;
   margin: 0;
-  font-family: var(--mono);
+  font-family: var(--ui);
   font-size: var(--fs-aux);
   font-variant-numeric: tabular-nums;
   color: var(--text-2);
@@ -8277,12 +8343,8 @@ html.is-reviewing .rv-composer {
 .home-templates-meta strong { font-size: var(--fs-section); font-weight: 600; color: var(--text); }
 
 .home-templates-count {
-  padding: 0 var(--sp-2);
-  border: 1px solid var(--line-strong);
-  border-radius: var(--radius-sm);
-  background: var(--surface-0);
   color: var(--text-2);
-  font-family: var(--mono);
+  font-family: var(--ui);
   font-size: var(--fs-aux);
   font-variant-numeric: tabular-nums;
 }
@@ -8569,38 +8631,45 @@ html.is-reviewing .rv-composer {
   }
 }
 
-/* Left rail panels: flat darkroom hairline frames, 8px radius, zero side-stripe */
+/* Before a folder is chosen the left holds only the steps, so it narrows and the folder area takes the room. */
+@media (min-width: 1120px) and (min-height: 700px) {
+  .app-shell:has(.materials-stage .inventory-choose) .materials-columns.materials-desk { grid-template-columns: 300px minmax(0, 1fr); }
+}
+@media (min-width: 1900px) {
+  .app-shell:has(.materials-stage .inventory-choose) .materials-columns.materials-desk { grid-template-columns: 360px minmax(0, 1fr); }
+}
+
+/* Left rail: the three steps read down one frame; the step to do now carries its detail and button. */
 .materials-desk .next-step {
   display: flex;
   flex-direction: column;
-  gap: var(--sp-2);
   margin: 0;
-  padding: var(--sp-3) var(--sp-4);
-  border: 1px solid var(--line-strong);
+  padding: var(--sp-4);
+  border: 1px solid var(--line);
   border-radius: var(--radius-md);
   background: var(--surface-1);
 }
 
 .materials-desk .next-step-track {
   display: flex;
-  flex-wrap: wrap;
-  gap: var(--sp-1) var(--sp-2);
+  flex-direction: column;
+  gap: var(--sp-4);
   margin: 0;
-  padding: 0 0 var(--sp-2);
-  border-bottom: 1px solid var(--line);
+  padding: 0;
   list-style: none;
-  font-size: var(--fs-aux);
   color: var(--text-2);
 }
 
 .materials-desk .next-step-track li {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--sp-1);
-  font-size: var(--fs-aux);
+  display: grid;
+  grid-template-columns: 24px minmax(0, 1fr);
+  align-items: start;
+  gap: var(--sp-3);
+  font-size: var(--fs-body);
+  font-weight: 400;
 }
 
-.materials-desk .next-step-track li > span {
+.materials-desk .next-step-track li > .next-step-mark {
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -8608,23 +8677,30 @@ html.is-reviewing .rv-composer {
   height: 24px;
   border: 1px solid var(--line-strong);
   border-radius: var(--radius-sm);
-  font-family: var(--mono);
-  font-size: var(--fs-aux);
-  font-weight: 600;
-  line-height: 1;
+  font: 600 var(--fs-aux)/1 var(--ui);
 }
 
 .materials-desk .next-step-track li.is-done { color: var(--text-2); }
 
-.materials-desk .next-step-track li.is-done > span { border-color: var(--ok); color: var(--ok); }
+.materials-desk .next-step-track li.is-done > .next-step-mark { border-color: var(--ok); color: var(--ok); }
 
-.materials-desk .next-step-track li.is-now { color: var(--text); font-weight: 600; }
+.materials-desk .next-step-track li.is-now { color: var(--text); }
 
-.materials-desk .next-step-track li.is-now > span {
+.materials-desk .next-step-track li.is-now > .next-step-mark {
   border-color: var(--accent);
   background: var(--accent-soft);
   color: var(--accent);
 }
+
+.materials-desk .next-step-text { display: flex; flex-direction: column; gap: var(--sp-1); min-width: 0; padding-top: 2px; }
+
+.materials-desk .next-step-text strong { font-size: var(--fs-body); font-weight: 500; line-height: 1.4; }
+
+.materials-desk .next-step-track li.is-now .next-step-text strong { font-size: var(--fs-card); font-weight: 600; }
+
+.materials-desk .next-step-text p { margin: 0; font-size: var(--fs-aux); line-height: 1.5; color: var(--text-2); }
+
+.materials-desk .next-step-text .button { margin-top: var(--sp-2); min-height: 40px; }
 
 .materials-desk .next-step-body {
   display: flex;
@@ -9096,7 +9172,7 @@ html.is-reviewing .rv-composer {
 }
 
 .materials-desk .media-bin-count {
-  font-family: var(--mono);
+  font-family: var(--ui);
   font-size: var(--fs-aux);
   font-variant-numeric: tabular-nums;
   color: var(--text-2);
@@ -9173,7 +9249,7 @@ html.is-reviewing .rv-composer {
   border-radius: var(--radius-sm);
   background: var(--tone-55);
   color: var(--text);
-  font-family: var(--mono);
+  font-family: var(--ui);
   font-size: var(--fs-aux);
   font-variant-numeric: tabular-nums;
   line-height: 1.5;
@@ -9215,7 +9291,7 @@ html.is-reviewing .rv-composer {
 
 .materials-desk .media-tile-folder,
 .materials-desk .media-tile-specs {
-  font-family: var(--mono);
+  font-family: var(--ui);
   font-size: var(--fs-aux);
   font-variant-numeric: tabular-nums;
   color: var(--text-2);
@@ -9546,7 +9622,7 @@ html.is-reviewing .rv-composer {
   border-radius: var(--radius-sm);
   background: var(--ok-soft);
   color: var(--text);
-  font-family: var(--mono);
+  font-family: var(--ui);
   font-size: var(--fs-aux);
   font-variant-numeric: tabular-nums;
   line-height: 1.4;
@@ -9666,7 +9742,7 @@ html.is-reviewing .rv-composer {
   border-radius: var(--radius-sm);
   background: var(--surface-2);
   color: var(--text);
-  font-family: var(--mono);
+  font-family: var(--ui);
   font-size: var(--fs-aux);
   font-weight: 600;
   line-height: 1;
@@ -9777,7 +9853,7 @@ html.is-reviewing .rv-composer {
   background: var(--accent-soft);
 }
 
-.setup-clean-grid .aspect-picker button strong { font-family: var(--mono); font-size: var(--fs-aux); }
+.setup-clean-grid .aspect-picker button strong { font-family: var(--ui); font-size: var(--fs-aux); }
 
 .setup-clean-grid .aspect-picker button span { font-size: var(--fs-aux); }
 
@@ -9826,7 +9902,7 @@ html.is-reviewing .rv-composer {
 /* Remove gold from non-interactive aspect ratio caption */
 .setup-clean-grid .aspect-crop-demo figcaption strong,
 .setup-clean-grid .aspect-crop-demo figcaption span:last-child {
-  font-family: var(--mono);
+  font-family: var(--ui);
   font-size: var(--fs-aux);
   color: var(--text);
 }
@@ -9870,7 +9946,7 @@ html.is-reviewing .rv-composer {
   border-radius: var(--radius-sm);
   background: var(--surface-2);
   color: var(--text-2);
-  font-family: var(--mono);
+  font-family: var(--ui);
   font-size: var(--fs-aux);
   font-variant-numeric: tabular-nums;
 }
@@ -10239,7 +10315,7 @@ html.is-reviewing .rv-composer {
 
 .production-status-time {
   color: var(--text-2);
-  font-family: var(--mono);
+  font-family: var(--ui);
   font-variant-numeric: tabular-nums;
 }
 
@@ -10338,7 +10414,7 @@ html.is-reviewing .rv-composer {
 
 .production-output .film-version-now small,
 .production-output .studio-version {
-  font-family: var(--mono);
+  font-family: var(--ui);
   font-size: var(--fs-aux);
   font-variant-numeric: tabular-nums;
 }
@@ -10536,7 +10612,7 @@ html.is-reviewing .workspace-page-tools .rv-menu-panel .button,
 .rv-menu-panel .rv-version-time,
 .rv-menu-panel .rv-usage-line strong,
 .rv-menu-panel .rv-usage {
-  font-family: var(--mono);
+  font-family: var(--ui);
   font-variant-numeric: tabular-nums;
 }
 
@@ -10559,7 +10635,7 @@ dialog.rv-dialog {
   border: 1px solid var(--line-strong);
   border-radius: var(--radius-md);
   background: var(--surface-1);
-  padding: var(--sp-6);
+  padding: 0;
 }
 
 dialog.rv-dialog::backdrop { background: var(--tone-54); }
@@ -10632,7 +10708,7 @@ dialog.template-dialog .button {
 
 dialog.template-dialog .template-sample-time,
 dialog.template-dialog .template-sample-chapters time {
-  font-family: var(--mono);
+  font-family: var(--ui);
   font-variant-numeric: tabular-nums;
 }
 
@@ -10889,7 +10965,7 @@ dialog.template-dialog .template-sample-chapters button.is-active {
   gap: 12px;
   font-size: var(--fs-floor);
   color: var(--text-2);
-  font-family: var(--mono);
+  font-family: var(--ui);
   font-variant-numeric: tabular-nums;
 }
 
@@ -11584,8 +11660,6 @@ html.is-reviewing .workspace-page-tools .rv-menu > .button.icon-btn {
 
 .setup-fold[open] { overflow: visible; }
 
-.create-dialog-body { min-width: min(440px, calc(100vw - 48px)); }
-
 @media (prefers-reduced-motion: reduce) {
   .tip-bubble,
   .help-panel {
@@ -11636,7 +11710,7 @@ html.is-reviewing .workspace-page-tools .rv-menu > .button.icon-btn {
 .production-status-line .production-stage-mark {
   width: 24px;
   height: 24px;
-  font: 500 var(--fs-aux)/1 var(--mono);
+  font: 500 var(--fs-aux)/1 var(--ui);
 }
 
 .production-status-line .production-stages li.is-now .production-stage-mark {
