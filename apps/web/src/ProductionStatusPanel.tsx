@@ -121,9 +121,12 @@ export function ProductionStatusPanel({ status, busy, onResume, onCancel, onEdit
     ? stages.slice(0, reached + 1).map((stage) => STAGE_NAMES[stage]?.()).filter(Boolean).join(t('、', ', ')) : ''
 
   const toneClass = failed ? 'has-problem' : stopped ? 'is-stopped' : done ? 'is-done' : active ? 'is-active' : ''
-  const step = active && stages.length > 0 && reached >= 0 ? Math.min(reached, stages.length - 1) : -1
-  const detail = active ? [step >= 0 ? t(`第 ${step + 1}／${stages.length} 步：${STAGE_NAMES[stages[step]]?.() ?? stages[step]}`, `Step ${step + 1} of ${stages.length}: ${STAGE_NAMES[stages[step]]?.() ?? stages[step]}`) : null,
-    generic && step >= 0 ? null : current].filter(Boolean).join(t('　·　', ' · ')) : ''
+  // The steps show from the first second, empty until the first one starts, so the bar never appears halfway through.
+  const planned = stages.length > 0 ? stages : Object.keys(STAGE_NAMES)
+  const step = active && reached >= 0 ? Math.min(reached, planned.length - 1) : -1
+  const detail = active ? [step >= 0 ? t(`第 ${step + 1}／${planned.length} 步：${STAGE_NAMES[planned[step]]?.() ?? planned[step]}`, `Step ${step + 1} of ${planned.length}: ${STAGE_NAMES[planned[step]]?.() ?? planned[step]}`)
+    : t(`準備開始，共 ${planned.length} 步`, `Getting ready · ${planned.length} steps`),
+    generic ? null : current].filter(Boolean).join(t('　·　', ' · ')) : ''
   return <section className={`production-status-line ${toneClass} ${beat ? `is-${beat.tone}` : ''}`} aria-label={t('製作狀態', 'Production status')}>
     <div className="production-status-top">
       <span className="production-status-dot" aria-hidden="true" />
@@ -147,8 +150,8 @@ export function ProductionStatusPanel({ status, busy, onResume, onCancel, onEdit
       {detail && <span>{detail}</span>}
       {(left || spentText) && <span className="production-status-facts" data-tip={active ? t('只要 Clipen 開著且 Mac 不睡著，AI 會在背景繼續，完成會通知你。', 'As long as Clipen stays open and the Mac stays awake, the AI keeps going and tells you when it is done.') : undefined}>{[left, spentText].filter(Boolean).join(t('　·　', ' · '))}</span>}
     </p>}
-    {step >= 0 && <ol className="production-steps" aria-hidden="true">
-      {stages.map((stage, index) => <li key={stage} className={index < step ? 'is-done' : index === step ? 'is-now' : ''} />)}
+    {active && <ol className="production-steps" aria-hidden="true">
+      {planned.map((stage, index) => <li key={stage} className={index < step ? 'is-done' : index === step ? 'is-now' : ''} />)}
     </ol>}
     {kept && <p className="production-status-hint">{t(`已完成的部分都保留著：${kept}。`, `What was done is kept: ${kept}.`)}</p>}
     {hint && <p className="production-status-hint">{hint}</p>}

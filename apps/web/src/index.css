@@ -10261,9 +10261,11 @@ html:has(.rv-panel .button.primary:not(:disabled)) .workspace-page-tools .button
   html.is-overview .materials-panel,
   html.is-overview .production-workspace { flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; gap: var(--sp-3); padding: 0; border: 0; background: transparent; }
   html.is-overview .production-status-line { flex: 0 0 auto; }
+  /* The settings and the film sit together in the middle, the film only as wide as its shape needs. */
+  html.is-overview .production-output:not([hidden]) { container-type: size; }
   html.is-overview .production-output:not([hidden]),
   html.is-overview .rv-pending { flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; }
-  html.is-overview .overview-body { flex: 1 1 auto; min-height: 0; display: grid; grid-template-columns: 380px minmax(0, 1fr); grid-template-rows: minmax(0, 1fr); gap: var(--sp-6); }
+  html.is-overview .overview-body { flex: 1 1 auto; min-height: 0; display: grid; --overview-side: 380px; grid-template-columns: var(--overview-side) min(calc(100cqw - var(--overview-side) - var(--sp-6)), calc(100cqh * var(--film-ratio, 1.7778))); justify-content: center; grid-template-rows: minmax(0, 1fr); gap: var(--sp-6); }
   /* The column is as tall as what it holds, and scrolls only once that passes the window. */
   html.is-overview .overview-side { order: 0; align-self: start; max-height: 100%; min-height: 0; overflow: hidden; }
   html.is-overview .overview-scroll { flex: 1 1 auto; min-height: 0; overflow-y: auto; }
@@ -10275,7 +10277,7 @@ html:has(.rv-panel .button.primary:not(:disabled)) .workspace-page-tools .button
   html.is-reviewing .workspace-layout { padding: var(--sp-6) var(--sp-8); }
   html.is-overview .materials-panel,
   html.is-overview .production-workspace { gap: var(--sp-4); }
-  html.is-overview .overview-body { grid-template-columns: 440px minmax(0, 1fr); gap: var(--sp-6); }
+  html.is-overview .overview-body { --overview-side: 440px; }
 }
 
 /* ── Review desk ─────────────────────────────────────────────
