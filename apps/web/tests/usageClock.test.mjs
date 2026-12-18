@@ -2,7 +2,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { createSourceLoader } from './sourceLoader.mjs'
 
-const { countdown, clockText } = createSourceLoader()('usageCountdown')
+const { countdown, clockText } = createSourceLoader()('usageClock')
 
 const plan = { run_id: 'r', enabled: true, exact: true, resets_at: 10_000, resume_at: 10_060, next_check_at: null, stopped_at: 6_400, counting_from: 6_400 }
 

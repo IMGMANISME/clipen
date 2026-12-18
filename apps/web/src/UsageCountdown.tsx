@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import type { AutoResumePlan } from './api'
 import { intl, t } from './i18n'
-import { countdown } from './usageCountdown'
+import { countdown } from './usageClock'
 
 const RADIUS = 7
 const CIRCUMFERENCE = 2 * Math.PI * RADIUS
