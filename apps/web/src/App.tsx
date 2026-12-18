@@ -694,11 +694,12 @@ function DirectoryCard({
             </div>
             {reference.availability !== 'available' && <p className="directory-help">{copy?.help}</p>}
             <div className="directory-actions">
-              <button className="text-button" onClick={onChoose} disabled={busy}>
-                {busy ? t('請在 macOS 視窗選擇…', 'Choose in the macOS window…') : t('重新選擇', 'Choose again')}
+              <button type="button" className="button secondary directory-choose" aria-busy={busy} onClick={() => { if (!busy) onChoose() }}>
+                {busy ? <><span className="button-spinner" aria-hidden="true" />{t('等待選擇資料夾…', 'Waiting for a folder…')}</> : t('重新選擇資料夾', 'Choose another folder')}
               </button>
-              {busy && <button className="text-button" onClick={onCancel}>{t('取消', 'Cancel')}</button>}
-              <button className="text-button danger" onClick={onRemove} disabled={busy}>{t('不用這個資料夾', 'Stop using this folder')}</button>
+              {busy
+                ? <button type="button" className="link-button directory-quiet" onClick={onCancel}>{t('取消選擇', 'Cancel')}</button>
+                : <button type="button" className="link-button directory-quiet" onClick={onRemove}>{t('不用這個資料夾', 'Stop using this folder')}</button>}
             </div>
           </>
         ) : (
@@ -744,8 +745,8 @@ function NextStep({ step, usable, busy, checking, film, choosing, onInspect, onS
   const [title, detail, action] = step === 1
     ? [nextSteps[1], choosing ? t('macOS 的選擇視窗開著，選好資料夾就會自動檢查素材。', 'The macOS window is open; footage is checked once you pick a folder.') : t('在右邊選擇素材資料夾，選好後自動檢查可用素材。', 'Choose the footage folder on the right; usable files are checked automatically.'), null]
     : step === 2
-      ? [checking ? t('正在檢查素材…', 'Checking footage…') : t('檢查素材', 'Check footage'), checking ? t('完成後會自動前往設定。', 'Moves to setup once done.') : t('確認哪些影音檔可用。', 'See which files can be edited.'), checking ? null : <button key="inspect" type="button" className="button primary" disabled={busy} onClick={onInspect}>{t('檢查素材', 'Check footage')}</button>]
-      : [nextSteps[2], usable !== null ? t(`${usable.toLocaleString()} 段可用，可開始設定影片。`, `${usable.toLocaleString()} usable clips ready.`) : t('可以開始設定影片。', 'Ready to set up your film.'), <button key="start" type="button" className="button primary" disabled={busy} onClick={onStart}>{t('前往設定與製作', 'Set up & start')}</button>]
+      ? [checking ? t('正在檢查素材…', 'Checking footage…') : t('檢查素材', 'Check footage'), checking ? t('完成後就能設定影片。', 'You can set up the film once it is done.') : t('確認哪些影音檔可用。', 'See which files can be edited.'), checking ? null : <button key="inspect" type="button" className="button primary" disabled={busy} onClick={onInspect}>{t('檢查素材', 'Check footage')}</button>]
+      : [nextSteps[2], usable !== null ? t(`${usable.toLocaleString()} 個素材可用，可以開始設定影片。`, `${usable.toLocaleString()} usable media files ready.`) : t('可以開始設定影片。', 'Ready to set up your film.'), <button key="start" type="button" className="button primary" disabled={busy} onClick={onStart}>{t('前往設定與製作', 'Set up & start')}</button>]
   const now = step === 3 ? 3 : 2
   return (
     <section className={`next-step is-step-${step}`} aria-label={t('步驟', 'Steps')}>
@@ -837,7 +838,7 @@ function AssetCard({ projectId, item }: { projectId: string; item: InventoryItem
       <div className="media-tile-body">
         <strong title={item.relative_path}>{item.display_name}</strong>
         {folder && <span className="media-tile-folder" title={item.relative_path}>{folder}</span>}
-        <span className="media-tile-specs">{specs.join(' · ')}</span>
+        <span className="media-tile-specs">{specs.map((spec) => <span key={spec}>{spec}</span>)}</span>
       </div>
     </article>
   )
@@ -847,6 +848,16 @@ function FootageMusicBin({ projectId, inventoryId, sourceReady }: { projectId: s
   const [tracks, setTracks] = useState<FootageMusic[]>([])
   const [loadedKey, setLoadedKey] = useState<string | null>(null)
   const key = sourceReady && inventoryId ? `${projectId}:${inventoryId}` : null
+  const player = useRef<HTMLAudioElement>(null)
+  const [playing, setPlaying] = useState<string | null>(null)
+  function listen(track: FootageMusic) {
+    const element = player.current
+    if (!element) return
+    if (playing === track.version_id) { element.pause(); setPlaying(null); return }
+    element.src = track.media_url
+    setPlaying(track.version_id)
+    void element.play().catch(() => setPlaying(null))
+  }
   useEffect(() => {
     if (!key) return
     let active = true
@@ -863,16 +874,20 @@ function FootageMusicBin({ projectId, inventoryId, sourceReady }: { projectId: s
         <span className="materials-music-count">{t(`${tracks.length} 首`, `${tracks.length} ${plural(tracks.length, 'track', 'tracks')}`)}</span>
       </div>
       <ul className="materials-music-list">
-        {tracks.map((track) => (
-          <li key={track.version_id}>
-            <div className="materials-music-name">
+        {tracks.map((track) => {
+          const on = playing === track.version_id
+          return (
+            <li key={track.version_id}>
+              <button type="button" className="materials-music-play" aria-pressed={on} aria-label={on ? t(`停止試聽 ${track.name}`, `Stop ${track.name}`) : t(`試聽 ${track.name}`, `Listen to ${track.name}`)} onClick={() => listen(track)}>
+                <StudioIcon name={on ? 'pause' : 'play'} size={16} />
+              </button>
               <strong title={track.name}>{track.name}</strong>
-              {track.duration_seconds != null && <span>{clock(Math.round(track.duration_seconds))}</span>}
-            </div>
-            <audio controls preload="metadata" src={track.media_url} aria-label={t(`試聽 ${track.name}`, `Listen to ${track.name}`)} />
-          </li>
-        ))}
+              {track.duration_seconds != null && <span className="materials-music-time">{clock(Math.round(track.duration_seconds))}</span>}
+            </li>
+          )
+        })}
       </ul>
+      <audio ref={player} preload="none" onEnded={() => setPlaying(null)} />
     </section>
   )
 }
@@ -935,8 +950,8 @@ function InventorySection({
   ].filter(Boolean).join('、')
   const alignedSentence = page && page.items.length > 0
     ? t(
-        `共 ${mediaItems.length.toLocaleString()} 個可用素材${breakdown ? `（${breakdown}）` : ''}${realIgnored.length > 0 ? `，另略過 ${realIgnored.length.toLocaleString()} 個非影音檔` : ''}${sysIgnored.length > 0 ? `（已自動略過 ${sysIgnored.length.toLocaleString()} 個 macOS 系統隱藏檔 ._*）` : ''}。`,
-        `${mediaItems.length.toLocaleString()} usable media files${breakdown ? ` (${breakdown})` : ''}${realIgnored.length > 0 ? `, ${realIgnored.length.toLocaleString()} non-media skipped` : ''}${sysIgnored.length > 0 ? ` (${sysIgnored.length.toLocaleString()} macOS ._* hidden files auto-skipped)` : ''}.`,
+        `共 ${mediaItems.length.toLocaleString()} 個可用素材${breakdown ? `（${breakdown}）` : ''}。`,
+        `${mediaItems.length.toLocaleString()} usable media files${breakdown ? ` (${breakdown})` : ''}.`,
       )
     : (current ? footageSentence(current.counts) : '')
 
@@ -1027,7 +1042,14 @@ function InventorySection({
 
       {current && sourceReady && (
         <div className="inventory-results">
-          <p className="inventory-sentence">{alignedSentence}</p>
+          {/* What was skipped is said once, here; the skipped list opens from this line, not from the type filters. */}
+          <p className="inventory-sentence">
+            {alignedSentence}
+            {page && page.items.length > 0 && realIgnored.length > 0 && <> <button type="button" className="link-button" onClick={() => setGroup(group === 'ignored' ? 'all' : 'ignored')}>
+              {group === 'ignored' ? t('回到全部媒體', 'Back to all media') : t(`另略過 ${realIgnored.length.toLocaleString()} 個非影音檔`, `${realIgnored.length.toLocaleString()} non-media ${plural(realIgnored.length, 'file', 'files')} skipped`)}
+            </button></>}
+            {page && page.items.length > 0 && sysIgnored.length > 0 && <> {t(`另有 ${sysIgnored.length.toLocaleString()} 個 macOS 隱藏檔（._*）已自動略過。`, `${sysIgnored.length.toLocaleString()} macOS hidden ${plural(sysIgnored.length, 'file', 'files')} (._*) skipped automatically.`)}</>}
+          </p>
 
           {page && page.total > 0 && (
             <div className="media-bin">
@@ -1037,12 +1059,10 @@ function InventorySection({
                   {videoItems.length > 0 && <button type="button" role="tab" aria-selected={group === 'video'} onClick={() => setGroup('video')}>{t(`影片（${videoItems.length}）`, `Video (${videoItems.length})`)}</button>}
                   {audioItems.length > 0 && <button type="button" role="tab" aria-selected={group === 'audio'} onClick={() => setGroup('audio')}>{t(`音訊（${audioItems.length}）`, `Audio (${audioItems.length})`)}</button>}
                   {imageItems.length > 0 && <button type="button" role="tab" aria-selected={group === 'image'} onClick={() => setGroup('image')}>{t(`圖片（${imageItems.length}）`, `Photos (${imageItems.length})`)}</button>}
-                  {realIgnored.length > 0 && <button type="button" role="tab" aria-selected={group === 'ignored'} onClick={() => setGroup('ignored')}>{t(`略過的檔案（${realIgnored.length}）`, `Skipped (${realIgnored.length})`)}</button>}
                 </div>
-                <span className="media-bin-count">
-                  {t('顯示 ', 'Showing ')}<AnimatedNumber value={group === 'ignored' ? realIgnored.length : shownMedia.length} />{t(' 項', '')}
-                  {page.next_offset !== null ? <>{t('（已載入 ', ' (')}<AnimatedNumber value={page.items.length} /> / <AnimatedNumber value={page.total} />{t('）', ' loaded)')}</> : ''}
-                </span>
+                {page.next_offset !== null && <span className="media-bin-count">
+                  {t('已載入 ', 'Loaded ')}<AnimatedNumber value={page.items.length} /> / <AnimatedNumber value={page.total} />
+                </span>}
               </div>
 
               {group === 'ignored' ? (
@@ -1070,17 +1090,6 @@ function InventorySection({
                     {shownMedia.map((item) => <AssetCard key={item.asset_id} projectId={projectId} item={item} />)}
                     {addSlot}
                   </div>
-                  {group === 'all' && (realIgnored.length > 0 || sysIgnored.length > 0) && (
-                    <p className="skipped-summary-line">
-                      {realIgnored.length > 0
-                        ? t(`另有 ${realIgnored.length} 個非影音檔已略過`, `${realIgnored.length} non-media files skipped`)
-                        : ''}
-                      {realIgnored.length > 0 && sysIgnored.length > 0 ? ' · ' : ''}
-                      {sysIgnored.length > 0
-                        ? t(`已自動略過 ${sysIgnored.length} 個 macOS 系統隱藏檔（._*）`, `${sysIgnored.length} macOS hidden files (._*) auto-skipped`)
-                        : ''}
-                    </p>
-                  )}
                 </>
               )}
 
@@ -1247,6 +1256,9 @@ function MaterialsWorkspace({
     return Boolean(currentInventoryId)
   }
 
+  // A project opened with its footage already checked starts on the edit tab. One whose footage is checked
+  // while it is open stays here: the person reads what was found and moves on with the button themselves.
+  if (selectedStage === null && !inventoryLoading && !currentInventoryId) setSelectedStage('materials')
   const activeStage = selectedStage && stageAvailable(selectedStage)
     ? selectedStage
     : recommendedStage

@@ -2,6 +2,7 @@ import type { CSSProperties } from 'react'
 const paths = {
   film: 'M4 3h16v18H4zM4 8h16M4 16h16M8 3v5m8-5v5M8 16v5m8-5v5',
   play: 'm9 5 11 7-11 7V5Z',
+  pause: 'M9 6v12M15 6v12',
   edit: 'm14 5 5 5M4 20l4-1L20 7a2.1 2.1 0 0 0-3-3L5 16l-1 4Z',
   sparkle: 'm12 3 2.7 6.3L21 12l-6.3 2.7L12 21l-2.7-6.3L3 12l6.3-2.7L12 3Zm7-2v4m-2-2h4',
   folder: 'M3 7V5h6l2 2h10v13H3V7Z',
