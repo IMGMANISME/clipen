@@ -34,6 +34,7 @@ const paths = {
   sort: 'M4 7h12M4 12h9M4 17h6M18 7v10m0 0-3-3m3 3 3-3',
   lock: 'M5 11h14v10H5zM8 11V7a4 4 0 0 1 8 0v4',
   screen: 'M3 4h18v12H3zM8 20h8M12 16v4',
+  slip: 'M4 5v14M20 5v14M8 12h8M10 9l-3 3 3 3M14 9l3 3-3 3',
   sliders: 'M4 6h9m4 0h3M4 12h3m4 0h9M4 18h11m4 0h1M15 4v4M9 10v4M17 16v4',
 }
 export type StudioIconName = keyof typeof paths
