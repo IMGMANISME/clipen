@@ -56,6 +56,8 @@ class EditAgentCoordinator:
         self._closed = False
         self._lock = threading.RLock()
         self._user_previews = {}
+        # Set by the Controller: carries on a draft by itself once the plan's usage is back.
+        self.auto_resume = None
 
     def recover(self) -> int:
         recovered = 0
@@ -300,6 +302,7 @@ class EditAgentCoordinator:
             "latest_run": None if latest is None else latest.to_public(),
             "result": result,
             "production": production,
+            "auto_resume": None if self.auto_resume is None else self.auto_resume.plan(project_id),
         }
 
     def _export_url(self, project_id, run_id, revision_id):

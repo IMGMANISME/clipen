@@ -1482,6 +1482,23 @@ def create_app(
         except ProjectError as error:
             return await project_error_response(error)
 
+    async def auto_resume_production(request: Request) -> Response:
+        try:
+            payload = await read_json(request)
+            require_fields(payload, {"enabled"})
+            watcher = require_edit_agents().auto_resume
+            if watcher is None:
+                raise ProjectError("auto_resume_unavailable", "這次啟動沒有開啟自動繼續。", status_code=409)
+            plan = await run_in_threadpool(
+                watcher.set_enabled,
+                request.path_params["project_id"],
+                request.path_params["run_id"],
+                payload["enabled"],
+            )
+            return JSONResponse({"auto_resume": plan})
+        except ProjectError as error:
+            return await project_error_response(error)
+
     async def cancel_edit_agent(request: Request) -> Response:
         try:
             payload = await read_json(request)
@@ -1840,6 +1857,11 @@ def create_app(
             ),
             Route(
                 "/api/projects/{project_id}/production/commands/resume/{run_id}", resume_production, methods=["POST"]
+            ),
+            Route(
+                "/api/projects/{project_id}/production/commands/auto-resume/{run_id}",
+                auto_resume_production,
+                methods=["POST"],
             ),
             Route("/api/projects/{project_id}/production/music", production_music, methods=["GET", "POST"]),
             Route(

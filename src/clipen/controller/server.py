@@ -436,7 +436,9 @@ async def _serve(
     annotations = None
     media_previews = None
     edit_agents = None
+    auto_resume = None
     proxies = None
+    account = provider_account(provider.provider_id, paths.attempt_root)
     try:
         lease.publish(port)
         workspace = ProjectWorkspace(paths.projects_root) if paths.projects_root is not None else None
@@ -466,6 +468,11 @@ async def _serve(
                     else None,
                 )
                 edit_agents.recover()
+                from clipen.editing.auto_resume import AutoResume
+
+                auto_resume = AutoResume(edit_agents, account)
+                edit_agents.auto_resume = auto_resume
+                auto_resume.start()
             else:
                 for project in workspace.repository.list_projects():
                     edit_agent_repository.interrupt_incomplete(project.project_id)
@@ -508,7 +515,7 @@ async def _serve(
             annotations=annotations,
             media_previews=media_previews,
             edit_agents=edit_agents,
-            provider_account=provider_account(provider.provider_id, paths.attempt_root),
+            provider_account=account,
             provider_model_root=paths.attempt_root,
             workspace_location=_workspace_location(paths),
         )
@@ -559,6 +566,8 @@ async def _serve(
             if hasattr(signal, "SIGHUP") and previous_hup is not None:
                 signal.signal(signal.SIGHUP, previous_hup)
     finally:
+        if auto_resume is not None:
+            auto_resume.close()
         if edit_agents is not None:
             edit_agents.close()
         if evidence_service is not None:

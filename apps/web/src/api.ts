@@ -249,9 +249,23 @@ export type EditAgentResult = {
   }
 }
 
+/** A draft stopped at a usage limit: when it carries on by itself, or when the usage is looked at again (epoch seconds). */
+export type AutoResumePlan = {
+  run_id: string
+  enabled: boolean
+  /** True when the AI's own account said when its limit resets; false means Clipen only checks again every so often. */
+  exact: boolean
+  resets_at: number | null
+  resume_at: number | null
+  next_check_at: number | null
+  stopped_at: number
+  counting_from: number
+}
+
 export type EditAgentStatus = {
   latest_run: EditAgentRun | null
   result: EditAgentResult | null
+  auto_resume?: AutoResumePlan | null
   production?: {
     intent: { authority: string; brief: string; target_duration_seconds?: number; aspect_ratio?: AspectRatio; music_choice?: { mode: string; asset_id: string; name: string } | null }
     skill: ProductionSkill & { limitations: string[]; editing_skills?: Array<{ skill_id: string; name: string }> }
@@ -614,6 +628,13 @@ export async function resumeProduction(csrf: string, projectId: string, runId: s
   return (await command<{ run: EditAgentRun }>(
     `/api/projects/${encodeURIComponent(projectId)}/production/commands/resume/${encodeURIComponent(runId)}`, csrf,
     { consent: true })).run
+}
+
+/** Let a draft stopped at a usage limit carry on by itself once the usage is back, or wait for the person. */
+export async function setAutoResume(csrf: string, projectId: string, runId: string, enabled: boolean): Promise<AutoResumePlan | null> {
+  return (await command<{ auto_resume: AutoResumePlan | null }>(
+    `/api/projects/${encodeURIComponent(projectId)}/production/commands/auto-resume/${encodeURIComponent(runId)}`, csrf,
+    { enabled })).auto_resume
 }
 
 export type MusicAsset = { asset_id: string; name: string; role: string; duration_seconds: number; duplicate_group?: string; provenance?: { source?: string; license?: string; creator?: string } }

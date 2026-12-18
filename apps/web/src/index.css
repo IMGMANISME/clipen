@@ -10347,3 +10347,26 @@ html.has-usage-banner .provider-quota-pill.is-limited { display: none; }
 .nle-stale-dot { flex: 0 0 auto; width: 8px; height: 8px; border-radius: var(--radius-sm); background: var(--warn); }
 .nle-clip > .nle-stale-dot { position: absolute; top: var(--sp-1); right: var(--sp-1); z-index: 2; }
 .nle-clip-tooltip-stale { margin-top: var(--sp-1); color: var(--warn); font-size: var(--fs-aux); }
+
+/* Out of usage: one quiet line that counts down to the reset, or to the next look at the usage when the
+   AI's account does not say. The ring fills as the wait passes and each digit rolls in as it changes. */
+.usage-countdown { display: inline-flex; align-items: center; gap: var(--sp-2); min-width: 0; color: var(--text-2); }
+.usage-ring { flex: none; display: block; }
+.usage-ring circle { fill: none; stroke-width: 1.5px; }
+.usage-ring-track { stroke: var(--line-strong); }
+.usage-ring-fill { stroke: var(--text); stroke-linecap: round; transition: stroke-dashoffset 1s linear; }
+.usage-countdown.is-check .usage-ring-fill { stroke: var(--text-2); }
+.usage-clock { display: inline-flex; overflow: hidden; height: 1.5em; line-height: 1.5; font-family: var(--mono); font-size: var(--fs-aux); font-variant-numeric: tabular-nums; color: var(--text); }
+.usage-digit { display: inline-block; animation: usage-digit-in var(--motion-slow) var(--ease-standard); }
+.usage-colon { display: inline-block; color: var(--text-2); }
+.usage-countdown-label { min-width: 0; }
+@keyframes usage-digit-in {
+  from { transform: translateY(-60%); opacity: 0; }
+  to { transform: translateY(0); opacity: 1; }
+}
+.usage-countdown.is-due .usage-ring-fill { animation: usage-ring-wait 1.6s ease-in-out infinite; }
+@keyframes usage-ring-wait { 50% { opacity: .4; } }
+@media (prefers-reduced-motion: reduce) {
+  .usage-ring-fill { transition: none; }
+  .usage-digit, .usage-countdown.is-due .usage-ring-fill { animation: none; }
+}

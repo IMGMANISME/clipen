@@ -3,7 +3,7 @@ import { HelpPopover } from './HelpPopover'
 import { PowerNotice } from './PowerNotice'
 import { useEffect, useEffectEvent, useRef, useState } from 'react'
 import type { CSSProperties } from 'react'
-import { cancelEditAgent, getEditAgent, getProductionSkills, resumeProduction, startProduction } from './api'
+import { cancelEditAgent, getEditAgent, getProductionSkills, resumeProduction, setAutoResume, startProduction } from './api'
 import type { AspectRatio, EditAgentStatus, ProductionSkill } from './api'
 import { AspectPicker } from './AspectPicker'
 import { ProductionStatusPanel } from './ProductionStatusPanel'
@@ -130,6 +130,7 @@ export function ProductionSection({ projectId, projectName, requestedView, csrf,
     let timer: number | undefined
     const poll = async () => {
       let retry = false
+      let slow = false
       try {
         const next = await getEditAgent(projectId)
         if (disposed) return
@@ -140,13 +141,15 @@ export function ProductionSection({ projectId, projectName, requestedView, csrf,
           || (next.latest_run.state === 'succeeded' && next.latest_run.provider_attempt_id === null)))
           || Boolean(next.production?.local_jobs.some((job) => job.state === 'running'))
           || Boolean(next.production?.preview && ['queued', 'running'].includes(next.production.preview.state))
+        // A draft that carries on by itself once usage is back: look now and then so the page follows it.
+        if (!retry && next.auto_resume?.enabled) slow = true
       } catch {
         if (disposed) return
         setConnectionError(true); retry = true
       } finally {
         if (!disposed) {
           setLoading(false)
-          if (retry) timer = window.setTimeout(() => void poll(), 3000)
+          if (retry || slow) timer = window.setTimeout(() => void poll(), retry ? 3000 : 15000)
         }
       }
     }
@@ -179,6 +182,16 @@ export function ProductionSection({ projectId, projectName, requestedView, csrf,
       await resumeProduction(csrf, projectId, status.latest_run.run_id)
       setStatus(await getEditAgent(projectId)); setBriefOpen(false); setView('edit')
     } catch (caught) { setError(caught instanceof Error ? caught.message : t('無法接續製作。', 'Could not continue the production.')) }
+    finally { setBusy(false); setRefreshKey((value) => value + 1) }
+  }
+
+  async function autoResume(enabled: boolean) {
+    if (!status?.latest_run || busy) return
+    setBusy(true); setError(null)
+    try {
+      const plan = await setAutoResume(csrf, projectId, status.latest_run.run_id, enabled)
+      setStatus((current) => current ? { ...current, auto_resume: plan } : current)
+    } catch (caught) { setError(caught instanceof Error ? caught.message : t('無法變更自動繼續。', 'Could not change auto-continue.')) }
     finally { setBusy(false); setRefreshKey((value) => value + 1) }
   }
 
@@ -289,7 +302,7 @@ export function ProductionSection({ projectId, projectName, requestedView, csrf,
     </div>}
     {/* The bar is for work in progress and for problems. */}
     {status?.production && ((view === 'edit' && (!timeline || timeline.duration_frames <= 0)) || active || ['failed', 'interrupted'].includes(run?.state ?? '')) && <ProductionStatusPanel status={status} busy={busy} csrf={csrf} expectedMinutes={expectedMinutes} expectedPercent={madePlan?.percent ?? null}
-      onResume={() => void resume()} onCancel={() => void cancel()}
+      onResume={() => void resume()} onCancel={() => void cancel()} onAutoResume={(enabled) => void autoResume(enabled)}
       onEdit={() => {
         setBriefOpen(true); setView('new')
         window.requestAnimationFrame(() => document.getElementById('production-intent')?.focus())

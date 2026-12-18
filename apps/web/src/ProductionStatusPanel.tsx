@@ -7,8 +7,11 @@ import { PowerNotice } from './PowerNotice'
 import { StudioIcon } from './StudioIcon'
 import { when } from './reviewModel'
 import { mainWindow, markRunStart, runSpent, useQuota } from './useQuota'
+import { UsageCountdown } from './UsageCountdown'
 
 type Props = { status: EditAgentStatus; busy: boolean; onResume: () => void; onCancel: () => void; onEdit: () => void
+  /** Turns carrying on by itself, once the plan's usage is back, on or off for this draft. */
+  onAutoResume?: (enabled: boolean) => void
   /** With the session token, the screen choice can be changed while the AI works. */
   csrf?: string
   /** About how many minutes a film like this takes, for a rough time left. */
@@ -49,7 +52,7 @@ function pulse(signals: Array<string | null | undefined>, now: number): Pulse | 
 }
 
 /** One light line above the film, so the film keeps the screen: what the AI is doing, and what to do next. */
-export function ProductionStatusPanel({ status, busy, onResume, onCancel, onEdit, csrf, expectedMinutes, expectedPercent }: Props) {
+export function ProductionStatusPanel({ status, busy, onResume, onCancel, onEdit, onAutoResume, csrf, expectedMinutes, expectedPercent }: Props) {
   const provider = useProvider()
   const [now, setNow] = useState(() => Date.now())
   const running = status.latest_run && ['queued', 'running'].includes(status.latest_run.state)
@@ -103,7 +106,9 @@ export function ProductionStatusPanel({ status, busy, onResume, onCancel, onEdit
   const generic = /開始製作|準備製作|started|getting ready/i.test(current)
   // What to do next, in one short line under the status, only when something needs the person.
   const blocked = run.state === 'failed' && run.error_code === 'delivery_blocked' ? deliveryHint(production.validation, production.draft.timeline.frame_rate) : null
-  const hint = failed ? blocked ?? problem.next : beat?.hint ?? (slept >= 60 && active ? t('製作期間 Mac 睡著過，製作也暫停了；請接上電源或不要闔上螢幕。', 'The Mac slept during this production and the work paused; plug in or keep the lid open.') : null)
+  // Out of usage, the countdown says when it carries on, in place of the general line.
+  const usagePlan = outOfUsage && status.auto_resume?.run_id === run.run_id ? status.auto_resume : null
+  const hint = failed ? usagePlan ? null : blocked ?? problem.next : beat?.hint ?? (slept >= 60 && active ? t('製作期間 Mac 睡著過，製作也暫停了；請接上電源或不要闔上螢幕。', 'The Mac slept during this production and the work paused; plug in or keep the lid open.') : null)
   // Time left, from what films like this usually take; never a countdown it cannot keep.
   const minutesSoFar = progress?.started_at ? (now - new Date(progress.started_at).getTime()) / 60000 : null
   const left = active && expectedMinutes && minutesSoFar !== null
@@ -143,13 +148,16 @@ export function ProductionStatusPanel({ status, busy, onResume, onCancel, onEdit
         {active && elapsed && <span className="production-elapsed">{elapsed}</span>}
         {beat && beat.tone !== 'working' && <span className="production-status-beat">{beat.text}</span>}
       </p>
-      {(detail || left || spentText) && <p className="production-status-detail">
+      {(detail || left || spentText || usagePlan) && <p className="production-status-detail">
         {detail && <span data-tip={detail}>{detail}</span>}
+        {usagePlan && <UsageCountdown plan={usagePlan} providerName={provider.name} />}
         {(left || spentText) && <span className="production-status-facts" data-tip={active ? t('只要 Clipen 開著且 Mac 不睡著，AI 會在背景繼續，完成會通知你。', 'As long as Clipen stays open and the Mac stays awake, the AI keeps going and tells you when it is done.') : undefined}>{[left, spentText].filter(Boolean).join(t('　·　', ' · '))}</span>}
       </p>}
       <div className="production-status-actions">
         {active && csrf && <PowerNotice csrf={csrf} compact />}
         {active && <button className="button secondary production-stop" type="button" disabled={busy} onClick={onCancel}><StudioIcon name="stop" size={16} />{t('停止製作', 'Stop production')}</button>}
+        {usagePlan && onAutoResume && <button className="button secondary" type="button" disabled={busy} onClick={() => onAutoResume(!usagePlan.enabled)}>
+          {usagePlan.enabled ? t('關掉自動繼續', 'Turn off auto-continue') : t('恢復後自動繼續', 'Auto-continue')}</button>}
         {canResume && <button className="button secondary" type="button" disabled={busy} onClick={onResume}>{t('繼續這份草稿', 'Continue this draft')}</button>}
         {(failed || stopped) && <button className="button secondary" type="button" disabled={busy} onClick={onEdit}><StudioIcon name="refresh" size={16} />{t('重新製作', 'Make it again')}</button>}
       </div>
