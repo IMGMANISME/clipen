@@ -60,9 +60,13 @@ type ApplicationState =
 
 type WorkspaceStage = 'materials' | 'production'
 
-const stages: Array<{ id: WorkspaceStage; label: string }> = localized(() => [
+type ProductionView = 'overview' | 'edit' | 'new'
+/** The project's tabs never change: setup, film and review are there from the start, the last two open once a film is begun. */
+const stages: Array<{ id: WorkspaceStage | ProductionView; label: string; needsFilm?: boolean }> = localized(() => [
   { id: 'materials', label: t('素材', 'Footage') },
-  { id: 'production', label: t('剪輯', 'Edit') },
+  { id: 'new', label: t('剪輯設定', 'Setup') },
+  { id: 'overview', label: t('成品', 'Film'), needsFilm: true },
+  { id: 'edit', label: t('審片修改', 'Review'), needsFilm: true },
 ])
 
 function providerHelp(state: Exclude<ProviderState, 'ready'>, name: string): string {
@@ -1158,8 +1162,9 @@ function MaterialsWorkspace({
   const [inventoryLoading, setInventoryLoading] = useState(true)
   const [inventoryActionBusy, setInventoryActionBusy] = useState(false)
   const [selectedStage, setSelectedStage] = useState<WorkspaceStage | null>(null)
-  // The production's own views sit in the project bar, so the film gets the room a second row of tabs took.
-  const [viewSlot, setViewSlot] = useState<HTMLLIElement | null>(null)
+  // Which production view shows, and whether a film has been begun, as the production section reports them.
+  const [shownView, setShownView] = useState<ProductionView>('overview')
+  const [filmBegun, setFilmBegun] = useState<boolean | null>(null)
   // Where a view puts its own tools: the right end of the project bar, so the page below keeps its height.
   const [toolSlot, setToolSlot] = useState<HTMLDivElement | null>(null)
 
@@ -1262,6 +1267,8 @@ function MaterialsWorkspace({
   const activeStage = selectedStage && stageAvailable(selectedStage)
     ? selectedStage
     : recommendedStage
+  const hasFilm = filmBegun ?? Boolean(project.standing?.production || project.standing?.has_finished_film)
+  const currentTab: WorkspaceStage | ProductionView = activeStage === 'materials' ? 'materials' : hasFilm ? shownView : 'new'
 
   async function recoverConflict(caught: unknown) {
     if (caught instanceof ApiError && caught.code === 'revision_conflict') {
@@ -1437,14 +1444,19 @@ function MaterialsWorkspace({
           aria-haspopup="dialog" aria-expanded={projectSettingsOpen} onClick={() => setProjectSettingsOpen(true)} />
         <ol className="workspace-steps">
           {stages.map((stage) => {
-            const available = stageAvailable(stage.id)
+            const footage = stageAvailable(stage.id === 'materials' ? 'materials' : 'production')
+            const available = footage && (!stage.needsFilm || hasFilm)
+            const current = stage.id === currentTab
+            const why = !footage ? t('先選擇素材資料夾並檢查素材', 'Choose the footage folder and check it first')
+              : !available ? t('開始製作後就能使用', 'Opens once a film is started')
+                : stage.id === 'new' && hasFilm ? t('用同一批素材另剪一支，目前的成品會保留。', 'Cut another film from the same footage; the current one stays.') : undefined
             return <li key={stage.id}>
-              <button type="button" data-stage={stage.id} aria-disabled={!available} title={available ? undefined : t('先選擇素材資料夾並檢查素材', 'Choose the footage folder and check it first')} className={activeStage === stage.id ? 'is-active' : ''} aria-current={activeStage === stage.id ? 'step' : undefined} onClick={() => selectStage(stage.id)}>
+              <button type="button" data-stage={stage.id} aria-disabled={!available} data-tip={why} className={current ? 'is-active' : ''} aria-current={current ? 'page' : undefined}
+                onClick={() => { if (!available && footage) return; if (stage.id === 'materials') selectStage('materials'); else openProduction(stage.id as ProductionView) }}>
                 {stage.label}{stage.id === 'materials' && currentInventoryId && <StudioIcon name="check" size={14} />}
               </button>
             </li>
           })}
-          <li className="workspace-views" ref={setViewSlot} />
         </ol>
         <div className="workspace-page-tools" ref={setToolSlot} />
       </nav>
@@ -1511,7 +1523,7 @@ function MaterialsWorkspace({
           />
           </div>
           </div></div>}
-          {activeStage === 'production' && currentInventoryId && <ProductionSection key={project.project_id} projectId={project.project_id} projectName={project.name} requestedView={productionView} csrf={csrf} brief={project.brief} sourceReady={source?.availability === 'available'} sourceFolderName={source?.display_name ?? null} usableClips={inventory?.current?.counts.usable ?? null} viewSlot={viewSlot} toolSlot={toolSlot}
+          {activeStage === 'production' && currentInventoryId && <ProductionSection key={project.project_id} projectId={project.project_id} projectName={project.name} requestedView={productionView} csrf={csrf} brief={project.brief} sourceReady={source?.availability === 'available'} sourceFolderName={source?.display_name ?? null} usableClips={inventory?.current?.counts.usable ?? null} onShown={(view, begun) => { setShownView(view); setFilmBegun(begun) }} toolSlot={toolSlot}
             onAddFootage={() => { setSelectedStage('materials'); window.setTimeout(() => document.querySelector('.add-footage')?.scrollIntoView({ behavior: 'smooth', block: 'center' }), 60) }} />}
         </section>
       </div>

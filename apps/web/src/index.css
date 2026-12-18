@@ -565,21 +565,7 @@ input[type="radio"] {
   .small-spinner { animation: none; }
 }
 
-/* AI finishing: results first, followed by a natural-language revision. */
-.finishing-music-credit {
-  padding: 1.25rem;
-  border: 1px solid var(--line);
-  border-radius: var(--radius-md);
-  margin: 1rem 0;
-}
-
-.finishing-music-credit h3 small { font-size: var(--fs-aux); font-weight: 400; }
-
-.finishing-music-credit a { color: var(--ok); text-decoration: underline; }
-
-.finishing-music-credit p { overflow-wrap: anywhere; }
-
-.production-brief, .production-output {
+.production-brief {
   display: grid;
   gap: 1rem;
   padding: 1.5rem;
@@ -601,11 +587,6 @@ input[type="radio"] {
 }
 
 .production-workspace .consent-check { line-height: 1.6; }
-
-/* Production status prioritizes the current work and recovery over tool counters. */
-.production-status-line .production-watch { white-space: nowrap; }
-
-.production-status-hint { display: block; white-space: normal; }
 
 /* While the AI edits, it drives the review page: the picture stays clear, the AI's words sit on the desk where the
    request box was, and the timeline moves under an AI pointer. Nothing changes size, so the layout stays put. */
@@ -825,15 +806,13 @@ input[type="radio"] {
 .directory-card > *,
 .production-workspace > *,
 .production-editor,
-.production-brief > *,
-.production-output > * {
+.production-brief > * {
   min-width: 0;
 }
 
 .project-card,
 .production-workspace p,
 .production-workspace summary,
-.finishing-music-credit,
 .inline-message {
   overflow-wrap: anywhere;
 }
@@ -854,8 +833,6 @@ a.button {
 
 .production-editor > summary { min-height: 44px; align-content: center; }
 
-.production-output { scroll-margin-top: 80px; }
-
 @media (max-width: 1100px) {
   .panel-heading { gap: 16px; flex-wrap: wrap; }
 }
@@ -875,7 +852,7 @@ a.button {
   .panel-heading { flex-direction: column; gap: 12px; }
   .button { max-width: 100%; white-space: normal; }
   .availability { align-self: flex-start; }
-  .production-brief, .production-output { padding: 16px; gap: 12px; border-radius: var(--radius-md); }
+  .production-brief { padding: 16px; gap: 12px; border-radius: var(--radius-md); }
   .production-brief textarea { min-height: 140px; }
 }
 
@@ -1050,12 +1027,6 @@ legend { font-weight: 600; padding-inline: 8px; }
   .selected-path { padding: 8px; }
 }
 
-.studio-view-nav button { justify-content: center; white-space: nowrap; }
-
-.studio-view-nav button:hover { color: var(--text-2); }
-
-.studio-view-nav button[aria-pressed='true'] { border-bottom-color: var(--accent); }
-
 .studio-screen { padding: 24px; gap: 16px; }
 @media (max-width: 600px) {
   .studio-screen { padding: 16px; }
@@ -1067,8 +1038,6 @@ legend { font-weight: 600; padding-inline: 8px; }
   letter-spacing: 1.5px;
   font-weight: 600;
 }
-
-.production-output video { border: 0; }
 
 .workbench-tabs { display: flex; flex-wrap: wrap; gap: 8px; }
 
@@ -1149,14 +1118,6 @@ legend { font-weight: 600; padding-inline: 8px; }
     animation-duration: .01ms !important;
     transition-duration: .01ms !important;
   }
-}
-
-@media (max-width: 600px) {
-  .studio-view-nav button { flex: 1 0 auto; }
-}
-
-@media (max-width: 600px) {
-  .studio-view-nav button svg { width: 15px; }
 }
 
 .project-card > strong {
@@ -1374,14 +1335,6 @@ legend { font-weight: 600; padding-inline: 8px; }
 
 .provider-popover p { margin: 0; line-height: 1.6; }
 
-.film-version-now strong { margin-left: 4px; }
-
-.film-version-now small { margin-left: 8px; }
-
-.film-version-why { flex: 1; min-width: 12em; }
-
-.film-version-bar .button { padding: 4px 8px; font-size: var(--fs-aux); }
-
 .power-notice {
   margin: 0;
   padding: 8px 12px;
@@ -1515,17 +1468,6 @@ video { background: var(--black); }
 
 .production-workspace { display: grid; gap: 16px; }
 
-.studio-view-nav button {
-  display: inline-flex;
-  align-items: center;
-  height: 30px;
-  color: var(--text-2);
-  background: transparent;
-  cursor: pointer;
-}
-
-.studio-view-nav button[aria-pressed='true']::after { display: none; }
-
 .studio-version {
   border: 1px solid var(--line);
   border-radius: var(--radius-sm);
@@ -1543,20 +1485,6 @@ video { background: var(--black); }
   margin-right: 4px;
   padding: 4px 8px;
   border-radius: var(--radius-sm);
-  font-size: var(--fs-aux);
-}
-
-.production-output video { display: block; aspect-ratio: var(--film-aspect, 16 / 9); height: auto; }
-
-.production-output video { width: 100%; border-radius: 8px; }
-
-.production-output .inline-message {
-  margin: 0 0 12px;
-  padding: 8px 12px;
-  border: 1px solid var(--line);
-  border-radius: 8px;
-  color: var(--text-2);
-  background: var(--surface-2);
   font-size: var(--fs-aux);
 }
 
@@ -2805,16 +2733,6 @@ video { background: var(--black); }
 
 @keyframes live-pulse { 0%, 100% { opacity: 1; } 50% { opacity: .45; } }
 
-/* Whether the AI is at work right now. */
-.production-status-line.is-active.is-working .production-status-dot { animation-name: live-pulse; }
-
-.production-status-line.is-active.is-quiet .production-status-dot {
-  background: var(--text-3);
-  animation: none;
-}
-
-.production-status-line small { font-variant-numeric: tabular-nums; }
-
 .star-link {
   display: inline-flex;
   align-items: center;
@@ -2831,25 +2749,7 @@ video { background: var(--black); }
 
 html:lang(en) .nle-lane.is-new::after { content: 'New lane'; }
 
-/* The production's views join the project steps in the bar, in place of the one step they belong to. */
-.workspace-views { display: contents; }
-
-.workspace-bar:has(.workspace-views .studio-view-nav) [data-stage='production'] { display: none; }
-
-.workspace-views .studio-view-nav button svg { width: 15px; height: 15px; color: inherit; }
-@media (max-width: 720px) {
-  .workspace-views .studio-view-nav button svg { display: none; }
-}
-
 .rv-side-toggle { gap: 4px; }
-
-/* The finished film fits the screen under the project bar. */
-/* The finished film fits the screen under the project bar, the status line and the actions above it. */
-.production-output video {
-  max-height: max(300px, calc(100vh - 340px));
-  object-fit: contain;
-  background: var(--black);
-}
 
 .rv-composer > .button,
 .rv-composer > .rv-menu .button {
@@ -2977,10 +2877,6 @@ html:lang(en) .nle-lane.is-new::after { content: 'New lane'; }
 
 @media (min-width: 1001px) and (min-height: 640px) {
   html.is-reviewing .production-workspace > div:has( > .rv) { flex: 1; display: flex; min-height: 0; }
-}
-
-@media (min-width: 1001px) and (min-height: 640px) {
-  html.is-reviewing .production-status-line { padding: 4px 4px 4px 12px; }
 }
 
 /* Sizes follow the space the page actually gives the review, banner included, not the window. */
@@ -3168,28 +3064,6 @@ button.version-label { cursor: pointer; }
   .update-banner { margin-inline: 12px; }
 }
 
-/* The first cut has no timeline yet; keep Review useful until it arrives. */
-.rv-pending {
-  display: grid;
-  align-content: center;
-  gap: 8px;
-  min-height: 260px;
-  padding: 32px;
-  border: 1px solid var(--line);
-  border-radius: var(--radius-md);
-  background: var(--surface-1);
-}
-
-.rv-pending h3 { margin: 0; font-size: 18px; font-weight: 600; }
-
-.rv-pending p {
-  margin: 0;
-  max-width: 52em;
-  color: var(--text-2);
-  font-size: 14px;
-  line-height: 1.7;
-}
-
 .editing-skills {
   display: grid;
   gap: 8px;
@@ -3247,11 +3121,6 @@ button.version-label { cursor: pointer; }
 @keyframes page-fade {
   from { opacity: 0; }
   to { opacity: 1; }
-}
-
-@keyframes stage-check-draw {
-  from { stroke-dashoffset: 24; opacity: .2; }
-  to { stroke-dashoffset: 0; opacity: 1; }
 }
 
 /* Base typography, surfaces, spacing (4px scale), radii (10 / 8 / 6), and disabled controls */
@@ -3342,8 +3211,6 @@ legend,
 .production-brief > p,
 .production-brief-note,
 .production-estimate small,
-.production-status-hint,
-.production-status-line small,
 .prompt-draft-hint,
 .prompt-history .workbench-tabs > span,
 .prompt-history li span,
@@ -3391,8 +3258,6 @@ legend,
 .rv-music p,
 .next-step-track,
 .next-step-body p,
-.film-version-now small,
-.film-version-why,
 .save-state,
 .whats-new-head small,
 .whats-new figcaption {
@@ -3405,9 +3270,6 @@ legend,
 .project-time,
 .project-duration,
 .provider-quota-pill,
-.production-elapsed,
-.production-status-facts,
-.production-status-time,
 .rv-time,
 .rv-version-time,
 .rv-usage,
@@ -3496,7 +3358,6 @@ select:focus,
 .system-card,
 .materials-panel,
 .studio-screen,
-.production-output,
 .provider-popover,
 .rv-menu-panel,
 .rv-dialog,
@@ -3526,9 +3387,7 @@ select:focus,
 }
 
 .rv-pulse,
-.project-next.is-active i,
-.production-status-line.is-active .production-status-dot,
-.production-status-line.is-active.is-working .production-status-dot {
+.project-next.is-active i {
   animation: none;
 }
 
@@ -3654,13 +3513,11 @@ button.version-label:hover {
   color: var(--text);
 }
 
-.workspace-steps button,
-.workspace-views .studio-view-nav button {
+.workspace-steps button {
   color: var(--text-2);
 }
 
-.workspace-steps button.is-active,
-.workspace-views .studio-view-nav button[aria-pressed='true'] {
+.workspace-steps button.is-active {
   background: var(--surface-2);
   color: var(--text);
   border: 1px solid var(--line-strong);
@@ -4126,140 +3983,6 @@ button.version-label:hover {
 
 /* Compact single-row sticky start bar so scrolling never obscures music controls */
 
-/* Status banner & Production progress checklist */
-.production-status-line {
-  display: flex;
-  flex-direction: column;
-  align-items: stretch;
-  gap: 12px;
-  padding: 12px 16px;
-  border: 1px solid var(--line);
-  border-radius: var(--radius-card);
-  background: var(--surface-1);
-}
-
-.production-status-top {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  flex-wrap: wrap;
-}
-
-.production-status-copy {
-  flex: 1;
-  min-width: 200px;
-  display: grid;
-  gap: 4px;
-}
-
-.production-status-headline {
-  display: flex;
-  align-items: baseline;
-  flex-wrap: wrap;
-  gap: 8px 12px;
-  margin: 0;
-  font-weight: 500;
-  color: var(--text);
-  white-space: normal;
-  overflow: visible;
-}
-
-.production-status-actions {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  flex-wrap: wrap;
-}
-
-.production-status-dot {
-  width: 9px;
-  height: 9px;
-  border-radius: 50%;
-  background: var(--text-2);
-  flex: none;
-}
-
-.production-status-line.is-done { border-color: var(--line); }
-
-.production-status-line.is-done .production-status-dot { background: var(--ok); }
-
-.production-status-line.has-problem,
-.production-status-line.is-stopped {
-  border-color: var(--danger);
-}
-
-.production-status-line.has-problem .production-status-dot,
-.production-status-line.is-stopped .production-status-dot {
-  background: var(--danger);
-}
-
-.production-elapsed { font-size: 14px; font-weight: 600; color: var(--text); }
-
-.production-stages {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 8px 16px;
-  margin: 0;
-  padding: 12px 0 0;
-  list-style: none;
-  border-top: 1px solid var(--line);
-}
-
-.production-stages li {
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
-  font-size: var(--fs-aux);
-  color: var(--text-2);
-}
-
-.production-stage-mark {
-  display: inline-grid;
-  place-items: center;
-  width: 20px;
-  height: 20px;
-  border: 1px solid var(--line-strong);
-  border-radius: 50%;
-  font: 500 14px/1 var(--ui);
-  font-variant-numeric: tabular-nums;
-  color: var(--text-2);
-  background: var(--surface-2);
-  flex: none;
-}
-
-.production-stages li.is-done { color: var(--text); }
-
-.production-stages li.is-done .production-stage-mark {
-  border-color: var(--ok);
-  background: var(--ok);
-  color: var(--tone-22);
-}
-
-.production-stages li.is-done .production-stage-mark svg path {
-  stroke-dasharray: 24;
-  stroke-dashoffset: 0;
-  animation: stage-check-draw 220ms ease-out;
-}
-
-.production-stages li.is-now { color: var(--text); font-weight: 600; }
-
-.production-stages li.is-now .production-stage-mark {
-  border-color: var(--accent);
-  background: var(--accent);
-  color: var(--accent-ink);
-}
-
-.overview-stage video {
-  display: block;
-  width: 100%;
-  aspect-ratio: var(--film-aspect, 16 / 9);
-  max-height: max(300px, calc(100vh - 340px));
-  object-fit: contain;
-  background: var(--surface-0);
-  border-radius: 0;
-}
-
 .rv-stale {
   display: flex;
   align-items: center;
@@ -4274,18 +3997,6 @@ button.version-label:hover {
   color: var(--text);
   font-size: var(--fs-aux);
   border-color: var(--line-strong);
-}
-
-.film-version-bar {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  flex-wrap: wrap;
-  font-size: var(--fs-aux);
-  padding: 8px 16px;
-  border: 1px solid var(--line);
-  border-radius: var(--radius-card);
-  background: var(--surface-1);
 }
 
 /* Review Page Layout: full-width composer directly below video, 320px right notes panel */
@@ -4440,7 +4151,6 @@ button.version-label:hover {
 
 /* 2. New Film Setup: collapsed template drawer + 2-column editing desk so Steps 1–5 + Start bar fit 1512×982 */
 .skill-picker { margin: 0 0 8px; }
-
 
 @media (min-width: 1120px) {
   .production-editor > summary { padding: 8px 0; }
@@ -4653,262 +4363,6 @@ button.version-label:hover {
    Portrait-Friendly Review Studio, and Large-Monitor Proportional Scaling
    ========================================================================== */
 
-/* 1. Finished Film (Overview) Page: single-screen desktop lock, zero outer scroll,
-      video fills height for both 16:9 and 9:16, AI notes scroll internally, actions pinned. */
-.overview-body {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr);
-  gap: 12px;
-  min-width: 0;
-}
-
-.overview-media {
-  min-width: 0;
-  min-height: 0;
-  display: flex;
-  flex-direction: column;
-}
-
-.overview-empty {
-  flex: 1;
-  display: grid;
-  place-items: center;
-  min-height: 240px;
-  padding: 24px;
-  border: 1px solid var(--line);
-  border-radius: var(--radius-card);
-  background: var(--surface-0);
-  color: var(--text-2);
-}
-
-.overview-side {
-  display: flex;
-  flex-direction: column;
-  gap: 12px;
-  min-width: 0;
-  min-height: 0;
-}
-
-.overview-head {
-  flex: 0 0 auto;
-  display: flex;
-  flex-direction: column;
-  align-items: stretch;
-  gap: 4px;
-  padding: 8px 12px;
-}
-
-.overview-head-row {
-  display: flex;
-  align-items: baseline;
-  justify-content: space-between;
-  gap: 8px;
-  flex-wrap: wrap;
-}
-
-.overview-head-sub {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-  flex-wrap: wrap;
-}
-
-.overview-head-sub .button { min-height: 28px; padding: 4px 8px; font-size: var(--fs-aux); }
-
-.overview-scroll {
-  display: flex;
-  flex-direction: column;
-  gap: 12px;
-  min-width: 0;
-  min-height: 0;
-}
-
-.overview-ai-notes,
-.overview-meta-card {
-  display: grid;
-  gap: 8px;
-  padding: 12px 16px;
-  border: 1px solid var(--line);
-  border-radius: var(--radius-card);
-  background: var(--surface-2);
-}
-
-.overview-section-title {
-  margin: 0;
-  font-weight: 600;
-  letter-spacing: .04em;
-  color: var(--text-2);
-}
-
-.overview-summary-text,
-.overview-meta-summary {
-  margin: 0;
-  line-height: 1.65;
-  color: var(--text);
-}
-
-.overview-meta-line,
-.overview-cost-line {
-  margin: 0;
-  line-height: 1.5;
-  color: var(--text-2);
-}
-
-.overview-meta-links {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 8px 12px;
-}
-
-.overview-meta-links .button { min-height: 30px; padding: 4px 8px; font-size: var(--fs-aux); }
-
-.overview-previous {
-  padding: 8px 12px;
-  border: 1px solid var(--line);
-  border-radius: var(--radius-card);
-  background: var(--surface-1);
-  display: grid;
-  gap: 8px;
-}
-
-.overview-previous summary { cursor: pointer; }
-
-.overview-previous video {
-  width: 100%;
-  max-height: 220px;
-  border-radius: var(--radius-control);
-  background: var(--surface-0);
-}
-
-.overview-actions {
-  flex: 0 0 auto;
-  display: grid;
-  gap: 8px;
-  padding-top: 8px;
-  border-top: 1px solid var(--line);
-}
-
-.overview-actions .production-hint { margin: 0; }
-
-.overview-export-btn { width: 100%; justify-content: center; min-height: 40px; }
-
-.overview-actions-secondary { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
-
-.overview-actions-secondary .button {
-  justify-content: center;
-  padding: 8px 8px;
-  font-size: var(--fs-aux);
-  white-space: nowrap;
-}
-
-@media (min-width: 1001px) and (min-height: 640px) {
-  html.is-overview .overview-body {
-    flex: 1;
-    min-height: 0;
-    grid-template-columns: minmax(0, 1fr) clamp(360px, 27vw, 540px);
-    gap: 16px;
-  }
-  html.is-overview .overview-side { min-height: 0; overflow: hidden; }
-}
-
-@media (min-width: 1001px) and (min-height: 640px) {
-  html.is-overview .app-viewport { flex: 1; min-height: 0; overflow: hidden; }
-}
-
-@media (min-width: 1001px) and (min-height: 640px) {
-  html.is-overview .workspace-main {
-    flex: 1;
-    display: flex;
-    flex-direction: column;
-    min-height: 0;
-    padding-bottom: 0;
-  }
-}
-
-@media (min-width: 1001px) and (min-height: 640px) {
-  html.is-overview .workspace-layout {
-    flex: 1;
-    display: flex;
-    align-items: stretch;
-    min-height: 0;
-    width: 100%;
-    padding: 12px clamp(20px, 2vw, 40px);
-  }
-}
-
-@media (min-width: 1001px) and (min-height: 640px) {
-  html.is-overview .materials-panel,
-  html.is-overview .production-workspace {
-    flex: 1;
-    display: flex;
-    flex-direction: column;
-    gap: 8px;
-    min-width: 0;
-    min-height: 0;
-  }
-}
-
-@media (min-width: 1001px) and (min-height: 640px) {
-  html.is-overview .production-status-line { flex: 0 0 auto; padding: 4px 12px; }
-}
-
-@media (min-width: 1001px) and (min-height: 640px) {
-  html.is-overview .production-output {
-    flex: 1;
-    display: flex;
-    flex-direction: column;
-    min-height: 0;
-    overflow: hidden;
-    padding: 12px;
-    gap: 0;
-    container-type: size;
-  }
-}
-
-/* Portrait / square films on Finished Film page: size left stage to match vertical video height,
-     giving the right side generous room for AI notes, film info, and pinned actions. */
-@media (min-width: 1001px) and (min-height: 640px) {
-  html.is-overview .production-workspace[data-upright] .overview-body {
-    grid-template-columns: clamp(320px, calc((100cqh - 24px) * var(--film-ratio, 0.5625) + 48px), 46%) minmax(400px, 1fr);
-  }
-}
-
-@media (min-width: 1001px) and (min-height: 640px) {
-  html.is-overview .overview-media,
-  html.is-overview .overview-stage {
-    min-height: 0;
-  }
-}
-
-@media (min-width: 1001px) and (min-height: 640px) {
-  html.is-overview .overview-stage video {
-    width: 100%;
-    height: 100%;
-    max-height: 100%;
-    min-height: 0;
-    aspect-ratio: auto;
-    object-fit: contain;
-  }
-}
-
-/* Film page: the actions follow the notes instead of leaving an empty band above them; long notes still scroll. */
-@media (min-width: 1001px) and (min-height: 640px) {
-  html.is-overview .overview-scroll {
-    flex: 1 1 auto;
-    min-height: 0;
-    overflow-y: auto;
-    padding-right: 4px;
-  }
-}
-@media (min-width: 1001px) {
-  html.is-overview .overview-scroll { flex: 0 1 auto; }
-}
-
-/* On wide external monitors with portrait films, arrange AI notes and film metadata side-by-side
-   inside the scrollable pane so text lines never stretch across 1400px. */
-
 /* 2 & 3. Review Studio: Visible Resizable Splitters + Portrait-Friendly Auto-Adapting Grid */
 .rv-splitter { display: none; }
 
@@ -5068,8 +4522,6 @@ button.version-label:hover {
     height: 34px;
     padding: 0 12px;
   }
-  /* Finished film & Review typography & timeline track scale-up */
-  .overview-actions-secondary .button { min-height: 40px; }
   .nle-track,
   .rv-studio > .nle .nle-track {
     height: 34px;
@@ -5166,40 +4618,6 @@ button.version-label:hover {
 .project-next.is-problem { border-color: var(--tone-35); background: var(--tone-36); color: var(--tone-37); }
 
 .project-next.is-problem i { background: var(--danger); }
-
-.overview-decisions-head {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-}
-
-.overview-decisions-head .overview-section-title { margin: 0; color: var(--text); }
-
-.overview-decisions-head .button {
-  min-height: 28px;
-  height: 28px;
-  padding: 0 8px;
-  font-size: var(--fs-aux);
-}
-
-.overview-decisions-list {
-  margin: 0;
-  padding: 0;
-  list-style: none;
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-}
-
-.overview-decisions-list li {
-  position: relative;
-  padding-left: 12px;
-  color: var(--text);
-  line-height: 1.5;
-}
-
-.overview-ai-notes .rv-report-body { white-space: pre-line; line-height: 1.62; color: var(--text-2); }
 
 /* 3. Review slim composer bar (single-row bar with inline disabled reason) */
 .rv-composer {
@@ -5764,8 +5182,7 @@ button.version-label:hover {
 
 .add-footage-body > .button { flex: none; white-space: nowrap; }
 
-.workspace-steps button,
-.workspace-views .studio-view-nav button {
+.workspace-steps button {
   white-space: nowrap;
 }
 
@@ -5787,25 +5204,6 @@ button.version-label:hover {
 @media (min-width: 2300px) and (min-height: 1250px) {
   .production-music-picker audio {
     height: 46px;
-  }
-}
-
-/* Empty & Populated Transcript page: stay within single-screen viewport with clean internal scroll */
-
-/* Review empty-notes state: centered, calm studio guide instead of tiny corner text */
-
-/* Finished Film: Decisions full-width on top, wide AI notes on left, compact Meta on right (no middle void) */
-@media (min-width: 1920px) and (min-height: 1050px) {
-  html.is-overview .overview-body {
-    grid-template-columns: minmax(0, 1.35fr) minmax(560px, 0.85fr);
-    gap: 24px;
-  }
-}
-
-@media (min-width: 1920px) and (min-height: 1050px) {
-  html.is-overview .production-workspace[data-upright] .overview-decisions,
-  html.is-overview .production-workspace[data-upright] .overview-previous {
-    grid-column: 1 / -1;
   }
 }
 
@@ -5846,13 +5244,6 @@ button.version-label:hover {
   .add-footage-body { gap: 16px; padding: 0; }
   .add-footage-body > .add-footage-icon { flex: 0 0 56px; width: 56px; height: 56px; }
   .production-brief textarea { min-height: 148px; line-height: 1.6; }
-  /* Finished Film: wide AI reading column at 18px, zero empty middle column */
-  html.is-overview .overview-body {
-    grid-template-columns: minmax(0, 1.3fr) minmax(640px, 0.9fr);
-    gap: 24px;
-  }
-  .overview-export-btn { min-height: 50px; }
-  .overview-actions-secondary .button { min-height: 46px; }
   .rv-composer textarea { min-height: 38px; }
   .rv-composer-end .button.primary { min-height: 44px; height: 44px; padding: 0 20px; }
   .nle-track,
@@ -5898,33 +5289,6 @@ button.version-label:hover {
 }
 
 @media (min-width: 2300px) and (min-height: 1250px) {
-  .overview-decisions,
-  .overview-ai-notes,
-  .overview-meta-card {
-    padding: 16px 20px;
-  }
-}
-
-@media (min-width: 2300px) and (min-height: 1250px) {
-  .overview-summary-text,
-  .overview-meta-summary,
-  .overview-decisions-list li,
-  .overview-ai-notes .rv-report-summary,
-  .overview-ai-notes .rv-report-body {
-    line-height: 1.66;
-  }
-}
-
-@media (min-width: 2300px) and (min-height: 1250px) {
-  .overview-meta-line,
-  .overview-cost-line,
-  .finishing-music-credit,
-  .overview-head-sub {
-    line-height: 1.55;
-  }
-}
-
-@media (min-width: 2300px) and (min-height: 1250px) {
   .rv-report-summary,
   .rv-report-body,
   .rv-empty {
@@ -5949,15 +5313,6 @@ button.version-label:hover {
   flex-direction: column;
   justify-content: center;
   min-height: 120px;
-}
-
-/* Film page on large screens: comfortable spacing while keeping unified readable type baseline. */
-@media (min-width: 1800px) and (min-height: 1000px) {
-  html.is-overview .overview-ai-notes .rv-report-body { gap: 12px; }
-}
-
-@media (min-width: 1800px) and (min-height: 1000px) {
-  html.is-overview .overview-ai-notes .rv-report-changes { gap: 8px; }
 }
 
 @media (min-width: 1120px) and (min-height: 700px) {
@@ -6111,7 +5466,6 @@ h3,
 .production-step,
 .directory-title-row h3,
 .materials-music-head h3,
-.overview-section-title,
 .home-templates-meta strong {
   font-size: 18px;
 }
@@ -6120,11 +5474,6 @@ h3,
 .production-brief textarea,
 .production-brief select,
 .production-brief input,
-.overview-summary-text,
-.overview-meta-summary,
-.overview-decisions-list li,
-.overview-ai-notes .rv-report-summary,
-.overview-ai-notes .rv-report-body,
 .rv-report-summary,
 .rv-report-body,
 .rv-empty,
@@ -6166,10 +5515,6 @@ h3,
 .add-footage-copy span,
 .directory-content p,
 .materials-music-count,
-.overview-meta-line,
-.overview-cost-line,
-.finishing-music-credit,
-.overview-head-sub,
 .production-hint,
 .production-estimate,
 .production-brief-note,
@@ -6178,7 +5523,6 @@ h3,
 .rv-hint,
 .rv-composer-end .rv-send-why,
 .workspace-steps button,
-.workspace-views .studio-view-nav button,
 .workspace-page-tools .rv-tools .button,
 .workspace-page-tools .rv-menu > .button,
 .language-switch button,
@@ -6386,45 +5730,6 @@ h3,
 
 .skipped-system-row { color: var(--text-3); grid-template-columns: minmax(0, 1fr); }
 
-/* 4. Transcript rows: keep status pill near text + 2-column reflow on wide screens (zero 1800px gulf) */
-
-/* 5. Finished Film: wider right column for landscape 16:9, preserve clean portrait layout */
-@media (min-width: 1120px) {
-  html.is-overview .overview-body {
-    grid-template-columns: minmax(0, 1.15fr) minmax(440px, 0.85fr);
-    gap: 20px;
-  }
-}
-
-@media (min-width: 1920px) {
-  html.is-overview .overview-body {
-    grid-template-columns: minmax(0, 1.2fr) minmax(560px, 0.8fr);
-    gap: 24px;
-  }
-}
-
-@media (min-width: 1920px) and (min-height: 1050px) {
-  html.is-overview .production-workspace[data-upright] .overview-scroll {
-    display: grid;
-    grid-template-columns: minmax(0, 1.55fr) minmax(340px, 0.78fr);
-    align-content: start;
-    align-items: start;
-    gap: 16px 20px;
-  }
-}
-@media (min-width: 2300px) and (min-height: 1250px) {
-  html.is-overview .production-workspace[data-upright] .overview-scroll {
-    grid-template-columns: minmax(0, 1.55fr) minmax(420px, 0.78fr);
-    gap: 20px 24px;
-  }
-}
-@media (min-width: 1920px) {
-  html.is-overview .production-workspace[data-upright] .overview-scroll {
-    grid-template-columns: minmax(0, 1.55fr) minmax(380px, 0.78fr);
-    gap: 16px 20px;
-  }
-}
-
 /* 6. Review Studio: full-width timeline for BOTH landscape & portrait, exact zero-black-bar portrait stage, visible handles */
 @media (min-width: 1001px) and (min-height: 640px) {
   /* Portrait films: FULL-WIDTH timeline & composer across the bottom so labels never get crushed;
@@ -6612,59 +5917,6 @@ summary,
   color: var(--text-1);
 }
 
-/* Finished Film: eliminate dead-black vertical letterboxing and let buttons wrap cleanly under text-spacing */
-@media (min-width: 1001px) and (min-height: 640px) {
-  html.is-overview .overview-body {
-    align-items: start;
-    height: 100%;
-    max-height: 100%;
-    grid-template-rows: minmax(0, 1fr);
-  }
-  html.is-overview .overview-side { height: auto; max-height: 100%; }
-}
-
-@media (min-width: 1001px) and (min-height: 640px) {
-  html.is-overview .overview-media {
-    flex: 0 0 auto;
-    height: auto;
-    max-height: 100%;
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    background: transparent;
-  }
-}
-
-@media (min-width: 1001px) and (min-height: 640px) {
-  html.is-overview .overview-stage {
-    flex: 0 1 auto;
-    width: 100%;
-    height: auto;
-    aspect-ratio: var(--film-aspect, 16 / 9);
-    max-height: 100%;
-    background: var(--surface-1);
-  }
-}
-
-@media (min-width: 1001px) and (min-height: 640px) {
-  html.is-overview .production-workspace[data-upright] .overview-stage {
-    width: auto;
-    height: 100%;
-    max-width: 100%;
-  }
-}
-
-.overview-actions .button {
-  min-height: 40px;
-  height: auto;
-  white-space: normal;
-  text-align: center;
-  line-height: 1.35;
-  padding-top: 8px;
-  padding-bottom: 8px;
-}
-
-
 /* ==========================================================================
    DESIGN.md Round 1 — Unified Darkroom Editing-Desk Base + Review Template
    ========================================================================== */
@@ -6776,38 +6028,6 @@ html.is-reviewing .rv-bar .button {
   gap: var(--sp-2);
   border-radius: var(--radius-sm);
   font-size: var(--fs-aux);
-}
-
-/* Unified selected state across stage switcher */
-.studio-view-nav {
-  margin-bottom: 4px;
-  overflow-x: auto;
-  scrollbar-width: none;
-  display: inline-flex;
-  justify-self: start;
-  padding: 4px;
-  border: 0;
-  border-radius: 8px;
-  background: var(--surface-1);
-  gap: var(--sp-1);
-}
-
-.studio-view-nav button {
-  min-height: 36px;
-  padding: 0 var(--sp-3);
-  gap: var(--sp-2);
-  border: 1px solid transparent;
-  border-radius: var(--radius-sm);
-  font-size: var(--fs-aux);
-}
-
-html.is-reviewing .workspace-bar .studio-view-nav button[aria-pressed='true'],
-.workspace-bar .studio-view-nav button[aria-pressed='true'],
-.studio-view-nav button[aria-pressed='true'] {
-  border: 1px solid var(--selected-border);
-  background: var(--selected-bg);
-  color: var(--text);
-  font-weight: 600;
 }
 
 .workspace-page-tools .rv-bar { flex-wrap: nowrap; gap: var(--sp-2); }
@@ -7910,21 +7130,7 @@ html.is-reviewing .rv-composer {
 
 .workspace-steps > li { display: inline-flex; align-items: center; }
 
-.workspace-steps:has(.studio-view-nav) > li:has( > button[data-stage="production"]) { display: none; }
-
-.workspace-views .studio-view-nav {
-  margin: 0;
-  display: inline-flex;
-  align-items: center;
-  gap: var(--sp-1);
-  padding: 0;
-  border: 0;
-  border-radius: 0;
-  background: transparent;
-}
-
-.workspace-steps button,
-.workspace-views .studio-view-nav button {
+.workspace-steps button {
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -9480,194 +8686,6 @@ html.is-reviewing .rv-composer {
 
 /* Topbar tool tab active state (e.g. 逐字稿 (進階)): gold border + subtle fill */
 
-/* --- Finished / Overview page --- */
-.production-status-line,
-.production-status-headline,
-.production-status-headline > span,
-.production-status-headline > small,
-.production-status-hint,
-.production-status-time {
-  font-size: var(--fs-aux);
-}
-
-.production-status-time {
-  color: var(--text-2);
-  font-family: var(--ui);
-  font-variant-numeric: tabular-nums;
-}
-
-.workspace-main .production-output.studio-screen,
-.production-output.studio-screen {
-  border: 1px solid var(--line);
-  border-radius: var(--radius-md);
-  background: var(--surface-1);
-  padding: var(--sp-4);
-}
-@media (min-width: 1900px) {
-  .workspace-main .production-output.studio-screen,
-  .production-output.studio-screen {
-    padding: var(--sp-6);
-  }
-}
-
-.workspace-main .production-output .overview-body,
-.production-output .overview-body {
-  display: grid;
-  grid-template-columns: minmax(0, 1.6fr) 400px;
-  gap: var(--sp-6);
-  align-items: stretch;
-  min-height: 0;
-  height: 100%;
-}
-@media (min-width: 1900px) {
-  .workspace-main .production-output .overview-body,
-  .production-output .overview-body {
-    grid-template-columns: minmax(0, 1.9fr) 520px;
-    gap: var(--sp-6);
-  }
-}
-
-.production-output .overview-media {
-  display: flex;
-  flex-direction: column;
-  justify-content: center;
-  min-width: 0;
-  min-height: 0;
-  height: 100%;
-  background: var(--surface-0);
-  border: 1px solid var(--line);
-  border-radius: var(--radius-md);
-  overflow: hidden;
-}
-
-.production-output .overview-stage {
-  position: relative;
-  width: 100%;
-  height: 100%;
-  min-height: 0;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  background: var(--surface-0);
-  border: 0;
-  border-radius: 0;
-}
-
-.production-output .overview-stage video {
-  width: 100%;
-  height: 100%;
-  max-height: 100%;
-  object-fit: contain;
-  border-radius: 0;
-}
-
-.production-output .overview-side {
-  display: flex;
-  flex-direction: column;
-  min-width: 0;
-  min-height: 0;
-  height: 100%;
-  gap: var(--sp-3);
-  overflow: hidden;
-}
-
-.production-output .overview-head,
-.production-output .film-version-bar {
-  flex: 0 0 auto;
-  padding: var(--sp-3) var(--sp-4);
-  border: 1px solid var(--line);
-  border-radius: var(--radius-md);
-  background: var(--surface-2);
-  font-size: var(--fs-aux);
-}
-
-.production-output .film-version-now,
-.production-output .film-version-now strong,
-.production-output .film-version-now small,
-.production-output .film-version-why {
-  font-size: var(--fs-aux);
-  line-height: 1.45;
-}
-
-.production-output .film-version-now small,
-.production-output .studio-version {
-  font-family: var(--ui);
-  font-size: var(--fs-aux);
-  font-variant-numeric: tabular-nums;
-}
-
-.production-output .studio-version { padding: var(--sp-1) var(--sp-2); border-radius: var(--radius-sm); }
-
-.production-output .overview-scroll {
-  flex: 1 1 auto;
-  min-height: 0;
-  overflow-y: auto;
-  display: flex;
-  flex-direction: column;
-  gap: var(--sp-3);
-  padding-right: 4px;
-}
-
-.production-output .overview-scroll > * { flex: 0 0 auto; }
-
-.production-output .overview-decisions,
-.production-output .overview-ai-notes,
-.production-output .overview-meta-card,
-.production-output .overview-previous {
-  margin: 0;
-  padding: var(--sp-3) var(--sp-4);
-  border: 1px solid var(--line);
-  border-radius: var(--radius-md);
-  background: var(--surface-2);
-}
-
-.production-output .overview-section-title {
-  margin: 0 0 var(--sp-2);
-  font-size: var(--fs-card);
-  font-weight: 600;
-  color: var(--text);
-}
-
-.production-output .overview-summary-text,
-.production-output .overview-meta-line,
-.production-output .overview-meta-summary,
-.production-output .overview-cost-line,
-.production-output .overview-decisions-list li,
-.production-output .finishing-music-credit,
-.production-output .finishing-music-credit p,
-.production-output .finishing-music-credit a,
-.production-output .overview-meta-links .button,
-.production-output .rv-usage-detail summary {
-  font-size: var(--fs-aux);
-  line-height: 1.5;
-}
-
-.production-output .overview-actions {
-  flex: 0 0 auto;
-  display: flex;
-  flex-direction: column;
-  gap: var(--sp-2);
-  padding-top: var(--sp-2);
-  border-top: 1px solid var(--line);
-}
-
-.production-output .overview-actions .button {
-  min-height: 40px;
-  border-radius: var(--radius-sm);
-  font-size: var(--fs-aux);
-  justify-content: center;
-}
-
-.production-output .overview-actions .overview-export-btn {
-  min-height: 44px;
-  font-size: var(--fs-body);
-  font-weight: 600;
-}
-
-@media (max-width: 1100px) {
-  .production-output .overview-body { grid-template-columns: minmax(0, 1fr); height: auto; }
-}
-
 /* --- Transcripts (Advanced) page --- */
 
 /* No nested card-inside-card for scope facts */
@@ -9715,8 +8733,7 @@ html.is-reviewing .workspace-page-tools .rv-side-toggle,
 
 /* Uniform compact padding on 14-inch screens so both ZH and EN have 0px tab-switch shift & 0 overlap */
 @media (max-width: 1640px) {
-  .workspace-steps button,
-  .workspace-views .studio-view-nav button {
+  .workspace-steps button {
     padding: 0 8px;
     gap: 4px;
   }
@@ -10178,7 +9195,6 @@ dialog.template-dialog .template-sample-chapters button.is-active {
 .button,
 .workspace-back,
 .workspace-steps button,
-.workspace-views .studio-view-nav button,
 .nle-head-btn,
 .project-card,
 .template-card,
@@ -10214,7 +9230,6 @@ dialog.template-dialog .template-sample-chapters button.is-active {
 .button:active:not(:disabled):not([aria-disabled='true']),
 .workspace-back:active:not(:disabled),
 .workspace-steps button:active:not(:disabled):not([aria-disabled='true']),
-.workspace-views .studio-view-nav button:active:not(:disabled),
 .nle-head-btn:active {
   transform: translateY(1px);
 }
@@ -10374,9 +9389,7 @@ dialog[open].whats-new,
 .animated-num,
 .nle-clock,
 .nle-duration,
-.nle-zoom-hint,
-.production-elapsed,
-.production-status-time {
+.nle-zoom-hint {
   font-variant-numeric: tabular-nums;
 }
 
@@ -10471,30 +9484,6 @@ dialog[open].whats-new,
 .skeleton-caption { margin: 0; font-size: var(--fs-aux); color: var(--text-2); }
 
 /* Living AI Working Indicator: 3 staggered scaleY rhythm bars + bottom progress runner */
-@keyframes motion-ai-bar {
-  0%, 100% {
-    opacity: 0.42;
-    transform: scaleY(0.38);
-  }
-  50% {
-    opacity: 1;
-    transform: scaleY(1);
-  }
-}
-
-.ai-live-bars {
-  display: inline-flex;
-  align-items: flex-end;
-  gap: 4px;
-  width: 16px;
-  height: 16px;
-  flex: none;
-}
-
-.ai-live-bars i:nth-child(2) { animation-delay: 180ms; }
-
-.ai-live-bars i:nth-child(3) { animation-delay: 360ms; }
-
 @keyframes motion-progress-run {
   0% {
     opacity: 0.6;
@@ -10540,12 +9529,7 @@ dialog[open].whats-new,
   .materials-left,
   .materials-right,
   .production-workspace,
-  .production-output,
   .production-editor,
-  .production-status-line,
-  .overview-media,
-  .overview-side,
-  .overview-actions,
   .rv-stage,
   .rv-panel,
   .rv-composer,
@@ -10568,7 +9552,6 @@ dialog[open].whats-new,
   .rv-spinner::after,
   .skeleton-bar,
   .skeleton-frame,
-  .ai-live-bars i,
   .ai-progress-runner {
     animation: none !important;
   }
@@ -10578,7 +9561,6 @@ dialog[open].whats-new,
   .button,
   .workspace-back,
   .workspace-steps button,
-  .workspace-views .studio-view-nav button,
   .nle-head-btn,
   .project-card,
   .template-card,
@@ -10844,54 +9826,6 @@ html.is-reviewing .workspace-page-tools .rv-menu > .button.icon-btn {
    Gold marks only the main button, a selection, the playhead and review notes.
    ========================================================================== */
 
-/* Production banner: one compact row. The headline wraps instead of being cut,
-   the stages are a numbered strip with only the current stage named, and the
-   banner no longer clips the power menu that opens below it. */
-.production-status-line.is-active { position: relative; overflow: visible; border-color: var(--line); }
-
-.production-status-line.is-active .production-status-dot { background: var(--text-2); }
-
-.production-status-line.is-active.is-working .production-status-dot { background: var(--ok); }
-
-.production-status-line .production-status-top { gap: 12px 16px; }
-
-.production-status-line .production-stages {
-  flex: none;
-  flex-wrap: nowrap;
-  gap: 4px;
-  padding: 0;
-  border-top: 0;
-}
-
-.production-status-line .production-stages li { gap: 8px; font-size: var(--fs-aux); }
-
-.production-status-line .production-stages li:not(.is-now) .production-stage-name {
-  position: absolute;
-  width: 1px;
-  height: 1px;
-  overflow: hidden;
-  clip-path: inset(50%);
-  white-space: nowrap;
-}
-
-.production-status-line .production-stage-mark {
-  width: 24px;
-  height: 24px;
-  font: 500 var(--fs-aux)/1 var(--ui);
-}
-
-.production-status-line .production-stages li.is-now .production-stage-mark {
-  border-color: var(--text);
-  background: transparent;
-  color: var(--text);
-}
-
-.production-status-line .ai-progress-track { left: var(--radius-card); right: var(--radius-card); }
-
-.production-status-line .ai-progress-runner { background: var(--text-2); }
-
-html.is-reviewing .production-status-line .button { min-height: 32px; padding: 4px 12px; }
-
 /* AI desk: while the AI edits, its words and the stop button sit where the request box was. */
 .rv-studio > .rv-composer.rv-ai-desk {
   display: flex;
@@ -10917,28 +9851,6 @@ html.is-reviewing .rv-panel {
   background: transparent;
   border-left: 1px solid var(--line);
   border-radius: 0;
-}
-
-/* Finished film: the facts beside the film are notes, not boxes inside the box. */
-.overview-side .overview-ai-notes,
-.overview-side .overview-meta-card {
-  padding: 16px 0 0;
-  border: 0;
-  border-top: 1px solid var(--line);
-  border-radius: 0;
-  background: transparent;
-}
-
-/* Preview stage: aspect-respecting frame + solid gold circular play button */
-.overview-stage {
-  position: relative;
-  display: grid;
-  place-items: center;
-  width: 100%;
-  overflow: hidden;
-  border: 0;
-  border-radius: var(--radius-md);
-  background: var(--surface-0);
 }
 
 /* Gold discipline: gold marks only the main button, a selection, the playhead and review notes.
@@ -11034,14 +9946,6 @@ html.is-reviewing .rv-panel {
 .rv-locked {
   background: var(--surface-2);
 }
-
-.film-version-bar.is-stale,
-.film-version-bar.is-draft {
-  background: var(--surface-2);
-  border-color: var(--line-strong);
-}
-
-.film-version-bar.is-draft .film-version-now strong { color: var(--text); }
 
 .add-footage-body > svg,
 .add-footage-icon,
@@ -11148,19 +10052,6 @@ summary:hover,
   border-color: var(--line-input);
 }
 
-.ai-live-bars i {
-  display: block;
-  width: 3px;
-  height: 16px;
-  border-radius: var(--radius-sm);
-  transform-origin: bottom center;
-  animation: motion-ai-bar 1.1s var(--ease-standard) infinite;
-  background: var(--text-2);
-}
-@media (prefers-reduced-motion: reduce) {
-  .ai-live-bars i { opacity: 0.85; transform: scaleY(0.75); }
-}
-
 html.is-reviewing .rv-splitter:hover,
 html.is-reviewing .rv-splitter:focus-visible,
 html.is-reviewing .rv-splitter.is-active {
@@ -11226,32 +10117,6 @@ html.is-reviewing .rv-splitter.is-active > span {
 
 .rv-export-pending-warn strong { color: var(--warn); }
 
-/* 2. Finished film: lifted "Needs your decision" callout & breathable AI notes */
-/* The AI's decisions beside the finished film are notes in the side column, not a gold card. */
-.overview-decisions {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-  padding: 16px 0 0;
-  border: 0;
-  border-top: 1px solid var(--line);
-  border-radius: 0;
-  background: transparent;
-}
-
-.overview-decisions-head .button { color: var(--text); border-color: var(--line-strong); }
-
-.overview-decisions-list li::before {
-  content: '';
-  position: absolute;
-  left: 0;
-  top: 8px;
-  width: 6px;
-  height: 6px;
-  border-radius: 50%;
-  background: var(--text-2);
-}
-
 /* One gold button per screen: while a form in the review panel has its own Save, the request box and
    the page tools step back to the secondary look. */
 html:has(.rv-panel .button.primary:not(:disabled)) .rv-composer .button.primary:not(:disabled),
@@ -11296,3 +10161,194 @@ html:has(.rv-panel .button.primary:not(:disabled)) .workspace-page-tools .button
   background: transparent;
 }
 
+
+/* ==========================================================================
+   Production status bar: one line saying what the AI is doing, with the
+   actions on the right; under it the step in words and a bar of the steps.
+   ========================================================================== */
+.production-status-line {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-2);
+  padding: var(--sp-3) var(--sp-4);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-md);
+  background: var(--surface-1);
+}
+.production-status-top { display: flex; align-items: center; flex-wrap: wrap; gap: var(--sp-2) var(--sp-3); }
+.production-status-dot { flex: none; width: 8px; height: 8px; border-radius: 50%; background: var(--text-2); }
+.production-status-line.is-active .production-status-dot { background: var(--ok); animation: live-pulse 1.6s ease-in-out infinite; }
+.production-status-line.is-active.is-quiet .production-status-dot { background: var(--text-3); animation: none; }
+.production-status-line.is-done .production-status-dot { background: var(--ok); }
+.production-status-line.has-problem,
+.production-status-line.is-stopped { border-color: var(--danger); }
+.production-status-line.has-problem .production-status-dot,
+.production-status-line.is-stopped .production-status-dot { background: var(--danger); }
+.production-status-headline {
+  flex: 1 1 auto;
+  min-width: 0;
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: var(--sp-1) var(--sp-3);
+  margin: 0;
+  font-size: var(--fs-body);
+  line-height: 1.5;
+}
+.production-status-headline strong { font-weight: 600; color: var(--text); }
+.production-elapsed,
+.production-status-time,
+.production-status-beat { font-size: var(--fs-aux); color: var(--text-2); font-variant-numeric: tabular-nums; }
+.production-status-actions { display: flex; align-items: center; flex-wrap: wrap; gap: var(--sp-2); margin-left: auto; }
+.production-status-actions .button { min-height: 36px; padding: 0 var(--sp-3); font-size: var(--fs-aux); white-space: nowrap; }
+.production-status-detail,
+.production-status-hint,
+.production-steps { margin: 0; padding-left: calc(8px + var(--sp-3)); }
+.production-status-detail {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: var(--sp-1) var(--sp-4);
+  font-size: var(--fs-aux);
+  line-height: 1.5;
+  color: var(--text-2);
+}
+.production-status-facts { font-variant-numeric: tabular-nums; }
+.production-status-hint { font-size: var(--fs-aux); line-height: 1.5; color: var(--text-2); }
+.production-steps { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: var(--sp-1); list-style: none; }
+.production-steps li { height: 4px; border-radius: var(--radius-sm); background: var(--surface-3); }
+.production-steps li.is-done { background: var(--text-2); }
+.production-steps li.is-now { background: var(--text); }
+@media (prefers-reduced-motion: reduce) {
+  .production-status-line.is-active .production-status-dot { animation: none; }
+}
+
+/* ==========================================================================
+   Film page, and Review before its first cut, share one desk under the
+   status bar. The side panel holds the film's settings, notes and actions;
+   the frame takes the film's chosen shape, also before there is anything
+   to play. On narrow or short windows the two stack and the page scrolls.
+   ========================================================================== */
+.production-output { display: block; scroll-margin-top: 80px; }
+.overview-body { display: flex; flex-direction: column; gap: var(--sp-4); min-width: 0; }
+.overview-media { min-width: 0; }
+.overview-frame {
+  display: grid;
+  place-items: center;
+  width: min(100%, calc(70dvh * var(--film-ratio, 1.7778)));
+  aspect-ratio: var(--film-aspect, 16 / 9);
+  margin: 0 auto;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-md);
+  background: var(--surface-0);
+  overflow: hidden;
+}
+.overview-frame video { display: block; width: 100%; height: 100%; max-height: none; object-fit: contain; border: 0; border-radius: 0; background: var(--surface-0); }
+.overview-empty { margin: 0; padding: var(--sp-6); max-width: 28em; text-align: center; font-size: var(--fs-aux); line-height: 1.6; color: var(--text-2); }
+
+.overview-side {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-md);
+  background: var(--surface-1);
+}
+.overview-head { display: flex; flex-direction: column; gap: var(--sp-1); padding: var(--sp-3) var(--sp-4); border-bottom: 1px solid var(--line); }
+.overview-head-row,
+.overview-head-sub { display: flex; align-items: baseline; justify-content: space-between; flex-wrap: wrap; gap: var(--sp-2); }
+.overview-head-sub { align-items: center; }
+.overview-head-sub .button { min-height: 32px; padding: 0 var(--sp-3); font-size: var(--fs-aux); }
+.film-version-now,
+.film-version-why,
+.overview-head .studio-version { font-size: var(--fs-aux); line-height: 1.5; color: var(--text-2); font-variant-numeric: tabular-nums; }
+.film-version-now strong { margin-left: var(--sp-1); font-weight: 600; color: var(--text); }
+.film-version-now small { margin-left: var(--sp-2); font-size: var(--fs-aux); }
+
+.overview-scroll { display: flex; flex-direction: column; min-width: 0; }
+.overview-scroll > section,
+.overview-scroll > details { margin: 0; padding: var(--sp-4); }
+.overview-scroll > * + * { border-top: 1px solid var(--line); }
+.overview-section-title { margin: 0 0 var(--sp-2); font-size: var(--fs-card); font-weight: 600; color: var(--text); }
+.overview-settings-list { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: var(--sp-2) var(--sp-4); margin: 0; }
+.overview-settings-list > div { display: contents; }
+.overview-settings-list dt { font-size: var(--fs-aux); line-height: 1.5; color: var(--text-2); }
+.overview-settings-list dd { margin: 0; font-size: var(--fs-aux); line-height: 1.5; color: var(--text); overflow-wrap: anywhere; }
+
+.overview-decisions { display: flex; flex-direction: column; gap: var(--sp-2); }
+.overview-decisions-head { display: flex; align-items: center; justify-content: space-between; gap: var(--sp-2); }
+.overview-decisions-head .overview-section-title { margin: 0; }
+.overview-decisions-head .button { min-height: 32px; padding: 0 var(--sp-3); font-size: var(--fs-aux); }
+.overview-decisions-list { display: flex; flex-direction: column; gap: var(--sp-2); margin: 0; padding: 0; list-style: none; }
+.overview-decisions-list li { position: relative; display: grid; gap: var(--sp-1); padding-left: var(--sp-4); font-size: var(--fs-aux); line-height: 1.5; color: var(--text-2); }
+.overview-decisions-list li::before { content: ''; position: absolute; left: 0; top: 8px; width: 6px; height: 6px; border-radius: 50%; background: var(--text-2); }
+.overview-decisions-list li strong { font-weight: 600; color: var(--text); }
+.overview-ai-notes .rv-report-body { white-space: pre-line; }
+.overview-summary-text,
+.overview-meta-summary { margin: 0; font-size: var(--fs-body); line-height: 1.6; color: var(--text); }
+.overview-meta-card { display: flex; flex-direction: column; gap: var(--sp-2); }
+.overview-meta-card .overview-section-title { margin: 0; }
+.overview-meta-line,
+.overview-cost-line { margin: 0; font-size: var(--fs-aux); line-height: 1.5; color: var(--text-2); }
+.overview-meta-links { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2) var(--sp-3); }
+.finishing-music-credit { display: grid; gap: var(--sp-1); font-size: var(--fs-aux); line-height: 1.5; color: var(--text-2); }
+.finishing-music-credit strong { font-weight: 600; color: var(--text); }
+.finishing-music-credit p { margin: 0; overflow-wrap: anywhere; }
+.finishing-music-credit a { color: var(--text); text-decoration: underline; text-underline-offset: 2px; }
+.overview-previous summary { cursor: pointer; font-size: var(--fs-aux); color: var(--text-2); }
+.overview-previous[open] { display: grid; gap: var(--sp-2); }
+.overview-previous video { width: 100%; max-height: 220px; border-radius: var(--radius-sm); background: var(--surface-0); }
+
+.overview-actions { display: flex; flex-direction: column; gap: var(--sp-2); padding: var(--sp-4); border-top: 1px solid var(--line); }
+.overview-actions .production-hint { margin: 0; font-size: var(--fs-aux); line-height: 1.5; color: var(--text-2); }
+.overview-export-btn { width: 100%; min-height: 44px; justify-content: center; }
+.overview-actions-secondary { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: var(--sp-2); }
+.overview-actions-secondary .button { min-height: 40px; justify-content: center; font-size: var(--fs-aux); white-space: normal; text-align: center; }
+
+/* Review before the first cut: a short note and the place the timeline will take. */
+.rv-pending { display: flex; flex-direction: column; gap: var(--sp-4); min-height: 360px; }
+.rv-pending-message { flex: 1 1 auto; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: var(--sp-2); padding: var(--sp-6); text-align: center; }
+.rv-pending-message h3 { margin: 0; font-size: var(--fs-section); font-weight: 600; color: var(--text); }
+.rv-pending-message p { margin: 0; max-width: 32em; font-size: var(--fs-body); line-height: 1.6; color: var(--text-2); }
+.rv-pending-message .button { margin-top: var(--sp-2); }
+.rv-pending-timeline { flex: 0 0 auto; display: flex; flex-direction: column; gap: var(--sp-2); padding: var(--sp-3) var(--sp-4) var(--sp-4); border: 1px solid var(--line); border-radius: var(--radius-md); background: var(--surface-1); }
+.rv-pending-ruler { display: block; height: var(--sp-3); border-bottom: 1px solid var(--line); }
+.rv-pending-track { display: flex; gap: var(--sp-1); height: 28px; }
+.rv-pending-track:nth-of-type(2) { height: 44px; }
+.rv-pending-track i { display: block; flex-grow: 0; flex-shrink: 1; border: 1px solid var(--line); border-radius: var(--radius-sm); background: var(--surface-2); }
+.rv-pending-track i.is-gap { border-color: transparent; background: transparent; }
+
+/* The desk: the status bar on top, the side panel left, the frame right. */
+@media (min-width: 1120px) and (min-height: 700px) {
+  html.is-overview .app-shell { height: 100dvh; min-height: 0; overflow: hidden; }
+  html.is-overview .app-viewport { flex: 1 1 auto; min-height: 0; overflow: hidden; }
+  html.is-overview .workspace-main { flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; overflow: hidden; padding-bottom: 0; }
+  html.is-overview .workspace-layout,
+  html.is-reviewing .workspace-layout {
+    flex: 1 1 auto;
+    min-height: 0;
+    display: flex;
+    flex-direction: column;
+    width: 100%;
+    max-width: none;
+    padding: var(--sp-3) var(--sp-6);
+    overflow: hidden;
+  }
+  html.is-overview .materials-panel,
+  html.is-overview .production-workspace { flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; gap: var(--sp-3); padding: 0; border: 0; background: transparent; }
+  html.is-overview .production-status-line { flex: 0 0 auto; }
+  html.is-overview .production-output:not([hidden]),
+  html.is-overview .rv-pending { flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; }
+  html.is-overview .overview-body { flex: 1 1 auto; min-height: 0; display: grid; grid-template-columns: 380px minmax(0, 1fr); grid-template-rows: minmax(0, 1fr); gap: var(--sp-4); }
+  html.is-overview .overview-side { order: 0; min-height: 0; overflow: hidden; }
+  html.is-overview .overview-scroll { flex: 1 1 auto; min-height: 0; overflow-y: auto; }
+  html.is-overview .overview-media { order: 1; min-height: 0; display: grid; place-items: center; container-type: size; }
+  html.is-overview .overview-frame { width: min(100cqw, calc(100cqh * var(--film-ratio, 1.7778))); margin: 0; }
+}
+@media (min-width: 1900px) and (min-height: 700px) {
+  html.is-overview .workspace-layout,
+  html.is-reviewing .workspace-layout { padding: var(--sp-6) var(--sp-8); }
+  html.is-overview .materials-panel,
+  html.is-overview .production-workspace { gap: var(--sp-4); }
+  html.is-overview .overview-body { grid-template-columns: 440px minmax(0, 1fr); gap: var(--sp-6); }
+}

@@ -4,7 +4,6 @@ import { HelpPopover } from './HelpPopover'
 import { PowerNotice } from './PowerNotice'
 import { useEffect, useEffectEvent, useRef, useState } from 'react'
 import type { CSSProperties } from 'react'
-import { createPortal } from 'react-dom'
 import { cancelEditAgent, getEditAgent, getProductionSkills, resumeProduction, startProduction } from './api'
 import type { AspectRatio, EditAgentRun, EditAgentStatus, ProductionSkill } from './api'
 import { AspectPicker } from './AspectPicker'
@@ -20,7 +19,6 @@ import { SkillPicker } from './SkillPicker'
 import { forgetTemplateChoice, storedTemplateChoice } from './templateChoice'
 import { briefAfterTemplateChange } from './templateBrief'
 import { StudioIcon } from './StudioIcon'
-import type { StudioIconName } from './StudioIcon'
 import { usePromptDraft } from './usePromptDraft'
 import { useConsent } from './useConsent'
 import { askToNotify, doneTitles, notifyDone } from './notice'
@@ -30,8 +28,8 @@ import { LENGTH_CHOICES, autoLength, lengthText, rangeText } from './filmLength'
 import { estimate, minutesText, rememberSpent } from './productionEstimate'
 import { mainWindow, markRunStart, rememberRound, roundSpent, runSpent, useQuota } from './useQuota'
 
-/** viewSlot is where the film, review and new-film views are offered: the project bar when there is one. */
-type Props = { projectId: string; projectName: string; requestedView?: { view: 'overview' | 'edit' | 'new'; nonce: number; seekSeconds?: number; seekVersionId?: string }; csrf: string; brief: string; sourceReady: boolean; sourceFolderName?: string | null; usableClips?: number | null; viewSlot?: Element | null; toolSlot?: Element | null; onAddFootage?: () => void }
+/** onShown tells the project bar which view shows and whether a film has been begun, so its tabs stay the same. */
+type Props = { projectId: string; projectName: string; requestedView?: { view: 'overview' | 'edit' | 'new'; nonce: number; seekSeconds?: number; seekVersionId?: string }; csrf: string; brief: string; sourceReady: boolean; sourceFolderName?: string | null; usableClips?: number | null; onShown?: (view: 'overview' | 'edit' | 'new', begun: boolean) => void; toolSlot?: Element | null; onAddFootage?: () => void }
 
 type MusicCredit = NonNullable<NonNullable<NonNullable<EditAgentStatus['production']>['finished_preview']>['film_info']>['music'][number]
 
@@ -56,6 +54,11 @@ function groupMusicCredits(items: MusicCredit[]): Array<MusicCredit & { ranges: 
 }
 
 /** The latest AI round in people's terms: 「花了 X，額度約用掉 Y%」; tokens stay in the details. */
+const SHAPE_NAMES: Record<AspectRatio, () => string> = {
+  '16:9': () => t('橫式', 'landscape'), '9:16': () => t('直式', 'vertical'), '1:1': () => t('方形', 'square'), '4:5': () => t('直式貼文', 'portrait'),
+}
+const SHAPE_SIZES: Record<AspectRatio, [number, number]> = { '16:9': [16, 9], '9:16': [9, 16], '1:1': [1, 1], '4:5': [4, 5] }
+
 function runCost(run: EditAgentRun): string | null {
   const from = Date.parse(run.started_at ?? run.created_at), to = run.completed_at ? Date.parse(run.completed_at) : NaN
   const elapsedSec = Number.isFinite(from) && Number.isFinite(to) && to > from ? (to - from) / 1000 : 0
@@ -70,7 +73,7 @@ function runCost(run: EditAgentRun): string | null {
 const lastStatus = new Map<string, { locale: string; value: EditAgentStatus }>()
 let lastSkills: { locale: string; value: ProductionSkill[] } | null = null
 
-export function ProductionSection({ projectId, projectName, requestedView, csrf, brief, sourceReady, sourceFolderName = null, usableClips = null, viewSlot, toolSlot, onAddFootage }: Props) {
+export function ProductionSection({ projectId, projectName, requestedView, csrf, brief, sourceReady, sourceFolderName = null, usableClips = null, onShown, toolSlot, onAddFootage }: Props) {
   const provider = useProvider()
   const [skills, setSkills] = useState<ProductionSkill[]>(() => lastSkills?.locale === locale ? lastSkills.value : [])
   const [musicId, setMusicId] = useState('')
@@ -262,7 +265,11 @@ export function ProductionSection({ projectId, projectName, requestedView, csrf,
   // A draft the delivery checks held back opens review with the fix already written.
   const blockedRequest = run?.state === 'failed' && run.error_code === 'delivery_blocked' && production ? deliveryRequest(production.validation, production.draft.timeline.frame_rate) : null
   useEffect(() => { if (view !== 'overview') overviewPlayer.current?.pause() }, [view])
-  const isOverview = Boolean(production) && view === 'overview'
+  // The film page and the review page before its first cut share one frame, so the status bar stays put between them.
+  const pendingReview = Boolean(production) && view === 'edit' && (!run || !timeline || timeline.duration_frames <= 0)
+  const isOverview = Boolean(production) && (view === 'overview' || pendingReview)
+  const begun = Boolean(production)
+  useEffect(() => { if (!loading) onShown?.(begun ? view : 'new', begun) }, [view, begun, loading]) // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => {
     document.documentElement.classList.toggle('is-overview', isOverview)
     return () => document.documentElement.classList.remove('is-overview')
@@ -326,10 +333,13 @@ export function ProductionSection({ projectId, projectName, requestedView, csrf,
   const madeTarget = production?.intent.target_duration_seconds
   const madeLength: [number, number] | null = !production || production.progress?.request ? null
     : madeTarget ? [madeTarget * 0.9, madeTarget * 1.1] : autoLength(skills, production.skill.skill_id, '', production.intent.aspect_ratio ?? '16:9')
-  const expectedMinutes = madeLength ? estimate(madeLength, provider.id ?? '').minutes : null
+  const madePlan = madeLength ? estimate(madeLength, provider.id ?? '', quotaWindow) : null
+  const expectedMinutes = madePlan?.minutes ?? null
 
-  // Every player here takes the film's own shape.
-  const canvas = view === 'overview' && filmInfo ? filmInfo : timeline?.canvas
+  // Every player and every empty frame here takes the shape chosen for this film, from its first moment.
+  const chosenShape = production?.intent.aspect_ratio ? SHAPE_SIZES[production.intent.aspect_ratio] : undefined
+  const canvas = timeline?.canvas && timeline.canvas.width > 0 && timeline.canvas.height > 0 ? timeline.canvas
+    : chosenShape ? { width: chosenShape[0], height: chosenShape[1] } : undefined
   const shape = canvas ? { ['--film-aspect']: `${canvas.width} / ${canvas.height}`, ['--film-ratio']: canvas.width / canvas.height } as CSSProperties : undefined
   // Upright and square films are limited by screen height, so review puts them beside the timeline, not above it.
   const upright = canvas ? canvas.width <= canvas.height : false
@@ -337,14 +347,6 @@ export function ProductionSection({ projectId, projectName, requestedView, csrf,
     event.currentTarget.querySelectorAll('video').forEach((video) => { if (video !== event.target) video.pause() })
   }}>
     <h2 id="production-heading" className="sr-only">{t('剪輯', 'Edit')}</h2>
-    {production && (() => {
-      const nav = <nav className="studio-view-nav" aria-label={t('製作工作區', 'Production')}>{([
-        ['overview', t('成品', 'Film'), 'play', undefined],
-        ['edit', t('審片修改', 'Review'), 'edit', undefined],
-        ['new', t('再剪一支', 'Make another'), 'plus', t('用同一批素材重設樣板另剪一支新版本，目前的成品會保留。', 'Cut a new version from the same footage; your current film stays.')],
-      ] as const).map(([id, label, icon, tip]) => <button key={id} type="button" data-tip={tip} aria-pressed={view === id} onClick={() => { setView(id); if (id === 'new') setBriefOpen(true) }}><StudioIcon name={icon as StudioIconName} />{label}</button>)}</nav>
-      return viewSlot ? createPortal(nav, viewSlot) : nav
-    })()}
     {error && <p className="inline-message error" role="alert">{error}</p>}
     {loading && (
       <div className="skeleton-panel" role="status" aria-label={t('正在讀取製作工作…', 'Loading the production…')}>
@@ -360,23 +362,23 @@ export function ProductionSection({ projectId, projectName, requestedView, csrf,
       <p>{t('以下保留上次讀取的資料；這不代表 AI 已停止。正在自動重新連線。', 'Showing what was last read; this does not mean the AI stopped. Reconnecting automatically.')}</p>
       <button type="button" className="button secondary" onClick={() => setRefreshKey((value) => value + 1)}>{t('立即重試連線', 'Reconnect now')}</button>
     </div>}
-    {status?.production && (view === 'overview' || (view === 'edit' && (!timeline || timeline.duration_frames <= 0)) || active || ['failed', 'interrupted'].includes(run?.state ?? '')) && <ProductionStatusPanel status={status} busy={busy} csrf={csrf} expectedMinutes={expectedMinutes}
+    {status?.production && (view === 'overview' || (view === 'edit' && (!timeline || timeline.duration_frames <= 0)) || active || ['failed', 'interrupted'].includes(run?.state ?? '')) && <ProductionStatusPanel status={status} busy={busy} csrf={csrf} expectedMinutes={expectedMinutes} expectedPercent={madePlan?.percent ?? null}
       onWatch={view !== 'edit' ? () => setView('edit') : undefined} onRefine={view !== 'edit' && timeline && timeline.duration_frames > 0 ? () => setView('edit') : undefined} onResume={() => void resume()} onCancel={() => void cancel()}
       onEdit={() => {
         setBriefOpen(true); setView('new')
         window.requestAnimationFrame(() => document.getElementById('production-intent')?.focus())
       }} />}
-    {production && <div className="production-output studio-screen" id="production-output" tabIndex={-1} hidden={view !== 'overview'}>
+    {production && <div className="production-output" id="production-output" tabIndex={-1} hidden={view !== 'overview'}>
       <h3 className="sr-only">{t('你的影片', 'Your film')}</h3>
       <div className="overview-body">
         <div className="overview-media">
-          {preview?.state === 'succeeded' ? <div className="overview-stage">
-            <video ref={overviewPlayer} key={preview.render_id} controls preload="metadata"
+          {/* The frame takes the film's chosen shape from the first moment, before there is anything to play. */}
+          <div className={`overview-frame${preview?.state === 'succeeded' ? '' : ' is-empty'}`}>
+            {preview?.state === 'succeeded' ? <video ref={overviewPlayer} key={preview.render_id} controls preload="metadata"
               poster={`/api/projects/${encodeURIComponent(projectId)}/cover?v=${encodeURIComponent(preview.render_id)}`}
               src={preview.media_url} aria-label={t('影片預覽', 'Film preview')} />
-          </div> : <div className="overview-empty">
-            <p>{preview && ['queued', 'running'].includes(preview.state) ? t('正在合成預覽…', 'Rendering a preview…') : preview?.state === 'failed' ? t('這次預覽沒有更新成功，草稿仍保留。', 'This preview failed to render; the draft is kept.') : t('AI 尚未產生可觀看預覽。', 'The AI has not made a preview to watch yet.')}</p>
-          </div>}
+              : <p className="overview-empty">{preview && ['queued', 'running'].includes(preview.state) ? t('正在合成預覽…', 'Rendering a preview…') : preview?.state === 'failed' ? t('這次預覽沒有更新成功，草稿仍保留。', 'This preview failed to render; the draft is kept.') : t('AI 產生第一版預覽後，會在這裡播放。', 'The first preview plays here once the AI has made it.')}</p>}
+          </div>
         </div>
         <aside className="overview-side" aria-label={t('影片摘要與操作', 'Film summary and actions')}>
           {preview?.state === 'succeeded' && <div className={`film-version-bar overview-head ${viewingDraft ? 'is-draft' : ''} ${preview.stale || showingPreviousPreview ? 'is-stale' : ''}`} role="status">
@@ -405,6 +407,15 @@ export function ProductionSection({ projectId, projectName, requestedView, csrf,
             })()}
           </div>}
           <div className="overview-scroll">
+            <section className="overview-settings" aria-label={t('製作設定', 'Settings')}>
+              <h4 className="overview-section-title">{t('製作設定', 'Settings')}</h4>
+              <dl className="overview-settings-list">
+                <div><dt>{t('樣板', 'Template')}</dt><dd>{production.skill.name === '不使用樣板' ? t('不使用樣板', 'No template') : production.skill.name}</dd></div>
+                <div><dt>{t('比例', 'Shape')}</dt><dd>{(() => { const ratio = production.intent.aspect_ratio ?? '16:9'; return `${ratio} ${SHAPE_NAMES[ratio]()}` })()}</dd></div>
+                <div><dt>{t('片長', 'Length')}</dt><dd>{production.intent.target_duration_seconds ? t(`約 ${production.intent.target_duration_seconds} 秒`, `about ${production.intent.target_duration_seconds} s`) : t('依樣板自動', 'Set by the template')}</dd></div>
+                <div><dt>{t('配樂', 'Music')}</dt><dd>{production.intent.music_choice?.name ?? t('讓 AI 找配樂', 'Let the AI find music')}</dd></div>
+              </dl>
+            </section>
             {(() => {
               const needsYou = shownVersion?.report?.not_done.filter((item) => item.reason === 'needs_you') ?? []
               return needsYou.length > 0 ? <section className="overview-decisions" aria-label={t('需要你決定', 'Needs your decision')}>
@@ -422,9 +433,8 @@ export function ProductionSection({ projectId, projectName, requestedView, csrf,
               {shownVersion?.report ? <ChangeReportView report={shownVersion.report} excludeNeedsYou />
                 : filmInfo?.summary ? <p className="overview-summary-text">{filmInfo.summary}</p> : null}
             </section>}
-            <section className="overview-meta-card" aria-label={t('影片與配樂資訊', 'Film & music info')}>
+            {(filmInfo || (run && runCost(run)) || run?.usage) && <section className="overview-meta-card" aria-label={t('影片與配樂資訊', 'Film & music info')}>
               <h4 className="overview-section-title">{t('影片與配樂資訊', 'Film & music info')}</h4>
-              <p className="overview-meta-line">{production.skill.name === '不使用樣板' ? t('不使用樣板', 'No template') : production.skill.name}</p>
               {filmInfo && <p className="overview-meta-line">
                 <AnimatedNumber value={Math.max(1, Math.round(filmInfo.duration_seconds))} />{t(' 秒 · ', ' s · ')}
                 <AnimatedNumber value={filmInfo.caption_count} />{t(' 段字幕 · ', ` ${plural(filmInfo.caption_count, 'caption', 'captions')} · `)}
@@ -445,7 +455,7 @@ export function ProductionSection({ projectId, projectName, requestedView, csrf,
                 {filmInfo?.export_url && <a className="button ghost icon-btn" href={filmInfo.export_url} download data-tip={t('下載剪輯資料', 'Download edit data')} aria-label={t('下載剪輯資料', 'Download edit data')}><StudioIcon name="download" size={16} /></a>}
                 {run?.usage && <details className="rv-usage-detail"><summary>{t('詳細資訊', 'Details')}</summary>{usageText(run.usage).detail}</details>}
               </div>
-            </section>
+            </section>}
             {status?.result && status.result.run_id !== status.latest_run?.run_id && <details className="overview-previous">
               <summary>{t('上一次完成的版本', 'The last finished version')}</summary>
               {status.result.preview_url && <video controls preload="metadata" src={status.result.preview_url} aria-label={t('上一次完成版本', 'The last finished version')} />}
@@ -468,11 +478,21 @@ export function ProductionSection({ projectId, projectName, requestedView, csrf,
     <dialog ref={exportDialog} className="rv-dialog" aria-label={t('匯出影片', 'Export the film')} onClose={() => setExportOpen(false)} onClick={(event) => { if (event.target === event.currentTarget) setExportOpen(false) }}>
       <div className="rv-dialog-body">{exportOpen && run && production && <FilmExport projectId={projectId} runId={run.run_id} csrf={csrf} revisionId={production.draft.revision_id} sourceFolderName={sourceFolderName} onClose={() => setExportOpen(false)} />}</div>
     </dialog>
-    {production && view === 'edit' && (!run || !timeline || timeline.duration_frames <= 0) && <section className="rv-pending" aria-label={t('審片修改', 'Review')}>
-      <h3>{active ? t('正在準備第一版剪輯', 'Preparing the first cut') : t('尚未產生可審閱的剪輯', 'No cut to review yet')}</h3>
-      <p>{active
-        ? t('AI 正在整理素材與編排影片。產生時間線後，這裡會自動顯示剪輯畫面。', 'The AI is organizing footage and assembling the film. The editing view will appear here once the timeline is ready.')
-        : t('目前還沒有時間線。請依上方製作狀態繼續，或到「再剪一支」重新製作。', 'There is no timeline yet. Follow the production status above to continue, or start again in Make another.')}</p>
+    {pendingReview && <section className="rv-pending" aria-labelledby="rv-pending-title">
+      <div className="rv-pending-message">
+        <h3 id="rv-pending-title">{active ? t('等待初剪', 'Waiting for the first cut') : t('還沒有可以審的剪輯', 'Nothing to review yet')}</h3>
+        <p>{active
+          ? t('片段挑選完成後，可在此觀看 AI 剪輯並隨時接手修改。', 'Once the clips are picked, you can watch the AI edit here and take over at any time.')
+          : t('這次製作沒有留下時間線，可以回到成品重新製作。', 'This production left no timeline; you can start it again from Film.')}</p>
+        <button type="button" className="button secondary" onClick={() => setView('overview')}>{t('回到成品', 'Back to Film')}</button>
+      </div>
+      {/* Where the timeline will be, so the page already has the shape it is about to take. */}
+      <div className="rv-pending-timeline" aria-hidden="true">
+        <span className="rv-pending-ruler" />
+        {[[0, 18, 34, 22, 26], [6, 30, 20, 30], [14, 44, 28], [0, 92]].map((track, row) => <span className="rv-pending-track" key={row}>
+          {track.map((width, index) => index === 0 ? <i key={index} className="is-gap" style={{ flexBasis: `${width}%` }} /> : <i key={index} style={{ flexBasis: `${width}%` }} />)}
+        </span>)}
+      </div>
     </section>}
     {production && run && timeline && timeline.duration_frames > 0 && <div hidden={view !== 'edit'}><ProductionWorkbench key={run.run_id} projectName={projectName} sourceFolderName={sourceFolderName} visible={view === 'edit'} onStop={() => void cancel()} toolSlot={toolSlot} onAddFootage={onAddFootage} runProvider={run.provider} runState={run.state} runCompletedAt={run.completed_at} providerAttemptId={run.provider_attempt_id} projectId={projectId} csrf={csrf} runId={run.run_id} revisionId={production.draft.revision_id} previews={[latestPreview, draft, finished, production.last_successful_preview]} editingSkills={production.skill.editing_skills ?? []} skills={skills} aiReview={production.ai_review ?? null} suggestion={blockedRequest} jumpTo={requestedView?.view === 'edit' && requestedView.seekSeconds !== undefined ? { seconds: requestedView.seekSeconds, nonce: requestedView.nonce, versionId: requestedView.seekVersionId } : null} active={active} onChanged={() => setRefreshKey((value) => value + 1)} musicId={musicId} onMusicChange={setMusicId} /></div>}
     {!loading && <details className="production-editor" hidden={Boolean(production) && view !== 'new'} open={!production || briefOpen}
