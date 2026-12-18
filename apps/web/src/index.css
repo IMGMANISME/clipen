@@ -10370,3 +10370,65 @@ html.has-usage-banner .provider-quota-pill.is-limited { display: none; }
   .usage-ring-fill { transition: none; }
   .usage-digit, .usage-countdown.is-due .usage-ring-fill { animation: none; }
 }
+
+/* Finding the slip tool: a shot shows a handle in its middle while the pointer is over it; grabbing the
+   handle picks the tool up and changes the shot at once. Shown once, unasked, on the first shot. */
+.nle-slip-handle {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  z-index: 2;
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-sm);
+  background: var(--surface-1);
+  color: var(--text);
+  opacity: 0;
+  transform: translate(-50%, -50%);
+  transition: opacity var(--motion-fast) var(--ease-standard);
+  cursor: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='24' height='24' fill='none' stroke='%23f3efe6' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M8 8h8v8H8zM10 8v8M14 8v8M2 12h4M4 10l-2 2 2 2M18 12h4M20 10l2 2-2 2'/%3E%3C/svg%3E") 12 12, ew-resize;
+  touch-action: none;
+}
+.nle-clip:hover > .nle-slip-handle,
+.nle-slip-handle:focus-visible,
+.nle-slip-handle.is-hinted { opacity: 1; }
+.nle-slip-handle:hover { border-color: var(--text-2); }
+.nle-slip-handle.is-hinted { animation: slip-handle-hint 1.6s ease-in-out 3; }
+@keyframes slip-handle-hint { 50% { border-color: var(--text); background: var(--surface-3); } }
+.nle-clip-tooltip-hint { display: flex; align-items: center; gap: var(--sp-2); margin-top: var(--sp-1); font-size: var(--fs-aux); color: var(--text); }
+.nle-clip-tooltip-hint kbd { min-width: 0; }
+.nle-menu {
+  position: fixed;
+  z-index: 9999;
+  min-width: 160px;
+  padding: var(--sp-1);
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-md);
+  background: var(--surface-1);
+}
+.nle-menu > button {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+  width: 100%;
+  min-height: 32px;
+  padding: 0 var(--sp-3);
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+  font-size: var(--fs-aux);
+  text-align: left;
+  cursor: pointer;
+}
+.nle-menu > button:hover, .nle-menu > button:focus-visible { background: var(--surface-3); }
+.nle-menu > button kbd { margin-left: auto; }
+@media (prefers-reduced-motion: reduce) {
+  .nle-slip-handle { transition: none; }
+  .nle-slip-handle.is-hinted { animation: none; }
+}

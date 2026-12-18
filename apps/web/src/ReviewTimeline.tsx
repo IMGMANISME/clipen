@@ -7,7 +7,7 @@ import type { PointerEvent } from 'react'
 import type { EditAgentTimeline } from './api'
 import { lanes } from './componentEdit'
 import { clips, clock } from './reviewModel'
-import { slipEdge, slipFromDrag } from './slipMath'
+import { markSlipIntroSeen, slipEdge, slipFromDrag, slipIntroSeen } from './slipMath'
 import { useSourceStills } from './sourceStills'
 import { ZOOM_MAX, anchoredScroll, pinchZoom, stepZoom, wheelZoom, zoomFactor } from './timelineZoom'
 import {
@@ -33,7 +33,7 @@ type Span = {
 }
 type Place = { id: string; start: number; end: number; lane: number }
 type Note = { id: string; at: number | null; label: string; kind: string }
-type HoverTip = { label: string; range: string; category: string; x: number; y: number; stale?: boolean }
+type HoverTip = { label: string; range: string; category: string; x: number; y: number; stale?: boolean; handle?: boolean }
 type Props = { timeline: EditAgentTimeline; now: number; notes: Note[]; video: string | null; onSeek: (seconds: number) => void; selected?: string | null; onSelect?: (id: string) => void
   /** The graphic being edited, where it would sit now. */
   draft?: Place | null
@@ -147,6 +147,10 @@ export function ReviewTimeline({ timeline, now, notes, video, onSeek, selected =
   const [editingTrack, setEditingTrack] = useState<string | null>(null)
   const [editingValue, setEditingValue] = useState('')
   const [hoverTip, setHoverTip] = useState<HoverTip | null>(null)
+  // A shot's right-click menu, and the shot shown once to someone new where to grab it.
+  const [menu, setMenu] = useState<{ id: string; x: number; y: number; at: number } | null>(null)
+  const [intro, setIntro] = useState<string | null>(null)
+  const root = useRef<HTMLDivElement | null>(null)
 
   useEffect(() => {
     setCustomNames(loadCustomTrackNames(timeline.timeline_id))
@@ -425,7 +429,59 @@ export function ReviewTimeline({ timeline, now, notes, video, onSeek, selected =
     })
   }
 
-  return <div className={`nle${slipping ? ' is-slip-tool' : ''}${slip ? ' has-slip' : ''}`}>
+  // Without the slip tool, a shot still offers its handle: grabbing it picks the tool up and slips at once.
+  const offerSlip = !slipping && Boolean(onSlipDrag && onSlipTool)
+  function startSlip(id: string, event: PointerEvent<HTMLDivElement>) {
+    const base = slip?.id === id ? slip.frames : 0
+    slipGrab.current = { id, x: event.clientX, base }
+    const scroll = scroller.current
+    const left = scroll ? scroll.getBoundingClientRect().left + headWidth - scroll.scrollLeft : 0
+    setHoverTip(null); setIntro(null); setSlipHeld(true); onSlipDrag?.(id, base, Math.max(0, (event.clientX - left) / perSecond))
+    if (!slipping) onSlipTool?.(true)
+    event.currentTarget.setPointerCapture(event.pointerId)
+  }
+  function openSlip(id: string, at: number) {
+    setMenu(null); setIntro(null)
+    onSlipDrag?.(id, slip?.id === id ? slip.frames : 0, at)
+    if (!slipping) onSlipTool?.(true)
+  }
+  const firstShot = shots[0]
+  const shotTrack = tracks.find((track) => track.kind === 'shot')
+  const shotTrackName = shotTrack ? (customNames[shotTrack.id] || shotTrack.defaultName) : ''
+  const introId = offerSlip && firstShot ? firstShot.id : null
+  const introLabel = firstShot?.label ?? ''
+  const introRange = firstShot ? `${clock(firstShot.start / fps, true)} – ${clock(firstShot.end / fps, true)}` : ''
+  useEffect(() => {
+    if (!introId || slipIntroSeen()) return
+    // Shown once, the first time the timeline is on screen: the first shot shows its handle and what it does.
+    let shown: number | undefined
+    const look = window.setInterval(() => {
+      const element = root.current?.querySelector<HTMLElement>(`.nle-track.is-shot [data-id="${CSS.escape(introId)}"]`)
+      if (!element || element.getClientRects().length === 0) return
+      window.clearInterval(look)
+      markSlipIntroSeen()
+      setIntro(introId)
+      const rect = element.getBoundingClientRect()
+      setHoverTip({ label: introLabel, range: introRange, category: shotTrackName,
+        x: Math.max(16, Math.min(window.innerWidth - 16, rect.left + rect.width / 2)), y: Math.max(12, rect.top - 8), handle: true })
+      shown = window.setTimeout(() => { setIntro(null); setHoverTip((tip) => tip?.handle ? null : tip) }, 6000)
+    }, 1000)
+    return () => { window.clearInterval(look); if (shown !== undefined) { window.clearTimeout(shown); setIntro(null) } }
+  }, [introId, introLabel, introRange, shotTrackName])
+  useEffect(() => {
+    if (!menu) return
+    const close = (event: Event) => {
+      if (event instanceof KeyboardEvent && event.key !== 'Escape') return
+      if (event.target instanceof Node && root.current?.ownerDocument.querySelector('.nle-menu')?.contains(event.target)) return
+      setMenu(null)
+    }
+    window.addEventListener('pointerdown', close, true)
+    window.addEventListener('keydown', close, true)
+    window.addEventListener('scroll', close, true)
+    return () => { window.removeEventListener('pointerdown', close, true); window.removeEventListener('keydown', close, true); window.removeEventListener('scroll', close, true) }
+  }, [menu])
+
+  return <div ref={root} className={`nle${slipping ? ' is-slip-tool' : ''}${slip ? ' has-slip' : ''}`}>
     <div className="nle-toolbar">
       <span className="nle-clock">{clock(now, true)}</span>
       <span className="nle-duration">/ {clock(seconds)}</span>
@@ -461,21 +517,15 @@ export function ReviewTimeline({ timeline, now, notes, video, onSeek, selected =
       <div className="nle-canvas" style={{ width: width + headWidth }}
         onPointerDown={(event) => {
           if ((event.target as HTMLElement).closest('.nle-heads, .nle-marker')) return
+          if (intro) setIntro(null)
+          const handle = (event.target as HTMLElement).closest<HTMLElement>('[data-slip-handle]')
+          if (handle && onSlipDrag) { startSlip(handle.dataset.slipHandle!, event); return }
           // A graphic is picked for editing, or dragged, rather than scrubbed through.
           const pick = (event.target as HTMLElement).closest<HTMLElement>('[data-pick]')
           if (pick && onSelect) { hold(event, pick); return }
           // With the slip tool on, a shot is held and slipped in its footage as the pointer moves.
           const watch = (event.target as HTMLElement).closest<HTMLElement>('[data-watch]')
-          if (watch?.dataset.shot && slipping) {
-            const id = watch.dataset.watch!
-            const base = slip?.id === id ? slip.frames : 0
-            slipGrab.current = { id, x: event.clientX, base }
-            const scroll = scroller.current
-            const left = scroll ? scroll.getBoundingClientRect().left + headWidth - scroll.scrollLeft : 0
-            setHoverTip(null); setSlipHeld(true); onSlipDrag?.(id, base, Math.max(0, (event.clientX - left) / perSecond))
-            event.currentTarget.setPointerCapture(event.pointerId)
-            return
-          }
+          if (watch?.dataset.shot && slipping) { startSlip(watch.dataset.watch!, event); return }
           // Captions are never dragged themselves: a press is a click that opens one, or the start of a scrub.
           if (watch && !watch.dataset.shot && onSelectCaption) press.current = { id: watch.dataset.watch!, x: event.clientX, moved: false }
           dragging.current = true; event.currentTarget.setPointerCapture(event.pointerId)
@@ -557,10 +607,20 @@ export function ReviewTimeline({ timeline, now, notes, video, onSeek, selected =
                     style={{ left: leftPx, width: visualWidth, ...(track.kind === 'shot' && thumbs[index] && !(slipped && stripRow) ? { backgroundImage: `url(${thumbs[index]})` } : {}) }}
                     onMouseEnter={(event) => showClipTip(event.currentTarget, span, displayName)}
                     onMouseLeave={() => setHoverTip(null)}
+                    onContextMenu={track.kind === 'shot' && onSlipDrag && onSlipTool ? (event) => {
+                      event.preventDefault(); setHoverTip(null)
+                      setMenu({ id: span.id, x: event.clientX, y: event.clientY, at: span.start / fps })
+                    } : undefined}
                     title={`${clock(span.start / fps)}–${clock(span.end / fps)} ［${displayName}］${span.label}${span.unchecked ? t('（AI 沒看過）', ' (the AI did not see this)') : ''}${stale.includes(span.id) ? t('（鏡頭換過片段，可能要更新）', ' (its shot was slipped; it may need updating)') : ''}`}>
                     {stale.includes(span.id) && <i className="nle-stale-dot" aria-hidden="true" />}
                     {slipped && stripRow && <div className="nle-slip-window" style={{ left: -ghostLeft, width: ghostWidth }}>{stripRow}</div>}
                     {visualWidth >= 22 && !slipped && <span>{alike && track.kind !== 'shot' ? clock(span.start / fps) : span.label}</span>}
+                    {track.kind === 'shot' && offerSlip && visualWidth >= 40 && <button type="button" tabIndex={-1} className={`nle-slip-handle${intro === span.id ? ' is-hinted' : ''}`} data-slip-handle={span.id}
+                      aria-label={t(`換用片段：${span.label}（Y）`, `Use another part: ${span.label} (Y)`)}
+                      onMouseEnter={() => setHoverTip((tip) => tip ? { ...tip, handle: true } : tip)}
+                      // Pressed with the pointer, the timeline opens the shot and slips it as it moves; the keyboard has Y.
+                      onMouseLeave={() => setHoverTip((tip) => tip ? { ...tip, handle: false } : tip)}>
+                      <StudioIcon name="slip" size={16} /></button>}
                   </div>
                   </Fragment>
                 })
@@ -584,6 +644,14 @@ export function ReviewTimeline({ timeline, now, notes, video, onSeek, selected =
         </div>
         <div className="nle-clip-tooltip-label">{hoverTip.label}</div>
         {hoverTip.stale && <div className="nle-clip-tooltip-stale">{t('鏡頭換過片段，可能要更新', 'Its shot was slipped; it may need updating')}</div>}
+        {hoverTip.handle && <div className="nle-clip-tooltip-hint">{t('拖動換用片段', 'Drag to use another part')}<kbd>Y</kbd></div>}
+      </div>,
+      document.body,
+    )}
+    {menu && typeof document !== 'undefined' && createPortal(
+      <div className="nle-menu" role="menu" style={{ left: Math.min(menu.x, window.innerWidth - 240), top: Math.min(menu.y, window.innerHeight - 56) }}>
+        <button type="button" role="menuitem" autoFocus onClick={() => openSlip(menu.id, menu.at)}>
+          <StudioIcon name="slip" size={16} />{t('換用片段', 'Use another part')}<kbd>Y</kbd></button>
       </div>,
       document.body,
     )}

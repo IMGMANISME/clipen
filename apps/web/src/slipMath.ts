@@ -51,3 +51,8 @@ export function coverCrop(width: number, height: number, shape?: Shape) {
   const cropH = wide ? height : width / shape.aspect
   return { x: (width - cropW) * shape.x, y: (height - cropH) * shape.y, width: cropW, height: cropH }
 }
+
+const SLIP_INTRO_SEEN = 'clipen.slip-intro-seen'
+/** Whether this browser has already been shown, once, where to grab a shot to use another part of it. */
+export function slipIntroSeen(): boolean { try { return localStorage.getItem(SLIP_INTRO_SEEN) === '1' } catch { return true } }
+export function markSlipIntroSeen() { try { localStorage.setItem(SLIP_INTRO_SEEN, '1') } catch { /* It shows once more next time. */ } }
