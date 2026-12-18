@@ -1,7 +1,8 @@
 """Carry on a draft by itself once the AI plan's usage is back.
 
 When an AI run stops at a usage limit, the draft is kept. This watcher works out when the plan's
-usage comes back and then continues the draft, unless the person turned that off for it. It never
+usage comes back and then continues the draft, but only once the person turned that on for it: it is
+off for every draft until they do, and a choice they made for a draft is kept. It never
 makes up a time: a provider that says when its limit resets gets a countdown to that moment, and one
 that does not is checked again every few minutes.
 
@@ -100,7 +101,8 @@ class AutoResume:
                 "SELECT json_extract(payload_json,'$.enabled') AS enabled FROM edit_agent_events WHERE run_id=? AND event_type=? ORDER BY sequence DESC LIMIT 1",
                 (run_id, EVENT),
             ).fetchone()
-        return row is None or bool(row["enabled"])
+        # Off until the person turns it on, so nobody's usage is spent without their say.
+        return row is not None and bool(row["enabled"])
 
     def set_enabled(self, project_id: str, run_id: str, enabled: object) -> dict | None:
         if not isinstance(enabled, bool):

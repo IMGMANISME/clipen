@@ -114,11 +114,23 @@ class ResetTimeTests(unittest.TestCase):
 
 
 class AutoResumeTests(unittest.TestCase):
-    def watcher(self, quota, provider="codex", start=T0):
+    def watcher(self, quota, provider="codex", start=T0, on=True):
         self.now = start
         self.coordinator = Coordinator(provider)
         self.quota = quota
-        return AutoResume(self.coordinator, lambda: {"quota": self.quota}, clock=lambda: self.now)
+        watcher = AutoResume(self.coordinator, lambda: {"quota": self.quota}, clock=lambda: self.now)
+        if on:
+            watcher.set_enabled("project_one", "editrun_one", True)
+        return watcher
+
+    def test_off_until_the_person_turns_it_on(self):
+        watcher = self.watcher(live(window(20, None), limited=False), start=T0 + SETTLE_SECONDS, on=False)
+        self.assertFalse(watcher.plan("project_one")["enabled"])
+        self.now += CHECK_SECONDS
+        self.assertEqual(watcher.tick(), [])
+        self.assertEqual(self.coordinator.resumed, [])
+        self.assertTrue(watcher.set_enabled("project_one", "editrun_one", True)["enabled"])
+        self.assertEqual(watcher.tick(), [("project_one", "editrun_one")])
 
     def test_exact_reset_counts_down_then_continues_by_itself(self):
         reset = int(T0) + 3600
