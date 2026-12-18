@@ -2551,7 +2551,7 @@ class SkillProductionTests(unittest.TestCase):
                         "cue_id": cue,
                         "text": "先等一下。",
                         "source_excerpt": {"start": 0, "end": 5},
-                        "translation": "請大家先等一下下我們馬上就要開始吃",
+                        "translation": "Please wait a moment everyone",
                     }
                 ],
                 allow_asr_draft=True,
@@ -2568,6 +2568,35 @@ class SkillProductionTests(unittest.TestCase):
                 allow_asr_draft=True,
                 summary="重疊",
             )
+        # A translation into the speech's own language would put reworded speech on screen; it is refused.
+        with self.assertRaises(ProjectError) as same:
+            self.call(
+                "replace_subtitles",
+                captions=[
+                    {
+                        "cue_id": cue,
+                        "text": "先等一下。",
+                        "source_excerpt": {"start": 0, "end": 5},
+                        "translation": "稍等一下",
+                    }
+                ],
+                allow_asr_draft=True,
+                summary="同語言改寫",
+            )
+        self.assertEqual(same.exception.code, "subtitle_translation_same_language")
+
+    def test_a_line_is_told_by_the_writing_it_is_mostly_in(self):
+        from clipen.editing.program_subtitles import writing_language
+
+        self.assertEqual(writing_language("Look for the changes in color and motion."), "latin")
+        self.assertEqual(writing_language("Watch for shifts in color and motion."), "latin")
+        self.assertEqual(writing_language("真的好吃！"), "zh")
+        self.assertEqual(writing_language("東京タワーに行こう"), "ja")
+        self.assertEqual(writing_language("안녕하세요"), "ko")
+        # A name in another writing does not change what the line is in.
+        self.assertEqual(writing_language("我們去 Tokyo"), "zh")
+        self.assertEqual(writing_language("Let's eat 拉麵 tonight"), "latin")
+        self.assertIsNone(writing_language("……！"))
 
     @unittest.skipUnless(shutil.which("ffmpeg"), "FFmpeg required")
     def test_split_remaps_subtitles_and_can_read_partial_aligned_utterances(self):

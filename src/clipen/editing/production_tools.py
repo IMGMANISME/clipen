@@ -559,6 +559,18 @@ class ProductionTools:
             taken.setdefault(row["cue_id"], []).append((left, right))
             if len(row["text"]) > 80:
                 raise problem("單段字幕請分成可閱讀的句子，最多 80 字。")
+            if row.get("translation") is not None:
+                from .program_subtitles import writing_language
+
+                spoken = writing_language(cue["text"][left:right])
+                if spoken is not None and spoken == writing_language(row["translation"]):
+                    # A translation is for another language; rewording speech in its own language puts words on
+                    # screen that nobody says.
+                    raise ProjectError(
+                        "subtitle_translation_same_language",
+                        "translation 只用在字幕語言和原話不同時；同一種語言請讓字幕照原話寫，聽不清楚的字用 source_excerpt 略過，不要改寫。",
+                        status_code=422,
+                    )
             shown = row.get("translation") or row["text"]
             if any(word not in shown for word in row.get("emphasis", [])):
                 raise problem("重點字必須實際存在於字幕句內。")

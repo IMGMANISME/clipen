@@ -455,6 +455,7 @@ MESSAGES = {
     "找不到這句字幕，影片可能已經更新，請重新讀取。": "This caption is gone; the film may have changed. Reload.",
     "字幕要是一行、1–80 個字。": "A caption is one line of 1 to 80 characters.",
     "譯文要是一行。": "A translation is one line.",
+    "translation 只用在字幕語言和原話不同時；同一種語言請讓字幕照原話寫，聽不清楚的字用 source_excerpt 略過，不要改寫。": "A translation is only for a caption in another language than the speech; in the same language, caption the words as said and skip unclear words with source_excerpt instead of rewording.",
     "字幕設計要顯示 Clipen 放進 data-clipen-caption 的那句，不能藏起來或換成自己的字。要翻譯時，在 replace_subtitles 每一列給 translation。": "A caption design must show the line Clipen puts in data-clipen-caption, not hide it or show words of its own. To translate, give each replace_subtitles row a translation.",
     "語氣只能是一般對話、重點句或小聲帶過。": "Delivery is dialogue, punchline or quiet.",
     "強調的字要是字串清單。": "Emphasised words must be a list of text.",
