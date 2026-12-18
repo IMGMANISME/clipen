@@ -50,10 +50,12 @@ export function SlipStage({ src, from, length, fps, at, aspect, focus, playing, 
     return () => { element.pause(); element.muted = true }
   }, [playing, from]) // eslint-disable-line react-hooks/exhaustive-deps
   if (broken) return <>{fallback}</>
+  // The video's size and fit are inline, so the review stage's rule for an upright film (fit the whole picture inside
+  // the frame) cannot letterbox the footage; it is cut to the film's shape as the export cuts it.
   return <div className="rv-slip-live">
     <div className="rv-slip-frame" style={{ aspectRatio: `${aspect}`, width: `min(100%, calc(var(--review-frame-height, max(300px, 100vh - 350px)) * ${aspect}))` }}>
       <video ref={player} src={src} preload="auto" playsInline muted aria-label={t('換用後的畫面', 'The shot with the new part')}
-        style={{ objectPosition: `${focus.x * 100}% ${focus.y * 100}%` }}
+        style={{ width: '100%', height: '100%', maxHeight: 'none', minHeight: 0, aspectRatio: 'auto', objectFit: 'cover', objectPosition: `${focus.x * 100}% ${focus.y * 100}%` }}
         onError={() => setBroken(true)}
         onPlay={() => { if (hint) { setHint(false); try { localStorage.setItem(SPACE_SEEN, '1') } catch { /* Shown again next time. */ } } }}
         onSeeked={(event) => {
