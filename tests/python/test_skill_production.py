@@ -1544,6 +1544,67 @@ class SkillProductionTests(unittest.TestCase):
             [c["text"] for c in self.call("list_transcripts", include_drafts=True).payload["cues"]], ["更正原話"]
         )
 
+    def test_speech_heard_again_in_a_limited_round_leaves_shots_outside_it_alone(self):
+        from fractions import Fraction
+
+        from clipen.projects.storage import utc_now
+
+        self.cut()
+        first, second = self.tools._video().items[:2]
+        span = self.tools._candidate(self.candidate).source
+        origin = float(int(span.start_pts) * Fraction(span.time_base.numerator, span.time_base.denominator))
+
+        def add(identifier, words):
+            segments = [
+                {
+                    "text": text,
+                    "start_seconds": start,
+                    "end_seconds": start + 1,
+                    "words": [
+                        {
+                            "text": text,
+                            "char_start": 0,
+                            "char_end": len(text),
+                            "start_seconds": start,
+                            "end_seconds": start + 1,
+                        }
+                    ],
+                }
+                for text, start in words
+            ]
+            value = {"source": span.to_storage(), "source_start_seconds": origin, "segments": segments}
+            with self.projects.connect(self.project.project_id) as db:
+                db.execute(
+                    "INSERT INTO production_evidence_jobs VALUES(?,?,?,?,?,?,?,?,?)",
+                    (
+                        identifier,
+                        self.run.run_id,
+                        identifier,
+                        "align",
+                        "succeeded",
+                        "{}",
+                        json.dumps(value),
+                        None,
+                        utc_now(),
+                    ),
+                )
+
+        def heard():
+            cues = self.call("list_transcripts", include_drafts=True).payload["cues"]
+            return {item: [c["text"] for c in cues if c["item_id"] == item] for item in (first.item_id, second.item_id)}
+
+        add("before", [("第一鏡原話", 1), ("第二鏡原話", 5)])
+        before = heard()
+        # The person slipped the first shot and asked for a round limited to it; the AI heard the footage again.
+        self.tools._session_value()["intent"]["latest_revision_request"] = {
+            "created_at": utc_now(),
+            "scope": [{"start_frame": first.start_frame, "end_frame": first.start_frame + first.duration_frames}],
+        }
+        add("after", [("第一鏡新話", 1), ("第二鏡新話", 5)])
+        self.assertEqual(before, {first.item_id: ["第一鏡原話"], second.item_id: ["第二鏡原話"]})
+        # The shot in the round hears the new evidence; the one outside keeps what its captions were made from.
+        self.assertEqual(heard(), {first.item_id: ["第一鏡新話"], second.item_id: ["第二鏡原話"]})
+
     def test_caption_fragments_join_without_moving_word_boundaries(self):
         from clipen.editing.alignment import significant
         from clipen.editing.program_subtitles import aligned_pages
