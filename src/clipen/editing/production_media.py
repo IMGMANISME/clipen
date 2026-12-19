@@ -1,6 +1,8 @@
 """Project-owned audio evidence, exact source sampling and local mix execution."""
 
+import hashlib
 import json
+import logging
 import math
 import os
 import secrets
@@ -603,6 +605,7 @@ def load_text_styles(projects, project_id):
 
 _restoring = {}
 _restoring_guard = threading.Lock()
+_log = logging.getLogger(__name__)
 
 
 def restore_missing_stills(projects, project_id, styles, *, style_ids=None, media=None, cancel=None, data_root=None):
@@ -683,6 +686,7 @@ def _restore_still(media, project_id, shot, timeline, still, names, root, cancel
             media, project_id, shot, timeline, still["offset_frames"], len(names), cancel, folder=work
         )
         cut = still.get("cutout")
+        report = None
         if cut is None:
             made = [work / frames[0]]
         else:
@@ -694,16 +698,48 @@ def _restore_still(media, project_id, shot, timeline, still, names, root, cancel
             data_root = data_root or clipen_data_root()
             if still.get("follow"):
                 made = [work / f"follow-{n:04d}.webp" for n in range(len(names))]
-                run_follow(data_root, [work / frame for frame in frames], cut["box"], made, cancel, **points)
+                report = run_follow(data_root, [work / frame for frame in frames], cut["box"], made, cancel, **points)
             else:
                 made = [work / "cutout.png"]
-                run_cutout(data_root, work / frames[0], cut["box"], made[0], cancel, **points)
+                report = [run_cutout(data_root, work / frames[0], cut["box"], made[0], cancel, **points)]
+        differ = []
         for source, name in zip(made, names):
             target = root / name
             if not target.is_file():
+                data = source.read_bytes()
                 partial = root / f".{name}.part"
-                partial.write_bytes(source.read_bytes())
+                partial.write_bytes(data)
                 os.replace(partial, target)
+                if hashlib.sha256(data).hexdigest()[:24] != Path(name).stem:
+                    differ.append(name)
+        if differ:
+            _log.warning(
+                "still rebuilt with different bytes, kept under the original name: %s",
+                _still_difference(still, names, differ, None if cut is None else report),
+            )
+
+
+def _still_difference(still, names, differ, report):
+    """One line on how a rebuilt still differs from the one its graphic was made with: which files, and for
+    a cutout how much of the frame it covers and how far its box moved against what the profile recorded."""
+    shown = ", ".join(differ[:3]) + (f" (+{len(differ) - 3} more)" if len(differ) > 3 else "")
+    parts = [f"{shown}; {len(differ)} of {len(names)} files differ"]
+    if report:
+        cut = still["cutout"]
+        if isinstance(cut.get("coverage"), (int, float)) and isinstance(report[0].get("coverage"), (int, float)):
+            parts.append(f"coverage {cut['coverage']:.3f} -> {report[0]['coverage']:.3f}")
+        recorded = (still.get("follow") or {}).get("bboxes") or [cut.get("bbox")]
+        moved = [
+            max(abs(a - b) for a, b in zip(old, frame["bbox"]))
+            for old, frame in zip(recorded, report)
+            if isinstance(old, list) and len(old) == 4 and frame.get("bbox")
+        ]
+        if moved:
+            parts.append(f"box moved up to {max(moved):.3f} of the frame")
+        lost = [n for n, frame in enumerate(report) if not frame.get("bbox")]
+        if lost:
+            parts.append(f"object lost in {len(lost)} of {len(report)} frames (from frame {lost[0]})")
+    return "; ".join(parts)
 
 
 def _style_still_files(profile):

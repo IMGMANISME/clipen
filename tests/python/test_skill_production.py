@@ -358,7 +358,8 @@ class SkillProductionTests(unittest.TestCase):
             # A cleanup took Clipen's still folder away, and the frames already drawn with it.
             shutil.rmtree(stills)
             shutil.rmtree(drawn, ignore_errors=True)
-            codes = {i["code"] for i in self.call("validate_sequence").payload["issues"]}
+            with self.assertNoLogs("clipen.editing.production_media", "WARNING"):
+                codes = {i["code"] for i in self.call("validate_sequence").payload["issues"]}
             self.assertFalse(codes & {"custom_component_script_error", "component_still_missing"})
             self.assertEqual(kept.read_bytes(), original)
 
@@ -373,6 +374,77 @@ class SkillProductionTests(unittest.TestCase):
             missing = [i for i in issues if i["code"] == "component_still_missing"]
             self.assertEqual([i["item_id"] for i in missing], ["photo"])
             self.assertFalse(any(i["code"] == "custom_component_script_error" for i in issues))
+
+    def test_a_cutout_made_again_differently_is_kept_and_its_difference_logged(self):
+        import shutil
+
+        from PIL import Image
+
+        from clipen.editing.production_media import load_text_styles
+        from clipen.rendering import custom_components
+
+        self.real_media()
+        self.cut()
+
+        def model(grow):
+            def lifted(data_root, picture, box, output, cancel, include=(), exclude=()):
+                with Image.open(picture) as frame:
+                    cut = frame.convert("RGBA")
+                width, height = cut.size
+                kept = [box[0], box[1], min(1, box[2] + grow), box[3]]
+                alpha = Image.new("L", cut.size, 0)
+                alpha.paste(255, tuple(round(v * s) for v, s in zip(kept, (width, height, width, height))))
+                cut.putalpha(alpha)
+                cut.save(output)
+                return {"score": 0.93, "bbox": kept, "coverage": 0.32 + grow, "pieces": 1}
+
+            return lifted
+
+        stills, drawn = self.root / "stills", self.root / "drawn"
+        caches = {"CLIPEN_STILL_CACHE": str(stills), "CLIPEN_CUSTOM_COMPONENT_CACHE": str(drawn)}
+        with patch.dict(os.environ, caches):
+            with patch("clipen.editing.cutout.run_cutout", model(0)):
+                self.call(
+                    "add_custom_component",
+                    element_id="sticker",
+                    item_id="agent-video-0001",
+                    start_offset_frames=0,
+                    duration_frames=30,
+                    name="貼紙",
+                    html="<img src='https://clipen.local/stills/tower.png' style='width:50vw'>",
+                    summary="貼紙",
+                    stills=[
+                        {
+                            "key": "tower",
+                            "item_id": "agent-video-0002",
+                            "offset_frames": 15,
+                            "cutout": {"box": [0.2, 0.1, 0.6, 0.9]},
+                        }
+                    ],
+                )
+            sticker = next(i for t in self.tools._timeline().tracks for i in t.items if i.item_id == "sticker")
+            path = Path(
+                custom_components.still_files(
+                    load_text_styles(self.projects, self.project.project_id)[sticker.style_id]
+                )["tower"]
+            )
+            original = path.read_bytes()
+            shutil.rmtree(stills)
+            shutil.rmtree(drawn, ignore_errors=True)
+            # The cutout model has changed since: the object comes back a little wider.
+            with (
+                patch("clipen.editing.cutout.run_cutout", model(0.05)),
+                self.assertLogs("clipen.editing.production_media", "WARNING") as logged,
+            ):
+                codes = {i["code"] for i in self.call("validate_sequence").payload["issues"]}
+            self.assertFalse(codes & {"custom_component_script_error", "component_still_missing"})
+            self.assertTrue(path.is_file())
+            self.assertNotEqual(path.read_bytes(), original)
+            [line] = logged.output
+            self.assertIn(path.name, line)
+            self.assertIn("1 of 1 files differ", line)
+            self.assertIn("coverage 0.320 -> 0.370", line)
+            self.assertIn("box moved up to 0.050 of the frame", line)
 
     def test_a_graphic_can_use_an_object_lifted_out_of_a_shot(self):
         from PIL import Image
