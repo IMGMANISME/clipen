@@ -446,6 +446,71 @@ class SkillProductionTests(unittest.TestCase):
             self.assertIn("coverage 0.320 -> 0.370", line)
             self.assertIn("box moved up to 0.050 of the frame", line)
 
+    def test_a_followed_cutout_that_loses_the_object_when_made_again_is_not_kept(self):
+        from PIL import Image
+
+        from clipen.editing import production_media
+
+        self.real_media()
+        self.cut()
+
+        def model(lost_from):
+            def followed(data_root, pictures, box, outputs, cancel, include=(), exclude=()):
+                reports = []
+                for n, (picture, output) in enumerate(zip(pictures, outputs)):
+                    found = n < lost_from
+                    with Image.open(picture) as frame:
+                        Image.new("RGBA", frame.size, (n * 20, 0, 0, 255 if found else 0)).save(output)
+                    reports.append(
+                        {
+                            "score": 0.9,
+                            "bbox": [0.1, 0.2, 0.5, 0.9] if found else None,
+                            "coverage": 0.3 if found else 0.0,
+                            "pieces": 1 if found else 0,
+                        }
+                    )
+                return reports
+
+            return followed
+
+        stills, drawn = self.root / "stills", self.root / "drawn"
+        caches = {"CLIPEN_STILL_CACHE": str(stills), "CLIPEN_CUSTOM_COMPONENT_CACHE": str(drawn)}
+        with patch.dict(os.environ, caches), patch.dict(production_media._refused, clear=True):
+            with patch("clipen.editing.cutout.run_follow", model(10)):
+                self.call(
+                    "add_custom_component",
+                    element_id="walk",
+                    item_id="agent-video-0001",
+                    start_offset_frames=0,
+                    duration_frames=30,
+                    name="跟著走",
+                    html="<img data-clipen-follow=walker style='position:fixed;inset:0;width:100vw;height:100vh'>",
+                    summary="跟著走",
+                    stills=[
+                        {
+                            "key": "walker",
+                            "item_id": "agent-video-0002",
+                            "offset_frames": 2,
+                            "cutout": {"box": [0.1, 0.2, 0.5, 0.9], "follow_frames": 10},
+                        }
+                    ],
+                )
+            shutil.rmtree(stills)
+            shutil.rmtree(drawn, ignore_errors=True)
+            # Made again, the object is lost from frame 6 of 10: nothing is kept, and the graphic says which frames.
+            with (
+                patch("clipen.editing.cutout.run_follow", model(6)),
+                self.assertLogs("clipen.editing.production_media", "WARNING") as logged,
+            ):
+                issues = self.call("validate_sequence").payload["issues"]
+            missing = [i for i in issues if i["code"] == "component_still_missing"]
+            self.assertEqual([i["item_id"] for i in missing], ["walk"])
+            self.assertIn("第 6–9 格找不到原本的物件", missing[0]["message"])
+            self.assertFalse(any(i["code"] == "custom_component_script_error" for i in issues))
+            self.assertEqual(list(stills.glob("*.webp")), [])
+            [line] = logged.output
+            self.assertIn("object is lost in frames 6–9 of 10", line)
+
     def test_a_graphic_can_use_an_object_lifted_out_of_a_shot(self):
         from PIL import Image
 

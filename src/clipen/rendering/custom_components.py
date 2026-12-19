@@ -60,8 +60,11 @@ def present_stills(profile):
     files = still_files(profile)
     gone = sorted({Path(path).name for path in files.values() if not Path(path).is_file()})
     if gone:
+        from clipen.editing.production_media import refused_still
+
         shown = "、".join(gone[:3]) + (f" 等 {len(gone)} 個" if len(gone) > 3 else "")
-        raise CustomRenderError("component_still_missing", shown)
+        reasons = sorted({reason for name in gone if (reason := refused_still(name))})
+        raise CustomRenderError("component_still_missing", "；".join([shown, *reasons]))
     return files
 
 

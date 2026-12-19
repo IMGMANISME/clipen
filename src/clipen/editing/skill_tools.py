@@ -704,7 +704,11 @@ class SkillTools:
                 )
                 boxes.append((element, box))
             except TitleRenderError as error:
-                issues.append({"code": error.code, "item_id": element.item_id})
+                issue = {"code": error.code, "item_id": element.item_id}
+                if error.code == "component_still_missing":
+                    # Which pictures, and why they could not be taken again (e.g. the frames a cutout lost).
+                    issue["message"] = _custom_problem(error)
+                issues.append(issue)
         for n, (a, left) in enumerate(boxes):
             for b, right in boxes[n + 1 :]:
                 if (
@@ -1327,7 +1331,7 @@ def _custom_problem(error):
         "custom_component_script_error": "頁面的程式出錯" + detail + "。",
         "component_still_missing": "這個畫面效果用到的定格畫面檔不見了"
         + detail
-        + "，也無法從素材重新擷取（素材可能已移動或變更）。頁面本身沒有問題：請重新擷取定格畫面"
+        + "，也無法從素材重新擷取（素材可能已移動或變更，或重新去背跟丟了物件）。頁面本身沒有問題：請重新擷取定格畫面"
         "（update_custom_component 帶入同樣的 stills），不要改寫頁面。",
         "custom_component_frame_timeout": "有一格超過 10 秒還沒畫完；clipenFrame 要能直接畫出指定的那一格。",
         "custom_component_too_slow": "整個畫面效果平均每格要畫超過 5 秒。效果可以保留，但請讓濾鏡的範圍貼著畫面，"

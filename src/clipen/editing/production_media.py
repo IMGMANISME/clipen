@@ -606,14 +606,24 @@ def load_text_styles(projects, project_id):
 _restoring = {}
 _restoring_guard = threading.Lock()
 _log = logging.getLogger(__name__)
+# Stills a rebuild was refused for (the object lost in some frames), by file name, with the frames: not tried
+# again while Clipen runs, and named when the graphic reports the still missing.
+_refused = {}
+
+
+def refused_still(name):
+    """Why the still named could not be made again, when a rebuild was refused for it; else None."""
+    return _refused.get(name)
 
 
 def restore_missing_stills(projects, project_id, styles, *, style_ids=None, media=None, cancel=None, data_root=None):
     """Take again the freeze frames graphics show when Clipen's still folder no longer has them (a cleanup,
-    a new Mac, a project brought over from elsewhere). Each comes from the shot as it was in the first version
-    that has the graphic, through the same capture, cutout and follow steps that made it, and is kept under
-    the name the graphic asks for. A capture is exact, so a frame comes back as the same file; a cutout can
-    differ by a few edge pixels when the cutout model has changed since. Returns the files it could not make."""
+        a new Mac, a project brought over from elsewhere). Each comes from the shot as it was in the first version
+        that has the graphic, through the same capture, cutout and follow steps that made it, and is kept under
+        the name the graphic asks for. A capture is exact, so a frame comes back as the same file; a cutout can
+        differ by a few edge pixels when the cutout model has changed since, and is kept with a warning in the log;
+    a cutout that loses the object in frames where the original had it is not kept at all. Returns the files it
+    could not make."""
     from clipen.rendering.custom_components import still_root
 
     if projects is None:
@@ -654,7 +664,8 @@ def restore_missing_stills(projects, project_id, styles, *, style_ids=None, medi
                 if not isinstance(still, dict) or not isinstance(still.get("file"), str):
                     continue
                 names = list((still.get("follow") or {}).get("files") or [still["file"]])
-                if all((root / name).is_file() for name in names):
+                if all((root / name).is_file() or name in _refused for name in names):
+                    left += [name for name in names if not (root / name).is_file()]
                     continue
                 try:
                     _restore_still(
@@ -702,6 +713,18 @@ def _restore_still(media, project_id, shot, timeline, still, names, root, cancel
             else:
                 made = [work / "cutout.png"]
                 report = [run_cutout(data_root, work / frames[0], cut["box"], made[0], cancel, **points)]
+        lost = [] if cut is None else _lost_frames(still, report)
+        if lost:
+            reason = f"重新去背時第 {_frame_ranges(lost)} 格找不到原本的物件，沒有寫入"
+            for name in names:
+                _refused[name] = reason
+            _log.warning(
+                "still not rebuilt, the object is lost in frames %s of %d: %s",
+                _frame_ranges(lost),
+                len(report),
+                ", ".join(names[:3]) + (f" (+{len(names) - 3} more)" if len(names) > 3 else ""),
+            )
+            raise ProjectError("component_still_missing", reason, status_code=409)
         differ = []
         for source, name in zip(made, names):
             target = root / name
@@ -717,6 +740,38 @@ def _restore_still(media, project_id, shot, timeline, still, names, root, cancel
                 "still rebuilt with different bytes, kept under the original name: %s",
                 _still_difference(still, names, differ, None if cut is None else report),
             )
+
+
+def _lost_frames(still, report):
+    """Frames where the cutout made again no longer has the object its graphic was made with: the original
+    had it there (a box was recorded) but now nothing is found, or what is found has shrunk to under half of
+    what was recorded. One that came back larger is kept: the warning in the log says by how much."""
+    cut = still["cutout"]
+    recorded = (still.get("follow") or {}).get("bboxes") or [cut.get("bbox")]
+    lost = []
+    for n, frame in enumerate(report):
+        old = recorded[n] if n < len(recorded) else None
+        if not (isinstance(old, list) and len(old) == 4):
+            continue
+        new = frame.get("bbox")
+        if not new or not frame.get("coverage"):
+            lost.append(n)
+        elif n == 0 and isinstance(cut.get("coverage"), (int, float)) and frame["coverage"] < cut["coverage"] / 2:
+            lost.append(n)
+        elif (new[2] - new[0]) * (new[3] - new[1]) < (old[2] - old[0]) * (old[3] - old[1]) / 2:
+            lost.append(n)
+    return lost
+
+
+def _frame_ranges(frames):
+    """0, 1, 2, 5, 7, 8 as 0–2、5、7–8."""
+    runs = []
+    for n in frames:
+        if runs and n == runs[-1][1] + 1:
+            runs[-1][1] = n
+        else:
+            runs.append([n, n])
+    return "、".join(str(a) if a == b else f"{a}–{b}" for a, b in runs)
 
 
 def _still_difference(still, names, differ, report):
