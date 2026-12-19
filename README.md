@@ -34,7 +34,7 @@ After installation, open a new Terminal before running `clipen`. Keep the workbe
 
 ### 🎬 Editing templates
 
-A template sets how the story is told, the pace, and the look of captions and graphics; what you write always comes first. Ten are built in: travel vlog, food review, daily vlog, product review, event recap, short-form highlights, unboxing, travel highlights, product demo and people-led travel program.
+A template sets how the story is told, the pace, and the look of captions and graphics; what you write always comes first. Eleven are built in: travel effects reel, travel vlog, food review, daily vlog, product review, event recap, short-form highlights, unboxing, travel highlights, product demo and people-led travel program.
 
 <img src=".github/assets/templates.jpg" alt="Editing templates built into Clipen" />
 
@@ -84,6 +84,9 @@ npx @clipen/clipen-cli
 | --- | --- |
 | `clipen` | Lists every command |
 | `clipen claude` / `clipen codex` / `clipen antigravity` | Opens the workbench for the current folder |
+| `clipen claude --detach` (or `codex`, `antigravity`) | Runs Clipen in the background, so it keeps going after the Terminal closes; prints a `CLIPEN_READY` line with the address for an AI to read |
+| `clipen stop` | Closes any running Clipen, including one in the background |
+| `npx @clipen/clipen-cli install --yes` | Installs without asking, for an AI setting Clipen up for you |
 | `clipen update` | Updates to the latest version; your projects are kept |
 | `clipen uninstall` | Removes Clipen's program, models and command; keeps projects, footage and exports |
 | `clipen language en` / `zh-TW` / `auto` | Sets Clipen's language (Terminal, web and what the AI writes); `auto` follows the system. The web page can switch it too, top right |

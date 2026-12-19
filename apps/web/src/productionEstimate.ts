@@ -30,7 +30,7 @@ export function rememberSpent(entry: Spent) {
   } catch { /* Estimates keep using the measured start. */ }
 }
 
-export type Estimate = { minutes: [number, number]; percent: [number, number] | null; learned: boolean }
+type Estimate = { minutes: [number, number]; percent: [number, number] | null; learned: boolean }
 
 export function estimate(length: [number, number], provider: string, window?: QuotaWindow): Estimate {
   const [low, high] = length
@@ -63,6 +63,17 @@ export function rememberRevision(entry: RevisionSpent) {
     const rows = JSON.parse(localStorage.getItem(REVISIONS) ?? '[]') as RevisionSpent[]
     localStorage.setItem(REVISIONS, JSON.stringify([...rows, entry].slice(-12)))
   } catch { /* Estimates keep using the start. */ }
+}
+
+/**
+ * A round limited to part of the film: it still reads the film and checks its work, about two fifths of a round,
+ * and the rest scales with how much of the film it may change.
+ */
+export function scopedEstimate(round: [number, number], filmFrames: number, scopeFrames: number): [number, number] {
+  const share = filmFrames > 0 ? Math.min(1, Math.max(0, scopeFrames / filmFrames)) : 1
+  const part = .4 + .6 * share
+  const low = Math.max(1, Math.round(round[0] * part))
+  return [low, Math.max(low, Math.round(round[1] * part))]
 }
 
 /** Roughly how much of the window one change round uses, or null where nothing can be said. */

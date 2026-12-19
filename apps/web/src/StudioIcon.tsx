@@ -2,6 +2,7 @@ import type { CSSProperties } from 'react'
 const paths = {
   film: 'M4 3h16v18H4zM4 8h16M4 16h16M8 3v5m8-5v5M8 16v5m8-5v5',
   play: 'm9 5 11 7-11 7V5Z',
+  pause: 'M9 6v12M15 6v12',
   edit: 'm14 5 5 5M4 20l4-1L20 7a2.1 2.1 0 0 0-3-3L5 16l-1 4Z',
   sparkle: 'm12 3 2.7 6.3L21 12l-6.3 2.7L12 21l-2.7-6.3L3 12l6.3-2.7L12 3Zm7-2v4m-2-2h4',
   folder: 'M3 7V5h6l2 2h10v13H3V7Z',
@@ -24,15 +25,21 @@ const paths = {
   keyboard: 'M3 6h18v12H3zM7 10h.01M11 10h.01M15 10h.01M7 14h10',
   warning: 'M12 3 2 20h20L12 3Zm0 7v5m0 3h.01',
   minus: 'M5 12h14',
-  fit: 'M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5',
+  fit: 'M3 5v14M21 5v14M6 12h4M8 9l3 3-3 3M18 12h-4M16 9l-3 3 3 3',
   next: 'M5 5v14l10-7L5 5Zm14 0v14',
   stop: 'M6 6h12v12H6z',
   star: 'm12 3 2.8 5.7 6.2.9-4.5 4.4 1.1 6.2L12 17.3l-5.6 2.9 1.1-6.2L3 9.6l6.2-.9L12 3Z',
   copy: 'M9 9h10v10H9zM5 15H4a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1h10a1 1 0 0 1 1 1v1',
   trash: 'M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3',
   sort: 'M4 7h12M4 12h9M4 17h6M18 7v10m0 0-3-3m3 3 3-3',
+  lock: 'M5 11h14v10H5zM8 11V7a4 4 0 0 1 8 0v4',
+  screen: 'M3 4h18v12H3zM8 20h8M12 16v4',
+  slip: 'M4 5v14M20 5v14M8 12h8M10 9l-3 3 3 3M14 9l3 3-3 3',
+  sliders: 'M4 6h9m4 0h3M4 12h3m4 0h9M4 18h11m4 0h1M15 4v4M9 10v4M17 16v4',
 }
 export type StudioIconName = keyof typeof paths
 export function StudioIcon({ name, size = 18, style }: { name: StudioIconName; size?: number; style?: CSSProperties }) {
-  return <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={name === 'more' ? 3 : 1.6} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" style={style}><path d={paths[name]} /></svg>
+  return <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={name === 'more' ? 3 : 1.5} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" style={style}>
+    {/* Every line icon draws at 1.5px whatever its size; the card's … menu keeps its heavier dots. */}
+    <path d={paths[name]} vectorEffect={name === 'more' ? undefined : 'non-scaling-stroke'} /></svg>
 }

@@ -128,11 +128,9 @@ class SkillTools:
                 )
             # Sessions frozen before Skills were chained read exactly what they were made with.
             if skill.get("skill_chain"):
-                # A new film's turns read a cited Skill in full only when they use it: the designer that
-                # builds a technique reads it then, and every other turn needs only what each one does.
-                content += self._editing_skills_text(
-                    skill, applied, full=self.repository.new_film_stage(self.project_id, self.run_id) is None
-                )
+                # Every turn, a new film's or a revision's, reads a cited Skill in full only when it uses it:
+                # SKILL.md is read again and again, and most turns need only what each technique does.
+                content += self._editing_skills_text(skill, applied)
         else:
             # Every turn opens with SKILL.md, which lists the files; repeating the list on each later read
             # was most of what those reads cost.
@@ -148,9 +146,8 @@ class SkillTools:
         )
 
     @staticmethod
-    def _editing_skills_text(skill, applied, *, full=True):
-        """The editing Skills the selected style Skills cite, in full (or by name when not full), then the
-        rest of the arsenal by name."""
+    def _editing_skills_text(skill, applied):
+        """The editing Skills the selected style Skills cite, then the rest of the arsenal, each by name."""
         arsenal = {e["skill_id"]: e for e in skill.get("editing_arsenal") or []}
         cited = {}
         for selected in applied:
@@ -166,18 +163,9 @@ class SkillTools:
             )
 
         others = [e for e in arsenal.values() if e["skill_id"] not in cited]
-        if not full:
-            return listed("Editing Skills the selected Skills cite", [arsenal[i] for i in cited]) + listed(
-                "Other editing Skills in the arsenal", others
-            )
-        text = "".join(
-            "\n\n---\n\n"
-            + f"Editing Skill cited by {by}: {skill_id} v{arsenal[skill_id]['version']}\n"
-            + f"Resource: {arsenal[skill_id]['resource']}\n\n"
-            + skill["resources"][arsenal[skill_id]["resource"]]
-            for skill_id, by in cited.items()
+        return listed("Editing Skills the selected Skills cite", [arsenal[i] for i in cited]) + listed(
+            "Other editing Skills in the arsenal", others
         )
-        return text + listed("Other editing Skills in the arsenal", others)
 
     def _production_list_program_components(self, args):
         """How graphics are made now, the looks they share, and the ones already in the film."""

@@ -1,14 +1,18 @@
-export type ReviewOrientation = 'landscape' | 'portrait'
+type ReviewOrientation = 'landscape' | 'portrait'
 
 export type OrientationLayout = {
   /** Landscape right notes panel width (px). */
   panelWidth?: number
   /** Portrait left vertical video stage width (px). */
   stageWidth?: number
+  /** The film shape the stage width was dragged for; another shape fits its stage to its own picture. */
+  stageAspect?: string
   /** Bottom overall-request composer height (px). */
   composerHeight?: number
   /** Bottom NLE timeline total height (px). */
   timelineHeight?: number
+  /** The timeline height was dragged by hand: it stands even where the tracks need more. */
+  timelineByHand?: boolean
 }
 
 export type StoredReviewLayout = {
@@ -16,13 +20,13 @@ export type StoredReviewLayout = {
   portrait: OrientationLayout
 }
 
-export type StudioBounds = {
+type StudioBounds = {
   width: number
   height: number
 }
 
 export const REVIEW_LAYOUT_KEY = 'clipen:review-layout:v1'
-export const SPLITTER_SIZE = 10
+const SPLITTER_SIZE = 10
 
 export function orientationFor(width: number, height: number): ReviewOrientation {
   return width <= height ? 'portrait' : 'landscape'
@@ -50,6 +54,8 @@ function sanitizeOrientation(raw: unknown): OrientationLayout {
   if (stageWidth !== undefined) out.stageWidth = stageWidth
   if (composerHeight !== undefined) out.composerHeight = composerHeight
   if (timelineHeight !== undefined) out.timelineHeight = timelineHeight
+  if (record.timelineByHand === true && timelineHeight !== undefined) out.timelineByHand = true
+  if (typeof record.stageAspect === 'string' && /^\d{1,2}\.\d{3}$/.test(record.stageAspect)) out.stageAspect = record.stageAspect
   return out
 }
 
@@ -92,7 +98,7 @@ export function writeReviewLayout(
 export function hasCustomOrientationLayout(layout: StoredReviewLayout, orientation: ReviewOrientation): boolean {
   const entry = layout[orientation]
   if (orientation === 'portrait') {
-    return entry.stageWidth !== undefined || entry.composerHeight !== undefined || entry.timelineHeight !== undefined
+    return entry.stageWidth !== undefined || entry.panelWidth !== undefined || entry.composerHeight !== undefined || entry.timelineHeight !== undefined
   }
   return entry.panelWidth !== undefined || entry.composerHeight !== undefined || entry.timelineHeight !== undefined
 }
@@ -114,20 +120,30 @@ export function clampSplitWidth(orientation: ReviewOrientation, value: number, s
   return Math.round(Math.max(min, Math.min(max, value)))
 }
 
-/** Clamp bottom composer height so video/notes and timeline always retain breathing room. */
+/** The picture keeps at least half of the studio's height, whatever sizes were saved on a taller screen. */
+function stageReserve(usable: number): number {
+  return Math.max(220, Math.round(usable * 0.5))
+}
+
+/** Clamp bottom composer height so the picture keeps its share and the timeline stays readable. */
 export function clampComposerHeight(value: number, studioHeight: number, timelineHeight: number): number {
-  const usable = Math.max(480, studioHeight - SPLITTER_SIZE * 2)
+  const usable = Math.max(0, studioHeight - SPLITTER_SIZE * 2)
   const min = 56
-  const max = Math.max(88, Math.min(280, Math.round(usable - timelineHeight - 160)))
+  const max = Math.max(min, Math.min(280, Math.round(usable - timelineHeight - stageReserve(usable))))
   return Math.round(Math.max(min, Math.min(max, value)))
 }
 
-/** Clamp bottom timeline total height so ruler + tracks stay readable while keeping the player visible. */
+/** Clamp bottom timeline total height so ruler + tracks stay readable while the picture keeps its share. */
 export function clampTimelineHeight(value: number, studioHeight: number, composerHeight: number): number {
-  const usable = Math.max(480, studioHeight - SPLITTER_SIZE * 2)
+  const usable = Math.max(0, studioHeight - SPLITTER_SIZE * 2)
   const min = 132
-  const max = Math.max(168, Math.min(Math.round(usable * 0.56), Math.round(usable - composerHeight - 160)))
+  const max = Math.max(min, Math.min(Math.round(usable * 0.4), Math.round(usable - composerHeight - stageReserve(usable))))
   return Math.round(Math.max(min, Math.min(max, value)))
+}
+
+/** The film's shape as a short key, so a dragged stage width applies only to films of that shape. */
+export function aspectKey(width: number, height: number): string {
+  return (width / height).toFixed(3)
 }
 
 /** Resolve safe pixel overrides for the active orientation against the current studio viewport size. */
@@ -143,6 +159,7 @@ export function resolveReviewLayout(
   if (orientation === 'portrait' && entry.stageWidth !== undefined) {
     resolved.stageWidth = clampSplitWidth('portrait', entry.stageWidth, w)
   }
+  // An upright film's stage hugs its picture, so only a landscape film keeps a dragged notes width.
   if (orientation === 'landscape' && entry.panelWidth !== undefined) {
     resolved.panelWidth = clampSplitWidth('landscape', entry.panelWidth, w)
   }

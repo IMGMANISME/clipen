@@ -3,16 +3,27 @@
 from __future__ import annotations
 
 import os
+import signal
+import subprocess
 import sys
+import time
 from pathlib import Path
 from typing import Sequence
 
 from clipen import __version__
 from clipen.controller import LocalSessionAuthority
-from clipen.controller.server import ServerPaths, probe_antigravity, probe_claude, probe_codex, run_server
+from clipen.controller.server import (
+    DETACHED,
+    ServerPaths,
+    probe_antigravity,
+    probe_claude,
+    probe_codex,
+    run_server,
+)
 from clipen.i18n import speaking, system_language, tr
 from clipen.provider_registry import PROVIDERS
 from clipen.providers.attempt_cleanup import sweep_now_and_then as sweep_attempts_now_and_then
+from clipen.running import READY_PREFIX, answers, read_record, ready_line, stop_all
 from clipen.terminal import Terminal
 from clipen.updates import start_update_check, update_notice
 from clipen.workspace import (
@@ -51,11 +62,23 @@ def main(arguments: Sequence[str] | None = None) -> int:
         return _main(arguments)
 
 
+# How long `--detach` waits for Clipen to be serving before it says where to look.
+DETACH_WAIT_SECONDS = 180
+
+
 def _main(arguments: Sequence[str] | None) -> int:
     selected = list(sys.argv[1:] if arguments is None else arguments)
-    if len(selected) != 1 or selected[0] not in PROVIDERS:
-        Terminal(sys.stderr).error(tr("用法：clipen ", "Usage: clipen ") + tr("｜", " | ").join(PROVIDERS))
+    if selected == ["stop"]:
+        return _stop()
+    detach = selected[1:] == ["--detach"]
+    if len(selected) not in (1, 2) or selected[0] not in PROVIDERS or (len(selected) == 2 and not detach):
+        Terminal(sys.stderr).error(tr("用法：clipen ", "Usage: clipen ") + tr("｜", " | ").join([*PROVIDERS, "stop"]))
         return 2
+    if detach:
+        return _detach(selected[0])
+    if os.environ.get(DETACHED):
+        # A detached Clipen is closed by `clipen stop` with the Ctrl+C signal, even if its starter ignored it.
+        signal.signal(signal.SIGINT, signal.default_int_handler)
     descriptor = PROVIDERS[selected[0]]
     # Resolved at call time so each probe stays a module attribute.
     probe = {"codex": probe_codex, "claude": probe_claude, "antigravity": probe_antigravity}[descriptor.provider_id]
@@ -118,6 +141,97 @@ def _main(arguments: Sequence[str] | None) -> int:
     except (OSError, RuntimeError, ValueError, WorkspaceError) as error:
         Terminal(sys.stderr).error(tr(f"Clipen 無法啟動：{error}", f"Clipen could not start: {error}"))
         return 1
+
+
+def _detach(provider_id: str) -> int:
+    """Start Clipen on its own, so it keeps running after the terminal (or the AI's shell) closes.
+
+    The same command runs again in a new session with no terminal and its output in a log; this one waits
+    until that Clipen is serving, prints the line an AI reads, and exits."""
+    terminal = Terminal()
+    try:
+        repo_root = _repo_root()
+        data_root = _data_root()
+        workspace = prepare_workspace(Path.cwd())
+        instance_root = data_root / "workspace-instances" / workspace.workspace_id
+        record = read_record(instance_root / ".controller.json")
+        if record is not None and answers(record["port"], record["secret"]):
+            url = f"http://localhost:{record['port']}"
+            terminal.step(tr("Clipen 已在執行", "Clipen is already running"))
+            terminal.write(ready_line(url, record["provider"], record["state"]))
+            return 0
+        logs = data_root / "logs"
+        logs.mkdir(mode=0o700, parents=True, exist_ok=True)
+        log_path = logs / f"clipen-{workspace.workspace_id}.log"
+        descriptor = os.open(log_path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC | getattr(os, "O_NOFOLLOW", 0), 0o600)
+        try:
+            process = subprocess.Popen(
+                [sys.executable, "-m", "clipen.cli", provider_id],
+                cwd=Path.cwd(),
+                stdin=subprocess.DEVNULL,
+                stdout=descriptor,
+                stderr=subprocess.STDOUT,
+                start_new_session=True,
+                env={**os.environ, "CLIPEN_REPO_ROOT": str(repo_root), DETACHED: "1"},
+            )
+        finally:
+            os.close(descriptor)
+    except (OSError, RuntimeError, ValueError, WorkspaceError) as error:
+        Terminal(sys.stderr).error(tr(f"Clipen 無法啟動：{error}", f"Clipen could not start: {error}"))
+        return 1
+    deadline = time.monotonic() + DETACH_WAIT_SECONDS
+    with terminal.spinner(tr("正在背景啟動 Clipen", "Starting Clipen in the background")) as spinner:
+        while True:
+            ready = _ready_in(log_path)
+            if ready is not None:
+                spinner.done(
+                    tr(
+                        "Clipen 已在背景執行，關掉 Terminal 也會繼續；輸入 clipen stop 關閉",
+                        "Clipen is running in the background and keeps going after the terminal closes; type clipen stop to quit",
+                    )
+                )
+                break
+            if process.poll() is not None:
+                spinner.done(tr("Clipen 沒有啟動", "Clipen did not start"))
+                tail = _tail(log_path)
+                Terminal(sys.stderr).error(
+                    tr(f"Clipen 無法啟動，紀錄在 {log_path}", f"Clipen could not start; the log is {log_path}")
+                    + (f"\n{tail}" if tail else "")
+                )
+                return 1
+            if time.monotonic() > deadline:
+                spinner.done(tr("Clipen 還在啟動", "Clipen is still starting"))
+                Terminal(sys.stderr).error(
+                    tr(
+                        f"等了 {DETACH_WAIT_SECONDS} 秒還沒開好；它仍在背景啟動，進度在 {log_path}",
+                        f"Not open after {DETACH_WAIT_SECONDS} seconds; it is still starting in the background, see {log_path}",
+                    )
+                )
+                return 1
+            time.sleep(0.25)
+    terminal.write(terminal.dim(tr(f"   紀錄：{log_path}", f"   Log: {log_path}")))
+    terminal.write(ready)
+    return 0
+
+
+def _ready_in(log_path: Path) -> str | None:
+    try:
+        text = log_path.read_text(encoding="utf-8", errors="replace")
+    except OSError:
+        return None
+    return next((line for line in text.splitlines() if line.startswith(READY_PREFIX + " ")), None)
+
+
+def _tail(log_path: Path, lines: int = 12) -> str:
+    try:
+        text = log_path.read_text(encoding="utf-8", errors="replace")
+    except OSError:
+        return ""
+    return "\n".join(line for line in text.splitlines()[-lines:] if line.strip())
+
+
+def _stop() -> int:
+    return stop_all(_data_root(), Terminal())
 
 
 if __name__ == "__main__":

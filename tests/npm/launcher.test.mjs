@@ -31,3 +31,12 @@ test('the launcher speaks English when asked', () => {
   const unknown = runIn('en', 'edit')
   assert.match(unknown.stderr, /No such command: edit/)
 })
+
+// An AI setting Clipen up for a person: agree up front, run it in the background, close it later.
+test('the launcher offers --yes, --detach and stop', () => {
+  const help = run('--help')
+  assert.equal(help.status, 0, help.stderr)
+  assert.match(help.stdout, /^  -y, --yes /m)
+  assert.match(help.stdout, /^  stop /m)
+  assert.match(help.stdout, /clipen claude --detach/)
+})

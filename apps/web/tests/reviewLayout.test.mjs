@@ -71,3 +71,22 @@ test('saved large-monitor sizes clamp safely when reopened on a 14-inch screen',
   assert.ok(portrait14.stageWidth <= clampSplitWidth('portrait', 1100, 1448))
   assert.ok(portrait14.stageWidth <= 1448 - 380)
 })
+
+test('saved pane sizes never squeeze the picture below half the studio height', () => {
+  for (const height of [600, 840, 1300]) {
+    const usable = height - 20
+    const timeline = clampTimelineHeight(900, height, 56)
+    const composer = clampComposerHeight(520, height, timeline)
+    assert.ok(usable - timeline - composer >= Math.round(usable * 0.5) - 1, `picture keeps half at ${height}px`)
+  }
+})
+
+test('a timeline height dragged by hand is remembered as such, and only with a height', () => {
+  const kept = parseReviewLayout('{"portrait":{"timelineHeight":180,"timelineByHand":true}}')
+  assert.equal(kept.portrait.timelineHeight, 180)
+  assert.equal(kept.portrait.timelineByHand, true)
+  const alone = parseReviewLayout('{"portrait":{"timelineByHand":true}}')
+  assert.equal(alone.portrait.timelineByHand, undefined)
+  const notTrue = parseReviewLayout('{"portrait":{"timelineHeight":180,"timelineByHand":"yes"}}')
+  assert.equal(notTrue.portrait.timelineByHand, undefined)
+})

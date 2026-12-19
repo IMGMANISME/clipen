@@ -1,6 +1,5 @@
 import { t } from './i18n'
 import { HelpPopover } from './HelpPopover'
-import { IconButton } from './Tip'
 import { AnimatedNumber } from './AnimatedNumber'
 import { useEffect, useRef, useState } from 'react'
 import type { CSSProperties, KeyboardEvent as ReactKeyboardEvent, MouseEvent, PointerEvent, ReactNode, RefObject } from 'react'
@@ -15,9 +14,13 @@ import { useAiDrafting } from './aiLive'
 import type { AiLive } from './aiLive'
 import { AiDrawing } from './AiDrawing'
 import { AiStage } from './AiStage'
+import { SlipStage } from './SlipStage'
+import type { SlipFollowUp } from './slipFollowUp'
 import { LiveFrame, PickLayer } from './LiveFrame'
 import { clips, clock, describeNote, kindLabel, noteKinds, parseClock, placeholders, selfExplained, targetsAt } from './reviewModel'
-import { clampComposerHeight, clampSplitWidth, clampTimelineHeight, emptyReviewLayout, orientationFor, resolveReviewLayout } from './reviewLayout'
+import { clampSlip } from './slipMath'
+import { fullscreenElement, lockEscape, unlockEscape } from './fullscreenEscape'
+import { aspectKey, clampComposerHeight, clampSplitWidth, clampTimelineHeight, emptyReviewLayout, orientationFor, resolveReviewLayout } from './reviewLayout'
 import type { OrientationLayout, StoredReviewLayout } from './reviewLayout'
 import type { NoteDraft, NoteForm as Form } from './reviewDraft'
 
@@ -32,6 +35,9 @@ type Props = {
   onRemoveComponent: (elementId: string) => Promise<boolean>
   /** Show a shot from another stretch of its footage, keeping its place in the film. */
   onSaveSlip: (draft: SlipDraft) => Promise<boolean>
+  /** Slipped shots no AI round has had yet, and what plays over them; with the button that asks the AI to redo only that. */
+  slipFollowUp?: SlipFollowUp | null
+  onRedoSlips?: () => void
   /** Shown in place of the player, e.g. an older version being compared. */
   stage?: ReactNode
   /** Laid over the film while its preview updates; editing a graphic or caption keeps its own view. */
@@ -42,11 +48,13 @@ type Props = {
   side?: boolean
   /** The AI's report on its latest change, at the top of the side panel. */
   report?: ReactNode
+  /** The report is new since the person last opened it; the tab carries a dot until then. */
+  reportUnread?: boolean
+  onReportOpen?: () => void
   /** Where the next change is asked of the AI: under the side panel, or under the film when it is folded away. */
   composer?: ReactNode
   /** While the AI edits: the cut it is working on, what its latest step changed, and how to stop it. */
   ai?: AiLive | null
-  onStopAi?: () => void
   /** User-adjusted panel, composer and timeline sizes per film orientation. */
   layout?: StoredReviewLayout
   onLayoutChange?: (patch: Partial<OrientationLayout>, commit: boolean) => void
@@ -55,12 +63,18 @@ type Props = {
 }
 
 /** Watch the film, note what to change, and edit its graphics: player, side panel and timeline. */
-export function ReviewNotes({ visible, projectId, csrf, runId, data, video, disabled, locked, onChanged, onDirty, onSaveComponent, onSaveCaption, onRemoveComponent, onSaveSlip, stage, loading, unreviewed = [], side = true, report, composer, ai = null, onStopAi, layout, onLayoutChange, jumpTo = null }: Props) {
+// Set once the hint for changing which part of a shot is used has been followed.
+const SLIP_HINT_SEEN = 'clipen.slip-hint-seen'
+function slipHintSeen() { try { return localStorage.getItem(SLIP_HINT_SEEN) === '1' } catch { return true } }
+function markSlipHintSeen() { try { localStorage.setItem(SLIP_HINT_SEEN, '1') } catch { /* The hint only shows again next time. */ } }
+
+export function ReviewNotes({ visible, projectId, csrf, runId, data, video, disabled, locked, onChanged, onDirty, onSaveComponent, onSaveCaption, onRemoveComponent, onSaveSlip, slipFollowUp = null, onRedoSlips, stage, loading, unreviewed = [], side = true, report, reportUnread = false, onReportOpen, composer, ai = null, layout, onLayoutChange, jumpTo = null }: Props) {
   const timeline = data.revision.timeline
   const fps = timeline.frame_rate.num / timeline.frame_rate.den
   const state = data.references ?? { version: 0, items: [] }
   const player = useRef<HTMLVideoElement>(null)
   const studio = useRef<HTMLElement>(null)
+  const stageBox = useRef<HTMLDivElement>(null)
   const draftKey = `clipen:review-note-draft:${projectId}:${runId}`
   const [draft, setDraft] = useState<NoteDraft | null>(() => {
     try { return readNoteDraft(localStorage.getItem(draftKey)) } catch { return null }
@@ -85,6 +99,14 @@ export function ReviewNotes({ visible, projectId, csrf, runId, data, video, disa
   const [slip, setSlip] = useState<{ id: string; frames: number } | null>(null)
   const slipped = slip ? clips(timeline).find((item) => item.item_id === slip.id) : undefined
   const slipRoom = slip ? data.shots?.[slip.id] : undefined
+  // The slip tool (Y), as in an editing app: with it on, dragging a shot on V1 slips it in its footage.
+  const [slipTool, setSlipTool] = useState(false)
+  // Playing the shot's new part in a loop (Space), and a one-line note in the timeline's toolbar.
+  const [slipPlaying, setSlipPlaying] = useState(false)
+  const [slipNote, setSlipNote] = useState('')
+  const slipPending = Boolean(slip && slip.frames !== 0)
+  // The shot's own file, which the browser plays to show any part of it without asking the server.
+  const slipSource = slipRoom?.version_id ? `/api/projects/${encodeURIComponent(projectId)}/media/${encodeURIComponent(slipRoom.version_id)}` : undefined
   const watched = watching ? timeline.tracks.find((track) => track.track_id === 'agent-subtitles')?.items.find((item) => item.item_id === watching) : undefined
   const editing = data.component_editing
   const settings = selection ? editing?.components[selection.id] : undefined
@@ -167,8 +189,14 @@ export function ReviewNotes({ visible, projectId, csrf, runId, data, video, disa
     setSelection(null); setTab('notes'); setNow(at); setError('')
     setForm({ referenceId: '', at, end: '', kind: outdated?.kind ?? 'change', target: '', note: outdated?.note ?? '', gain: outdated?.gain ?? -12, fill: outdated?.fill ?? true, layer: '' })
   }
+  /** Something else opened while a shot has an unsaved change: it waits until the change is saved or dropped. */
+  function holdForSlip() {
+    if (!slipPending) return false
+    setError(t('換用的片段還沒儲存，請先儲存或取消。', 'The new part of the shot is not saved; save or cancel it first.'))
+    return true
+  }
   function watchCaption(id: string) {
-    if (form) return
+    if (form || holdForSlip()) return
     const item = timeline.tracks.find((track) => track.track_id === 'agent-subtitles')?.items.find((entry) => entry.item_id === id)
     if (!item) return
     player.current?.pause()
@@ -177,21 +205,46 @@ export function ReviewNotes({ visible, projectId, csrf, runId, data, video, disa
     setCaption({ text: item.text ?? '', delivery: facts?.delivery ?? 'dialogue', emphasis: (facts?.emphasis ?? []).join('、') })
     seek((item.start_frame + item.duration_frames / 2) / fps)
   }
-  function chooseShot(id: string) {
+  /** A shot dragged with the slip tool: the first touch opens it, every move after keeps it inside its footage. */
+  function dragSlip(id: string, frames: number, at?: number) {
     if (form) return
-    const item = clips(timeline).find((entry) => entry.item_id === id)
-    if (!item || !data.shots?.[id]) return
-    player.current?.pause()
-    setError(''); setSelection(null); setWatching(null); setSlip({ id, frames: 0 })
-    seek(item.start_frame / fps)
+    const room = data.shots?.[id]
+    if (!room) { setSlipNote(t('這個鏡頭不能換用片段。', 'This shot cannot use another part.')); return }
+    if (slip?.id !== id) {
+      // Another shot is not opened over an unsaved change; it is saved or dropped first.
+      if (slipPending) { setSlipNote(t('先儲存或取消目前這段，再換下一個鏡頭。', 'Save or cancel this shot first, then move on to the next.')); return }
+      const item = clips(timeline).find((entry) => entry.item_id === id)
+      if (!item) return
+      player.current?.pause()
+      setError(''); setSelection(null); setWatching(null); setSlipPlaying(false)
+      // The picture shows the frame under the playhead; one outside the shot moves to where it was pressed.
+      const inside = now * fps >= item.start_frame && now * fps < item.start_frame + item.duration_frames
+      if (!inside) seek(Math.min(item.start_frame + item.duration_frames - 1, Math.max(item.start_frame, Math.round((at ?? item.start_frame / fps) * fps))) / fps)
+    }
+    if (slipNote) setSlipNote('')
+    markSlipHintSeen()
+    setSlip({ id, frames: clampSlip(frames, room.earlier, room.later) })
   }
+  function cancelSlip() { setSlip(null); setSlipPlaying(false) }
   function slipTo(frames: number) {
     if (!slip || !slipRoom) return
-    setSlip({ ...slip, frames: Math.max(-slipRoom.earlier, Math.min(slipRoom.later, Math.round(frames))) })
+    setSlip({ ...slip, frames: clampSlip(frames, slipRoom.earlier, slipRoom.later) })
+  }
+  function saveSlip() {
+    if (!slip || slip.frames === 0 || busy || disabled || locked) return
+    const draft = { item_id: slip.id, frames: slip.frames }
+    setSlipPlaying(false)
+    setBusy(true); void onSaveSlip(draft).then((done) => { if (done) setSlip(null) }).finally(() => setBusy(false))
+  }
+  function pickSlipTool(on: boolean) {
+    setSlipTool(on)
+    setSlipNote(on && !slipHintSeen() ? t('左右拖動 V1 的鏡頭，換成同一段素材裡的其他畫面', 'Drag a V1 shot left or right to use another part of its footage') : '')
+    // Putting the tool down closes a shot that was opened but not moved; an unsaved change stays.
+    if (!on && slip && slip.frames === 0) cancelSlip()
   }
   const nudgeSlip = (frames: number) => slipTo((slip?.frames ?? 0) + frames)
   function select(id: string) {
-    if (form) return
+    if (form || holdForSlip()) return
     const edit = openComponent(timeline, editing, id)
     if (!edit) { setError(t('這個畫面效果不能直接編輯，請記一筆注記交給 AI。', 'This graphic cannot be edited directly. Leave a note for the AI instead.')); return }
     player.current?.pause()
@@ -208,6 +261,7 @@ export function ReviewNotes({ visible, projectId, csrf, runId, data, video, disa
   }
   function aimed(id: string | null) {
     setAim(null)
+    if (holdForSlip()) return
     const edit = id ? openComponent(timeline, editing, id) : null
     if (!edit) { setError(t('雙擊的地方沒有可以直接拖曳的畫面效果。', 'There is no graphic to drag where you double-clicked.')); return }
     setError(''); setWatching(null); setSlip(null); setSelection(edit); setHeld(frame)
@@ -233,17 +287,26 @@ export function ReviewNotes({ visible, projectId, csrf, runId, data, video, disa
     if (!visible) return
     // "M" marks the current moment and the arrows nudge the playhead, like an editing app.
     function key(event: KeyboardEvent) {
-      if (event.key === 'Escape' && selection) { setSelection(null); return }
-      if (event.key === 'Escape' && watching) { setWatching(null); return }
-      if (event.key === 'Escape' && slip) { setSlip(null); return }
+      // Escape cancels one thing at a time, so each press undoes only the latest thing in progress.
+      if (event.key === 'Escape' && selection) { event.preventDefault(); setSelection(null); return }
+      if (event.key === 'Escape' && watching) { event.preventDefault(); setWatching(null); return }
+      if (event.key === 'Escape' && slip) { event.preventDefault(); cancelSlip(); return }
+      if (event.key === 'Escape' && slipTool) { event.preventDefault(); pickSlipTool(false); return }
+      if (event.key === 'Escape' && aim) { event.preventDefault(); setAim(null); return }
       const field = (event.target as HTMLElement | null)?.closest('input, textarea, select, [contenteditable="true"]')
       const otherPlayer = (event.target as HTMLElement | null)?.closest('video')
       if (field || (otherPlayer && otherPlayer !== player.current) || disabled || busy || selection || event.metaKey || event.ctrlKey || event.altKey) return
-      // With a shot open, the arrows slip it in its footage: a frame at a time, a second with Shift.
-      if (slip && (event.key === 'ArrowLeft' || event.key === 'ArrowRight')) {
+      // Y picks up or puts down the slip tool; with a shot open, , and . slip it a frame at a time, a second with Shift.
+      if (event.code === 'KeyY' && !form && !ai && !locked) { event.preventDefault(); pickSlipTool(!slipTool); return }
+      if (slip && (event.code === 'Comma' || event.code === 'Period')) {
         event.preventDefault()
-        nudgeSlip((event.key === 'ArrowLeft' ? -1 : 1) * (event.shiftKey ? Math.round(fps) : 1))
+        nudgeSlip((event.code === 'Comma' ? -1 : 1) * (event.shiftKey ? Math.round(fps) : 1))
         return
+      }
+      if (slip && event.key === 'Enter' && !(event.target as HTMLElement | null)?.closest('button, a, summary')) { event.preventDefault(); saveSlip(); return }
+      // Space plays the shot's new part over and over while one is open, rather than the film.
+      if (slip && event.code === 'Space' && !event.repeat && !(event.target as HTMLElement | null)?.closest('button, a, summary, dialog')) {
+        event.preventDefault(); player.current?.pause(); setSlipPlaying(!slipPlaying); return
       }
       if (event.code === 'Space' && !event.repeat && !(event.target as HTMLElement | null)?.closest('button, a, summary, dialog')) {
         const element = player.current
@@ -262,6 +325,35 @@ export function ReviewNotes({ visible, projectId, csrf, runId, data, video, disa
     window.addEventListener('keydown', key)
     return () => window.removeEventListener('keydown', key)
   })
+  // Should the browser go full screen anyway (Safari's player button), Chromium keeps a single Escape for the
+  // edit and a held one for the browser. However full screen ends, nothing is left half done: an open graphic,
+  // caption or shot is put back as it was saved and the slip tool is put down.
+  useEffect(() => {
+    function settle() {
+      setSelection(null); setWatching(null); setSlip(null); setSlipPlaying(false); setSlipTool(false); setSlipNote(''); setAim(null)
+    }
+    let full = Boolean(fullscreenElement(document))
+    if (full) lockEscape(navigator)
+    function change() {
+      const now = Boolean(fullscreenElement(document))
+      if (now === full) return
+      full = now
+      if (now) { lockEscape(navigator); return }
+      unlockEscape(navigator)
+      settle()
+    }
+    // iPhone and iPad play full screen without the Fullscreen API and only say when it ends, on the film
+    // itself and without bubbling, so the document listens on the way down.
+    document.addEventListener('fullscreenchange', change)
+    document.addEventListener('webkitfullscreenchange', change)
+    document.addEventListener('webkitendfullscreen', settle, true)
+    return () => {
+      document.removeEventListener('fullscreenchange', change)
+      document.removeEventListener('webkitfullscreenchange', change)
+      document.removeEventListener('webkitendfullscreen', settle, true)
+      if (full) unlockEscape(navigator)
+    }
+  }, [])
   function edit(item: RefinementReference) {
     if (draft) return
     const range = item.current_range
@@ -348,32 +440,6 @@ export function ReviewNotes({ visible, projectId, csrf, runId, data, video, disa
   if (selection && settings && editing) panel = <ComponentInspector edit={selection} settings={settings} editing={editing} fps={fps} busy={busy} disabled={disabled || Boolean(locked)} locked={locked}
     onChange={setSelection} onCancel={() => setSelection(null)} onSave={() => void finish(() => onSaveComponent(componentDraft(selection)), true)}
     onRemove={() => void finish(() => onRemoveComponent(selection.id))} />
-  else if (slip && slipped && slipRoom) {
-    const seconds = Math.abs(slip.frames) / fps
-    const from = slipRoom.source_start_seconds + slip.frames / fps
-    panel = <div className="rv-inspector">
-      <div className="rv-panel-head"><h4>{t('微調取用片段', 'Slip the shot')}</h4><span className="rv-time">{clock(slipped.start_frame / fps)}</span>
-        <HelpPopover label={t('微調說明', 'About slipping a shot')}><p>{t('拖曳上方的框選取要用的片段。鏡頭在影片裡的位置和長度不變，只換成素材裡前後的畫面；這段的原音和字幕會跟著移動，其他鏡頭都不受影響。',
-          'Drag the box above to pick the stretch to use. The shot keeps its place and length in the film and shows an earlier or later stretch of its footage; its sound and captions move with it, and no other shot changes.')}</p></HelpPopover>
-        <button type="button" className="rv-icon" aria-label={t('關閉', 'Close')} onClick={() => setSlip(null)}>×</button></div>
-      <p className="rv-slip-amount" aria-live="polite">{slip.frames === 0 ? t('還沒移動', 'Not moved yet')
-        : slip.frames > 0 ? t(`取用往後 ${seconds.toFixed(2)} 秒`, `${seconds.toFixed(2)} s later in the footage`) : t(`取用往前 ${seconds.toFixed(2)} 秒`, `${seconds.toFixed(2)} s earlier in the footage`)}</p>
-      <SlipBar fps={fps} earlier={slipRoom.earlier} later={slipRoom.later} length={slipped.duration_frames} frames={slip.frames} disabled={busy} onChange={slipTo} />
-      <p className="rv-hint">{t(`素材 ${clock(from, true)}–${clock(from + slipped.duration_frames / fps, true)}`, `Footage ${clock(from, true)}–${clock(from + slipped.duration_frames / fps, true)}`)}</p>
-      <div className="rv-slip-steps">
-        {([[-fps, t('−1 秒', '−1 s'), '⇧←', '‹‹‹'], [-Math.round(fps / 2), t('−½ 秒', '−½ s'), '', '‹‹'], [-1, t('−1 格', '−1 frame'), '←', '‹'],
-          [1, t('+1 格', '+1 frame'), '→', '›'], [Math.round(fps / 2), t('+½ 秒', '+½ s'), '', '››'], [fps, t('+1 秒', '+1 s'), '⇧→', '›››']] as const).map(([amount, label, key, glyph]) =>
-          <IconButton key={label} glyph={glyph} label={key ? `${label} (${key})` : label} disabled={busy || (amount < 0 ? slip.frames <= -slipRoom.earlier : slip.frames >= slipRoom.later)}
-            onClick={() => nudgeSlip(Math.round(amount))} />)}
-      </div>
-      {slip.frames !== 0 && <button type="button" className="rv-link" onClick={() => slipTo(0)}>{t('回到原本的片段', 'Back to the original stretch')}</button>}
-      <div className="rv-row">
-        <button type="button" className="button primary" disabled={disabled || busy || Boolean(locked) || slip.frames === 0}
-          onClick={() => { setBusy(true); void onSaveSlip({ item_id: slip.id, frames: slip.frames }).then((done) => { if (done) setSlip(null) }).finally(() => setBusy(false)) }}>{busy ? t('儲存中…', 'Saving…') : t('儲存', 'Save')}</button>
-        <button type="button" className="button ghost" onClick={() => setSlip(null)}>{t('取消', 'Cancel')}</button>
-      </div>
-    </div>
-  }
   else if (watched && captions[watched.item_id] && caption) {
     const facts = captions[watched.item_id]
     const draft = { element_id: watched.item_id, text: caption.text.trim(), delivery: caption.delivery, emphasis: caption.emphasis.split(/[、,，\s]+/).filter(Boolean) }
@@ -419,8 +485,8 @@ export function ReviewNotes({ visible, projectId, csrf, runId, data, video, disa
       <button type="button" className="button ghost" onClick={() => setForm(null)}>{t('取消', 'Cancel')}</button></div>
   </fieldset>
   else panel = <>
-    <div className="rv-panel-head"><h4>{t('注記', 'Notes')}</h4>{notes.length > 0 && <span className="rv-count"><AnimatedNumber value={notes.length} /></span>}
-      <button type="button" className="button secondary rv-mark" disabled={disabled || busy} onClick={mark}>{t('記一筆', 'Add note')}<kbd>M</kbd></button></div>
+    {/* Adding a note lives on the timeline, beside the moment it marks. */}
+    <div className="rv-panel-head"><h4>{t('注記', 'Notes')}</h4>{notes.length > 0 && <span className="rv-count"><AnimatedNumber value={notes.length} /></span>}</div>
     {outdated && <div className="rv-outdated" role="status"><p>{t(`上一版有一筆沒記下的注記：「${outdated.note}」`, `An unsaved note from the previous version: “${outdated.note}”`)}</p>
       <button type="button" className="button ghost" onClick={() => setForm(null)}>{t('不要了', 'Discard')}</button></div>}
     {notes.length ? <ol className="rv-notes">{notes.map(({ item, at, time, target: label }) => <li key={item.reference_id} className={`is-${item.kind}`}>
@@ -435,7 +501,7 @@ export function ReviewNotes({ visible, projectId, csrf, runId, data, video, disa
         <button type="button" className="rv-text-button" disabled={disabled || busy} onClick={() => void mutate({ delete_id: item.reference_id })}>{t('刪除', 'Delete')}</button></div>
     </li>)}</ol>
       : <div className="rv-empty">
-        <p className="rv-empty-line">{t('播放時按 ', 'Press ')}<kbd>M</kbd>{t(' 記一筆。', ' while playing to mark a moment.')}</p>
+        <p className="rv-empty-line">{t('還沒有注記。', 'No notes yet.')}</p>
         <div className="rv-empty-help">
           <HelpPopover label={t('怎麼用', 'How it works')}>
             <ol className="rv-help-steps">
@@ -456,14 +522,19 @@ export function ReviewNotes({ visible, projectId, csrf, runId, data, video, disa
   </>
 
   // A note being written or a graphic being edited needs the panel, even when it is folded away.
-  const panelShown = side || Boolean(form) || Boolean(selection) || Boolean(watched) || Boolean(slip)
+  // When the browser cannot play the shot's file, the server draws its first and last frames instead.
+  const slipStills = slip && slipped ? <div className="rv-slip-stage">
+    {([[t('開頭', 'Start'), slipped.start_frame], [t('結尾', 'End'), slipped.start_frame + slipped.duration_frames - 1]] as const).map(([label, at]) => <figure key={label}>
+      <StillFrame projectId={projectId} csrf={csrf} runId={runId} revisionId={data.revision.revision_id} timeline={timeline} frame={at} slip={slip.frames ? { item_id: slip.id, frames: slip.frames } : undefined} />
+      <figcaption>{label}</figcaption></figure>)}
+  </div> : null
+  const panelShown = side || Boolean(form) || Boolean(selection) || Boolean(watched)
   // The AI's report and the notes share the panel as two tabs; editing takes the whole panel.
-  const tabs = Boolean(report) && !form && !selection && !watched && !slip
+  const tabs = Boolean(report) && !form && !selection && !watched
   const showing = tabs ? tab : 'notes'
 
   // Resizable studio panes: adapt automatically to landscape vs portrait films, clamp live on window resize.
   const orientation = timeline.canvas ? orientationFor(timeline.canvas.width, timeline.canvas.height) : 'landscape'
-  const upright = orientation === 'portrait'
   const [studioBounds, setStudioBounds] = useState({ width: 1440, height: 840 })
   useEffect(() => {
     const element = studio.current
@@ -478,7 +549,37 @@ export function ReviewNotes({ visible, projectId, csrf, runId, data, video, disa
     observer.observe(element)
     return () => observer.disconnect()
   }, [visible])
-  const resolvedLayout = resolveReviewLayout(layout ?? emptyReviewLayout(), orientation, studioBounds)
+  // While the AI is editing, the saved sizes stay stored but are not applied: the default split keeps the
+  // picture at its full share, and the panes can't be dragged until the AI hands the film back.
+  const resolvedLayout = resolveReviewLayout(ai ? emptyReviewLayout() : layout ?? emptyReviewLayout(), orientation, studioBounds)
+  // An upright or square film's stage starts at half the width beside the notes column; the picture sits in its
+  // middle at the full height the timeline leaves. A width the person dragged wins.
+  const canvas = timeline.canvas
+  const shape = canvas && canvas.height > 0 ? aspectKey(canvas.width, canvas.height) : ''
+  // A width dragged for this film shape wins; one dragged for another shape (a square film, say) does not carry over.
+  const saved = orientation === 'portrait' && !ai && layout?.portrait.stageAspect === shape ? resolvedLayout.stageWidth : undefined
+  const fitStage = orientation === 'portrait' && canvas && canvas.height > 0
+    ? saved ?? Math.round(Math.max(240, Math.min((studioBounds.width - 8) / 2, studioBounds.width - 8 - 360)))
+    : undefined
+  // Every track shows without scrolling: a timeline height saved smaller than the tracks need grows to fit them,
+  // up to the share of the screen the timeline gets by default.
+  const [timelineNeed, setTimelineNeed] = useState(0)
+  useEffect(() => {
+    const nle = studio.current?.querySelector<HTMLElement>(':scope > .nle')
+    const scroll = nle?.querySelector<HTMLElement>('.nle-scroll')
+    const content = nle?.querySelector<HTMLElement>('.nle-canvas')
+    if (!nle || !scroll || !content || typeof ResizeObserver === 'undefined') return
+    const update = () => setTimelineNeed(Math.ceil(nle.offsetHeight - scroll.clientHeight + content.offsetHeight))
+    update()
+    const observer = new ResizeObserver(update)
+    observer.observe(nle)
+    observer.observe(content)
+    return () => observer.disconnect()
+  }, [visible])
+  // A height dragged by hand stands; only one saved before that rule is raised to show every track.
+  const timelineHeight = resolvedLayout.timelineHeight === undefined ? undefined
+    : !ai && layout?.[orientation].timelineByHand ? resolvedLayout.timelineHeight
+    : Math.max(resolvedLayout.timelineHeight, Math.min(timelineNeed, Math.round(studioBounds.height * 0.58)))
   type ResizeAxis = 'split' | 'composer' | 'timeline'
   const [dragAxis, setDragAxis] = useState<ResizeAxis | null>(null)
   const dragState = useRef<{ axis: ResizeAxis; startX: number; startY: number; startSize: number; composerH: number; timelineH: number; latest: Partial<OrientationLayout> } | null>(null)
@@ -498,7 +599,7 @@ export function ReviewNotes({ visible, projectId, csrf, runId, data, video, disa
     const composerH = measurePane('.rv-composer', resolvedLayout.composerHeight ?? 76, 'height')
     const timelineH = measurePane('.nle', resolvedLayout.timelineHeight ?? 200, 'height')
     const startSize = axis === 'split'
-      ? (upright ? measurePane('.rv-stage', resolvedLayout.stageWidth ?? 460, 'width') : measurePane('.rv-panel', resolvedLayout.panelWidth ?? 360, 'width'))
+      ? orientation === 'portrait' ? measurePane('.rv-stage', fitStage ?? 320, 'width') : measurePane('.rv-panel', resolvedLayout.panelWidth ?? 320, 'width')
       : axis === 'composer' ? composerH : timelineH
     dragState.current = { axis, startX: event.clientX, startY: event.clientY, startSize, composerH, timelineH, latest: {} }
     setDragAxis(axis)
@@ -511,26 +612,20 @@ export function ReviewNotes({ visible, projectId, csrf, runId, data, video, disa
     const boundsH = studio.current?.clientHeight || studioBounds.height
     let patch: Partial<OrientationLayout>
     if (activeDrag.axis === 'split') {
+      // The notes panel is on the right for every shape: dragging left widens it.
       const dx = event.clientX - activeDrag.startX
-      if (upright) {
-        patch = { stageWidth: clampSplitWidth('portrait', activeDrag.startSize + dx, boundsW) }
-      } else {
-        patch = { panelWidth: clampSplitWidth('landscape', activeDrag.startSize - dx, boundsW) }
-      }
+      patch = orientation === 'portrait'
+        ? { stageWidth: clampSplitWidth('portrait', activeDrag.startSize + dx, boundsW), stageAspect: shape }
+        : { panelWidth: clampSplitWidth('landscape', activeDrag.startSize - dx, boundsW) }
     } else if (activeDrag.axis === 'composer') {
       const dy = event.clientY - activeDrag.startY
       // Dragging the handle above the composer up makes the composer taller; dragging down shrinks it.
       const nextH = clampComposerHeight(activeDrag.startSize - dy, boundsH, activeDrag.timelineH)
       patch = { composerHeight: nextH }
-    } else if (upright && !panelShown) {
-      // When the side panel is hidden in portrait mode, the handle sits between composer (top) and timeline (bottom).
-      const dy = event.clientY - activeDrag.startY
-      const nextH = clampComposerHeight(activeDrag.composerH + dy, boundsH, 160)
-      patch = { composerHeight: nextH }
     } else {
       const dy = event.clientY - activeDrag.startY
       const nextH = clampTimelineHeight(activeDrag.startSize - dy, boundsH, activeDrag.composerH)
-      patch = { timelineHeight: nextH }
+      patch = { timelineHeight: nextH, timelineByHand: true }
     }
     activeDrag.latest = patch
     onLayoutChange(patch, false)
@@ -553,9 +648,9 @@ export function ReviewNotes({ visible, projectId, csrf, runId, data, video, disa
 
   function resetAxis(axis: ResizeAxis) {
     if (!onLayoutChange) return
-    if (axis === 'split') onLayoutChange(upright ? { stageWidth: undefined } : { panelWidth: undefined }, true)
+    if (axis === 'split') onLayoutChange({ panelWidth: undefined, stageWidth: undefined, stageAspect: undefined }, true)
     else if (axis === 'composer') onLayoutChange({ composerHeight: undefined }, true)
-    else onLayoutChange({ timelineHeight: undefined }, true)
+    else onLayoutChange({ timelineHeight: undefined, timelineByHand: undefined }, true)
   }
 
   function keyResize(axis: ResizeAxis, event: ReactKeyboardEvent<HTMLDivElement>) {
@@ -569,11 +664,11 @@ export function ReviewNotes({ visible, projectId, csrf, runId, data, video, disa
     if (axis === 'split' && (event.key === 'ArrowLeft' || event.key === 'ArrowRight')) {
       event.preventDefault()
       const dir = event.key === 'ArrowRight' ? 1 : -1
-      if (upright) {
-        const cur = measurePane('.rv-stage', resolvedLayout.stageWidth ?? 460, 'width')
-        onLayoutChange({ stageWidth: clampSplitWidth('portrait', cur + dir * step, boundsW) }, true)
+      if (orientation === 'portrait') {
+        const cur = measurePane('.rv-stage', fitStage ?? 320, 'width')
+        onLayoutChange({ stageWidth: clampSplitWidth('portrait', cur + dir * step, boundsW), stageAspect: shape }, true)
       } else {
-        const cur = measurePane('.rv-panel', resolvedLayout.panelWidth ?? 360, 'width')
+        const cur = measurePane('.rv-panel', resolvedLayout.panelWidth ?? 320, 'width')
         onLayoutChange({ panelWidth: clampSplitWidth('landscape', cur - dir * step, boundsW) }, true)
       }
     } else if (axis !== 'split' && (event.key === 'ArrowUp' || event.key === 'ArrowDown')) {
@@ -582,41 +677,36 @@ export function ReviewNotes({ visible, projectId, csrf, runId, data, video, disa
       if (axis === 'composer') {
         onLayoutChange({ composerHeight: clampComposerHeight(composerH + dir * step, boundsH, timelineH) }, true)
       } else {
-        onLayoutChange({ timelineHeight: clampTimelineHeight(timelineH + dir * step, boundsH, composerH) }, true)
+        onLayoutChange({ timelineHeight: clampTimelineHeight(timelineH + dir * step, boundsH, composerH), timelineByHand: true }, true)
       }
     }
   }
 
   const studioStyle: CSSProperties = {
     ...(resolvedLayout.panelWidth !== undefined ? { ['--rv-panel-w' as string]: `${resolvedLayout.panelWidth}px` } : {}),
-    ...(resolvedLayout.stageWidth !== undefined ? { ['--rv-stage-w' as string]: `${resolvedLayout.stageWidth}px` } : {}),
     ...(resolvedLayout.composerHeight !== undefined ? { ['--rv-composer-h' as string]: `${resolvedLayout.composerHeight}px` } : {}),
-    ...(resolvedLayout.timelineHeight !== undefined ? { ['--rv-timeline-h' as string]: `${resolvedLayout.timelineHeight}px` } : {}),
+    ...(timelineHeight !== undefined ? { ['--rv-timeline-h' as string]: `${timelineHeight}px` } : {}),
+    ...(fitStage !== undefined ? { ['--rv-fit-stage-w' as string]: `${fitStage}px` } : {}),
   }
 
-  const showVerticalSplitter = Boolean(onLayoutChange) && (panelShown || upright)
-  const showComposerSplitter = Boolean(onLayoutChange) && (!upright || panelShown)
-  const showTimelineSplitter = Boolean(onLayoutChange)
+  const resizable = Boolean(onLayoutChange) && !ai
+  const showVerticalSplitter = resizable && panelShown
+  const showTimelineSplitter = resizable
 
-  return <section ref={studio} style={studioStyle} data-orientation={orientation} data-custom-composer={resolvedLayout.composerHeight !== undefined ? '1' : undefined}
+  return <section ref={studio} style={studioStyle} data-orientation={orientation} data-fit-stage={fitStage !== undefined ? '1' : undefined} data-custom-composer={resolvedLayout.composerHeight !== undefined ? '1' : undefined}
     className={`rv-studio${panelShown ? '' : ' is-wide'}${ai ? ' is-ai-live' : ''}${dragAxis ? ` is-dragging is-dragging-${dragAxis === 'split' ? 'col' : 'row'}` : ''}`}
     aria-label={t('審片', 'Review')}>
     {ai && <AiCursor studio={studio} target={ai.changed[0] ?? null} step={ai.step} drawing={ai.fresh.includes(ai.changed[0] ?? '')} />}
-    <div className="rv-stage">
-      {ai && <div className="rv-ai-overlay">
-        <span className="rv-ai-badge"><span className="rv-pulse" aria-hidden="true" />{t('AI 正在剪輯', 'AI is editing')}</span>
-        {onStopAi && <button type="button" className="rv-ai-stop" onClick={onStopAi}><span aria-hidden="true">■</span>{t('停止 AI', 'Stop the AI')}</button>}
-        {live ? <Typing key={live.call_id} text={live.name ? t(`正在畫「${live.name}」`, `Drawing “${live.name}”`) : t('正在製作畫面效果', 'Drawing a graphic')} />
-          : ai.summary && <Typing key={ai.step} text={ai.summary} />}
-      </div>}
+    <div ref={stageBox} className="rv-stage">
       {ai && live && <AiDrawing key={live.call_id} over projectId={projectId} csrf={csrf} runId={runId} timeline={ai.timeline ?? timeline} drafting={live} upto={live.length ?? 0} />}
       {ai && ai.revisionId ? <AiStage projectId={projectId} csrf={csrf} runId={runId} ai={ai} drawn={drawn.current} onShown={setStageStep} />
-        : stage ?? (slip && slipped
-        ? <div className="rv-slip-stage">
-          {([[t('開頭', 'Start'), slipped.start_frame], [t('結尾', 'End'), slipped.start_frame + slipped.duration_frames - 1]] as const).map(([label, at]) => <figure key={label}>
-            <StillFrame projectId={projectId} csrf={csrf} runId={runId} revisionId={data.revision.revision_id} timeline={timeline} frame={at} slip={slip.frames ? { item_id: slip.id, frames: slip.frames } : undefined} />
-            <figcaption>{label}</figcaption></figure>)}
-        </div>
+        : stage ?? (slip && slipped && slipSource && slipRoom
+        ? <SlipStage key={slip.id} src={slipSource} from={slipRoom.source_start_seconds + slip.frames / fps} length={slipped.duration_frames / fps} fps={fps}
+          at={Math.max(0, now - slipped.start_frame / fps)} playing={slipPlaying} onStop={() => setSlipPlaying(false)}
+          aspect={timeline.canvas.width / timeline.canvas.height} focus={reframeOf(slipped)}
+          fallback={slipStills} />
+        : slip && slipped
+        ? slipStills
         : selection
         ? <LiveFrame projectId={projectId} csrf={csrf} runId={runId} revisionId={data.revision.revision_id} timeline={timeline} frame={editFrame}
           component={componentDraft(selection)} at={selection.at} duration={selection.duration} limits={SHIFT} onMove={(x, y) => setSelection({ ...selection, x, y })}
@@ -638,7 +728,8 @@ export function ReviewNotes({ visible, projectId, csrf, runId, data, video, disa
             onSeeked={(e) => setNow(e.currentTarget.currentTime)}
             onPlay={() => setPaused(false)} onPause={() => setPaused(true)} onEnded={() => setPaused(true)} />
           {/* The picture itself: a click plays or pauses as the player would, a double-click grabs the graphic there
-              instead of going full screen. The player's own controls stay below it. */}
+              instead of going full screen. The player's own controls stay below it, full-screen button included;
+              while the film is full screen a single Escape is kept for the edit where the browser allows it. */}
           {!ai && <div className="rv-hit" style={{ aspectRatio: `${timeline.canvas.width}/${timeline.canvas.height}`, width: `min(100%, calc(var(--review-frame-height, max(300px, 100vh - 350px)) * ${timeline.canvas.width / timeline.canvas.height}))` }}
             onClick={() => { const element = player.current; if (element) void (element.paused ? element.play().catch(() => undefined) : element.pause()) }} onDoubleClick={aimAt} />}
           {(paused || aim) && !scrubbing && !form && !ai && !disabled && !locked && pickable.length > 0 && <PickLayer projectId={projectId} runId={runId} revisionId={data.revision.revision_id} timeline={timeline} frame={frame} items={pickable} aim={aim} onAim={aimed} />}
@@ -653,19 +744,19 @@ export function ReviewNotes({ visible, projectId, csrf, runId, data, video, disa
       onDoubleClick={() => resetAxis('split')} onKeyDown={(e) => keyResize('split', e)}><span aria-hidden="true" /></div>}
     {panelShown && <aside className={`rv-panel${tabs ? ' has-tabs' : ''}`}>
       {tabs && <div className="rv-tabs" role="tablist">
-        <button type="button" role="tab" aria-selected={showing === 'report'} onClick={() => setTab('report')}>{t('AI 說明', 'AI report')}<i aria-hidden="true" /></button>
+        <button type="button" role="tab" aria-selected={showing === 'report'} onClick={() => { setTab('report'); onReportOpen?.() }}>{t('AI 說明', 'AI notes')}{reportUnread && <i aria-hidden="true" />}</button>
         <button type="button" role="tab" aria-selected={showing === 'notes'} onClick={() => setTab('notes')}>{t('注記', 'Notes')}{notes.length > 0 && <span className="rv-count"><AnimatedNumber value={notes.length} /></span>}</button>
       </div>}
       {error && <p role="alert" className="rv-error">{error}</p>}
       {showing === 'report' ? report : panel}
     </aside>}
-    {showComposerSplitter && <div role="separator" tabIndex={0} aria-orientation="horizontal"
-      aria-label={t('調整底部輸入區高度', 'Resize request input height')}
-      title={t('拖拉調整底部輸入區高度（雙擊回到預設）', 'Drag to resize request input height (double-click to reset)')}
-      data-resize="composer" className={`rv-splitter is-horizontal is-composer-split${dragAxis === 'composer' ? ' is-active' : ''}`}
-      onPointerDown={(e) => startResize('composer', e)} onPointerMove={moveResize} onPointerUp={endResize} onPointerCancel={endResize}
-      onDoubleClick={() => resetAxis('composer')} onKeyDown={(e) => keyResize('composer', e)}><span aria-hidden="true" /></div>}
-    {composer}
+    {/* The request sits under the notes at its own size; only the picture, the panel and the timeline are dragged. */}
+    {ai ? <footer className="rv-composer rv-ai-desk">
+      <span className="rv-ai-badge"><span className="rv-pulse" aria-hidden="true" />{t('AI 正在剪輯', 'AI is editing')}</span>
+      {live ? <Typing key={live.call_id} text={live.name ? t(`正在畫「${live.name}」`, `Drawing “${live.name}”`) : t('正在製作畫面效果', 'Drawing a graphic')} />
+        : ai.summary ? <Typing key={ai.step} text={ai.summary} />
+        : <p className="rv-ai-say">{t('暫不能手動修改', 'Manual edits wait until the AI is done')}</p>}
+    </footer> : composer}
     {showTimelineSplitter && <div role="separator" tabIndex={0} aria-orientation="horizontal"
       aria-label={t('調整時間線高度', 'Resize timeline height')}
       title={t('拖拉調整時間線高度（雙擊回到預設）', 'Drag to resize timeline height (double-click to reset)')}
@@ -673,7 +764,11 @@ export function ReviewNotes({ visible, projectId, csrf, runId, data, video, disa
       onPointerDown={(e) => startResize('timeline', e)} onPointerMove={moveResize} onPointerUp={endResize} onPointerCancel={endResize}
       onDoubleClick={() => resetAxis('timeline')} onKeyDown={(e) => keyResize('timeline', e)}><span aria-hidden="true" /></div>}
     <ReviewTimeline fresh={ai?.fresh ?? []} unreviewed={ai ? [] : unreviewed} timeline={ai?.timeline ?? timeline} now={ai && follow !== null ? follow : now} video={video?.media_url ?? null} selected={ai ? ai.changed[0] ?? null : selection?.id ?? watching ?? slip?.id ?? null} onSelect={form || ai ? undefined : select} liveCaptions={ai ? [] : Object.keys(captions)} onSelectCaption={form || ai ? undefined : watchCaption}
-      onSelectShot={form || disabled || locked || ai ? undefined : chooseShot}
+      slipTool={slipTool} onSlipTool={ai ? undefined : pickSlipTool}
+      slip={slip && slipRoom ? { id: slip.id, frames: slip.frames, earlier: slipRoom.earlier, later: slipRoom.later, sourceStart: slipRoom.source_start_seconds, src: slipSource, focus: slipped ? reframeOf(slipped) : undefined } : null}
+      onSlipDrag={form || disabled || locked || ai || busy ? undefined : dragSlip}
+      stale={slipFollowUp?.items} gone={slipFollowUp?.gone} redo={slipFollowUp && onRedoSlips ? { shots: slipFollowUp.shots.length, items: slipFollowUp.items.length + slipFollowUp.gone.length, disabled: Boolean(disabled || locked) || slipPending, onRedo: onRedoSlips } : undefined}
+      onSlipSave={saveSlip} onSlipCancel={cancelSlip} slipBusy={busy} slipNote={slipNote}
       hidden={ai ? [] : lanes(timeline).flatMap((track) => track.items).filter((item) => !editing?.components[item.item_id]).map((item) => item.item_id)}
       draft={selection ? { id: selection.id, start: selection.at, end: selection.at + selection.duration, lane: selection.lane } : null}
       onPlace={form || disabled || locked || busy ? undefined : place}
@@ -684,7 +779,7 @@ export function ReviewNotes({ visible, projectId, csrf, runId, data, video, disa
       onSeek={(seconds) => {
         if (ai) return
         // Scrubbing goes back to the film unless a slip is waiting to be saved.
-        if (slip && slip.frames === 0) setSlip(null)
+        if (slip && slip.frames === 0) cancelSlip()
         seek(seconds); if (form) setForm({ ...form, at: seconds }) }}
       onMark={ai ? undefined : mark}
       markDisabled={disabled || busy || Boolean(form)}
@@ -701,7 +796,7 @@ function Typing({ text }: { text: string }) {
     const timer = window.setTimeout(() => setShown((value) => value + 1), 28)
     return () => window.clearTimeout(timer)
   }, [shown, text])
-  return <p className="rv-ai-say" aria-live="polite"><strong>AI</strong>{text.slice(0, shown)}<span className="rv-ai-caret" aria-hidden="true" /></p>
+  return <p className="rv-ai-say" aria-live="polite" data-tip={text}><strong>AI</strong>{text.slice(0, shown)}<span className="rv-ai-caret" aria-hidden="true" /></p>
 }
 
 /** A pointer the AI moves: it glides to what the latest step changed on the timeline and clicks it,
@@ -740,35 +835,9 @@ function AiCursor({ studio, target, step, drawing }: { studio: RefObject<HTMLEle
   </span>
 }
 
-type SlipProps = { fps: number; earlier: number; later: number; length: number; frames: number; disabled: boolean; onChange: (frames: number) => void }
-/** The shot's whole footage as a bar, with the stretch the film uses as a box to drag along it. */
-function SlipBar({ fps, earlier, later, length, frames, disabled, onChange }: SlipProps) {
-  const bar = useRef<HTMLDivElement>(null)
-  const grab = useRef<{ x: number; frames: number } | null>(null)
-  const total = earlier + length + later
-  const at = (value: number) => `${(value / total) * 100}%`
-  function down(event: PointerEvent<HTMLDivElement>) {
-    if (disabled || !bar.current) return
-    event.currentTarget.setPointerCapture(event.pointerId)
-    // Pressing beside the box first centres it there, then the drag carries on from that spot.
-    if (!(event.target as HTMLElement).closest('.rv-slip-window')) {
-      const rect = bar.current.getBoundingClientRect()
-      const centred = Math.round(((event.clientX - rect.left) / rect.width) * total - length / 2) - earlier
-      onChange(centred)
-      grab.current = { x: event.clientX, frames: Math.max(-earlier, Math.min(later, centred)) }
-    } else grab.current = { x: event.clientX, frames }
-  }
-  function move(event: PointerEvent<HTMLDivElement>) {
-    const start = grab.current, rect = bar.current?.getBoundingClientRect()
-    if (!start || !rect) return
-    onChange(start.frames + ((event.clientX - start.x) / rect.width) * total)
-  }
-  return <div className="rv-slip-bar" ref={bar} onPointerDown={down} onPointerMove={move} onPointerUp={() => { grab.current = null }} onPointerCancel={() => { grab.current = null }}>
-    <span className="rv-slip-origin" style={{ left: at(earlier), width: at(length) }} aria-hidden="true" />
-    <div className="rv-slip-window" role="slider" tabIndex={0} aria-label={t('取用的片段，拖曳或用方向鍵移動', 'The stretch in use; drag or use the arrow keys')}
-      aria-valuemin={-earlier} aria-valuemax={later} aria-valuenow={frames} aria-valuetext={t(`${frames >= 0 ? '往後' : '往前'} ${(Math.abs(frames) / fps).toFixed(2)} 秒`, `${(Math.abs(frames) / fps).toFixed(2)} s ${frames >= 0 ? 'later' : 'earlier'}`)}
-      style={{ left: at(earlier + frames), width: at(length) }} />
-    <span className="rv-slip-end">{t(`可往前 ${(earlier / fps).toFixed(1)} 秒`, `${(earlier / fps).toFixed(1)} s earlier`)}</span>
-    <span className="rv-slip-end is-later">{t(`可往後 ${(later / fps).toFixed(1)} 秒`, `${(later / fps).toFixed(1)} s later`)}</span>
-  </div>
+/** Where in its footage a shot's picture is kept when the footage is another shape than the film: the middle unless the AI chose. */
+function reframeOf(item: { effects?: Array<{ effect_id: string; parameters: Record<string, unknown> }> }) {
+  const frame = item.effects?.find((effect) => effect.effect_id === 'video.reframe')?.parameters ?? {}
+  const part = (value: unknown) => Math.min(1, Math.max(0, typeof value === 'number' ? value : .5))
+  return { x: part(frame.x), y: part(frame.y) }
 }

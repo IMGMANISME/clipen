@@ -60,7 +60,7 @@ function WhatsNewDialog({ notes, open, onClose }: { notes: ReleaseNotes; open: b
     onClose={onClose} onClick={(event) => { if (event.target === event.currentTarget) onClose() }}>
     {open && <div className="whats-new-body">
       <div className="whats-new-head">
-        <div><p className="eyebrow">{t('版本更新', 'Release notes')}</p><h3>{t(`Clipen ${notes.version} 更新了什麼`, `What's new in Clipen ${notes.version}`)}</h3>{date && <small>{date}</small>}</div>
+        <div><h3>{t(`Clipen ${notes.version} 更新了什麼`, `What's new in Clipen ${notes.version}`)}</h3>{date && <small>{date}</small>}</div>
         <button type="button" className="rv-icon" aria-label={t('關閉', 'Close')} onClick={onClose}>×</button>
       </div>
       <p className="whats-new-summary">{notes.summary[lang]}</p>

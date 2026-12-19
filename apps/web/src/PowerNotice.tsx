@@ -1,7 +1,8 @@
-import { t } from './i18n'
-import { useEffect, useId, useMemo, useRef, useState } from 'react'
+import { t, useLocale } from './i18n'
+import { useEffect, useId, useRef, useState } from 'react'
 import type { KeyboardEvent } from 'react'
 import { getPowerStatus, setScreenAwake } from './api'
+import { StudioIcon } from './StudioIcon'
 import type { PowerStatus, ScreenAwake } from './api'
 
 type PowerOption = { value: ScreenAwake; label: string }
@@ -20,6 +21,7 @@ export function PowerNotice({ csrf, compact = false }: { csrf: string; compact?:
   const wrapRef = useRef<HTMLDivElement>(null)
   const triggerRef = useRef<HTMLButtonElement>(null)
 
+  const lang = useLocale()
   useEffect(() => {
     let disposed = false
     const load = () => void getPowerStatus().then((value) => { if (!disposed) setPower(value) }).catch(() => {})
@@ -27,7 +29,7 @@ export function PowerNotice({ csrf, compact = false }: { csrf: string; compact?:
     const timer = window.setInterval(load, 60000)
     window.addEventListener('focus', load)
     return () => { disposed = true; window.clearInterval(timer); window.removeEventListener('focus', load) }
-  }, [])
+  }, [lang])
 
   useEffect(() => {
     if (!open) return
@@ -49,11 +51,11 @@ export function PowerNotice({ csrf, compact = false }: { csrf: string; compact?:
     }
   }, [open])
 
-  const options = useMemo<PowerOption[]>(() => [
-    { value: 'plugged_in', label: t(`${compact ? '螢幕：' : ''}接著電源時保持亮著`, `${compact ? 'Screen: ' : ''}Keep on while plugged in`) },
-    { value: 'always', label: t(`${compact ? '螢幕：' : ''}一律保持亮著（較耗電）`, `${compact ? 'Screen: ' : ''}Always keep on (uses more battery)`) },
-    { value: 'system', label: t(`${compact ? '螢幕：' : ''}照系統設定`, `${compact ? 'Screen: ' : ''}Follow system settings`) },
-  ], [compact])
+  const options: PowerOption[] = [
+    { value: 'plugged_in', label: t('接著電源時保持亮著', 'Keep on while plugged in') },
+    { value: 'always', label: t('一律保持亮著（較耗電）', 'Always keep on (uses more battery)') },
+    { value: 'system', label: t('照系統設定', 'Follow system settings') },
+  ]
 
   // Not a Mac, or the power source cannot be told: nothing to warn about or keep on.
   if (!power || power.on_battery === null) return null
@@ -116,16 +118,16 @@ export function PowerNotice({ csrf, compact = false }: { csrf: string; compact?:
         role="combobox"
         className="provider-model-trigger"
         disabled={saving}
-        aria-label={t('製作期間的螢幕', 'Screen during production')}
+        aria-label={compact ? t(`製作期間的螢幕：${currentOption.label}`, `Screen during production: ${currentOption.label}`) : t('製作期間的螢幕', 'Screen during production')}
         aria-haspopup="listbox"
         aria-expanded={open}
         aria-controls={`${id}-listbox`}
         aria-invalid={failed || undefined}
-        data-tip={failed ? t('無法儲存這個設定，請再試一次。', 'Could not save this setting. Try again.') : undefined}
+        data-tip={failed ? t('無法儲存這個設定，請再試一次。', 'Could not save this setting. Try again.') : compact && !open ? t(`製作期間的螢幕：${currentOption.label}`, `Screen during production: ${currentOption.label}`) : undefined}
         onClick={() => (open ? setOpen(false) : openMenu())}
         onKeyDown={onTriggerKeyDown}
       >
-        <span className="provider-model-value">{currentOption.label}</span>
+        {compact ? <StudioIcon name="screen" size={16} /> : <span className="provider-model-value">{currentOption.label}</span>}
         <span className="provider-model-caret" aria-hidden="true">▾</span>
       </button>
       {open && (

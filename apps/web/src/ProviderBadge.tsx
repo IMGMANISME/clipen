@@ -1,6 +1,6 @@
-import { english, intl, t } from './i18n'
+import { english, intl, localized, t, useLocale } from './i18n'
 import { AnimatedNumber } from './AnimatedNumber'
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import type { KeyboardEvent as ReactKeyboardEvent, ReactNode } from 'react'
 import { HelpPopover } from './HelpPopover'
 import { ApiError, chooseProviderModel, getModelSelectionStatus, getProviderAccount } from './api'
@@ -10,12 +10,12 @@ type Props = { label: string; ready: boolean; providerReady: boolean; providerNa
 
 type ModelOption = { value: string; label: string; disabled?: boolean }
 
-const EFFORTS: Record<string, string> = english
+const EFFORTS: Record<string, string> = localized(() => english
   ? { minimal: 'minimal', low: 'low', medium: 'medium', high: 'high', xhigh: 'very high', max: 'max', ultra: 'ultra' }
-  : { minimal: '最低', low: '低', medium: '中', high: '高', xhigh: '很高', max: '最高', ultra: '極高' }
-const WINDOWS: Record<string, string> = english
+  : { minimal: '最低', low: '低', medium: '中', high: '高', xhigh: '很高', max: '最高', ultra: '極高' })
+const WINDOWS: Record<string, string> = localized(() => english
   ? { five_hour: '5-hour limit', weekly: 'Weekly limit', other: 'Usage' }
-  : { five_hour: '5 小時額度', weekly: '每週額度', other: '額度' }
+  : { five_hour: '5 小時額度', weekly: '每週額度', other: '額度' })
 
 function resetLabel(seconds: number | null | undefined): string | null {
   if (!seconds) return null
@@ -42,6 +42,7 @@ export function ProviderBadge({ label, ready, providerReady, providerName, csrf,
   const modelSelectRef = useRef<HTMLDivElement>(null)
   const modelTriggerRef = useRef<HTMLButtonElement>(null)
   const optionRefs = useRef<Array<HTMLButtonElement | null>>([])
+  const lang = useLocale()
   const requestVersion = useRef(0)
   const invalidate = useCallback(() => { requestVersion.current++ }, [])
   const load = useCallback(async () => {
@@ -65,7 +66,7 @@ export function ProviderBadge({ label, ready, providerReady, providerName, csrf,
       window.clearInterval(timer)
       window.removeEventListener('focus', load)
     }
-  }, [providerReady, load, invalidate])
+  }, [providerReady, load, invalidate, lang])
 
   useEffect(() => {
     if (!providerReady || !open) return
@@ -127,7 +128,7 @@ export function ProviderBadge({ label, ready, providerReady, providerName, csrf,
   const selectedValue = account?.selected_model ?? ''
   const modelDisabled = saving || locked !== false || !csrf
 
-  const modelOptions = useMemo<ModelOption[]>(() => {
+  const modelOptions: ModelOption[] = (() => {
     if (!account) return []
     const items: ModelOption[] = [
       { value: '', label: t(`沿用 ${app} 設定`, `Use ${app} settings`) },
@@ -139,7 +140,7 @@ export function ProviderBadge({ label, ready, providerReady, providerName, csrf,
       items.push({ value: entry.id, label: entry.name })
     }
     return items
-  }, [account, app])
+  })()
 
   const currentOption = modelOptions.find((opt) => opt.value === selectedValue) ?? modelOptions[0]
 
@@ -257,7 +258,7 @@ export function ProviderBadge({ label, ready, providerReady, providerName, csrf,
         }
       }}
     >
-      <span aria-hidden="true" />{summary}{pill && <em className="provider-quota-pill">{pill}</em>}
+      <span aria-hidden="true" />{summary}{pill && <em className={`provider-quota-pill${quota?.limited ? ' is-limited' : ''}`}>{pill}</em>}
     </button>
     {open && <div className="provider-popover" role="dialog" aria-label={t('模型與額度', 'Model and usage')}>
       {account && (Boolean(account.models?.length) || account.selected_model) && <div className="provider-model-setting">

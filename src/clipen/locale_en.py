@@ -270,6 +270,14 @@ MESSAGES = {
     "AI 製作仍在執行，請稍後再試。": "The AI production is still running. Try again shortly.",
     "影片已更新，請重新讀取。": "The film changed. Reload it.",
     "製作工作仍在結束或佇列已滿，請稍後再試。": "A production is still finishing or the queue is full. Try again shortly.",
+    "這次啟動沒有開啟自動繼續。": "Continuing by itself is not available in this session.",
+    # editing/auto_resume.py
+    "自動繼續的設定格式不正確。": "The setting for continuing by itself is not valid.",
+    # editing/revision_scope.py
+    "限定範圍需要 1 到 20 段。": "A limited round needs 1 to 20 ranges.",
+    "限定範圍的每一段要有 start_frame 和 end_frame。": "Each range of a limited round needs start_frame and end_frame.",
+    "限定範圍要落在影片長度內，而且開始早於結束。": "Each range must lie within the film and start before it ends.",
+    "新的字幕和範圍外保留的字幕時間重疊；請讓範圍內的字幕避開它們。": "The new captions overlap captions kept outside the range; keep the ones inside the range clear of them.",
     # editing/editorial_review.py
     "指定鏡頭不在目前剪輯。": "That shot is not in the current edit.",
     "請先檢視每個鏡頭的頭、中、尾及所有文字顯示畫面。": "First look at the start, middle and end of every shot and every frame that shows text.",
@@ -447,6 +455,7 @@ MESSAGES = {
     "找不到這句字幕，影片可能已經更新，請重新讀取。": "This caption is gone; the film may have changed. Reload.",
     "字幕要是一行、1–80 個字。": "A caption is one line of 1 to 80 characters.",
     "譯文要是一行。": "A translation is one line.",
+    "translation 只用在字幕語言和原話不同時；同一種語言請讓字幕照原話寫，聽不清楚的字用 source_excerpt 略過，不要改寫。片中已有的字幕原樣重送不受影響。": "A translation is only for a caption in another language than the speech; in the same language, caption the words as said and skip unclear words with source_excerpt instead of rewording. Captions already in the film may be sent again unchanged.",
     "字幕設計要顯示 Clipen 放進 data-clipen-caption 的那句，不能藏起來或換成自己的字。要翻譯時，在 replace_subtitles 每一列給 translation。": "A caption design must show the line Clipen puts in data-clipen-caption, not hide it or show words of its own. To translate, give each replace_subtitles row a translation.",
     "語氣只能是一般對話、重點句或小聲帶過。": "Delivery is dialogue, punchline or quiet.",
     "強調的字要是字串清單。": "Emphasised words must be a list of text.",
@@ -618,6 +627,14 @@ MESSAGES = {
 
 # Messages with numbers in them: the pattern of the Chinese, and its English with the same numbers.
 PATTERNS = (
+    (
+        re.compile(r"這次只能修改 (.+) 之間的東西，範圍外要保持原樣。這次儲存改到了範圍外：(.+)。"),
+        "This round may only change what lies within {0}; everything outside stays as it was. This save changed things outside: {1}.",
+    ),
+    (
+        re.compile(r"這次只能換 (.+) 之間的字幕；「(.*)」在範圍外。範圍外的字幕會自動保留，不必再送。"),
+        "This round may only replace captions within {0}; “{1}” is outside. Captions outside are kept by themselves; do not send them.",
+    ),
     (
         re.compile(r"正在下載並安裝語音辨識套件（(\d+)/(\d+)）…"),
         "Downloading and installing speech recognition packages ({0}/{1})…",

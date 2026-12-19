@@ -181,6 +181,30 @@ def _reading_load(text):
     )
 
 
+def writing_language(text):
+    """The writing a line is mostly in, told from its letters: "ja", "ko", "zh", "latin", or None when it has none.
+
+    Japanese and Korean lines often carry Chinese characters, and any line can carry a name in another writing,
+    so the larger share decides; one Chinese character weighs about as much as two Latin letters.
+    """
+    kana = hangul = han = latin = 0
+    for c in text:
+        code = ord(c)
+        if 0x3041 <= code <= 0x309F or 0x30A1 <= code <= 0x30FA:
+            kana += 1
+        elif 0xAC00 <= code <= 0xD7AF or 0x1100 <= code <= 0x11FF:
+            hangul += 1
+        elif 0x4E00 <= code <= 0x9FFF or 0x3400 <= code <= 0x4DBF or 0xF900 <= code <= 0xFAFF:
+            han += 1
+        elif c.isalpha() and code < 0x0250:
+            latin += 1
+    if not kana + hangul + han + latin:
+        return None
+    if latin > 2 * (kana + hangul + han):
+        return "latin"
+    return "ja" if kana else "ko" if hangul else "zh" if han else "latin"
+
+
 def spoken_text(item, profile):
     """The words a caption stands for: the original of a translated line, else its own text."""
     return profile.get("original_text", item.text) if profile.get("translation") is not None else item.text

@@ -13,6 +13,7 @@ description: Clipen 製作核心：工具怎麼用、製作與交付的流程、
 
 - **核心**（本文件、references/footage.md、components/design.md、references/delivery.md）：工具、流程、讀素材與成片的方法、製作畫面效果的技術、交付前的檢查。本文件每回合都讀，其他的照下面「各回合讀什麼」讀。
 - **樣板（風格 Skill）**：一整支片的做法（類型、結構、節奏、字幕、聲音、畫面設計），以及這支片用哪些剪輯手法。每支片一個；沒有選樣板時用「不使用樣板」，由你依需求與素材決定類型與風格。
+- **不使用樣板（clipen-basic）**：一般的剪輯做法，選了樣板也一起載入。下面提到的 references/story.md、editing.md、sound.md、captions.md、review.md、templates.md，以及 components/guide.md、plan-example.md、kinds/，都是它的檔案，不在核心裡；用 read_production_skill 寫這些短路徑就讀得到。
 - **剪輯 Skill**：一種剪輯手法，只說明它適合什麼鏡頭、怎麼做、怎麼驗收，不決定影片的類型與風格。內建的剪輯 Skill 組成武器庫，樣板從裡面挑要用的手法。
 - **使用者匯出的風格 Skill**：某支完成的片實際的做法，可以當樣板重現。
 
@@ -27,7 +28,7 @@ read_production_skill 的預設讀取依序回傳：核心、樣板（與它所�
 - **畫面效果計畫**：components/design.md、components/guide.md、components/plan-example.md，以及計畫裡真的有的種類說明 components/kinds/<種類>.md（只有 title、caption、transition、effect、kinetic-type、info-card、map、chart、reaction 這幾份，沒有的名稱不要猜）。剪輯手法先只看 SKILL.md 最後的目錄，用一行說明和素材決定這支片要用哪幾個；決定了才打開那幾個的全文（SKILL.md 和它的 references），目錄說明已經夠判斷的不要為了比較而打開，manifest.json 也不用讀。**上限：這一回合打開全文的剪輯手法數量，不超過計畫裡實際採用的手法數量**。選了樣板時，樣板的範例畫面（template.preview_resource）在這一回合看一次。
 - **設計師**：components/design.md 和自己那幾個效果用到的剪輯 Skill。
 - **交片**：references/delivery.md。
-- **修改**：依使用者的要求讀；只改畫面效果時讀 components/design.md 和用到的剪輯 Skill，改剪接或故事時讀 references/review.md 與對應的 references。
+- **修改**：依使用者的要求讀；只改畫面效果時讀 components/design.md 和用到的剪輯 Skill，改剪接或故事時讀 references/review.md 與對應的 references；使用者 slip 過鏡頭、請你重做那幾段時，讀 references/review.md「修改時」。
 
 ### 剪輯 Skill 怎麼用（一定要照這個規則）
 
@@ -98,7 +99,7 @@ intent.aspect_ratio（16:9、9:16、1:1 或 4:5；沒有時是 16:9）是使用�
 ## 做到交付為止
 
 第一版交付的就是完成的片：照選用的 Skill 與使用者的要求做到位，不是之後再補的草稿。可以先渲染私人的粗剪來檢查。
-還有工具額度、交付檢查還沒通過時，繼續修，直到 validate_sequence 通過並 finish_edit。交付前怎麼檢查見 references/delivery.md。
+交片前照 references/delivery.md 修：新影片依序修 validate_sequence 的 fix_first，最多三件（看不見的畫面效果另外處理，不算在三件裡），修不了的寫進 not_done，然後 finish_edit。整支片的預覽輸出有次數上限，修改時一次最多兩次；用完就停在最後輸出的版本交片，沒做好的寫進 not_done。
 發現問題就是下一步要做的事，不是結束的理由。只有工具不支援、額度快用完，或需要使用者提供素材與決定時，才停下並具體說明卡在哪裡。
 評估發現嚴重問題時，保留這個發現並修改，不能只換一句評語就算通過。
 交付前從實際渲染確認成品；可播放、交付檢查通過、AI 自評與使用者接受是不同狀態，分開說明。

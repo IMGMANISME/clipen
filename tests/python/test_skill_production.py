@@ -1544,6 +1544,139 @@ class SkillProductionTests(unittest.TestCase):
             [c["text"] for c in self.call("list_transcripts", include_drafts=True).payload["cues"]], ["更正原話"]
         )
 
+    def test_speech_heard_again_in_a_limited_round_leaves_shots_outside_it_alone(self):
+        from fractions import Fraction
+
+        from clipen.projects.storage import utc_now
+
+        self.cut()
+        first, second = self.tools._video().items[:2]
+        span = self.tools._candidate(self.candidate).source
+        origin = float(int(span.start_pts) * Fraction(span.time_base.numerator, span.time_base.denominator))
+
+        def add(identifier, words):
+            segments = [
+                {
+                    "text": text,
+                    "start_seconds": start,
+                    "end_seconds": start + 1,
+                    "words": [
+                        {
+                            "text": text,
+                            "char_start": 0,
+                            "char_end": len(text),
+                            "start_seconds": start,
+                            "end_seconds": start + 1,
+                        }
+                    ],
+                }
+                for text, start in words
+            ]
+            value = {"source": span.to_storage(), "source_start_seconds": origin, "segments": segments}
+            with self.projects.connect(self.project.project_id) as db:
+                db.execute(
+                    "INSERT INTO production_evidence_jobs VALUES(?,?,?,?,?,?,?,?,?)",
+                    (
+                        identifier,
+                        self.run.run_id,
+                        identifier,
+                        "align",
+                        "succeeded",
+                        "{}",
+                        json.dumps(value),
+                        None,
+                        utc_now(),
+                    ),
+                )
+
+        def heard():
+            cues = self.call("list_transcripts", include_drafts=True).payload["cues"]
+            return {item: [c["text"] for c in cues if c["item_id"] == item] for item in (first.item_id, second.item_id)}
+
+        add("before", [("第一鏡原話", 1), ("第二鏡原話", 5)])
+        before = heard()
+        # The person slipped the first shot and asked for a round limited to it; the AI heard the footage again.
+        self.tools._session_value()["intent"]["latest_revision_request"] = {
+            "created_at": utc_now(),
+            "scope": [{"start_frame": first.start_frame, "end_frame": first.start_frame + first.duration_frames}],
+        }
+        add("after", [("第一鏡新話", 1), ("第二鏡新話", 5)])
+        self.assertEqual(before, {first.item_id: ["第一鏡原話"], second.item_id: ["第二鏡原話"]})
+        # The shot in the round hears the new evidence; the one outside keeps what its captions were made from.
+        self.assertEqual(heard(), {first.item_id: ["第一鏡新話"], second.item_id: ["第二鏡原話"]})
+
+    def test_speech_heard_again_before_a_limited_round_leaves_shots_outside_it_on_their_captions(self):
+        from fractions import Fraction
+
+        from clipen.editing.programme_review import caption_coverage
+        from clipen.projects.storage import utc_now
+
+        self.cut()
+        first, second = self.tools._video().items[:2]
+        span = self.tools._candidate(self.candidate).source
+        origin = float(int(span.start_pts) * Fraction(span.time_base.numerator, span.time_base.denominator))
+
+        def add(identifier, start, words):
+            segments = [
+                {
+                    "text": text,
+                    "start_seconds": at,
+                    "end_seconds": at + 1,
+                    "words": [
+                        {
+                            "text": text,
+                            "char_start": 0,
+                            "char_end": len(text),
+                            "start_seconds": at,
+                            "end_seconds": at + 1,
+                        }
+                    ],
+                }
+                for text, at in words
+            ]
+            value = {"source": span.to_storage(), "source_start_seconds": origin + start, "segments": segments}
+            with self.projects.connect(self.project.project_id) as db:
+                db.execute(
+                    "INSERT INTO production_evidence_jobs VALUES(?,?,?,?,?,?,?,?,?)",
+                    (
+                        identifier,
+                        self.run.run_id,
+                        identifier,
+                        "align",
+                        "succeeded",
+                        "{}",
+                        json.dumps(value),
+                        None,
+                        utc_now(),
+                    ),
+                )
+
+        def speech():
+            return self.call("list_transcripts", include_drafts=True).payload
+
+        # Each shot was heard on its own and captioned from that.
+        add("first-own", 0, [("第一鏡原話", 1)])
+        add("second-own", 4, [("第二鏡原話", 1)])
+        self.call(
+            "replace_subtitles",
+            captions=[{"cue_id": c["cue_id"], "text": c["text"]} for c in speech()["cues"]],
+            allow_asr_draft=True,
+            summary="字幕",
+        )
+        # An earlier round, since undone, heard the first shot's slipped footage, which runs into the second shot's.
+        add("undone-round", 0, [("第一鏡新話", 1), ("第二鏡新話", 5)])
+        self.tools._session_value()["intent"]["latest_revision_request"] = {
+            "created_at": utc_now(),
+            "scope": [{"start_frame": first.start_frame, "end_frame": first.start_frame + first.duration_frames}],
+        }
+        payload = speech()
+        heard = {
+            item: [c["text"] for c in payload["cues"] if c["item_id"] == item]
+            for item in (first.item_id, second.item_id)
+        }
+        self.assertEqual(heard, {first.item_id: ["第一鏡新話"], second.item_id: ["第二鏡原話"]})
+        self.assertEqual([m["item_id"] for m in caption_coverage(self.tools, payload)["missing_cues"]], [first.item_id])
+
     def test_caption_fragments_join_without_moving_word_boundaries(self):
         from clipen.editing.alignment import significant
         from clipen.editing.program_subtitles import aligned_pages
@@ -2418,7 +2551,7 @@ class SkillProductionTests(unittest.TestCase):
                         "cue_id": cue,
                         "text": "先等一下。",
                         "source_excerpt": {"start": 0, "end": 5},
-                        "translation": "請大家先等一下下我們馬上就要開始吃",
+                        "translation": "Please wait a moment everyone",
                     }
                 ],
                 allow_asr_draft=True,
@@ -2435,6 +2568,116 @@ class SkillProductionTests(unittest.TestCase):
                 allow_asr_draft=True,
                 summary="重疊",
             )
+        # A translation into the speech's own language would put reworded speech on screen; it is refused.
+        with self.assertRaises(ProjectError) as same:
+            self.call(
+                "replace_subtitles",
+                captions=[
+                    {
+                        "cue_id": cue,
+                        "text": "先等一下。",
+                        "source_excerpt": {"start": 0, "end": 5},
+                        "translation": "稍等一下",
+                    }
+                ],
+                allow_asr_draft=True,
+                summary="同語言改寫",
+            )
+        self.assertEqual(same.exception.code, "subtitle_translation_same_language")
+
+    def test_rewordings_kept_from_an_older_film_do_not_hold_up_a_round(self):
+        from fractions import Fraction
+        from unittest.mock import patch
+
+        from clipen.projects.storage import utc_now
+
+        self.cut()
+        first, second = self.tools._video().items[:2]
+        span = self.tools._candidate(self.candidate).source
+        origin = float(int(span.start_pts) * Fraction(span.time_base.numerator, span.time_base.denominator))
+        for identifier, start, text in (("first-own", 0, "Look at this"), ("second-own", 4, "Look for the changes")):
+            segment = {
+                "text": text,
+                "start_seconds": 1,
+                "end_seconds": 2,
+                "words": [{"text": text, "char_start": 0, "char_end": len(text), "start_seconds": 1, "end_seconds": 2}],
+            }
+            value = {"source": span.to_storage(), "source_start_seconds": origin + start, "segments": [segment]}
+            with self.projects.connect(self.project.project_id) as db:
+                db.execute(
+                    "INSERT INTO production_evidence_jobs VALUES(?,?,?,?,?,?,?,?,?)",
+                    (
+                        identifier,
+                        self.run.run_id,
+                        identifier,
+                        "align",
+                        "succeeded",
+                        "{}",
+                        json.dumps(value),
+                        None,
+                        utc_now(),
+                    ),
+                )
+        cues = {c["item_id"]: c for c in self.call("list_transcripts", include_drafts=True).payload["cues"]}
+        one, two = cues[first.item_id], cues[second.item_id]
+
+        def write(rows, summary):
+            return self.call("replace_subtitles", captions=rows, allow_asr_draft=True, summary=summary)
+
+        # A film made before same-language rewordings were refused still carries them.
+        with patch("clipen.editing.production_tools._refuse_same_language"):
+            write(
+                [
+                    {"cue_id": one["cue_id"], "text": one["text"], "translation": "Watch this"},
+                    {"cue_id": two["cue_id"], "text": two["text"], "translation": "Watch for shifts"},
+                ],
+                "舊字幕",
+            )
+        self.tools._session_value()["intent"]["latest_revision_request"] = {
+            "created_at": utc_now(),
+            "scope": [{"start_frame": second.start_frame, "end_frame": second.start_frame + second.duration_frames}],
+        }
+        # Sending the kept caption again is refused for being outside the round, not for its old rewording.
+        with self.assertRaises(ProjectError) as outside:
+            write(
+                [
+                    {"cue_id": one["cue_id"], "text": one["text"], "translation": "Watch this"},
+                    {"cue_id": two["cue_id"], "text": two["text"]},
+                ],
+                "整批重送",
+            )
+        self.assertEqual(outside.exception.code, "agent_input_invalid")
+        self.assertIn("範圍外的字幕會自動保留", outside.exception.message)
+        with self.assertRaises(ProjectError) as reworded:
+            write([{"cue_id": two["cue_id"], "text": two["text"], "translation": "Watch for changes"}], "改寫")
+        self.assertEqual(reworded.exception.code, "subtitle_translation_same_language")
+        write([{"cue_id": two["cue_id"], "text": two["text"]}], "照原話")
+        shown = {c.text for t in self.tools._timeline().tracks if t.track_id == "agent-subtitles" for c in t.items}
+        self.assertEqual(shown, {"Watch this", "Look for the changes"})
+
+        # A round on the whole film that should leave the other captions alone sends them back unchanged; that keeps
+        # them, while a new or changed rewording is still refused.
+        del self.tools._session_value()["intent"]["latest_revision_request"]["scope"]
+        kept = {"cue_id": one["cue_id"], "text": one["text"], "translation": "Watch this"}
+        with self.assertRaises(ProjectError) as changed:
+            write([{**kept, "translation": "Watch this now"}, {"cue_id": two["cue_id"], "text": two["text"]}], "改寫")
+        self.assertEqual(changed.exception.code, "subtitle_translation_same_language")
+        write([kept, {"cue_id": two["cue_id"], "text": two["text"]}], "保留其他字幕")
+        shown = {c.text for t in self.tools._timeline().tracks if t.track_id == "agent-subtitles" for c in t.items}
+        self.assertEqual(shown, {"Watch this", "Look for the changes"})
+
+    def test_a_line_is_told_by_the_writing_it_is_mostly_in(self):
+        from clipen.editing.program_subtitles import writing_language
+
+        self.assertEqual(writing_language("Look for the changes in color and motion."), "latin")
+        self.assertEqual(writing_language("Watch for shifts in color and motion."), "latin")
+        self.assertEqual(writing_language("真的好吃！"), "zh")
+        self.assertEqual(writing_language("東京タワーに行こう"), "ja")
+        self.assertEqual(writing_language("안녕하세요"), "ko")
+        # A name in another writing does not change what the line is in.
+        self.assertEqual(writing_language("我們去 Tokyo"), "zh")
+        self.assertEqual(writing_language("Let's eat 拉麵 tonight"), "latin")
+        self.assertIsNone(writing_language("……！"))
 
     @unittest.skipUnless(shutil.which("ffmpeg"), "FFmpeg required")
     def test_split_remaps_subtitles_and_can_read_partial_aligned_utterances(self):

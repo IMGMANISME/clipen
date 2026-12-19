@@ -1,3 +1,8 @@
+import io
+import json
+import os
+import subprocess
+import sys
 import tempfile
 import unittest
 from pathlib import Path
@@ -94,6 +99,110 @@ class CliTests(unittest.TestCase):
 
             probe.assert_not_called()
             run.assert_not_called()
+
+
+class DetachTests(unittest.TestCase):
+    """`clipen <provider> --detach` and `clipen stop`: Clipen run for a person by their AI, with no terminal."""
+
+    def setUp(self) -> None:
+        patch = mock.patch.object(cli, "start_update_check", return_value=lambda wait=2.0: None)
+        patch.start()
+        self.addCleanup(patch.stop)
+        language = mock.patch.dict("os.environ", {"CLIPEN_LANG": "zh-TW"})
+        language.start()
+        self.addCleanup(language.stop)
+        temporary = tempfile.TemporaryDirectory()
+        self.addCleanup(temporary.cleanup)
+        self.root = Path(temporary.name)
+        self.data = self.root / "data"
+        folder = self.root / "footage"
+        managed = folder / ".clipen"
+        (managed / "projects").mkdir(parents=True)
+        self.workspace = WorkspacePaths(
+            folder, managed, managed / "projects", managed / "workspace.json", "wsp_" + "7" * 32, False
+        )
+        self.log = self.data / "logs" / f"clipen-{self.workspace.workspace_id}.log"
+
+    def detach(self, child, provider="claude"):
+        output, errors = io.StringIO(), io.StringIO()
+        with (
+            mock.patch("clipen.cli._repo_root", return_value=self.root),
+            mock.patch("clipen.cli._data_root", return_value=self.data),
+            mock.patch("clipen.cli.prepare_workspace", return_value=self.workspace),
+            mock.patch("clipen.cli.subprocess.Popen", side_effect=child) as popen,
+            mock.patch("clipen.cli.time.sleep"),
+            mock.patch("clipen.cli.probe_claude") as probe,
+            mock.patch("sys.stdout", output),
+            mock.patch("sys.stderr", errors),
+        ):
+            status = cli.main([provider, "--detach"])
+        probe.assert_not_called()  # The background Clipen connects to the AI, not this one.
+        return status, output.getvalue(), errors.getvalue(), popen
+
+    def test_detach_starts_clipen_on_its_own_and_returns_once_it_is_ready(self) -> None:
+        def child(command, **options):
+            os.write(
+                options["stdout"],
+                b"Clipen started\nCLIPEN_READY url=http://localhost:4207 provider=claude state=ready\n",
+            )
+            return mock.Mock(poll=mock.Mock(return_value=None))
+
+        status, output, _, popen = self.detach(child)
+        self.assertEqual(status, 0)
+        self.assertEqual(popen.call_args.args[0], [sys.executable, "-m", "clipen.cli", "claude"])
+        options = popen.call_args.kwargs
+        self.assertTrue(options["start_new_session"])
+        self.assertIs(options["stdin"], subprocess.DEVNULL)
+        self.assertEqual(options["env"]["CLIPEN_DETACHED"], "1")
+        self.assertEqual(options["env"]["CLIPEN_REPO_ROOT"], str(self.root))
+        self.assertIn("CLIPEN_READY url=http://localhost:4207 provider=claude state=ready", output)
+        self.assertIn("clipen stop", output)
+        self.assertEqual(self.log.stat().st_mode & 0o777, 0o600)
+
+    def test_detach_reports_a_clipen_that_could_not_start(self) -> None:
+        def child(command, **options):
+            os.write(options["stdout"], b"Clipen could not start: no free port\n")
+            return mock.Mock(poll=mock.Mock(return_value=1))
+
+        status, output, errors, _ = self.detach(child)
+        self.assertEqual(status, 1)
+        self.assertNotIn("CLIPEN_READY", output)
+        self.assertIn("no free port", errors)
+        self.assertIn(str(self.log), errors)
+
+    def test_detach_reuses_the_clipen_already_running_here(self) -> None:
+        instance = self.data / "workspace-instances" / self.workspace.workspace_id
+        instance.mkdir(parents=True)
+        record = instance / ".controller.json"
+        record.write_text(
+            json.dumps(
+                {"schema": 1, "port": 4208, "secret": "s" * 32, "pid": 4321, "provider": "codex", "state": "ready"}
+            )
+        )
+        record.chmod(0o600)
+        with mock.patch("clipen.cli.answers", return_value=True):
+            status, output, _, popen = self.detach(lambda *a, **k: self.fail("started a second Clipen"))
+        self.assertEqual(status, 0)
+        popen.assert_not_called()
+        self.assertIn("CLIPEN_READY url=http://localhost:4208 provider=codex state=ready", output)
+
+    def test_only_detach_may_follow_the_ai(self) -> None:
+        with mock.patch("sys.stderr", io.StringIO()):
+            self.assertEqual(cli.main(["claude", "--now"]), 2)
+            self.assertEqual(cli.main(["claude", "--detach", "--detach"]), 2)
+
+    def test_stop_closes_each_running_clipen(self) -> None:
+        instance = {"port": 4207, "secret": "s" * 32, "pid": 4321, "folder": str(Path.home() / "footage")}
+        output = io.StringIO()
+        with (
+            mock.patch("clipen.cli._data_root", return_value=self.data),
+            mock.patch("clipen.running.running_instances", return_value=[instance]),
+            mock.patch("clipen.running.stop", return_value=True) as stop,
+            mock.patch("sys.stdout", output),
+        ):
+            self.assertEqual(cli.main(["stop"]), 0)
+        stop.assert_called_once_with(instance)
+        self.assertIn("已關閉 Clipen ~/footage", output.getvalue())
 
 
 if __name__ == "__main__":

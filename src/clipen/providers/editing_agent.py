@@ -99,6 +99,11 @@ version (changed: position, timing, lane, words, colours, look; before/after val
 way it went on the picture). Their hand-set values are the person's choice: keep them, do not move a
 graphic back. Re-check each one as a design in its new place and time, even when the request text
 does not mention it, fix the design around what they set, and say in the report what you adjusted for each.
+intent.latest_revision_request.scope, when present, limits this round to those frame ranges of the
+version the person handed over (for example shots they slipped to another part of their footage). Change
+only what plays mostly inside them: captions, programme components and effects there. Every save that
+changes anything outside them, or the film's length, is refused, so do not move, trim or ripple shots.
+replace_subtitles then replaces only the captions inside the scope and keeps the others; send only those.
 intent.latest_revision_request.known_places are places the person named in earlier rounds and
 you already handled: facts about those shots to keep true (keep their place labels), not requests
 to act on again, and not notes to report on.

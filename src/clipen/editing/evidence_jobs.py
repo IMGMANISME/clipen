@@ -15,6 +15,7 @@ from clipen.projects import ProjectError
 from clipen.projects.storage import utc_now
 
 from .agent_models import ToolResult, encoded, make_id
+from .revision_scope import in_scope
 
 # How long read_evidence_job waits for a local speech job; tool calls may block for ten minutes.
 EVIDENCE_WAIT_SECONDS = 240
@@ -420,15 +421,46 @@ class EvidenceTools:
         return ToolResult({"job": self._evidence_job(job["job_id"])})
 
 
+def _round_scope(tools, timeline):
+    """The parts of the film this round is limited to, and when it was asked for; (None, None) for a whole film."""
+    if any(track.track_id == "source-inspection" for track in timeline.tracks):
+        return None, None
+    try:
+        request = tools._session_value()["intent"].get("latest_revision_request") or {}
+    except (AttributeError, KeyError, TypeError, ProjectError):
+        return None, None
+    if not request.get("scope") or not request.get("created_at"):
+        return None, None
+    return request["scope"], request["created_at"]
+
+
+def _captioned_cues(tools, timeline):
+    """The cue IDs each shot's captions were made from, by shot."""
+    from .production_media import load_text_styles
+
+    styles = load_text_styles(tools.repository.projects, tools.project_id)
+    captioned = {}
+    for track in timeline.tracks:
+        if track.track_id != "agent-subtitles":
+            continue
+        for caption in track.items:
+            profile = styles.get(caption.style_id, {})
+            if profile.get("anchor_item_id") and profile.get("cue_id"):
+                captioned.setdefault(profile["anchor_item_id"], set()).add(profile["cue_id"])
+    return captioned
+
+
 def local_cues(tools, timeline, *, include_drafts):
     """Map exact source word evidence into the selected cut, not ASR window fractions."""
     from .production_media import digest
 
     with tools.repository.projects.connect(tools.project_id) as db:
-        rows = db.execute(
-            "SELECT job_id,result_json FROM production_evidence_jobs WHERE run_id=? AND state='succeeded' AND kind IN ('transcribe','align') ORDER BY created_at DESC,rowid DESC",
+        every_row = db.execute(
+            "SELECT job_id,result_json,created_at FROM production_evidence_jobs WHERE run_id=? AND state='succeeded' AND kind IN ('transcribe','align') ORDER BY created_at DESC,rowid DESC",
             (tools.run_id,),
         ).fetchall()
+    scope, since = _round_scope(tools, timeline)
+    captioned = _captioned_cues(tools, timeline) if scope is not None else {}
     cues = []
     limitations = []
     seen = set()
@@ -442,6 +474,20 @@ def local_cues(tools, timeline, *, include_drafts):
             if any(e.effect_id == "video.speed_ramp" for e in item.effects):
                 limitations.append({"item_id": item.item_id, "reason": "retimed_speech_mapping_unavailable"})
                 continue
+            rows = every_row
+            if scope is not None and not in_scope(item.start_frame, item.duration_frames, scope):
+                # This round may not change this shot, so its speech stays mapped from the evidence its captions
+                # were made from: speech recognised for another shot, in this round or an earlier one that was
+                # since undone, can share its footage and would re-key speech the shot already has captions for.
+                made_from = [
+                    row
+                    for row in every_row
+                    if any(
+                        digest([item.item_id, row["job_id"], n])[:24] in captioned.get(item.item_id, ())
+                        for n in range(len(json.loads(row["result_json"])["segments"]))
+                    )
+                ]
+                rows = made_from or [row for row in every_row if row["created_at"] <= since]
             span = item.source.span
             unit = Fraction(span.time_base.numerator, span.time_base.denominator)
             cut_left = float(int(span.start_pts) * unit)

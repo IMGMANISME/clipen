@@ -385,6 +385,7 @@ class EditAgentRepository:
         expected_references_version=None,
         provider=None,
         editing_skill_ids=None,
+        scope=None,
     ):
         from .production_media import source_rows
         from .refinement_references import for_ai, hand_over, references
@@ -407,6 +408,7 @@ class EditAgentRepository:
                 "expected_references_version": expected_references_version,
                 **({"provider": provider} if provider is not None else {}),
                 **({"editing_skill_ids": editing_skill_ids} if editing_skill_ids is not None else {}),
+                **({"scope": scope} if scope is not None else {}),
             }
         )
         # Footage checked since the film began (added later, or new in the footage folder) joins it now.
@@ -439,7 +441,8 @@ class EditAgentRepository:
                 or references(intent)["version"] != expected_references_version
             ):
                 raise ProjectError("reference_conflict", "參考註記已更新，請重新讀取並確認後再送出。", status_code=409)
-            reference_snapshot, places = for_ai(intent, self._read_revision(db, run.current_revision_id).timeline)
+            base_timeline = self._read_revision(db, run.current_revision_id).timeline
+            reference_snapshot, places = for_ai(intent, base_timeline)
             intent["latest_revision_request"] = {
                 "authority": "user",
                 "instruction": instruction,
@@ -447,6 +450,12 @@ class EditAgentRepository:
                 "created_at": utc_now(),
                 "references": reference_snapshot,
             }
+            if scope is not None:
+                from .revision_scope import normalize_scope
+
+                fps = base_timeline.frame_rate.numerator / base_timeline.frame_rate.denominator
+                # Only these parts of the film may change this round; saves that reach outside them are refused.
+                intent["latest_revision_request"]["scope"] = normalize_scope(scope, base_timeline.duration_frames, fps)
             if places:
                 intent["latest_revision_request"]["known_places"] = places
             # Footage the film has not had yet is granted, kept beside every source it already uses,
@@ -800,6 +809,16 @@ class EditAgentRepository:
             run = self._read_run(database, normalized)
             return self._read_revision(database, run.current_revision_id)
 
+    def _check_request_scope(self, database, run_id, timeline):
+        """An AI change round the person limited to parts of the film may not change anything outside them."""
+        row = database.execute("SELECT intent_json FROM production_sessions WHERE run_id=?", (run_id,)).fetchone()
+        request = (json.loads(row["intent_json"]).get("latest_revision_request") or {}) if row else {}
+        if not request.get("scope") or not request.get("base_revision_id"):
+            return
+        from .revision_scope import check_scope
+
+        check_scope(self._read_revision(database, request["base_revision_id"]).timeline, timeline, request["scope"])
+
     def save_revision(
         self,
         project_id: str,
@@ -831,6 +850,8 @@ class EditAgentRepository:
                 and database.execute("SELECT 1 FROM edit_agent_runs WHERE state IN ('queued','running')").fetchone()
             ):
                 raise ProjectError("edit_agent_busy", "AI 正在修改作品，請稍後再編輯。", status_code=409)
+            if not allow_user_edit:
+                self._check_request_scope(database, normalized, timeline)
             existing = database.execute(
                 "SELECT revision_id FROM edit_agent_revisions WHERE run_id=? AND payload_digest=?",
                 (normalized, digest),

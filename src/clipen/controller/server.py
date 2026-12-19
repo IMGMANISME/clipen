@@ -10,7 +10,6 @@ import os
 import secrets
 import signal
 import socket
-import stat
 import sys
 import threading
 import time
@@ -20,6 +19,7 @@ from pathlib import Path
 from typing import Callable
 
 from clipen.i18n import tr
+from clipen.running import read_record, ready_line
 
 try:
     import fcntl as _fcntl
@@ -58,6 +58,8 @@ from .app import (
 HOST = "127.0.0.1"
 PRIMARY_PORT = 4200
 _INSTANCE_SCHEMA = 1
+# Set on a Clipen started with --detach, which runs on with no terminal and is closed with `clipen stop`.
+DETACHED = "CLIPEN_DETACHED"
 
 
 class PortUnavailable(RuntimeError):
@@ -67,6 +69,8 @@ class PortUnavailable(RuntimeError):
 @dataclass(frozen=True)
 class ExistingController:
     public_url: str
+    provider: str | None = None
+    state: str | None = None
 
 
 class _InstanceLease:
@@ -99,9 +103,13 @@ class _InstanceLease:
             raise
         return cls(lock_file, root / ".controller.json", secrets.token_urlsafe(32))
 
-    def publish(self, port: int) -> None:
+    def publish(self, port: int, provider: ProviderStatus | None = None) -> None:
+        # The process and its AI let `clipen stop` and a second launch act on this controller and say how it is.
+        extra = {"pid": os.getpid()}
+        if provider is not None:
+            extra.update(provider=provider.provider_id, state=provider.state.value)
         payload = json.dumps(
-            {"schema": _INSTANCE_SCHEMA, "port": port, "secret": self.secret},
+            {"schema": _INSTANCE_SCHEMA, "port": port, "secret": self.secret, **extra},
             sort_keys=True,
             separators=(",", ":"),
         ).encode("utf-8")
@@ -290,33 +298,8 @@ def _bind_socket(
 
 
 def _read_instance_record(path: Path) -> tuple[int, str] | None:
-    descriptor = -1
-    try:
-        descriptor = os.open(path, os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0))
-        info = os.fstat(descriptor)
-        if not stat.S_ISREG(info.st_mode) or info.st_size > 4096 or info.st_mode & 0o077:
-            return None
-        raw = os.read(descriptor, 4097)
-        if len(raw) > 4096:
-            return None
-        value = json.loads(raw.decode("utf-8"))
-        port = value.get("port") if isinstance(value, dict) else None
-        secret = value.get("secret") if isinstance(value, dict) else None
-        if (
-            value.get("schema") != _INSTANCE_SCHEMA
-            or isinstance(port, bool)
-            or not isinstance(port, int)
-            or not 1 <= port <= 65535
-            or not isinstance(secret, str)
-            or not 32 <= len(secret) <= 256
-        ):
-            return None
-        return port, secret
-    except (OSError, UnicodeError, json.JSONDecodeError, AttributeError):
-        return None
-    finally:
-        if descriptor >= 0:
-            os.close(descriptor)
+    record = read_record(path)
+    return None if record is None else (record["port"], record["secret"])
 
 
 def _request_reopen(port: int, secret: str) -> ExistingController | None:
@@ -349,11 +332,11 @@ def _request_reopen(port: int, secret: str) -> ExistingController | None:
 
 def _find_existing_controller(registry_path: Path) -> ExistingController | None:
     for _ in range(20):
-        record = _read_instance_record(registry_path)
+        record = read_record(registry_path)
         if record is not None:
-            existing = _request_reopen(*record)
+            existing = _request_reopen(record["port"], record["secret"])
             if existing is not None:
-                return existing
+                return ExistingController(existing.public_url, record["provider"], record["state"])
         time.sleep(0.05)
     return None
 
@@ -394,9 +377,14 @@ def _announce(provider: ProviderStatus, public_url: str, *, opened: bool, intera
     keys = (
         tr("Enter 重新開啟網頁 · Ctrl+C 關閉 Clipen", "Enter reopens the page · Ctrl+C quits Clipen")
         if interactive
+        else tr("輸入 clipen stop 關閉 Clipen", "Type clipen stop to quit Clipen")
+        if os.environ.get(DETACHED)
         else tr("Ctrl+C 關閉 Clipen", "Ctrl+C quits Clipen")
     )
     terminal.outro(terminal.dim(keys))
+    # Read by an AI that started Clipen for the person; a person at a terminal does not need it.
+    if not terminal.live:
+        terminal.write(ready_line(public_url, provider.provider_id, provider.state.value))
 
 
 def _terminal_reopen_loop(
@@ -436,9 +424,11 @@ async def _serve(
     annotations = None
     media_previews = None
     edit_agents = None
+    auto_resume = None
     proxies = None
+    account = provider_account(provider.provider_id, paths.attempt_root)
     try:
-        lease.publish(port)
+        lease.publish(port, provider)
         workspace = ProjectWorkspace(paths.projects_root) if paths.projects_root is not None else None
         if workspace is not None:
             annotations = AnnotationRepository(workspace.repository)
@@ -466,6 +456,11 @@ async def _serve(
                     else None,
                 )
                 edit_agents.recover()
+                from clipen.editing.auto_resume import AutoResume
+
+                auto_resume = AutoResume(edit_agents, account)
+                edit_agents.auto_resume = auto_resume
+                auto_resume.start()
             else:
                 for project in workspace.repository.list_projects():
                     edit_agent_repository.interrupt_incomplete(project.project_id)
@@ -508,7 +503,7 @@ async def _serve(
             annotations=annotations,
             media_previews=media_previews,
             edit_agents=edit_agents,
-            provider_account=provider_account(provider.provider_id, paths.attempt_root),
+            provider_account=account,
             provider_model_root=paths.attempt_root,
             workspace_location=_workspace_location(paths),
         )
@@ -559,6 +554,8 @@ async def _serve(
             if hasattr(signal, "SIGHUP") and previous_hup is not None:
                 signal.signal(signal.SIGHUP, previous_hup)
     finally:
+        if auto_resume is not None:
+            auto_resume.close()
         if edit_agents is not None:
             edit_agents.close()
         if evidence_service is not None:
@@ -616,6 +613,8 @@ def run_server(
             tr("Clipen 已在執行，已幫你重新開啟網頁", "Clipen is already running; reopened the page for you")
         )
         _print_ui_url(existing.public_url)
+        if not Terminal().live:
+            Terminal().write(ready_line(existing.public_url, existing.provider, existing.state))
         try:
             opened = browser_open(existing.public_url)
         except Exception:

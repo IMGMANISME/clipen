@@ -5,7 +5,7 @@
 ## 可以怎麼做
 - 一次一個詞或一小句（約 2–6 字）；字可以大而粗，靠近畫面重心但避開臉。
 - **跟著說話**：重點詞可以在說出口的那一格出現（用 list_transcripts 的字詞時間）。
-- **跟著音樂**：可以用 inspect_audio 的 onsets 與拍點安排出現、放大、換字。
+- **跟著音樂**：可以用 inspect_audio 的 beats_seconds 與 offbeats_seconds 安排出現、放大、換字。
 - 手法可以是逐字彈出、縮放衝擊、遮罩滑出、打字、字距展開、上下堆疊替換；一支片用一種主手法再搭一兩種變化，比較一致。
 - 逐字動畫：可以在 DOMContentLoaded 後把 data-clipen-text 元素的文字拆成 span，再錯開幾格進場。
 - 可以和拍點衝擊（split_clip＋punch_in）、閃白同一格出現。

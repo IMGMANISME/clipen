@@ -3,6 +3,7 @@ import errno
 import http.client
 import io
 import json
+import os
 import socket
 import sys
 import tempfile
@@ -15,6 +16,7 @@ from clipen.controller.server import (
     ExistingController,
     PortUnavailable,
     ServerPaths,
+    _announce,
     _bind_socket,
     _InstanceLease,
     _print_ui_url,
@@ -24,6 +26,7 @@ from clipen.controller.server import (
     probe_codex,
     run_server,
 )
+from clipen.running import read_record
 
 
 class FakeCapabilities:
@@ -268,6 +271,42 @@ class ControllerServerTests(unittest.TestCase):
         self.assertFalse((self.root / ".controller.json").exists())
         self.assertEqual(occupied.getsockname()[1], occupied_port)
 
+    def test_record_names_the_process_and_its_ai_for_a_later_launch_or_stop(self) -> None:
+        lease = _InstanceLease.acquire(self.root)
+        assert lease is not None
+        self.addCleanup(lease.close)
+        lease.publish(53127, ProviderStatus("Claude", ProviderState.LOGIN_REQUIRED, "請登入", "claude"))
+        record = read_record(self.root / ".controller.json")
+        assert record is not None
+        self.assertEqual(
+            {key: record[key] for key in ("port", "pid", "provider", "state")},
+            {"port": 53127, "pid": os.getpid(), "provider": "claude", "state": "login_required"},
+        )
+
+    def test_ready_line_is_printed_for_an_ai_but_not_at_a_terminal(self) -> None:
+        provider = ProviderStatus("Claude", ProviderState.READY, "AI 已連接", "claude")
+        for live in (False, True):
+            output = io.StringIO()
+            with (
+                self.subTest(live=live),
+                mock.patch("sys.stdout", output),
+                mock.patch.object(output, "isatty", return_value=live),
+            ):
+                _announce(provider, "http://localhost:4201", opened=True, interactive=False)
+            ready = "CLIPEN_READY url=http://localhost:4201 provider=claude state=ready"
+            self.assertEqual(ready in output.getvalue(), not live)
+
+    def test_a_detached_clipen_says_how_to_close_it(self) -> None:
+        output = io.StringIO()
+        with mock.patch("sys.stdout", output), mock.patch.dict("os.environ", {"CLIPEN_DETACHED": "1"}):
+            _announce(
+                ProviderStatus("Codex", ProviderState.READY, "AI 已連接"),
+                "http://localhost:4201",
+                opened=False,
+                interactive=False,
+            )
+        self.assertIn("clipen stop", output.getvalue())
+
     def test_registry_rejects_invalid_tcp_ports(self) -> None:
         path = self.root / ".controller.json"
         for port in (0, -1, 65536, True, "53127"):
@@ -302,6 +341,7 @@ class ControllerServerTests(unittest.TestCase):
         self.assertEqual(opened, [existing.public_url])
         self.assertIn("Clipen 已在執行", output.getvalue())
         self.assertIn("網址  http://localhost:4207\n", output.getvalue())
+        self.assertIn("CLIPEN_READY url=http://localhost:4207 provider=unknown state=unknown", output.getvalue())
 
     def test_pressing_enter_reopens_the_fixed_ui_url(self) -> None:
         opened: list[str] = []

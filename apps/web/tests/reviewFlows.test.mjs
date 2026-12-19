@@ -38,6 +38,7 @@ function harness(t, { values = new Map(), api = {} } = {}) {
       }
     },
     useId() { cursor++; return 'review' },
+    useSyncExternalStore(_subscribe, read) { return read() },
   }
   const load = createSourceLoader({ react, './api': api, './providerContext': {
     useProvider: () => ({ id: 'codex', name: 'Codex' }), providerName: (id) => id,
@@ -142,7 +143,8 @@ test('editing another note cannot replace an outdated draft; remarking retains i
   assert.equal(edit.props.disabled, true)
   edit.props.onClick() // Also check the handler guard, independent of disabled styling.
   assert.deepEqual(JSON.parse(h.values.get(draftKey)), oldDraft)
-  find(tree, (node) => node.type === 'button' && node.props.className?.includes('rv-mark')).props.onClick()
+  // Notes are added from the timeline's own button, beside the moment they mark.
+  find(tree, (node) => typeof node.props?.onMark === 'function').props.onMark()
   const relocated = JSON.parse(h.values.get(draftKey))
   assert.equal(relocated.revisionId, 'new')
   assert.equal(relocated.form.note, oldDraft.form.note)
@@ -221,7 +223,7 @@ test('finishing an AI run refreshes the report and history even when revisionId 
         label: 'Codex 打磨完成',
         number: 2,
         created_at: '2026-10-29T00:05:00Z',
-        report: { summary: '已加快節奏並換上新標題', notes: [], left: [] },
+        report: { summary: '已加快節奏並換上新標題', changes: [], notes: [], not_done: [] },
       },
       ...runningData.history,
     ],

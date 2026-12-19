@@ -1,4 +1,5 @@
 import { t } from './i18n'
+import { FrameWait } from './FrameWait'
 import { useEffect, useRef, useState } from 'react'
 import { draftingPage, getEditingFrame } from './api'
 import type { Drafting, EditAgentTimeline, SavedGraphic } from './api'
@@ -101,7 +102,7 @@ export function AiDrawing({ projectId, csrf, runId, timeline, drafting, saved, u
 
   const x = drafting.x ?? 0, y = drafting.y ?? 0
   return <div className={`rv-ai-stage rv-ai-drawing${over ? ' is-over' : ''}`} ref={surface}>
-    {still && <img className="rv-ai-frame" src={still} alt="" aria-hidden="true" />}
+    {still ? <img className="rv-ai-frame" src={still} alt="" aria-hidden="true" /> : <FrameWait />}
     {/* The page waits for the picture it is drawn on. */}
     <div className="rv-ai-drawing-page" style={{ width, height, transform: `translate(-50%, -50%) scale(${scale})`, visibility: still ? 'visible' : 'hidden' }}>
       {[pages.shown, pages.next].filter(Boolean).map((src) => <iframe key={src} ref={(element) => { frames.current[src] = element }} src={src}

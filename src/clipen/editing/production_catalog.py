@@ -454,7 +454,7 @@ EXTRA_TOOLS = (
     ),
     schema(
         "replace_subtitles",
-        "Replace the editable subtitle track using returned cue IDs and faithful text; [] removes subtitles. source_excerpt selects an exact character range [start,end) in the source cue, with estimated timing, to omit uncertain ASR without inventing replacement speech; one cue may take several rows whose excerpts do not overlap, one per sentence. A row with translation shows that one line for the whole sentence instead of the original. Omit unreliable cues entirely when needed; original audio is preserved.",
+        "Replace the editable subtitle track using returned cue IDs and faithful text; [] removes subtitles. source_excerpt selects an exact character range [start,end) in the source cue, with estimated timing, to omit uncertain ASR without inventing replacement speech; one cue may take several rows whose excerpts do not overlap, one per sentence. A row with translation shows that one line for the whole sentence instead of the original; translation is only for a caption language other than the speech, and rewording speech in its own language is refused, except a caption already in the film sent back unchanged to keep it. Omit unreliable cues entirely when needed; original audio is preserved. When intent.latest_revision_request.scope is present, only captions inside it are replaced and the rest are kept; send only those.",
         {
             "captions": {
                 "type": "array",
@@ -477,7 +477,8 @@ EXTRA_TOOLS = (
                             "type": "string",
                             "minLength": 1,
                             "maxLength": TRANSLATION_MAX_CHARS,
-                            "description": "What this line means in the caption language, as one line. text stays the "
+                            "description": "What this line means in the caption language, as one line, only when that language differs "
+                            "from the speech; never a rewording in the same language. text stays the "
                             "faithful original; the caption shows the translation once, from the first word of the line "
                             "to its last. One sentence per row: split a long cue with source_excerpt, one row each.",
                         },

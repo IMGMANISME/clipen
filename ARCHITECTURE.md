@@ -252,13 +252,12 @@ Provider 不自動取得整個毛片目錄。Controller 建立 Input Manifest，
 
 ```text
 probe()
-capabilities()
-run(attempt, input_manifest, output_schema, cancel_token)
+execute(attempt, cancel_token)
 reconcile(attempt)
 ```
 
 - `probe()` 只核對 executable、登入、非互動模式與能力，不呼叫模型。
-- `run()` 建立獨立、有 timeout、輸出上限、取消與 schema 的程序；不啟動 TUI、
+- `execute()` 依 attempt 帶的 input manifest 與 output schema 建立獨立、有 timeout、輸出上限、取消與 schema 的程序；不啟動 TUI、
   不載入專案 MCP／其他 plugin、不等待永久工作佇列，完成後退出。
 - `reconcile()` 根據持久輸出、程序狀態、hash 與 schema 判斷完成、失敗、中斷或未知；
   不依賴 provider 聊天歷史或模型自述。
@@ -319,6 +318,25 @@ timecode 對齊來源時間，保留前後餘量），推近與重新構圖轉�
 檢查器——另存一份「（可改字）」的 `.drt` 供匯入。傾斜、描邊或只有 Clipen 內建的字型無法
 在 Resolve 重現，這些元件維持圖片。
 
+### 6.3 支援範圍與 Provider 驗證狀態
+
+目前驗證過的範圍：
+
+- macOS Apple Silicon
+- 桌面 Chrome 與 Safari
+- 華語口播／教學短片
+- 基礎字幕、字卡、插圖、音訊與可映射效果
+- DaVinci Resolve 匯出（後端保留；工作台入口目前暫時隱藏）
+
+各 provider 的驗證狀態：
+
+- Codex：首個完整驗證的 provider，整片製作與修改都以真實 CLI 驗證。
+- Antigravity（`agy` CLI）：1.1.6 以真實 CLI 完成整片製作與修改，並驗證額度查詢與模型切換。
+- Claude Code：已實作並可使用，尚未記錄與 Codex 同等範圍的端到端驗證。
+
+Intel Mac、Linux、Gemini、Local LLM 與更多剪輯類型保留相同契約，但尚未實作，也不
+承諾。手機與 Windows 不在支援範圍。
+
 ## 7. Skills
 
 Clipen 有兩類 Skill：AI 製作流程使用的製作 Skill（可由使用者自訂），以及隨 Clipen
@@ -350,7 +368,7 @@ Clipen 有兩類 Skill：AI 製作流程使用的製作 Skill（可由使用者�
   預覽成片量測，`validate_sequence` 回傳依影響排序的前三項 `fix_first`；新片的
   `finish_edit` 需先輸出預覽，並把這些結果交給 AI 看過一次，不再要求逐鏡自我審片。
   計畫中以 `deviations` 申報理由的項目不列入修正。使用者設定的片長優先於預設。
-- 內建 9 套剪輯樣板各自指定標題、小標、反應字、資訊的造型與進場方式（`looks`、
+- 內建 11 套剪輯樣板各自指定標題、小標、反應字、資訊的造型與進場方式（`looks`、
   `motion_style`），不只換顏色與字體。從圖庫退場的舊樣板不再提供選用，但渲染器保留
   它們的畫法，已凍結的舊工作照常出片；延伸已退場樣板的使用者 Skill 會顯示為無法使用。
 
@@ -461,10 +479,10 @@ clipen reset --project <project-id>
 
 ## 12. 安裝、建置與更新
 
-Source checkout 的 `./clipen install` 是首次設定入口。執行後先顯示 runtime、
-全域 `clipen` 指令、PATH 設定檔、安裝位置與會／不會執行的操作，取得一次同意後
-才安裝。設定完成後，新 Terminal 的入口為 `clipen codex` 或 `clipen claude`；正式發行仍可改由
-Homebrew 或簽章 installer 提供該指令。
+安裝、移除步驟、下載大小與資料夾內容以 README 為準（正式入口是
+`npx @clipen/clipen-cli`）。這一節只記錄安裝器的行為與保證。Source checkout 的
+`./clipen install` 先顯示 runtime、全域 `clipen` 指令、PATH 設定檔、安裝位置與會／
+不會執行的操作，取得一次同意後才安裝。
 
 Source checkout 的對稱移除入口是 `./clipen uninstall`。它只移除 Clipen 管理的 runtime、
 本機模型、全域指令與 PATH 區塊，保留各工作區 `.clipen/projects/`、provider Attempt
@@ -526,40 +544,3 @@ branch 暫存、開發進度流水帳、本機 DB、素材、逐字稿、預覽�
 
 Repo 首頁只說明產品、目前真實能力、安裝與回報方式，不放測試數量、內部原型、
 實驗指令或 PR 進度。
-
-## 14. 首個完整驗證範圍
-
-- macOS Apple Silicon
-- 桌面 Chrome 與 Safari
-- Codex provider
-- DaVinci Resolve（後端保留；工作台入口目前暫時隱藏）
-- 華語口播／教學短片
-- 基礎字幕、字卡、插圖、音訊與可映射效果
-
-首版之後已加入的 provider：
-
-- Antigravity（`agy` CLI）：1.1.6 以真實 CLI 完成整片製作與修改，並驗證額度查詢與模型切換。
-- Claude Code：已實作並可使用，尚未記錄與 Codex 同等範圍的端到端驗證。
-
-Intel Mac、Linux、Gemini、Local LLM 與更多剪輯類型保留相同契約，但尚未實作，也不與
-首版一起承諾。手機與 Windows 不在首版範圍。
-
-## 15. 實作前必須完成的 isolated spikes
-
-以下尚未因文件確認而自動成立，必須以隔離環境及真實工具驗證：
-
-1. Codex 非互動執行的登入、sandbox、結構化輸出、取消、timeout、錯誤與費用行為。
-2. React production bundle 由受管理 Python Controller 提供、SSE 重連與瀏覽器恢復。
-3. 簽章 standalone runtime 在乾淨 macOS 上的 clone／Homebrew 首次設定與原子更新。
-4. 真實影音的 FFprobe、代理檔、華語 ASR、時間基準與中斷 checkpoint。
-5. 真實 Resolve 小工程的影片、音訊、中文文字、插圖、效果、搬移、重開與渲染。
-6. `clean`／`reset` 對惡意路徑、symlink、mount、損壞 DB、中斷與競態的毛片不變測試。
-
-每個 spike 都要先寫驗收條件，只產出技術證據與決策；未通過者回到架構選項，不把
-spike code 直接當產品實作。
-
-## 16. 實作准入規則
-
-完成本基準核准後，才將工作拆成可獨立驗收的實作批次。每批必須說明使用者價值、
-資料 migration、失敗與回復方式、測試與人工驗收。不得把舊 MCP／互動 session 原型
-遷入產品骨架，也不得因既有程式可用就讓資料模型依附原型。
