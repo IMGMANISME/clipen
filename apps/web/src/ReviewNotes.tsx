@@ -20,7 +20,7 @@ import { LiveFrame, PickLayer } from './LiveFrame'
 import { clips, clock, describeNote, kindLabel, noteKinds, parseClock, placeholders, selfExplained, targetsAt } from './reviewModel'
 import { clampSlip } from './slipMath'
 import { fullscreenElement, lockEscape, unlockEscape } from './fullscreenEscape'
-import { aspectKey, clampComposerHeight, clampSplitWidth, clampTimelineHeight, emptyReviewLayout, orientationFor, resolveReviewLayout } from './reviewLayout'
+import { aspectKey, besideTimeline, clampBesideTimelineHeight, clampComposerHeight, clampSplitWidth, clampTimelineHeight, emptyReviewLayout, orientationFor, resolveReviewLayout, uprightStageWidth } from './reviewLayout'
 import type { OrientationLayout, StoredReviewLayout } from './reviewLayout'
 import type { NoteDraft, NoteForm as Form } from './reviewDraft'
 
@@ -558,8 +558,12 @@ export function ReviewNotes({ visible, projectId, csrf, runId, data, video, disa
   const shape = canvas && canvas.height > 0 ? aspectKey(canvas.width, canvas.height) : ''
   // A width dragged for this film shape wins; one dragged for another shape (a square film, say) does not carry over.
   const saved = orientation === 'portrait' && !ai && layout?.portrait.stageAspect === shape ? resolvedLayout.stageWidth : undefined
+  // A film taller than wide stands in a full-height column as wide as its picture, with the notes and the
+  // timeline in the column beside it; a square film keeps the stage above the full-width timeline.
+  const beside = canvas ? besideTimeline(canvas.width, canvas.height) : false
   const fitStage = orientation === 'portrait' && canvas && canvas.height > 0
-    ? saved ?? Math.round(Math.max(240, Math.min((studioBounds.width - 8) / 2, studioBounds.width - 8 - 360)))
+    ? saved ?? (beside ? uprightStageWidth(studioBounds.width, studioBounds.height, canvas.width, canvas.height)
+      : Math.round(Math.max(240, Math.min((studioBounds.width - 8) / 2, studioBounds.width - 8 - 360))))
     : undefined
   // Every track shows without scrolling: a timeline height saved smaller than the tracks need grows to fit them,
   // up to the share of the screen the timeline gets by default.
@@ -576,8 +580,27 @@ export function ReviewNotes({ visible, projectId, csrf, runId, data, video, disa
     observer.observe(content)
     return () => observer.disconnect()
   }, [visible])
+  // The request's own height, so the timeline beside an upright film leaves the notes their share.
+  const [composerSize, setComposerSize] = useState(96)
+  const aiDesk = Boolean(ai)
+  useEffect(() => {
+    const element = studio.current?.querySelector<HTMLElement>(':scope > .rv-composer')
+    if (!element || typeof ResizeObserver === 'undefined') return
+    const update = () => { if (element.offsetHeight > 0) setComposerSize(element.offsetHeight) }
+    update()
+    const observer = new ResizeObserver(update)
+    observer.observe(element)
+    return () => observer.disconnect()
+  }, [visible, aiDesk])
+  // Beside an upright film the timeline is as tall as its tracks need, so every track shows without scrolling, unless
+  // the notes would lose their share; a height dragged by hand stands. With the panel folded, the timeline fills the column.
+  const besideSaved = !ai && layout?.portrait.timelineByHand ? layout.portrait.timelineHeight : undefined
+  const besideHeight = beside && panelShown && (besideSaved !== undefined || timelineNeed > 0)
+    ? clampBesideTimelineHeight(besideSaved ?? timelineNeed, studioBounds.height, composerSize)
+    : undefined
   // A height dragged by hand stands; only one saved before that rule is raised to show every track.
-  const timelineHeight = resolvedLayout.timelineHeight === undefined ? undefined
+  const timelineHeight = beside ? besideHeight
+    : resolvedLayout.timelineHeight === undefined ? undefined
     : !ai && layout?.[orientation].timelineByHand ? resolvedLayout.timelineHeight
     : Math.max(resolvedLayout.timelineHeight, Math.min(timelineNeed, Math.round(studioBounds.height * 0.58)))
   type ResizeAxis = 'split' | 'composer' | 'timeline'
@@ -624,7 +647,8 @@ export function ReviewNotes({ visible, projectId, csrf, runId, data, video, disa
       patch = { composerHeight: nextH }
     } else {
       const dy = event.clientY - activeDrag.startY
-      const nextH = clampTimelineHeight(activeDrag.startSize - dy, boundsH, activeDrag.composerH)
+      const nextH = beside ? clampBesideTimelineHeight(activeDrag.startSize - dy, boundsH, activeDrag.composerH)
+        : clampTimelineHeight(activeDrag.startSize - dy, boundsH, activeDrag.composerH)
       patch = { timelineHeight: nextH, timelineByHand: true }
     }
     activeDrag.latest = patch
@@ -677,7 +701,8 @@ export function ReviewNotes({ visible, projectId, csrf, runId, data, video, disa
       if (axis === 'composer') {
         onLayoutChange({ composerHeight: clampComposerHeight(composerH + dir * step, boundsH, timelineH) }, true)
       } else {
-        onLayoutChange({ timelineHeight: clampTimelineHeight(timelineH + dir * step, boundsH, composerH), timelineByHand: true }, true)
+        const nextH = beside ? clampBesideTimelineHeight(timelineH + dir * step, boundsH, composerH) : clampTimelineHeight(timelineH + dir * step, boundsH, composerH)
+        onLayoutChange({ timelineHeight: nextH, timelineByHand: true }, true)
       }
     }
   }
@@ -693,7 +718,7 @@ export function ReviewNotes({ visible, projectId, csrf, runId, data, video, disa
   const showVerticalSplitter = resizable && panelShown
   const showTimelineSplitter = resizable
 
-  return <section ref={studio} style={studioStyle} data-orientation={orientation} data-fit-stage={fitStage !== undefined ? '1' : undefined} data-custom-composer={resolvedLayout.composerHeight !== undefined ? '1' : undefined}
+  return <section ref={studio} style={studioStyle} data-orientation={orientation} data-fit-stage={fitStage !== undefined ? '1' : undefined} data-side-timeline={beside ? '1' : undefined} data-custom-composer={resolvedLayout.composerHeight !== undefined ? '1' : undefined}
     className={`rv-studio${panelShown ? '' : ' is-wide'}${ai ? ' is-ai-live' : ''}${dragAxis ? ` is-dragging is-dragging-${dragAxis === 'split' ? 'col' : 'row'}` : ''}`}
     aria-label={t('審片', 'Review')}>
     {ai && <AiCursor studio={studio} target={ai.changed[0] ?? null} step={ai.step} drawing={ai.fresh.includes(ai.changed[0] ?? '')} />}

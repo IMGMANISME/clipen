@@ -173,3 +173,28 @@ export function resolveReviewLayout(
   }
   return resolved
 }
+
+/** Room the column beside an upright film keeps for the notes and the timeline. */
+const BESIDE_MIN_WIDTH = 480
+/** Height the notes keep above the timeline beside an upright film. */
+const NOTES_MIN_HEIGHT = 160
+
+/** A film taller than it is wide stands in a full-height column of its own, with the notes and the timeline beside it. */
+export function besideTimeline(width: number, height: number): boolean {
+  return width > 0 && height > width
+}
+
+/** That column is as wide as the picture at the studio's full height, so the picture has no bars, while the column
+ * beside it keeps room to work. */
+export function uprightStageWidth(studioWidth: number, studioHeight: number, filmWidth: number, filmHeight: number): number {
+  const fit = Math.round((studioHeight * filmWidth) / Math.max(1, filmHeight))
+  const max = Math.max(240, studioWidth - SPLITTER_SIZE - BESIDE_MIN_WIDTH)
+  return Math.max(240, Math.min(fit, max))
+}
+
+/** Beside an upright film the timeline shares its column with the notes and the request, so the notes keep a share. */
+export function clampBesideTimelineHeight(value: number, studioHeight: number, composerHeight: number): number {
+  const min = 132
+  const max = Math.max(min, Math.round(studioHeight - composerHeight - SPLITTER_SIZE - NOTES_MIN_HEIGHT))
+  return Math.round(Math.max(min, Math.min(max, value)))
+}

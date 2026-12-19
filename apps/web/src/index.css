@@ -10598,3 +10598,46 @@ html.has-usage-banner .provider-quota-pill.is-limited { display: none; }
   .home-other-locations li { grid-template-columns: minmax(0, 1fr) auto; }
   .home-other-copy { grid-column: 1 / -1; justify-self: start; }
 }
+
+/* ── An upright film beside its timeline ────────────────────
+   A film taller than wide stands in a full-height column as wide
+   as its picture, so it shows with no bars. The notes, the request
+   and the timeline share the column beside it; the timeline is as
+   tall as its tracks, which are shorter here so every track shows.
+   A square or landscape film keeps the desk above. */
+@media (min-width: 1001px) and (min-height: 640px) {
+  html.is-reviewing .rv-studio.rv-studio.rv-studio.rv-studio.rv-studio[data-side-timeline] {
+    grid-template-columns: var(--rv-fit-stage-w, 40%) 8px minmax(0, 1fr);
+    grid-template-rows: minmax(0, 1fr) auto 8px var(--rv-timeline-h, auto);
+    grid-template-areas:
+      'stage split panel'
+      'stage split composer'
+      'stage split split-timeline'
+      'stage split timeline';
+  }
+
+  /* With the notes folded away, the request sits on top and the timeline takes the rest of the column. */
+  html.is-reviewing .rv-studio.rv-studio.rv-studio.rv-studio.rv-studio[data-side-timeline].is-wide {
+    grid-template-columns: var(--rv-fit-stage-w, 40%) 8px minmax(0, 1fr);
+    grid-template-rows: auto 8px minmax(0, 1fr);
+    grid-template-areas:
+      'stage split composer'
+      'stage split split-timeline'
+      'stage split timeline';
+  }
+
+  html.is-reviewing .rv-studio.rv-studio.rv-studio.rv-studio.rv-studio[data-side-timeline] > .rv-stage {
+    padding: 0;
+    border-right: 1px solid var(--line);
+  }
+
+  html.is-reviewing .rv-studio.rv-studio.rv-studio.rv-studio.rv-studio[data-side-timeline] > .rv-panel { border-left: 0; }
+
+  html.is-reviewing .rv-studio.rv-studio.rv-studio.rv-studio.rv-studio[data-side-timeline] > .rv-composer { align-self: stretch; }
+
+  html.is-reviewing .rv-studio[data-side-timeline] > .nle .nle-ruler { height: 24px; }
+  html.is-reviewing .rv-studio[data-side-timeline] > .nle .nle-track { height: 24px; margin-top: 0; }
+  html.is-reviewing .rv-studio[data-side-timeline] > .nle .nle-track.is-caption { height: 24px; }
+  html.is-reviewing .rv-studio[data-side-timeline] > .nle .nle-track.is-shot { height: 36px; }
+  html.is-reviewing .rv-studio[data-side-timeline] > .nle .nle-track.is-music { height: 24px; }
+}
