@@ -4,6 +4,9 @@ import { createSourceLoader } from './sourceLoader.mjs'
 
 const {
   REVIEW_LAYOUT_KEY,
+  besideTimeline,
+  clampBesideTimelineHeight,
+  uprightStageWidth,
   clampComposerHeight,
   clampSplitWidth,
   clampTimelineHeight,
@@ -89,4 +92,27 @@ test('a timeline height dragged by hand is remembered as such, and only with a h
   assert.equal(alone.portrait.timelineByHand, undefined)
   const notTrue = parseReviewLayout('{"portrait":{"timelineHeight":180,"timelineByHand":"yes"}}')
   assert.equal(notTrue.portrait.timelineByHand, undefined)
+})
+
+test('only a film taller than wide gets the column beside its timeline', () => {
+  assert.equal(besideTimeline(1080, 1920), true)
+  assert.equal(besideTimeline(1080, 1350), true)
+  assert.equal(besideTimeline(1080, 1080), false)
+  assert.equal(besideTimeline(1920, 1080), false)
+})
+
+test('an upright film stands as wide as its picture at full height, leaving the column beside it room', () => {
+  // 14-inch and 13-inch screens: the picture fits exactly, so it shows with no bars.
+  for (const [width, height] of [[1392, 720], [1232, 640]]) {
+    assert.equal(uprightStageWidth(width, height, 1080, 1920), Math.round(height * 1080 / 1920))
+    assert.ok(width - 10 - uprightStageWidth(width, height, 1080, 1920) >= 660, `column beside keeps room at ${width}px`)
+  }
+  // A tall studio on a narrow screen gives the picture only what the column beside can spare.
+  assert.equal(uprightStageWidth(1200, 1400, 1080, 1350), 1200 - 10 - 660)
+})
+
+test('beside an upright film the timeline takes what its tracks need while the notes keep a share', () => {
+  assert.equal(clampBesideTimelineHeight(260, 720, 96), 260)
+  assert.equal(clampBesideTimelineHeight(900, 720, 96), 720 - 96 - 10 - 160)
+  assert.equal(clampBesideTimelineHeight(40, 720, 96), 132)
 })

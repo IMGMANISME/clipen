@@ -4,6 +4,7 @@ import { createSourceLoader } from './sourceLoader.mjs'
 
 const load = createSourceLoader()
 const {
+  clipLabel,
   classifyComponent,
   groupComponentTracks,
   categoryBaseName,
@@ -77,4 +78,15 @@ test('legacy multi-track project regroups cleanly with zero clip loss and preser
   )
   assert.equal(categoryBaseName('shot', zh), '主畫面')
   assert.equal(categoryBaseName('music', zh), '配樂')
+})
+
+test('a narrow clip says a short name, and nothing where even that does not fit', () => {
+  assert.equal(clipLabel('鏡頭 14', 200, true), '鏡頭 14')
+  assert.equal(clipLabel('鏡頭 14', 40, true), '14')
+  assert.equal(clipLabel('Shot 3', 30, true), '3')
+  assert.equal(clipLabel('鏡頭 14', 20, true), '')
+  // A 22px caption still says its first letter.
+  assert.equal(clipLabel('Look for the changes', 22), 'L')
+  assert.equal(clipLabel('市場歇腳', 22), '市')
+  assert.equal(clipLabel('', 100), '')
 })
