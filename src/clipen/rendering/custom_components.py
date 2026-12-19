@@ -54,6 +54,20 @@ def still_files(profile):
     return files
 
 
+def present_stills(profile):
+    """still_files, refused by name when the still folder no longer has some of them: otherwise the page only
+    sees a picture fail to load and the render reports an error inside the page."""
+    files = still_files(profile)
+    gone = sorted({Path(path).name for path in files.values() if not Path(path).is_file()})
+    if gone:
+        from clipen.editing.production_media import refused_still
+
+        shown = "、".join(gone[:3]) + (f" 等 {len(gone)} 個" if len(gone) > 3 else "")
+        reasons = sorted({reason for name in gone if (reason := refused_still(name))})
+        raise CustomRenderError("component_still_missing", "；".join([shown, *reasons]))
+    return files
+
+
 def follow_info(timeline, item, profile):
     """For each followed cutout, the graphic's frame that shows its frame 0, how many frames it has and
     where the object is in each (fractions of the frame), as the page reads it from window.clipen.follow."""
@@ -479,7 +493,7 @@ def frames(timeline, item, profile, wanted, cancel=None):
                 "look": page_css(profile.get("look")),
                 "faces": face_plan(profile),
                 "face_rules": face_rules(profile),
-                "stills": still_files(profile),
+                "stills": present_stills(profile),
                 "follow": follow,
                 "shift": _shift(timeline, profile),
             }
@@ -511,7 +525,7 @@ def fields(timeline, item, profile):
                     "frame_timeout": FRAME_TIMEOUT_SECONDS,
                     "describe": True,
                     "look": page_css(profile.get("look")),
-                    "stills": still_files(profile),
+                    "stills": present_stills(profile),
                     "follow": follow,
                 },
                 timeout=30 + FRAME_TIMEOUT_SECONDS,

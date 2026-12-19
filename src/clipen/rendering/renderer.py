@@ -122,9 +122,18 @@ class FfmpegPreviewRenderer:
                 # A reused cut leaves only the text layer, so that layer is the whole of the progress.
                 share = 0.0 if media_output.parent != directory else 0.82
                 layer = lambda value: progress(share + value * (1 - share))
-                from clipen.editing.production_media import load_text_styles
+                from clipen.editing.production_media import load_text_styles, restore_missing_stills
 
                 styles = load_text_styles(getattr(self.media, "projects", None), project_id)
+                # Freeze frames the graphics show, taken again if Clipen's still folder lost them.
+                restore_missing_stills(
+                    getattr(self.media, "projects", None),
+                    project_id,
+                    styles,
+                    style_ids={i.style_id for t in timeline.tracks if t.kind is TrackKind.TITLE for i in t.items},
+                    media=self.media,
+                    cancel=cancel,
+                )
                 if sum(len(t.items) for t in timeline.tracks if t.kind is TrackKind.TITLE) > 32 or any(
                     styles.get(i.style_id, {}).get("kind") in {"program_subtitle", "program_component"}
                     for t in timeline.tracks

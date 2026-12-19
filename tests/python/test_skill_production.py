@@ -324,6 +324,193 @@ class SkillProductionTests(unittest.TestCase):
             item = next(i for t in timeline.tracks for i in t.items if i.item_id == "photo")
             self.assertIn("data:image/jpeg;base64,", custom_components.live_page(timeline, item, profile))
 
+    def test_a_graphic_gets_its_freeze_frames_back_when_the_still_folder_lost_them(self):
+        import shutil
+
+        from clipen.editing.production_media import load_text_styles
+        from clipen.rendering import custom_components
+
+        self.real_media()
+        self.cut()
+        page = "<img src='https://clipen.local/stills/moment.jpg' style='width:50vw'>"
+        stills, drawn = self.root / "stills", self.root / "drawn"
+        caches = {"CLIPEN_STILL_CACHE": str(stills), "CLIPEN_CUSTOM_COMPONENT_CACHE": str(drawn)}
+        with patch.dict(os.environ, caches):
+            self.call(
+                "add_custom_component",
+                element_id="photo",
+                item_id="agent-video-0001",
+                start_offset_frames=0,
+                duration_frames=30,
+                name="定格照片",
+                html=page,
+                summary="定格",
+                stills=[{"key": "moment", "item_id": "agent-video-0002", "offset_frames": 15}],
+            )
+            photo = next(i for t in self.tools._timeline().tracks for i in t.items if i.item_id == "photo")
+            profile = load_text_styles(self.projects, self.project.project_id)[photo.style_id]
+            kept = Path(custom_components.still_files(profile)["moment"])
+            original = kept.read_bytes()
+            # Later edits move the shot; the frame still comes from the shot as the graphic first saw it.
+            self.call(
+                "set_color_grade", item_id="agent-video-0002", contrast=1, saturation=1, brightness=0.3, summary="提亮"
+            )
+            # A cleanup took Clipen's still folder away, and the frames already drawn with it.
+            shutil.rmtree(stills)
+            shutil.rmtree(drawn, ignore_errors=True)
+            with self.assertNoLogs("clipen.editing.production_media", "WARNING"):
+                codes = {i["code"] for i in self.call("validate_sequence").payload["issues"]}
+            self.assertFalse(codes & {"custom_component_script_error", "component_still_missing"})
+            self.assertEqual(kept.read_bytes(), original)
+
+            # When the footage cannot give it again, the issue names the lost picture instead of a page error.
+            shutil.rmtree(stills)
+            shutil.rmtree(drawn, ignore_errors=True)
+            with patch(
+                "clipen.editing.production_media.still_frames",
+                side_effect=ProjectError("media_changed", "素材已變更。", status_code=409),
+            ):
+                issues = self.call("validate_sequence").payload["issues"]
+            missing = [i for i in issues if i["code"] == "component_still_missing"]
+            self.assertEqual([i["item_id"] for i in missing], ["photo"])
+            self.assertFalse(any(i["code"] == "custom_component_script_error" for i in issues))
+
+    def test_a_cutout_made_again_differently_is_kept_and_its_difference_logged(self):
+        import shutil
+
+        from PIL import Image
+
+        from clipen.editing.production_media import load_text_styles
+        from clipen.rendering import custom_components
+
+        self.real_media()
+        self.cut()
+
+        def model(grow):
+            def lifted(data_root, picture, box, output, cancel, include=(), exclude=()):
+                with Image.open(picture) as frame:
+                    cut = frame.convert("RGBA")
+                width, height = cut.size
+                kept = [box[0], box[1], min(1, box[2] + grow), box[3]]
+                alpha = Image.new("L", cut.size, 0)
+                alpha.paste(255, tuple(round(v * s) for v, s in zip(kept, (width, height, width, height))))
+                cut.putalpha(alpha)
+                cut.save(output)
+                return {"score": 0.93, "bbox": kept, "coverage": 0.32 + grow, "pieces": 1}
+
+            return lifted
+
+        stills, drawn = self.root / "stills", self.root / "drawn"
+        caches = {"CLIPEN_STILL_CACHE": str(stills), "CLIPEN_CUSTOM_COMPONENT_CACHE": str(drawn)}
+        with patch.dict(os.environ, caches):
+            with patch("clipen.editing.cutout.run_cutout", model(0)):
+                self.call(
+                    "add_custom_component",
+                    element_id="sticker",
+                    item_id="agent-video-0001",
+                    start_offset_frames=0,
+                    duration_frames=30,
+                    name="貼紙",
+                    html="<img src='https://clipen.local/stills/tower.png' style='width:50vw'>",
+                    summary="貼紙",
+                    stills=[
+                        {
+                            "key": "tower",
+                            "item_id": "agent-video-0002",
+                            "offset_frames": 15,
+                            "cutout": {"box": [0.2, 0.1, 0.6, 0.9]},
+                        }
+                    ],
+                )
+            sticker = next(i for t in self.tools._timeline().tracks for i in t.items if i.item_id == "sticker")
+            path = Path(
+                custom_components.still_files(
+                    load_text_styles(self.projects, self.project.project_id)[sticker.style_id]
+                )["tower"]
+            )
+            original = path.read_bytes()
+            shutil.rmtree(stills)
+            shutil.rmtree(drawn, ignore_errors=True)
+            # The cutout model has changed since: the object comes back a little wider.
+            with (
+                patch("clipen.editing.cutout.run_cutout", model(0.05)),
+                self.assertLogs("clipen.editing.production_media", "WARNING") as logged,
+            ):
+                codes = {i["code"] for i in self.call("validate_sequence").payload["issues"]}
+            self.assertFalse(codes & {"custom_component_script_error", "component_still_missing"})
+            self.assertTrue(path.is_file())
+            self.assertNotEqual(path.read_bytes(), original)
+            [line] = logged.output
+            self.assertIn(path.name, line)
+            self.assertIn("1 of 1 files differ", line)
+            self.assertIn("coverage 0.320 -> 0.370", line)
+            self.assertIn("box moved up to 0.050 of the frame", line)
+
+    def test_a_followed_cutout_that_loses_the_object_when_made_again_is_not_kept(self):
+        from PIL import Image
+
+        from clipen.editing import production_media
+
+        self.real_media()
+        self.cut()
+
+        def model(lost_from):
+            def followed(data_root, pictures, box, outputs, cancel, include=(), exclude=()):
+                reports = []
+                for n, (picture, output) in enumerate(zip(pictures, outputs)):
+                    found = n < lost_from
+                    with Image.open(picture) as frame:
+                        Image.new("RGBA", frame.size, (n * 20, 0, 0, 255 if found else 0)).save(output)
+                    reports.append(
+                        {
+                            "score": 0.9,
+                            "bbox": [0.1, 0.2, 0.5, 0.9] if found else None,
+                            "coverage": 0.3 if found else 0.0,
+                            "pieces": 1 if found else 0,
+                        }
+                    )
+                return reports
+
+            return followed
+
+        stills, drawn = self.root / "stills", self.root / "drawn"
+        caches = {"CLIPEN_STILL_CACHE": str(stills), "CLIPEN_CUSTOM_COMPONENT_CACHE": str(drawn)}
+        with patch.dict(os.environ, caches), patch.dict(production_media._refused, clear=True):
+            with patch("clipen.editing.cutout.run_follow", model(10)):
+                self.call(
+                    "add_custom_component",
+                    element_id="walk",
+                    item_id="agent-video-0001",
+                    start_offset_frames=0,
+                    duration_frames=30,
+                    name="跟著走",
+                    html="<img data-clipen-follow=walker style='position:fixed;inset:0;width:100vw;height:100vh'>",
+                    summary="跟著走",
+                    stills=[
+                        {
+                            "key": "walker",
+                            "item_id": "agent-video-0002",
+                            "offset_frames": 2,
+                            "cutout": {"box": [0.1, 0.2, 0.5, 0.9], "follow_frames": 10},
+                        }
+                    ],
+                )
+            shutil.rmtree(stills)
+            shutil.rmtree(drawn, ignore_errors=True)
+            # Made again, the object is lost from frame 6 of 10: nothing is kept, and the graphic says which frames.
+            with (
+                patch("clipen.editing.cutout.run_follow", model(6)),
+                self.assertLogs("clipen.editing.production_media", "WARNING") as logged,
+            ):
+                issues = self.call("validate_sequence").payload["issues"]
+            missing = [i for i in issues if i["code"] == "component_still_missing"]
+            self.assertEqual([i["item_id"] for i in missing], ["walk"])
+            self.assertIn("第 6–9 格找不到原本的物件", missing[0]["message"])
+            self.assertFalse(any(i["code"] == "custom_component_script_error" for i in issues))
+            self.assertEqual(list(stills.glob("*.webp")), [])
+            [line] = logged.output
+            self.assertIn("object is lost in frames 6–9 of 10", line)
+
     def test_a_graphic_can_use_an_object_lifted_out_of_a_shot(self):
         from PIL import Image
 

@@ -1,9 +1,12 @@
 """Project-owned audio evidence, exact source sampling and local mix execution."""
 
+import hashlib
 import json
+import logging
 import math
 import os
 import secrets
+import threading
 from fractions import Fraction
 from pathlib import Path
 
@@ -598,6 +601,200 @@ def load_text_styles(projects, project_id):
     if path.stat().st_size > 16 * 1024 * 1024:
         raise ProjectError("storage_corrupt", "文字樣式超出上限。", status_code=409)
     return json.loads(path.read_text())
+
+
+_restoring = {}
+_restoring_guard = threading.Lock()
+_log = logging.getLogger(__name__)
+# Stills a rebuild was refused for (the object lost in some frames), by file name, with the frames: not tried
+# again while Clipen runs, and named when the graphic reports the still missing.
+_refused = {}
+
+
+def refused_still(name):
+    """Why the still named could not be made again, when a rebuild was refused for it; else None."""
+    return _refused.get(name)
+
+
+def restore_missing_stills(projects, project_id, styles, *, style_ids=None, media=None, cancel=None, data_root=None):
+    """Take again the freeze frames graphics show when Clipen's still folder no longer has them (a cleanup,
+        a new Mac, a project brought over from elsewhere). Each comes from the shot as it was in the first version
+        that has the graphic, through the same capture, cutout and follow steps that made it, and is kept under
+        the name the graphic asks for. A capture is exact, so a frame comes back as the same file; a cutout can
+        differ by a few edge pixels when the cutout model has changed since, and is kept with a warning in the log;
+    a cutout that loses the object in frames where the original had it is not kept at all. Returns the files it
+    could not make."""
+    from clipen.rendering.custom_components import still_root
+
+    if projects is None:
+        return []
+    root = still_root()
+    wanted = {
+        sid: profile
+        for sid, profile in styles.items()
+        if isinstance(profile, dict)
+        and (style_ids is None or sid in style_ids)
+        and any(not (root / name).is_file() for name in _style_still_files(profile))
+    }
+    if not wanted:
+        return []
+    from clipen.domain import EditTimeline
+    from clipen.media import MediaPreviewRepository
+
+    media = media or MediaPreviewRepository(projects)
+    cancel = cancel or threading.Event()
+    root.mkdir(mode=0o700, parents=True, exist_ok=True)
+    left = []
+    with _restoring_guard:
+        lock = _restoring.setdefault(project_id, threading.Lock())
+    with lock:
+        for sid, profile in wanted.items():
+            with projects.connect(project_id) as db:
+                row = db.execute(
+                    "SELECT payload_json FROM edit_agent_revisions WHERE instr(payload_json, ?) > 0 "
+                    "ORDER BY created_at LIMIT 1",
+                    (json.dumps(sid),),
+                ).fetchone()
+            if row is None:
+                left += [name for name in _style_still_files(profile) if not (root / name).is_file()]
+                continue
+            timeline = EditTimeline.from_payload(json.loads(row["payload_json"]))
+            shots = {i.item_id: i for t in timeline.tracks for i in t.items}
+            for still in (profile.get("stills") or {}).values():
+                if not isinstance(still, dict) or not isinstance(still.get("file"), str):
+                    continue
+                names = list((still.get("follow") or {}).get("files") or [still["file"]])
+                if all((root / name).is_file() or name in _refused for name in names):
+                    left += [name for name in names if not (root / name).is_file()]
+                    continue
+                try:
+                    _restore_still(
+                        media,
+                        project_id,
+                        shots.get(still.get("item_id")),
+                        timeline,
+                        still,
+                        names,
+                        root,
+                        cancel,
+                        data_root,
+                    )
+                except (ProjectError, OSError, KeyError, TypeError, ValueError):
+                    pass
+                left += [name for name in names if not (root / name).is_file()]
+    return sorted(set(left))
+
+
+def _restore_still(media, project_id, shot, timeline, still, names, root, cancel, data_root):
+    """One still (or a followed cutout's frames) made again into root under the names given."""
+    import tempfile
+
+    if shot is None:
+        raise ProjectError("component_still_missing", "做這張定格畫面的鏡頭已不在影片裡。", status_code=409)
+    with tempfile.TemporaryDirectory() as temporary:
+        work = Path(temporary)
+        frames = still_frames(
+            media, project_id, shot, timeline, still["offset_frames"], len(names), cancel, folder=work
+        )
+        cut = still.get("cutout")
+        report = None
+        if cut is None:
+            made = [work / frames[0]]
+        else:
+            from clipen.bootstrap import clipen_data_root
+
+            from .cutout import run_cutout, run_follow
+
+            points = {"include": cut.get("include") or (), "exclude": cut.get("exclude") or ()}
+            data_root = data_root or clipen_data_root()
+            if still.get("follow"):
+                made = [work / f"follow-{n:04d}.webp" for n in range(len(names))]
+                report = run_follow(data_root, [work / frame for frame in frames], cut["box"], made, cancel, **points)
+            else:
+                made = [work / "cutout.png"]
+                report = [run_cutout(data_root, work / frames[0], cut["box"], made[0], cancel, **points)]
+        lost = [] if cut is None else _lost_frames(still, report)
+        if lost:
+            reason = f"重新去背時第 {_frame_ranges(lost)} 格找不到原本的物件，沒有寫入"
+            for name in names:
+                _refused[name] = reason
+            _log.warning(
+                "still not rebuilt, the object is lost in frames %s of %d: %s",
+                _frame_ranges(lost),
+                len(report),
+                ", ".join(names[:3]) + (f" (+{len(names) - 3} more)" if len(names) > 3 else ""),
+            )
+            raise ProjectError("component_still_missing", reason, status_code=409)
+        differ = []
+        for source, name in zip(made, names):
+            target = root / name
+            if not target.is_file():
+                data = source.read_bytes()
+                partial = root / f".{name}.part"
+                partial.write_bytes(data)
+                os.replace(partial, target)
+                if hashlib.sha256(data).hexdigest()[:24] != Path(name).stem:
+                    differ.append(name)
+        if differ:
+            _log.warning(
+                "still rebuilt with different bytes, kept under the original name: %s",
+                _still_difference(still, names, differ, None if cut is None else report),
+            )
+
+
+def _lost_frames(still, report):
+    """Frames where the cutout made again no longer has the object its graphic was made with: the original
+    had it there (a box was recorded) but now nothing is found, or what is found has shrunk to under half of
+    what was recorded. One that came back larger is kept: the warning in the log says by how much."""
+    cut = still["cutout"]
+    recorded = (still.get("follow") or {}).get("bboxes") or [cut.get("bbox")]
+    lost = []
+    for n, frame in enumerate(report):
+        old = recorded[n] if n < len(recorded) else None
+        if not (isinstance(old, list) and len(old) == 4):
+            continue
+        new = frame.get("bbox")
+        if not new or not frame.get("coverage"):
+            lost.append(n)
+        elif n == 0 and isinstance(cut.get("coverage"), (int, float)) and frame["coverage"] < cut["coverage"] / 2:
+            lost.append(n)
+        elif (new[2] - new[0]) * (new[3] - new[1]) < (old[2] - old[0]) * (old[3] - old[1]) / 2:
+            lost.append(n)
+    return lost
+
+
+def _frame_ranges(frames):
+    """0, 1, 2, 5, 7, 8 as 0–2、5、7–8."""
+    runs = []
+    for n in frames:
+        if runs and n == runs[-1][1] + 1:
+            runs[-1][1] = n
+        else:
+            runs.append([n, n])
+    return "、".join(str(a) if a == b else f"{a}–{b}" for a, b in runs)
+
+
+def _still_difference(still, names, differ, report):
+    """One line on how a rebuilt still differs from the one its graphic was made with: which files, and for
+    a cutout how much of the frame it covers and how far its box moved against what the profile recorded."""
+    shown = ", ".join(differ[:3]) + (f" (+{len(differ) - 3} more)" if len(differ) > 3 else "")
+    parts = [f"{shown}; {len(differ)} of {len(names)} files differ"]
+    if report:
+        cut = still["cutout"]
+        if isinstance(cut.get("coverage"), (int, float)) and isinstance(report[0].get("coverage"), (int, float)):
+            parts.append(f"coverage {cut['coverage']:.3f} -> {report[0]['coverage']:.3f}")
+        recorded = (still.get("follow") or {}).get("bboxes") or [cut.get("bbox")]
+        moved = [
+            max(abs(a - b) for a, b in zip(old, frame["bbox"]))
+            for old, frame in zip(recorded, report)
+            if isinstance(old, list) and len(old) == 4 and frame.get("bbox")
+        ]
+        if moved:
+            parts.append(f"box moved up to {max(moved):.3f} of the frame")
+        lost = [n for n, frame in enumerate(report) if not frame.get("bbox")]
+        if lost:
+            parts.append(f"object lost in {len(lost)} of {len(report)} frames (from frame {lost[0]})")
+    return "; ".join(parts)
 
 
 def _style_still_files(profile):
