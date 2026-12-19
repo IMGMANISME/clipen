@@ -300,6 +300,7 @@ MESSAGES = {
     "本機語音環境準備失敗。": "Preparing local speech recognition failed.",
     "已取消本機語音環境準備。": "Preparing local speech recognition was cancelled.",
     # editing/production_media.py
+    "做這張定格畫面的鏡頭已不在影片裡。": "The shot this still was taken from is no longer in the film.",
     "製作檔案不安全。": "The production file is not safe.",
     "單次輸出最多 24 個混音片段。": "One render can mix up to 24 audio pieces.",
     "文字樣式檔案不安全。": "The text style file is not safe.",
@@ -646,6 +647,10 @@ PATTERNS = (
         "This shot can move at most {0} s earlier and {1} s later; past that there is no footage.",
     ),
     (re.compile(r"這支影片是 (\S+)，畫布只能是 (\S+)。"), "This film is {0}; its canvas can only be {1}."),
+    (
+        re.compile(r"重新去背時第 (.+) 格找不到原本的物件，沒有寫入"),
+        "Taken again, the cutout lost the object in frames {0}, so it was not kept",
+    ),
     (
         re.compile(
             r"這句話只有 ([0-9.]+) 秒，譯文「(.+)」看不完；縮短譯文，或用 source_excerpt 把它拆成兩句各自翻譯。"
