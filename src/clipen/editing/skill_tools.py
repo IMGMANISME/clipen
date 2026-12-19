@@ -629,10 +629,19 @@ class SkillTools:
         from clipen.rendering.program_components import component_bounds
         from clipen.rendering.titles import TitleCardRenderer, TitleRenderError
 
-        from .production_media import load_text_styles
+        from .production_media import load_text_styles, restore_missing_stills
 
         timeline = self._timeline()
         styles = load_text_styles(self.repository.projects, self.project_id)
+        restore_missing_stills(
+            self.repository.projects,
+            self.project_id,
+            styles,
+            style_ids={i.style_id for t in timeline.tracks for i in t.items if getattr(i, "style_id", None)},
+            media=getattr(self, "media", None),
+            cancel=self._cancel_event(),
+            data_root=getattr(self, "local_data_root", None),
+        )
         shots = {i.item_id: i for i in self._video().items}
         elements = [
             i
@@ -1316,6 +1325,10 @@ def _custom_problem(error):
         "custom_component_load_timeout": "頁面在 10 秒內沒有載入完成，可能有無窮迴圈或等待網路。",
         "custom_component_load_failed": "頁面載入失敗" + detail + "。",
         "custom_component_script_error": "頁面的程式出錯" + detail + "。",
+        "component_still_missing": "這個畫面效果用到的定格畫面檔不見了"
+        + detail
+        + "，也無法從素材重新擷取（素材可能已移動或變更）。頁面本身沒有問題：請重新擷取定格畫面"
+        "（update_custom_component 帶入同樣的 stills），不要改寫頁面。",
         "custom_component_frame_timeout": "有一格超過 10 秒還沒畫完；clipenFrame 要能直接畫出指定的那一格。",
         "custom_component_too_slow": "整個畫面效果平均每格要畫超過 5 秒。效果可以保留，但請讓濾鏡的範圍貼著畫面，"
         "雜訊、扭曲與模糊只作用在需要的區域，或降低層數與模糊強度。",

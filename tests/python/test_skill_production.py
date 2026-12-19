@@ -324,6 +324,56 @@ class SkillProductionTests(unittest.TestCase):
             item = next(i for t in timeline.tracks for i in t.items if i.item_id == "photo")
             self.assertIn("data:image/jpeg;base64,", custom_components.live_page(timeline, item, profile))
 
+    def test_a_graphic_gets_its_freeze_frames_back_when_the_still_folder_lost_them(self):
+        import shutil
+
+        from clipen.editing.production_media import load_text_styles
+        from clipen.rendering import custom_components
+
+        self.real_media()
+        self.cut()
+        page = "<img src='https://clipen.local/stills/moment.jpg' style='width:50vw'>"
+        stills, drawn = self.root / "stills", self.root / "drawn"
+        caches = {"CLIPEN_STILL_CACHE": str(stills), "CLIPEN_CUSTOM_COMPONENT_CACHE": str(drawn)}
+        with patch.dict(os.environ, caches):
+            self.call(
+                "add_custom_component",
+                element_id="photo",
+                item_id="agent-video-0001",
+                start_offset_frames=0,
+                duration_frames=30,
+                name="定格照片",
+                html=page,
+                summary="定格",
+                stills=[{"key": "moment", "item_id": "agent-video-0002", "offset_frames": 15}],
+            )
+            photo = next(i for t in self.tools._timeline().tracks for i in t.items if i.item_id == "photo")
+            profile = load_text_styles(self.projects, self.project.project_id)[photo.style_id]
+            kept = Path(custom_components.still_files(profile)["moment"])
+            original = kept.read_bytes()
+            # Later edits move the shot; the frame still comes from the shot as the graphic first saw it.
+            self.call(
+                "set_color_grade", item_id="agent-video-0002", contrast=1, saturation=1, brightness=0.3, summary="提亮"
+            )
+            # A cleanup took Clipen's still folder away, and the frames already drawn with it.
+            shutil.rmtree(stills)
+            shutil.rmtree(drawn, ignore_errors=True)
+            codes = {i["code"] for i in self.call("validate_sequence").payload["issues"]}
+            self.assertFalse(codes & {"custom_component_script_error", "component_still_missing"})
+            self.assertEqual(kept.read_bytes(), original)
+
+            # When the footage cannot give it again, the issue names the lost picture instead of a page error.
+            shutil.rmtree(stills)
+            shutil.rmtree(drawn, ignore_errors=True)
+            with patch(
+                "clipen.editing.production_media.still_frames",
+                side_effect=ProjectError("media_changed", "素材已變更。", status_code=409),
+            ):
+                issues = self.call("validate_sequence").payload["issues"]
+            missing = [i for i in issues if i["code"] == "component_still_missing"]
+            self.assertEqual([i["item_id"] for i in missing], ["photo"])
+            self.assertFalse(any(i["code"] == "custom_component_script_error" for i in issues))
+
     def test_a_graphic_can_use_an_object_lifted_out_of_a_shot(self):
         from PIL import Image
 

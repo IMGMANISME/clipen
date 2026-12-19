@@ -223,6 +223,15 @@ def live_page(repository, project_id, run_id, expected_revision_id, component):
     draft, profile, _ = tools_for(repository, project_id, run_id)._component_draft(component, checked=False)
     if not custom_components.is_custom(profile):
         raise ProjectError("component_not_live", "這個畫面效果不能在瀏覽器即時播放。", status_code=422)
+    from .production_media import load_text_styles, restore_missing_stills
+
+    # The page carries its freeze frames inside it, so any the still folder lost are taken again first.
+    restore_missing_stills(
+        repository.projects,
+        project_id,
+        load_text_styles(repository.projects, project_id),
+        style_ids={i.style_id for t in revision.timeline.tracks for i in t.items if getattr(i, "style_id", None)},
+    )
     return custom_components.live_page(revision.timeline, draft, profile)
 
 

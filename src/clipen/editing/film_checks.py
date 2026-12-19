@@ -707,16 +707,26 @@ def _measured(tools, timeline, standard):
     from clipen.media.preview import MediaPreviewRepository
     from clipen.rendering import custom_components
 
-    from .production_media import load_text_styles, still_frame
+    from .production_media import load_text_styles, restore_missing_stills, still_frame
 
     media = getattr(tools, "media", None) or MediaPreviewRepository(tools.repository.projects)
     cancel = getattr(tools, "_cancel_event", None)
     cancel = cancel() if cancel else threading.Event()
+    styles = load_text_styles(tools.repository.projects, tools.project_id)
+    restore_missing_stills(
+        tools.repository.projects,
+        tools.project_id,
+        styles,
+        style_ids={i.style_id for t in timeline.tracks for i in t.items if getattr(i, "style_id", None)},
+        media=media,
+        cancel=cancel,
+        data_root=getattr(tools, "local_data_root", None),
+    )
     with tempfile.TemporaryDirectory() as temporary:
         folder = Path(temporary)
         return graphic_visibility(
             timeline,
-            load_text_styles(tools.repository.projects, tools.project_id),
+            styles,
             lambda shot, offset: folder
             / still_frame(media, tools.project_id, shot, timeline, offset, cancel, folder=folder),
             lambda item, profile, wanted: custom_components.frames(timeline, item, profile, wanted),

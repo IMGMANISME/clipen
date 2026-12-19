@@ -4,6 +4,7 @@ import json
 import math
 import os
 import secrets
+import threading
 from fractions import Fraction
 from pathlib import Path
 
@@ -598,6 +599,111 @@ def load_text_styles(projects, project_id):
     if path.stat().st_size > 16 * 1024 * 1024:
         raise ProjectError("storage_corrupt", "文字樣式超出上限。", status_code=409)
     return json.loads(path.read_text())
+
+
+_restoring = {}
+_restoring_guard = threading.Lock()
+
+
+def restore_missing_stills(projects, project_id, styles, *, style_ids=None, media=None, cancel=None, data_root=None):
+    """Take again the freeze frames graphics show when Clipen's still folder no longer has them (a cleanup,
+    a new Mac, a project brought over from elsewhere). Each comes from the shot as it was in the first version
+    that has the graphic, through the same capture, cutout and follow steps that made it, and is kept under
+    the name the graphic asks for. A capture is exact, so a frame comes back as the same file; a cutout can
+    differ by a few edge pixels when the cutout model has changed since. Returns the files it could not make."""
+    from clipen.rendering.custom_components import still_root
+
+    if projects is None:
+        return []
+    root = still_root()
+    wanted = {
+        sid: profile
+        for sid, profile in styles.items()
+        if isinstance(profile, dict)
+        and (style_ids is None or sid in style_ids)
+        and any(not (root / name).is_file() for name in _style_still_files(profile))
+    }
+    if not wanted:
+        return []
+    from clipen.domain import EditTimeline
+    from clipen.media import MediaPreviewRepository
+
+    media = media or MediaPreviewRepository(projects)
+    cancel = cancel or threading.Event()
+    root.mkdir(mode=0o700, parents=True, exist_ok=True)
+    left = []
+    with _restoring_guard:
+        lock = _restoring.setdefault(project_id, threading.Lock())
+    with lock:
+        for sid, profile in wanted.items():
+            with projects.connect(project_id) as db:
+                row = db.execute(
+                    "SELECT payload_json FROM edit_agent_revisions WHERE instr(payload_json, ?) > 0 "
+                    "ORDER BY created_at LIMIT 1",
+                    (json.dumps(sid),),
+                ).fetchone()
+            if row is None:
+                left += [name for name in _style_still_files(profile) if not (root / name).is_file()]
+                continue
+            timeline = EditTimeline.from_payload(json.loads(row["payload_json"]))
+            shots = {i.item_id: i for t in timeline.tracks for i in t.items}
+            for still in (profile.get("stills") or {}).values():
+                if not isinstance(still, dict) or not isinstance(still.get("file"), str):
+                    continue
+                names = list((still.get("follow") or {}).get("files") or [still["file"]])
+                if all((root / name).is_file() for name in names):
+                    continue
+                try:
+                    _restore_still(
+                        media,
+                        project_id,
+                        shots.get(still.get("item_id")),
+                        timeline,
+                        still,
+                        names,
+                        root,
+                        cancel,
+                        data_root,
+                    )
+                except (ProjectError, OSError, KeyError, TypeError, ValueError):
+                    pass
+                left += [name for name in names if not (root / name).is_file()]
+    return sorted(set(left))
+
+
+def _restore_still(media, project_id, shot, timeline, still, names, root, cancel, data_root):
+    """One still (or a followed cutout's frames) made again into root under the names given."""
+    import tempfile
+
+    if shot is None:
+        raise ProjectError("component_still_missing", "做這張定格畫面的鏡頭已不在影片裡。", status_code=409)
+    with tempfile.TemporaryDirectory() as temporary:
+        work = Path(temporary)
+        frames = still_frames(
+            media, project_id, shot, timeline, still["offset_frames"], len(names), cancel, folder=work
+        )
+        cut = still.get("cutout")
+        if cut is None:
+            made = [work / frames[0]]
+        else:
+            from clipen.bootstrap import clipen_data_root
+
+            from .cutout import run_cutout, run_follow
+
+            points = {"include": cut.get("include") or (), "exclude": cut.get("exclude") or ()}
+            data_root = data_root or clipen_data_root()
+            if still.get("follow"):
+                made = [work / f"follow-{n:04d}.webp" for n in range(len(names))]
+                run_follow(data_root, [work / frame for frame in frames], cut["box"], made, cancel, **points)
+            else:
+                made = [work / "cutout.png"]
+                run_cutout(data_root, work / frames[0], cut["box"], made[0], cancel, **points)
+        for source, name in zip(made, names):
+            target = root / name
+            if not target.is_file():
+                partial = root / f".{name}.part"
+                partial.write_bytes(source.read_bytes())
+                os.replace(partial, target)
 
 
 def _style_still_files(profile):
