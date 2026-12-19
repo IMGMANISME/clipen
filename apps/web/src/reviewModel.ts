@@ -23,6 +23,12 @@ const quoted = (kind: string, text: string) => t(`${kind}「${text}」`, `${kind
 
 type Target = { id: string; label: string; start: number; end: number; text?: boolean }
 
+// What the confirm dialog says goes to the AI; one note on its own takes "goes".
+export function handoffText(notes: number, words: boolean, name: string) {
+  return t(`${notes ? `${notes} 筆注記${words ? '和你的說明' : ''}` : '你的說明'}會交給 ${name}，從現在的影片繼續改。現在這版會留在修改紀錄裡，隨時可以回來。`,
+    `${notes ? `Your ${notes} ${plural(notes, 'note', 'notes')}${words ? ' and your words' : ''}` : 'Your words'} ${notes === 1 && !words ? 'goes' : 'go'} to ${name}, who carries on from the current film. This version stays in History; you can come back to it any time.`)
+}
+
 export function clock(seconds: number, precise = false) {
   const minutes = Math.floor(seconds / 60), rest = seconds - minutes * 60
   return `${minutes}:${precise ? rest.toFixed(1).padStart(4, '0') : String(Math.floor(rest)).padStart(2, '0')}`
