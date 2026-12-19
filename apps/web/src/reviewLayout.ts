@@ -174,8 +174,8 @@ export function resolveReviewLayout(
   return resolved
 }
 
-/** Room the column beside an upright film keeps for the notes and the timeline. */
-const BESIDE_MIN_WIDTH = 480
+/** Room the column beside an upright film keeps: the timeline's tools take about 620px in one row. */
+const BESIDE_MIN_WIDTH = 660
 /** Height the notes keep above the timeline beside an upright film. */
 const NOTES_MIN_HEIGHT = 160
 

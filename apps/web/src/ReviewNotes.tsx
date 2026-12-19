@@ -562,8 +562,8 @@ export function ReviewNotes({ visible, projectId, csrf, runId, data, video, disa
   // timeline in the column beside it; a square film keeps the stage above the full-width timeline.
   const beside = canvas ? besideTimeline(canvas.width, canvas.height) : false
   const fitStage = orientation === 'portrait' && canvas && canvas.height > 0
-    ? saved ?? (beside ? uprightStageWidth(studioBounds.width, studioBounds.height, canvas.width, canvas.height)
-      : Math.round(Math.max(240, Math.min((studioBounds.width - 8) / 2, studioBounds.width - 8 - 360))))
+    ? beside ? Math.min(saved ?? Infinity, uprightStageWidth(studioBounds.width, studioBounds.height, canvas.width, canvas.height))
+      : saved ?? Math.round(Math.max(240, Math.min((studioBounds.width - 8) / 2, studioBounds.width - 8 - 360)))
     : undefined
   // Every track shows without scrolling: a timeline height saved smaller than the tracks need grows to fit them,
   // up to the share of the screen the timeline gets by default.
@@ -573,7 +573,12 @@ export function ReviewNotes({ visible, projectId, csrf, runId, data, video, disa
     const scroll = nle?.querySelector<HTMLElement>('.nle-scroll')
     const content = nle?.querySelector<HTMLElement>('.nle-canvas')
     if (!nle || !scroll || !content || typeof ResizeObserver === 'undefined') return
-    const update = () => setTimelineNeed(Math.ceil(nle.offsetHeight - scroll.clientHeight + content.offsetHeight))
+    // Tracks that stretch to fill a taller timeline count at their least height, so the need is what they take unstretched.
+    const natural = () => [...content.children].reduce((sum, child) => {
+      const least = Number.parseFloat(getComputedStyle(child).minHeight)
+      return sum + (child.classList.contains('nle-track') && least > 0 ? least : (child as HTMLElement).offsetHeight)
+    }, Number.parseFloat(getComputedStyle(content).paddingBottom) || 0)
+    const update = () => setTimelineNeed(Math.ceil(nle.offsetHeight - scroll.clientHeight + natural()))
     update()
     const observer = new ResizeObserver(update)
     observer.observe(nle)
@@ -607,6 +612,15 @@ export function ReviewNotes({ visible, projectId, csrf, runId, data, video, disa
   const [dragAxis, setDragAxis] = useState<ResizeAxis | null>(null)
   const dragState = useRef<{ axis: ResizeAxis; startX: number; startY: number; startSize: number; composerH: number; timelineH: number; latest: Partial<OrientationLayout> } | null>(null)
 
+  // Beside its timeline an upright picture's column is never wider than the picture, which would only add bars and
+  // squeeze the timeline's tools.
+  function stageWithin(width: number): number {
+    const bounds = studio.current
+    return beside && canvas && bounds
+      ? Math.min(width, uprightStageWidth(bounds.clientWidth, bounds.clientHeight, canvas.width, canvas.height))
+      : width
+  }
+
   function measurePane(selector: string, fallback: number, dim: 'width' | 'height'): number {
     const el = studio.current?.querySelector<HTMLElement>(selector)
     if (!el) return fallback
@@ -638,7 +652,7 @@ export function ReviewNotes({ visible, projectId, csrf, runId, data, video, disa
       // The notes panel is on the right for every shape: dragging left widens it.
       const dx = event.clientX - activeDrag.startX
       patch = orientation === 'portrait'
-        ? { stageWidth: clampSplitWidth('portrait', activeDrag.startSize + dx, boundsW), stageAspect: shape }
+        ? { stageWidth: stageWithin(clampSplitWidth('portrait', activeDrag.startSize + dx, boundsW)), stageAspect: shape }
         : { panelWidth: clampSplitWidth('landscape', activeDrag.startSize - dx, boundsW) }
     } else if (activeDrag.axis === 'composer') {
       const dy = event.clientY - activeDrag.startY
@@ -690,7 +704,7 @@ export function ReviewNotes({ visible, projectId, csrf, runId, data, video, disa
       const dir = event.key === 'ArrowRight' ? 1 : -1
       if (orientation === 'portrait') {
         const cur = measurePane('.rv-stage', fitStage ?? 320, 'width')
-        onLayoutChange({ stageWidth: clampSplitWidth('portrait', cur + dir * step, boundsW), stageAspect: shape }, true)
+        onLayoutChange({ stageWidth: stageWithin(clampSplitWidth('portrait', cur + dir * step, boundsW)), stageAspect: shape }, true)
       } else {
         const cur = measurePane('.rv-panel', resolvedLayout.panelWidth ?? 320, 'width')
         onLayoutChange({ panelWidth: clampSplitWidth('landscape', cur - dir * step, boundsW) }, true)

@@ -10635,9 +10635,19 @@ html.has-usage-banner .provider-quota-pill.is-limited { display: none; }
 
   html.is-reviewing .rv-studio.rv-studio.rv-studio.rv-studio.rv-studio[data-side-timeline] > .rv-composer { align-self: stretch; }
 
+  /* The tracks take at least these heights and share any room the timeline is given beyond them, in proportion. */
+  html.is-reviewing .rv-studio[data-side-timeline] > .nle .nle-scroll { display: flex; flex-direction: column; align-items: flex-start; }
+  html.is-reviewing .rv-studio[data-side-timeline] > .nle .nle-canvas { flex: 1 0 auto; display: flex; flex-direction: column; }
+  html.is-reviewing .rv-studio[data-side-timeline] > .nle .nle-canvas > * { flex: none; }
   html.is-reviewing .rv-studio[data-side-timeline] > .nle .nle-ruler { height: 24px; }
-  html.is-reviewing .rv-studio[data-side-timeline] > .nle .nle-track { height: 24px; margin-top: 0; }
-  html.is-reviewing .rv-studio[data-side-timeline] > .nle .nle-track.is-caption { height: 24px; }
-  html.is-reviewing .rv-studio[data-side-timeline] > .nle .nle-track.is-shot { height: 36px; }
-  html.is-reviewing .rv-studio[data-side-timeline] > .nle .nle-track.is-music { height: 24px; }
+  html.is-reviewing .rv-studio[data-side-timeline] > .nle .nle-canvas > .nle-track { flex: 24 0 24px; height: auto; min-height: 24px; margin-top: 0; }
+  html.is-reviewing .rv-studio[data-side-timeline] > .nle .nle-canvas > .nle-track.is-shot { flex: 36 0 36px; min-height: 36px; }
+
+  /* Should the column ever be narrower than the tools, they go onto a second row rather than past its edge. */
+  html.is-reviewing .rv-studio[data-side-timeline] > .nle .nle-toolbar { flex-wrap: wrap; height: auto; min-height: 34px; row-gap: var(--sp-1); }
+  html.is-reviewing .rv-studio[data-side-timeline] > .nle .nle-toolbar > * { white-space: nowrap; }
 }
+
+/* A clip too narrow for its name says a short one (a shot's number, or a first letter) with a slimmer margin. */
+.nle-clip span.is-short { padding: 0 2px; text-overflow: clip; text-align: center; }
+.is-shot .nle-clip span.is-short { padding: 4px; }

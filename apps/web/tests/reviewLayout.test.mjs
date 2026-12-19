@@ -105,10 +105,10 @@ test('an upright film stands as wide as its picture at full height, leaving the 
   // 14-inch and 13-inch screens: the picture fits exactly, so it shows with no bars.
   for (const [width, height] of [[1392, 720], [1232, 640]]) {
     assert.equal(uprightStageWidth(width, height, 1080, 1920), Math.round(height * 1080 / 1920))
-    assert.ok(width - 8 - uprightStageWidth(width, height, 1080, 1920) >= 480, `column beside keeps room at ${width}px`)
+    assert.ok(width - 10 - uprightStageWidth(width, height, 1080, 1920) >= 660, `column beside keeps room at ${width}px`)
   }
   // A tall studio on a narrow screen gives the picture only what the column beside can spare.
-  assert.equal(uprightStageWidth(1000, 1400, 1080, 1350), 1000 - 10 - 480)
+  assert.equal(uprightStageWidth(1200, 1400, 1080, 1350), 1200 - 10 - 660)
 })
 
 test('beside an upright film the timeline takes what its tracks need while the notes keep a share', () => {

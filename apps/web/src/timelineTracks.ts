@@ -204,3 +204,18 @@ export function saveCustomTrackNames(storageKey: string, names: Record<string, s
     // Ignore storage quota / private mode failures.
   }
 }
+
+/** About how wide a clip's text runs at the timeline's 14px size: a wide character a full em, anything else about
+ * half of one, plus the room the chip's own padding takes. */
+function labelWidth(text: string, padding: number): number {
+  return padding + Array.from(text).reduce((sum, c) => sum + (/[\u2e80-\u9fff\uac00-\ud7af\uff00-\uffef]/.test(c) ? 14 : 8), 0)
+}
+
+/** What a clip this many pixels wide can say: its whole name when it fits, else a short one (the number at the end of
+ * "鏡頭 14", or the first letter), else nothing. The whole name shows on hover either way. A shot's name sits in a
+ * pill inset from the clip; a short name elsewhere sits with a slimmer margin. */
+export function clipLabel(label: string, width: number, shot = false): string {
+  if (!label || labelWidth(label, shot ? 16 : 10) <= width) return label
+  const short = label.match(/(\d+)\s*$/)?.[1] ?? Array.from(label.trim())[0] ?? ''
+  return short && labelWidth(short, shot ? 16 : 6) <= width ? short : ''
+}
