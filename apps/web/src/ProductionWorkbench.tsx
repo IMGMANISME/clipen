@@ -22,7 +22,7 @@ import { StarCard } from './StarAsk'
 import { useStarAsk } from './star'
 import { askToNotify, doneTitles, notifyDone } from './notice'
 import type { StudioIconName } from './StudioIcon'
-import { clips, clock, composePrompt, spent, usageText, versionTitle, when } from './reviewModel'
+import { clips, clock, composePrompt, handoffText, spent, usageText, versionTitle, when } from './reviewModel'
 import { hasCustomOrientationLayout, orientationFor, readReviewLayout, resetOrientationLayout, writeReviewLayout } from './reviewLayout'
 import type { OrientationLayout, StoredReviewLayout } from './reviewLayout'
 import { overallInstruction } from './reviewDraft'
@@ -497,8 +497,7 @@ export function ProductionWorkbench({ visible, projectName, sourceFolderName = n
       onRemoveComponent={(elementId) => action(() => removeComponent(csrf, projectId, runId, data.revision.revision_id, elementId), t('已刪除 · 更新預覽中，可從修改紀錄還原', 'Removed · updating the preview; restore it from History'))} />}
     <Dialog open={confirming} label={t('交給 AI 修改', 'Hand to the AI')} onClose={() => setConfirming(false)}>
       <h3>{t(`交給 ${provider.name} 修改`, `Hand to ${provider.name}`)}</h3>
-      <p>{t(`${notes.length ? `${notes.length} 筆注記${instruction.trim() ? '和你的說明' : ''}` : '你的說明'}會交給 ${provider.name}，從現在的影片繼續改。現在這版會留在修改紀錄裡，隨時可以回來。`,
-        `${notes.length ? `Your ${notes.length} ${plural(notes.length, 'note', 'notes')}${instruction.trim() ? ' and your words' : ''}` : 'Your words'} go to ${provider.name}, who carries on from the current film. This version stays in History; you can come back to it any time.`)}</p>
+      <p>{handoffText(notes.length, Boolean(instruction.trim()), provider.name)}</p>
       {switching && <p className="rv-note">{t(`這支片原本由 ${providerName(runProvider)} 製作，這次改由 ${provider.name} 接手。`, `${providerName(runProvider)} made this film; ${provider.name} takes over this time.`)}</p>}
       {roundCost && <p className="rv-note">{t(`預估額度 ${roundCost[0]}–${roundCost[1]}%${quotaWindow ? `（目前剩 ${Math.max(0, Math.round(100 - quotaWindow.used_percent))}%）` : ''}`,
         `Usage ${roundCost[0]}–${roundCost[1]}%${quotaWindow ? ` (${Math.max(0, Math.round(100 - quotaWindow.used_percent))}% left now)` : ''}`)}</p>}

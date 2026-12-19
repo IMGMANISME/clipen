@@ -54,3 +54,16 @@ test('switching language happens in place: no reload, same address, tables and l
     delete globalThis.window; delete globalThis.document; delete globalThis.localStorage
   }
 })
+
+test('the hand-off dialog agrees in number: one note goes, notes and words go', () => {
+  fakePage('http://127.0.0.1:8765/?project=p1&lang=en')
+  const load = createSourceLoader({ react: { useSyncExternalStore: (_s, read) => read() } })
+  load('i18n').setLocale('en')
+  const { handoffText } = load('reviewModel')
+  assert.match(handoffText(1, false, 'Codex'), /^Your 1 note goes to Codex, /)
+  assert.match(handoffText(2, false, 'Codex'), /^Your 2 notes go to Codex, /)
+  assert.match(handoffText(1, true, 'Codex'), /^Your 1 note and your words go to Codex, /)
+  assert.match(handoffText(0, true, 'Codex'), /^Your words go to Codex, /)
+  load('i18n').setLocale('zh-TW')
+  assert.match(handoffText(1, false, 'Codex'), /^1 筆注記會交給 Codex，/)
+})
