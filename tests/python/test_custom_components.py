@@ -1,6 +1,10 @@
 """Graphics an Agent designs as a web page, drawn frame by frame in a sealed headless Chrome."""
 
+import base64
+import json
 import os
+import shutil
+import subprocess
 import sys
 import tempfile
 import threading
@@ -373,6 +377,65 @@ class LivePageTests(unittest.TestCase):
         self.assertTrue(
             custom_components.live_page(TIMELINE, item(), {"html": "<p>x</p>"}).startswith("<!doctype html>")
         )
+
+
+    def test_stills_a_design_builds_the_address_of_in_code_still_load(self):
+        with tempfile.TemporaryDirectory() as folder:
+            Path(folder, "a.jpg").write_bytes(b"jpeg-0")
+            Path(folder, "b.jpg").write_bytes(b"jpeg-16")
+            stills = {"street0": {"file": "a.jpg"}, "street16": {"file": "b.jpg"}}
+            built = {
+                "html": "<img id=lamp><script>for (const n of [0, 16]) "
+                "document.getElementById('lamp').src = 'https://clipen.local/stills/street' + n + '.jpg';</script>",
+                "stills": stills,
+            }
+            written = {"html": "<img src='https://clipen.local/stills/street0.jpg'>", "stills": stills}
+            with patch.dict(os.environ, {"CLIPEN_STILL_CACHE": folder}):
+                page = custom_components.live_page(TIMELINE, item(), built)
+                plain = custom_components.live_page(TIMELINE, item(), written)
+        # A design that writes every address out gets the pictures in place and nothing more.
+        self.assertNotIn("https://clipen.local/", plain)
+        self.assertEqual(plain.count("data:image/jpeg;base64,"), 1)
+        # One that builds them carries every picture, and its code is given them before it runs.
+        marker = page.index("const empty =")
+        self.assertLess(marker, page.index("<img id=lamp>"))
+        if shutil.which("node") is None:
+            self.skipTest("node is not installed")
+        script = page[page.rindex("<script>", 0, marker) + len("<script>") : page.index("</script>", marker)]
+        check = """
+        const values = new WeakMap();
+        class Base {}
+        const accessor = (proto, name) => Object.defineProperty(proto, name, {
+          configurable: true, get() { return (values.get(this) || {})[name]; },
+          set(v) { values.set(this, { ...(values.get(this) || {}), [name]: v }); } });
+        class HTMLImageElement extends Base {}; class HTMLSourceElement extends Base {}
+        class Element extends Base { setAttribute(n, v) { this[n] = v; } setAttributeNS() {} insertAdjacentHTML() {} }
+        class Node {}; class CSSStyleDeclaration { setProperty(n, v) { this[n] = v; } }
+        class CSSStyleSheet {}; class Document {}
+        accessor(HTMLImageElement.prototype, 'src'); accessor(HTMLImageElement.prototype, 'srcset');
+        accessor(Element.prototype, 'innerHTML'); accessor(CSSStyleDeclaration.prototype, 'backgroundImage');
+        Object.assign(globalThis, { HTMLImageElement, HTMLSourceElement, Element, Node, CSSStyleDeclaration, CSSStyleSheet, Document });
+        globalThis.window = globalThis;
+        globalThis.fetch = async () => { throw new Error('network'); };
+        """ + script + """
+        const img = new HTMLImageElement();
+        img.src = 'https://clipen.local/stills/street' + 16 + '.jpg';
+        const lost = new HTMLImageElement();
+        lost.src = 'https://clipen.local/stills/hero/3.png';
+        const style = new CSSStyleDeclaration();
+        style.backgroundImage = "url('https://clipen.local/stills/street0.jpg')";
+        const el = new Element();
+        el.setAttribute('href', 'https://clipen.local/stills/street0.jpg');
+        fetch('https://clipen.local/stills/street16.jpg').then((r) => r.text()).then((body) =>
+          console.log(JSON.stringify([img.src, lost.src, style.backgroundImage, el.href, body])));
+        """
+        out = subprocess.run(["node", "-e", check], capture_output=True, text=True, check=True).stdout
+        src, lost, background, href, fetched = json.loads(out)
+        self.assertEqual(base64.b64decode(src.split(",", 1)[1]), b"jpeg-16")
+        self.assertTrue(lost.startswith("data:image/gif;base64,"))
+        self.assertTrue(background.startswith("url('data:image/jpeg;base64,") and background.endswith("')"))
+        self.assertEqual(base64.b64decode(href.split(",", 1)[1]), b"jpeg-0")
+        self.assertEqual(fetched, "jpeg-16")
 
 
 class CustomComponentToolTests(unittest.TestCase):

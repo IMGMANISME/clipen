@@ -713,6 +713,59 @@ _LIVE = """
 """
 
 
+# A design may build a still's address in code (street + n + '.jpg') rather than write it out, so the page
+# cannot carry it already filled in. Before the design's own scripts, every way of giving an image an address
+# is wrapped: an address of Clipen's stills becomes the picture itself, and one the live page does not carry
+# (a followed object's frames) becomes an empty picture, so nothing asks the sealed page's network for it.
+_LIVE_STILLS = """
+<script>
+(() => {
+  const origin = __ORIGIN__, stills = __STILLS__;
+  const empty = 'data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7';
+  const found = /^[\\w./-]+?\\.(?:jpg|png)/;
+  const swap = (value) => {
+    if (typeof value !== 'string' || !value.includes(origin)) return value;
+    return value.split(origin).map((part, i) => {
+      if (!i) return part;
+      const m = found.exec(part);
+      return m ? (stills[m[0].slice(0, -4)] || empty) + part.slice(m[0].length) : origin + part;
+    }).join('');
+  };
+  const wrap = (proto, name) => {
+    const d = proto && Object.getOwnPropertyDescriptor(proto, name);
+    if (d && d.set) Object.defineProperty(proto, name, { ...d, set(value) { d.set.call(this, swap(value)); } });
+  };
+  const through = (proto, name, at) => {
+    const f = proto && proto[name];
+    if (typeof f === 'function') proto[name] = function (...args) { args[at] = swap(args[at]); return f.apply(this, args); };
+  };
+  [HTMLImageElement, HTMLSourceElement].forEach((kind) => { wrap(kind.prototype, 'src'); wrap(kind.prototype, 'srcset'); });
+  ['innerHTML', 'outerHTML'].forEach((name) => wrap(Element.prototype, name));
+  wrap(Node.prototype, 'textContent');
+  ['cssText', 'background', 'backgroundImage', 'maskImage', 'webkitMaskImage', 'borderImage', 'borderImageSource',
+    'listStyleImage', 'content'].forEach((name) => wrap(CSSStyleDeclaration.prototype, name));
+  through(Element.prototype, 'setAttribute', 1);
+  through(Element.prototype, 'setAttributeNS', 2);
+  through(Element.prototype, 'insertAdjacentHTML', 1);
+  through(CSSStyleDeclaration.prototype, 'setProperty', 1);
+  through(CSSStyleSheet.prototype, 'insertRule', 0);
+  through(CSSStyleSheet.prototype, 'replaceSync', 0);
+  through(CSSStyleSheet.prototype, 'replace', 0);
+  through(Document.prototype, 'write', 0);
+  const load = window.fetch;
+  window.fetch = function (input, init) {
+    const url = typeof input === 'string' ? input : input && input.url;
+    const data = typeof url === 'string' && url.startsWith(origin) ? swap(url) : null;
+    if (!data || !data.startsWith('data:')) return load.call(this, input, init);
+    const [head, body] = data.split(',');
+    const bytes = Uint8Array.from(atob(body), (c) => c.charCodeAt(0));
+    return Promise.resolve(new Response(new Blob([bytes], { type: head.slice(5, head.indexOf(';')) })));
+  };
+})();
+</script>
+"""
+
+
 def live_page(timeline, item, profile):
     """The design as a page the person's browser plays, with the same clock, words, colours and look as the film."""
     from .custom_render import _PRELUDE, _SEEK
@@ -735,25 +788,30 @@ def live_page(timeline, item, profile):
         .replace("__LOOK__", safe(page_css(profile.get("look"))))
         .replace("__FACES__", safe(face_rules(profile)))
     )
-    head = "<script>" + prelude + "</script>" + _LIVE.replace("__SEEK__", _SEEK.strip())
     html = profile["html"]
-    doctype = re.match(r"\s*<!doctype[^>]*>", html, re.IGNORECASE)
-    page = html[: doctype.end()] + head + html[doctype.end() :] if doctype else "<!doctype html>" + head + html
-    page = page.replace("https://clipen.local/fonts/", LIVE_FONTS)
+    # The person's browser cannot reach Clipen's still folder, so the pictures travel inside the page: written
+    # into it where the design writes out a still's address, and carried for its code when it builds one.
+    pictures = {}
     for key, path in still_files(profile).items():
         if "/" in key:
             # A followed cutout's frames stay out: dozens of them would make the page huge, and the live page
             # shows the design, not the footage.
             continue
-        # The person's browser cannot reach Clipen's still folder, so the pictures travel inside the page.
         try:
             data = base64.b64encode(Path(path).read_bytes()).decode("ascii")
         except OSError:
             continue
         kind = "webp" if path.endswith(".webp") else "png" if path.endswith(".png") else "jpeg"
         suffix = "png" if kind in ("png", "webp") else "jpg"
-        page = page.replace(f"{STILL_ORIGIN}{key}.{suffix}", f"data:image/{kind};base64,{data}")
-    return page
+        pictures[key] = f"data:image/{kind};base64,{data}"
+        html = html.replace(f"{STILL_ORIGIN}{key}.{suffix}", pictures[key])
+    head = "<script>" + prelude + "</script>" + _LIVE.replace("__SEEK__", _SEEK.strip())
+    # Only a design that still names the stills' address builds one in code; others carry nothing twice.
+    if STILL_ORIGIN in html:
+        head += _LIVE_STILLS.replace("__ORIGIN__", safe(STILL_ORIGIN)).replace("__STILLS__", safe(pictures))
+    doctype = re.match(r"\s*<!doctype[^>]*>", html, re.IGNORECASE)
+    page = html[: doctype.end()] + head + html[doctype.end() :] if doctype else "<!doctype html>" + head + html
+    return page.replace("https://clipen.local/fonts/", LIVE_FONTS)
 
 
 # Captions: a page the AI designs, filled with each caption's words. By default it moves only while it
