@@ -6,15 +6,16 @@ import json
 import subprocess
 import threading
 import unittest
+from dataclasses import replace
 from io import BytesIO
 from unittest.mock import patch
 
 import test_skill_production as fixtures
 from PIL import Image
 
-from clipen.editing import EditAgentCoordinator, EditAgentRepository
+from clipen.editing import EditAgentCoordinator, EditAgentRepository, visual_preview
 from clipen.editing.prompt_history import history, save
-from clipen.editing.visual_preview import frame, kept_cut
+from clipen.editing.visual_preview import frame, kept_cut, prepare_cut
 from clipen.projects import ProjectError
 from clipen.rendering.renderer import FfmpegPreviewRenderer
 
@@ -196,10 +197,66 @@ class CanvasAndPromptTests(unittest.TestCase):
                 kept_cut(self.repository, self.project, self.run, "stale")
             self.assertEqual(raised.exception.code, "revision_conflict")
 
-    def _kept_cut(self):
+    def test_the_live_player_finds_the_cut_of_a_preview_rendered_sharper_than_the_edit(self):
+        self.f.component(element_id="live-label", start_offset_frames=30, duration_frames=60)
+        self.f.real_media()
+        before = self.repository.current_revision(self.project, self.run)
+        timeline = before.timeline
+        self.assertLess(min(timeline.width, timeline.height), 1080)
+        from clipen.editing.aspect import aspect_of, canvas
+
+        width, height = canvas(aspect_of(timeline.width, timeline.height), 1080)
+        with patch("clipen.editing.visual_preview.MediaPreviewRepository", return_value=self.f.tools.media):
+            self._kept_cut(replace(timeline, width=width, height=height))
+            path = kept_cut(self.repository, self.project, self.run, before.revision_id)
+        self.assertTrue(path.is_file())
+        self.assertNotEqual(path, FfmpegPreviewRenderer(self.f.tools.media).media_cache_path(self.project, timeline))
+
+    def test_the_live_player_plays_over_the_cut_an_export_kept(self):
+        self.f.component(element_id="live-label", start_offset_frames=30, duration_frames=60)
+        self.f.real_media()
+        before = self.repository.current_revision(self.project, self.run)
+        timeline = before.timeline
+        from clipen.editing.aspect import aspect_of, canvas
+
+        width, height = canvas(aspect_of(timeline.width, timeline.height), 1080)
+        film = replace(timeline, width=width, height=height)
+        with patch("clipen.editing.visual_preview.MediaPreviewRepository", return_value=self.f.tools.media):
+            self._kept_cut(film, quality="standard")
+            path = kept_cut(self.repository, self.project, self.run, before.revision_id)
+            exported = FfmpegPreviewRenderer(self.f.tools.media, quality="standard").media_cache_path(
+                self.project, film
+            )
+            self.assertEqual(path, exported)
+            # A preview's own cut is preferred once there is one.
+            self._kept_cut()
+            preview = FfmpegPreviewRenderer(self.f.tools.media).media_cache_path(self.project, timeline)
+            self.assertEqual(kept_cut(self.repository, self.project, self.run, before.revision_id), preview)
+
+    def test_without_a_kept_cut_one_is_made_in_the_background(self):
+        self.f.component(element_id="live-label", start_offset_frames=30, duration_frames=60)
+        self.f.real_media()
+        before = self.repository.current_revision(self.project, self.run)
+        with patch("clipen.editing.visual_preview.MediaPreviewRepository", return_value=self.f.tools.media):
+            with self.assertRaises(ProjectError) as raised:
+                prepare_cut(self.repository, self.project, self.run, "stale")
+            self.assertEqual(raised.exception.code, "revision_conflict")
+            ask = lambda: prepare_cut(self.repository, self.project, self.run, before.revision_id)  # noqa: E731
+            self.assertEqual(ask()["state"], "rendering")
+            # Asking again while it is made starts nothing new.
+            self.assertEqual(ask()["state"], "rendering")
+            job = visual_preview._cut_jobs[self.project]
+            job["thread"].join(120)
+            self.assertEqual(job["state"], "ready")
+            self.assertEqual(ask(), {"state": "ready"})
+            self.assertTrue(kept_cut(self.repository, self.project, self.run, before.revision_id).is_file())
+
+    def _kept_cut(self, film=None, quality=None):
         """The cut without text that the last render leaves behind, which the live player plays."""
         revision = self.repository.current_revision(self.project, self.run)
-        path = FfmpegPreviewRenderer(self.f.tools.media).media_cache_path(self.project, revision.timeline)
+        path = FfmpegPreviewRenderer(self.f.tools.media, quality=quality).media_cache_path(
+            self.project, film or revision.timeline
+        )
         path.parent.mkdir(parents=True, exist_ok=True)
         seconds = revision.timeline.duration_frames / 30
         subprocess.run(

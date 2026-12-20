@@ -202,6 +202,22 @@ class FfmpegPreviewRenderer:
             pass  # A cache that cannot be written only means the next edit renders in full.
         return output
 
+    def keep_cut(self, project_id, timeline, cancel, progress) -> Path | None:
+        """Renders and keeps the cut without its text layer, as a full render would, without drawing the text."""
+        cached = self.media_cache_path(project_id, timeline)
+        if cached is None:
+            return None
+        if cached.is_file():
+            return cached
+        cached.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+        with tempfile.TemporaryDirectory(prefix=".clipen-cut-", dir=cached.parent) as temporary:
+            self._intermediate = True
+            try:
+                self._media_without_titles(project_id, timeline, Path(temporary), cancel, progress)
+            finally:
+                self._intermediate = False
+        return cached if cached.is_file() else None
+
     def media_cache_path(self, project_id, timeline) -> Path | None:
         """Where the cut without its text layer is kept; it may not have been rendered yet."""
         projects = getattr(self.media, "projects", None)

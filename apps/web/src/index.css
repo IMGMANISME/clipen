@@ -731,7 +731,9 @@ input[type="radio"] {
   position: absolute;
   border: 0;
   background: transparent;
-  color-scheme: normal;
+  /* The page under the film is light, as Chrome draws it for the film; the app is dark. A frame whose
+     scheme differs from its page gets an opaque white backdrop, so the frame says light too. */
+  color-scheme: light;
   transition: opacity .12s linear;
 }
 
@@ -1813,7 +1815,9 @@ video { background: var(--black); }
   position: absolute;
   border: 0;
   background: transparent;
-  color-scheme: normal;
+  /* The page under the film is light, as Chrome draws it for the film; the app is dark. A frame whose
+     scheme differs from its page gets an opaque white backdrop, so the frame says light too. */
+  color-scheme: light;
 }
 
 .rv-live .rv-grab { z-index: 2; background: transparent; }
@@ -1853,6 +1857,8 @@ video { background: var(--black); }
   left: 0;
   top: 0;
   border: 0;
+  background: transparent;
+  color-scheme: light;
 }
 
 .rv-pick-box {

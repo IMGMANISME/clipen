@@ -761,6 +761,11 @@ export function getEditingFrame(csrf: string, projectId: string, runId: string, 
   return request(`/api/projects/${projectId}/production/${runId}/workbench/frame`, { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Clipen-CSRF': csrf }, body: JSON.stringify({ expected_revision_id: revisionId, frame, ...(component ? { component } : {}), ...(slip ? { slip } : {}), ...(without ? { without } : {}) }), signal })
 }
 
+/** Whether the film without its text, which a live design plays over, is ready for this version; without one, the server makes it in the background. */
+export function prepareLiveCut(csrf: string, projectId: string, runId: string, revisionId: string): Promise<{ state: 'ready' | 'rendering' | 'failed'; progress?: number }> {
+  return command(`/api/projects/${projectId}/production/${runId}/live-cut`, csrf, { revision: revisionId })
+}
+
 /** A graphic as the AI writes it (source live: the call it is writing now) or as a step saved it (source saved, replayed
  * when the AI's provider cannot show its writing). Null source: nothing is being drawn. */
 export type Drafting = { source: 'live' | 'saved' | null; streams?: boolean; revision_id?: string; call_id?: string; tool?: string; done?: boolean
