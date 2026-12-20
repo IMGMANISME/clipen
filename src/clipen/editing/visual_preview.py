@@ -411,26 +411,106 @@ def kept_cut(repository, project_id, run_id, expected_revision_id):
     revision = repository.current_revision(project_id, run_id)
     if revision.revision_id != expected_revision_id:
         raise ProjectError("revision_conflict", "影片已更新，正在重新讀取編輯畫面。", status_code=409)
-    renderer = FfmpegPreviewRenderer(MediaPreviewRepository(repository.projects))
-    # A preview the person watches is rendered sharper than the edit's own canvas (see person_size),
-    # so its cut is kept under that size; the AI's working previews keep the edit's own size.
-    kept = [
-        path
-        for film in _render_sizes(revision.timeline)
-        if (path := renderer.media_cache_path(project_id, film)) is not None and path.is_file()
-    ]
-    if not kept:
+    path = _kept(repository, project_id, revision.timeline)
+    if path is None:
         raise ProjectError("clip_needs_render", "這一版的預覽更新好後，才能看動態預覽。", status_code=409)
-    return max(kept, key=lambda path: path.stat().st_mtime)
+    return path
 
 
-def _render_sizes(timeline):
-    """The timeline at each size a preview of it may have been rendered at."""
+# The qualities an exported film's cut is kept at; None is a preview's.
+_CUT_QUALITIES = (None, "standard", "high", "best")
+
+
+def _kept(repository, project_id, timeline):
+    """The cut of this exact picture that a preview or an export left behind, if any.
+
+    A preview the person watches is rendered sharper than the edit's own canvas (see person_size), and an
+    export at the size and quality picked, so each keeps its cut under its own key. The key is made from the
+    whole picture, so a cut found here always shows this version. A preview's cut is preferred, the newest
+    first; otherwise the smallest export's, which plays most lightly."""
+    from clipen.editing.film_export import RESOLUTIONS
+
     from .aspect import aspect_of, canvas
 
-    sizes = [timeline]
+    films = {(timeline.width, timeline.height): timeline}
     aspect = aspect_of(timeline.width, timeline.height)
-    if aspect is not None and min(timeline.width, timeline.height) < 1080:
-        width, height = canvas(aspect, 1080)
-        sizes.append(replace(timeline, width=width, height=height))
-    return sizes
+    if aspect is not None:
+        for side in (1080, *RESOLUTIONS):
+            width, height = canvas(aspect, side)
+            films.setdefault((width, height), replace(timeline, width=width, height=height))
+    found = []
+    for quality in _CUT_QUALITIES:
+        renderer = FfmpegPreviewRenderer(MediaPreviewRepository(repository.projects), quality=quality)
+        for (width, height), film in films.items():
+            path = renderer.media_cache_path(project_id, film)
+            if path is not None and path.is_file():
+                rank = 0 if quality is None else min(width, height)
+                found.append((rank, -path.stat().st_mtime, path))
+    return min(found)[2] if found else None
+
+
+_cut_jobs: dict[str, dict] = {}
+_cut_guard = threading.Lock()
+# How often a cut being made checks that the edit is still at the version it is made for.
+_CUT_CHECK_SECONDS = 2.0
+
+
+def prepare_cut(repository, project_id, run_id, expected_revision_id):
+    """Whether the cut a live design plays over is ready. When no preview or export left one for this
+    version, it is made in the background, at the edit's own size, so the live player can switch to it."""
+    try:
+        kept_cut(repository, project_id, run_id, expected_revision_id)
+        return {"state": "ready"}
+    except ProjectError as error:
+        if error.code != "clip_needs_render":
+            raise
+    with _cut_guard:
+        job = _cut_jobs.get(project_id)
+        if job is not None and job["revision_id"] == expected_revision_id:
+            if job["state"] == "failed":
+                # Said once; asking again later tries again.
+                _cut_jobs.pop(project_id, None)
+                return {"state": "failed"}
+            return {"state": "rendering", "progress": job["progress"]}
+        if job is not None:
+            job["cancel"].set()  # an earlier version's cut is no longer wanted
+        job = {"revision_id": expected_revision_id, "state": "rendering", "progress": 0.0, "cancel": threading.Event()}
+        _cut_jobs[project_id] = job
+    revision = repository.current_revision(project_id, run_id)
+    thread = threading.Thread(
+        target=_make_cut, args=(repository, project_id, run_id, revision, job), name="clipen-live-cut", daemon=True
+    )
+    job["thread"] = thread
+    thread.start()
+    return {"state": "rendering", "progress": 0.0}
+
+
+def _make_cut(repository, project_id, run_id, revision, job):
+    import sys
+    import time
+
+    cancel = job["cancel"]
+    checked = [time.monotonic()]
+
+    def progress(value):
+        job["progress"] = max(0.0, min(0.99, float(value)))
+        if time.monotonic() - checked[0] >= _CUT_CHECK_SECONDS:
+            checked[0] = time.monotonic()
+            try:
+                if repository.current_revision(project_id, run_id).revision_id != revision.revision_id:
+                    cancel.set()
+            except ProjectError:
+                cancel.set()
+
+    renderer = FfmpegPreviewRenderer(
+        MediaPreviewRepository(repository.projects), hardware_acceleration=sys.platform == "darwin"
+    )
+    try:
+        path = renderer.keep_cut(project_id, revision.timeline, cancel, progress)
+        state = "ready" if path is not None and not cancel.is_set() else "failed"
+    except Exception:  # noqa: BLE001 - any failure leaves the still in place and is reported once
+        state = "failed"
+    with _cut_guard:
+        job["state"] = state
+        if _cut_jobs.get(project_id) is job and state == "ready":
+            _cut_jobs.pop(project_id, None)

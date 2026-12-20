@@ -1,6 +1,7 @@
 import { t } from './i18n'
 import { useEffect, useRef, useState } from 'react'
 import type { KeyboardEvent, PointerEvent } from 'react'
+import { prepareLiveCut } from './api'
 import type { ComponentDraft, EditAgentTimeline } from './api'
 import { clamp } from './componentEdit'
 import { StillFrame } from './ComponentEditor'
@@ -24,6 +25,8 @@ const PAD_SECONDS = .5
 const AIM_WAIT_MS = 4000
 // The page is reloaded only once typing pauses this long; a move never reloads it.
 const SETTLE_MS = 250
+// How often the player asks whether the film without its text is ready, while the server makes it.
+const CUT_POLL_MS = 1500
 
 /** The draft as the page address carries it: base64url JSON, without the place, which moves the frame instead. */
 function encode(component: ComponentDraft) {
@@ -44,7 +47,11 @@ export function LiveFrame(props: Props) {
   const draft = 'captionDraft' in props && props.captionDraft ? `&draft=${encode(props.captionDraft as unknown as ComponentDraft)}` : ''
   const wanted = caption ? `${base}/caption?revision=${encodeURIComponent(revisionId)}&item=${encodeURIComponent(caption)}${draft}`
     : `${base}/page?revision=${encodeURIComponent(revisionId)}&draft=${encode(component!)}`
-  const [failed, setFailed] = useState(false)
+  // The film without its text: playing, being made by the server (a still shows meanwhile), or not to be had.
+  const [cutState, setCutState] = useState<{ revision: string; state: 'live' | 'preparing' | 'failed'; progress: number }>({ revision: revisionId, state: 'live', progress: 0 })
+  const now = cutState.revision === revisionId ? cutState : { revision: revisionId, state: 'live' as const, progress: 0 }
+  // Each time the cut becomes ready the player loads it again; a cut that keeps failing to play is given up on.
+  const [attempt, setAttempt] = useState(0)
   // Two frames: the one showing, and the next one loading behind it until it is ready.
   const [pages, setPages] = useState<{ shown: string; next: string }>({ shown: '', next: wanted })
   const [box, setBox] = useState<Box | null>(null)
@@ -119,9 +126,32 @@ export function LiveFrame(props: Props) {
 
   useEffect(() => { const video = cut.current; if (video) void (playing ? video.play().catch(() => setPlaying(false)) : video.pause()) }, [playing])
 
-  if (failed) return <div className="rv-live-fallback"><StillFrame projectId={projectId} csrf={props.csrf} runId={runId} revisionId={revisionId} timeline={timeline} frame={props.frame}
+  // Without a cut kept by a preview or an export, the server makes one; the still shows until it is ready.
+  const csrf = props.csrf
+  useEffect(() => {
+    if (now.state !== 'preparing') return
+    let cancelled = false, timer = 0
+    async function ask() {
+      try {
+        const value = await prepareLiveCut(csrf, projectId, runId, revisionId)
+        if (cancelled) return
+        if (value.state === 'ready') { setAttempt((n) => n + 1); setCutState({ revision: revisionId, state: 'live', progress: 0 }); return }
+        if (value.state === 'failed') { setCutState({ revision: revisionId, state: 'failed', progress: 0 }); return }
+        setCutState({ revision: revisionId, state: 'preparing', progress: value.progress ?? 0 })
+        timer = window.setTimeout(ask, CUT_POLL_MS)
+      } catch {
+        if (!cancelled) setCutState({ revision: revisionId, state: 'failed', progress: 0 })
+      }
+    }
+    void ask()
+    return () => { cancelled = true; window.clearTimeout(timer) }
+  }, [now.state, csrf, projectId, runId, revisionId])
+
+  if (now.state !== 'live') return <div className="rv-live-fallback"><StillFrame projectId={projectId} csrf={props.csrf} runId={runId} revisionId={revisionId} timeline={timeline} frame={props.frame}
     {...(component ? { component, onMove, limits } : {})} />
-    <div className="rv-motion-badge" role="status"><span>{t('這一版的預覽還沒更新好，先顯示靜態畫面；更新好後就能即時看動態', 'The preview is not updated yet, so this is a still; it moves live once the preview is ready')}</span></div></div>
+    <div className="rv-motion-badge" role="status"><span>{now.state === 'preparing'
+      ? t(`正在準備動態預覽（${Math.round(now.progress * 100)}%），先顯示靜態畫面`, `Getting the live preview ready (${Math.round(now.progress * 100)}%); this is a still for now`)
+      : t('動態預覽沒辦法準備好，先顯示靜態畫面', 'The live preview could not be made, so this is a still')}</span></div></div>
 
   function down(event: PointerEvent<HTMLDivElement>) {
     event.currentTarget.setPointerCapture(event.pointerId)
@@ -142,8 +172,8 @@ export function LiveFrame(props: Props) {
   }
   const ratio = width / height
   return <div className="rv-live" ref={surface} style={{ aspectRatio: `${width}/${height}`, width: `min(100%, calc(var(--review-frame-height, max(300px, 100vh - 350px)) * ${ratio}))` }}>
-    <video ref={cut} src={`${base}/cut?revision=${encodeURIComponent(revisionId)}`} muted playsInline autoPlay preload="auto"
-      onLoadedMetadata={(e) => { e.currentTarget.currentTime = hold === undefined ? Math.max(0, at / fps - PAD_SECONDS) : hold / fps }} onError={() => setFailed(true)} aria-label={t('畫面效果即時預覽', 'The graphic, live')} />
+    <video key={attempt} ref={cut} src={`${base}/cut?revision=${encodeURIComponent(revisionId)}`} muted playsInline autoPlay preload="auto"
+      onLoadedMetadata={(e) => { e.currentTarget.currentTime = hold === undefined ? Math.max(0, at / fps - PAD_SECONDS) : hold / fps }} onError={() => setCutState({ revision: revisionId, state: attempt < 2 ? 'preparing' : 'failed', progress: 0 })} aria-label={t('畫面效果即時預覽', 'The graphic, live')} />
     <div className="rv-live-page" style={{ width, height, transform: `scale(${scale})` }}>
       {[pages.shown, pages.next].filter(Boolean).map((src) => <iframe key={src} ref={(element) => { frames.current[src] = element }} src={src} title={t('畫面效果設計', 'Graphic design')}
         sandbox="allow-scripts" referrerPolicy="no-referrer" tabIndex={-1}
