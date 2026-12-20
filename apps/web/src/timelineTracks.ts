@@ -204,3 +204,29 @@ export function saveCustomTrackNames(storageKey: string, names: Record<string, s
     // Ignore storage quota / private mode failures.
   }
 }
+
+/** How wide a line of text runs at the timeline's 14px size. */
+export type MeasureText = (text: string) => number
+
+/** A stand-in where the page cannot measure: a wide character a full em, anything else about half of one. */
+const WIDE = /[\u2e80-\u9fff\uac00-\ud7af\uff00-\uffef]/
+const estimate: MeasureText = (text) => Array.from(text).reduce((sum, c) => sum + (WIDE.test(c) ? 14 : 8), 0)
+
+/** What a clip this many pixels wide can say. A shot says its whole name where it fits, else its number ("14" for
+ * 鏡頭 14). Anything else says as much of its name as fits, ending in "…"; where a Chinese name cannot fit even one
+ * character and the "…", it says just that character, and a Latin name that cannot fit two letters and the "…" says
+ * nothing. Where nothing fits, it says nothing; the whole name shows on hover.
+ * The room is the clip less its border and its label's own padding, which a short label keeps slimmer. */
+export function clipLabel(label: string, width: number, shot = false, measure: MeasureText = estimate): string {
+  if (!label) return ''
+  const first = Array.from(label.trim())[0] ?? ''
+  if (shot) {
+    if (measure(label) <= width - 18) return label
+    const number = label.match(/(\d+)\s*$/)?.[1] ?? first
+    return number && measure(number) <= width - 8 ? number : ''
+  }
+  // One Chinese character still says something; one Latin letter does not, so Latin text needs a couple of letters.
+  const lead = WIDE.test(first) ? first : Array.from(label.trim()).slice(0, 2).join('')
+  if (measure(label) <= width - 10 || measure(lead + '…') <= width - 10) return label
+  return WIDE.test(first) && measure(first) <= width - 6 ? first : ''
+}

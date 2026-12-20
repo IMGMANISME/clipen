@@ -12,12 +12,23 @@ import { useSourceStills } from './sourceStills'
 import { ZOOM_MAX, anchoredScroll, pinchZoom, stepZoom, wheelZoom, zoomFactor } from './timelineZoom'
 import {
   categoryBaseName,
+  clipLabel,
   groupComponentTracks,
   loadCustomTrackNames,
   saveCustomTrackNames,
   type PackableSpan,
   type TrackCategory,
 } from './timelineTracks'
+
+/** A clip label's real width, measured in the page's own font, so a label is shown wherever it truly fits. */
+let labelContext: CanvasRenderingContext2D | null | undefined
+function measureLabel(text: string): number {
+  if (labelContext === undefined) {
+    labelContext = typeof document === 'undefined' ? null : document.createElement('canvas').getContext('2d')
+    if (labelContext) labelContext.font = `500 14px ${getComputedStyle(document.body).fontFamily}`
+  }
+  return labelContext ? labelContext.measureText(text).width : Array.from(text).length * 14
+}
 
 type Span = {
   id: string
@@ -617,7 +628,12 @@ export function ReviewTimeline({ timeline, now, notes, video, onSeek, selected =
                     title={`${clock(span.start / fps)}–${clock(span.end / fps)} ［${displayName}］${span.label}${span.unchecked ? t('（AI 沒看過）', ' (the AI did not see this)') : ''}${stale.includes(span.id) ? t('（鏡頭換過片段，可能要更新）', ' (its shot was slipped; it may need updating)') : ''}`}>
                     {stale.includes(span.id) && <i className="nle-stale-dot" aria-hidden="true" />}
                     {slipped && stripRow && <div className="nle-slip-window" style={{ left: -ghostLeft, width: ghostWidth }}>{stripRow}</div>}
-                    {visualWidth >= 22 && !slipped && <span>{alike && track.kind !== 'shot' ? clock(span.start / fps) : span.label}</span>}
+                    {!slipped && (() => {
+                      // A narrow clip says what it can: "14" for 鏡頭 14, or a first letter; hovering shows the whole name.
+                      const full = alike && track.kind !== 'shot' ? clock(span.start / fps) : span.label
+                      const text = clipLabel(full, visualWidth, track.kind === 'shot', measureLabel)
+                      return text ? <span className={text !== full ? 'is-short' : undefined}>{text}</span> : null
+                    })()}
                     {track.kind === 'shot' && offerSlip && visualWidth >= 40 && <button type="button" tabIndex={-1} className={`nle-slip-handle${intro === span.id ? ' is-hinted' : ''}`} data-slip-handle={span.id}
                       aria-label={t(`換用片段：${span.label}（Y）`, `Use another part: ${span.label} (Y)`)}
                       onMouseEnter={() => setHoverTip((tip) => tip ? { ...tip, handle: true } : tip)}

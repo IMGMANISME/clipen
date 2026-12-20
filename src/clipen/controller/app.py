@@ -1320,6 +1320,26 @@ def create_app(
         except ProjectError as error:
             return await project_error_response(error)
 
+    async def live_cut(request: Request) -> Response:
+        # Whether the cut a live design plays over is ready; without one, it is made in the background.
+        try:
+            from clipen.editing.visual_preview import prepare_cut
+
+            revision = (await read_json(request)).get("revision")
+            if not isinstance(revision, str):
+                raise ProjectError("live_cut_invalid", "缺少影片版本。", status_code=422)
+            return JSONResponse(
+                await run_in_threadpool(
+                    prepare_cut,
+                    require_edit_agents().repository,
+                    request.path_params["project_id"],
+                    request.path_params["run_id"],
+                    revision,
+                )
+            )
+        except ProjectError as error:
+            return await project_error_response(error)
+
     async def production_replay(request: Request) -> Response:
         # The AI's saved steps, for watching the edit take shape.
         try:
@@ -1875,6 +1895,7 @@ def create_app(
             Route("/api/projects/{project_id}/production/{run_id}/replay", production_replay, methods=["GET"]),
             Route("/api/projects/{project_id}/production/{run_id}/film-export", film_export_status, methods=["GET"]),
             Route("/api/projects/{project_id}/production/{run_id}/live/{part}", workbench_live, methods=["GET"]),
+            Route("/api/projects/{project_id}/production/{run_id}/live-cut", live_cut, methods=["POST"]),
             Route("/api/projects/{project_id}/production/{run_id}/drafting", workbench_drafting, methods=["GET"]),
             Route("/component-fonts/{name:path}", component_font, methods=["GET"]),
             Route(

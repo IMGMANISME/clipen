@@ -17,8 +17,8 @@ const POLL_MS = 2000
 // Long enough to watch a graphic being drawn in; a backlog plays faster so the view never falls far behind the AI.
 const STEP_MS = 1800
 const MIN_STEP_MS = 180
-// Steps already saved when the page opens are not replayed; the view starts from the AI's current cut.
-const TAIL = 2
+// Steps already saved when the page opens are not replayed: the last of them is only the cut the view
+// starts from, so a new round never opens on the change that ended the round before.
 const BEYOND = Number.MAX_SAFE_INTEGER
 
 /** Every item of a cut with a fingerprint of its shape, so two steps can be compared. */
@@ -32,18 +32,21 @@ function shapes(timeline: EditAgentTimeline) {
 export function useAiLive(projectId: string, runId: string, enabled: boolean): AiLive | null {
   const [steps, setSteps] = useState<ReplayStep[]>([])
   const [shown, setShown] = useState(-1)
+  const [since, setSince] = useState<number | null>(null)
   const fetched = useRef<number | null>(null)
 
   useEffect(() => {
-    if (!enabled) { setSteps([]); setShown(-1); fetched.current = null; return }
+    if (!enabled) { setSteps([]); setShown(-1); setSince(null); fetched.current = null; return }
     let cancelled = false
     let timer = 0
     async function read() {
       try {
         if (fetched.current === null) {
-          // Ask past the end once to learn where the AI is, then read only its last few steps.
+          // Ask past the end once to learn where the AI is, then read only its last step, as the starting cut.
           const { latest } = await getProductionReplay(projectId, runId, BEYOND)
-          fetched.current = Math.max(-1, latest - TAIL)
+          if (cancelled) return
+          fetched.current = Math.max(-1, latest - 1)
+          setSince(latest)
         }
         const page = await getProductionReplay(projectId, runId, fetched.current)
         if (cancelled) return
@@ -71,6 +74,8 @@ export function useAiLive(projectId: string, runId: string, enabled: boolean): A
   if (!enabled) return null
   const step = shown >= 0 ? steps[shown] : null
   if (!step) return { timeline: null, revisionId: null, changed: [], fresh: [], before: null, graphic: false, focus: null, frame: null, summary: '', step: -1 }
+  // The cut as it stood when watching began: shown as it is, with nothing drawn and nothing said about it.
+  if (since !== null && step.ordinal <= since) return { timeline: step.timeline, revisionId: step.revision_id, changed: [], fresh: [], before: null, graphic: false, focus: null, frame: null, summary: '', step: step.ordinal }
   const now = shapes(step.timeline)
   const before = shown > 0 ? shapes(steps[shown - 1].timeline) : null
   const changed = before ? [...now].filter(([id, item]) => before.get(id)?.shape !== item.shape).sort((a, b) => a[1].start - b[1].start).map(([id]) => id) : []

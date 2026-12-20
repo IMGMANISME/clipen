@@ -444,6 +444,7 @@ MESSAGES = {
     "先前操作在回報前中斷；請讀取目前版本與紀錄確認結果，不要直接重送。": "The earlier operation stopped before reporting back. Read the current version and record to see what happened; do not just send it again.",
     # editing/visual_preview.py
     "影片已更新，正在重新讀取編輯畫面。": "The film changed; reloading the editor.",
+    "缺少影片版本。": "The film's version is missing.",
     "預覽時間不在影片內。": "That time is outside the film.",
     "這個時間沒有畫面片段。": "There is no shot at this time.",
     "找不到預覽字型。": "The preview font was not found.",

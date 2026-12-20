@@ -4,6 +4,7 @@ import { createSourceLoader } from './sourceLoader.mjs'
 
 const load = createSourceLoader()
 const {
+  clipLabel,
   classifyComponent,
   groupComponentTracks,
   categoryBaseName,
@@ -77,4 +78,26 @@ test('legacy multi-track project regroups cleanly with zero clip loss and preser
   )
   assert.equal(categoryBaseName('shot', zh), '主畫面')
   assert.equal(categoryBaseName('music', zh), '配樂')
+})
+
+test('a narrow clip says as much of its name as fits, a shot its number', () => {
+  // A shot says its whole name where it fits, else its number.
+  assert.equal(clipLabel('鏡頭 14', 200, true), '鏡頭 14')
+  assert.equal(clipLabel('鏡頭 14', 40, true), '14')
+  assert.equal(clipLabel('Shot 3', 30, true), '3')
+  assert.equal(clipLabel('鏡頭 14', 20, true), '')
+  // Measured, two digits fit a 31px shot.
+  const real = (text) => Array.from(text).length * 8.5
+  assert.equal(clipLabel('鏡頭 11', 31, true, real), '11')
+  // Anything else keeps its name, cut short with "…", while a letter and the "…" fit, as before.
+  assert.equal(clipLabel('文字｜會場介紹', 60), '文字｜會場介紹')
+  assert.equal(clipLabel('特效｜爐火', 88), '特效｜爐火')
+  // Narrower still, it says its first letter; a 22px caption still says one.
+  assert.equal(clipLabel('市場歇腳', 22), '市')
+  // A single Latin letter says nothing, so a narrow English caption stays blank, as in 1.1.10.
+  assert.equal(clipLabel('the market', 18), '')
+  assert.equal(clipLabel('the market', 30), '')
+  assert.equal(clipLabel('the market', 40), 'the market')
+  assert.equal(clipLabel('市場歇腳', 14), '')
+  assert.equal(clipLabel('', 100), '')
 })
