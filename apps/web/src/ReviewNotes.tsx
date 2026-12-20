@@ -573,9 +573,12 @@ export function ReviewNotes({ visible, projectId, csrf, runId, data, video, disa
     const scroll = nle?.querySelector<HTMLElement>('.nle-scroll')
     const content = nle?.querySelector<HTMLElement>('.nle-canvas')
     if (!nle || !scroll || !content || typeof ResizeObserver === 'undefined') return
-    // Tracks that stretch to fill a taller timeline count at their least height, so the need is what they take unstretched.
+    // Tracks that stretch to fill a taller timeline count at their least height, so the need is what they take unstretched;
+    // the playhead runs the timeline's whole height over the tracks and takes no room of its own.
     const natural = () => [...content.children].reduce((sum, child) => {
-      const least = Number.parseFloat(getComputedStyle(child).minHeight)
+      const style = getComputedStyle(child)
+      if (style.position === 'absolute' || style.position === 'fixed') return sum
+      const least = Number.parseFloat(style.minHeight)
       return sum + (child.classList.contains('nle-track') && least > 0 ? least : (child as HTMLElement).offsetHeight)
     }, Number.parseFloat(getComputedStyle(content).paddingBottom) || 0)
     const update = () => setTimelineNeed(Math.ceil(nle.offsetHeight - scroll.clientHeight + natural()))
