@@ -55,7 +55,9 @@ export function LiveFrame(props: Props) {
   // Two frames: the one showing, and the next one loading behind it until it is ready.
   const [pages, setPages] = useState<{ shown: string; next: string }>({ shown: '', next: wanted })
   const [box, setBox] = useState<Box | null>(null)
-  const [playing, setPlaying] = useState(hold === undefined)
+  // What the button shows follows the player itself: it starts on its own (unless held on a frame), and stops
+  // at the film's end as the main player does.
+  const [playing, setPlaying] = useState(false)
   const [scale, setScale] = useState(1)
   const cut = useRef<HTMLVideoElement>(null)
   const surface = useRef<HTMLDivElement>(null)
@@ -124,7 +126,6 @@ export function LiveFrame(props: Props) {
     return () => cancelAnimationFrame(handle)
   }, [at, duration, fps, timeline.duration_frames, pages.shown])
 
-  useEffect(() => { const video = cut.current; if (video) void (playing ? video.play().catch(() => setPlaying(false)) : video.pause()) }, [playing])
 
   // Without a cut kept by a preview or an export, the server makes one; the still shows until it is ready.
   const csrf = props.csrf
@@ -172,8 +173,9 @@ export function LiveFrame(props: Props) {
   }
   const ratio = width / height
   return <div className="rv-live" ref={surface} style={{ aspectRatio: `${width}/${height}`, width: `min(100%, calc(var(--review-frame-height, max(300px, 100vh - 350px)) * ${ratio}))` }}>
-    <video key={attempt} ref={cut} src={`${base}/cut?revision=${encodeURIComponent(revisionId)}`} muted playsInline autoPlay preload="auto"
-      onLoadedMetadata={(e) => { e.currentTarget.currentTime = hold === undefined ? Math.max(0, at / fps - PAD_SECONDS) : hold / fps }} onError={() => setCutState({ revision: revisionId, state: attempt < 2 ? 'preparing' : 'failed', progress: 0 })} aria-label={t('畫面效果即時預覽', 'The graphic, live')} />
+    <video key={attempt} ref={cut} src={`${base}/cut?revision=${encodeURIComponent(revisionId)}`} muted playsInline autoPlay={hold === undefined} preload="auto"
+      onLoadedMetadata={(e) => { e.currentTarget.currentTime = hold === undefined ? Math.max(0, at / fps - PAD_SECONDS) : hold / fps }} onPlay={() => setPlaying(true)} onPause={() => setPlaying(false)} onEnded={() => setPlaying(false)}
+      onError={() => setCutState({ revision: revisionId, state: attempt < 2 ? 'preparing' : 'failed', progress: 0 })} aria-label={t('畫面效果即時預覽', 'The graphic, live')} />
     <div className="rv-live-page" style={{ width, height, transform: `scale(${scale})` }}>
       {[pages.shown, pages.next].filter(Boolean).map((src) => <iframe key={src} ref={(element) => { frames.current[src] = element }} src={src} title={t('畫面效果設計', 'Graphic design')}
         sandbox="allow-scripts" referrerPolicy="no-referrer" tabIndex={-1}
@@ -185,7 +187,7 @@ export function LiveFrame(props: Props) {
       onPointerDown={down} onPointerMove={move} onPointerUp={() => { drag.current = null }} onPointerCancel={() => { drag.current = null }} onKeyDown={nudge} />}
     <div className="rv-motion-badge" role="status">
       <span>{pages.next && !pages.shown ? t('正在載入…', 'Loading…') : caption ? t('即時預覽 · 只顯示這句字幕，其他字幕與畫面效果暫時隱藏', 'Live · this caption only; others are hidden for now') : t('即時預覽 · 只顯示這個畫面效果，字幕與其他畫面效果暫時隱藏', 'Live · this graphic only; captions and others are hidden for now')}</span>
-      <button type="button" onClick={() => setPlaying(!playing)}>{playing ? t('暫停', 'Pause') : t('播放', 'Play')}</button>
+      <button type="button" onClick={() => { const video = cut.current; if (video) void (video.paused ? video.play().catch(() => undefined) : video.pause()) }}>{playing ? t('暫停', 'Pause') : t('播放', 'Play')}</button>
     </div>
   </div>
 }
