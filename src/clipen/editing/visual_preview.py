@@ -411,9 +411,26 @@ def kept_cut(repository, project_id, run_id, expected_revision_id):
     revision = repository.current_revision(project_id, run_id)
     if revision.revision_id != expected_revision_id:
         raise ProjectError("revision_conflict", "影片已更新，正在重新讀取編輯畫面。", status_code=409)
-    path = FfmpegPreviewRenderer(MediaPreviewRepository(repository.projects)).media_cache_path(
-        project_id, revision.timeline
-    )
-    if path is None or not path.is_file():
+    renderer = FfmpegPreviewRenderer(MediaPreviewRepository(repository.projects))
+    # A preview the person watches is rendered sharper than the edit's own canvas (see person_size),
+    # so its cut is kept under that size; the AI's working previews keep the edit's own size.
+    kept = [
+        path
+        for film in _render_sizes(revision.timeline)
+        if (path := renderer.media_cache_path(project_id, film)) is not None and path.is_file()
+    ]
+    if not kept:
         raise ProjectError("clip_needs_render", "這一版的預覽更新好後，才能看動態預覽。", status_code=409)
-    return path
+    return max(kept, key=lambda path: path.stat().st_mtime)
+
+
+def _render_sizes(timeline):
+    """The timeline at each size a preview of it may have been rendered at."""
+    from .aspect import aspect_of, canvas
+
+    sizes = [timeline]
+    aspect = aspect_of(timeline.width, timeline.height)
+    if aspect is not None and min(timeline.width, timeline.height) < 1080:
+        width, height = canvas(aspect, 1080)
+        sizes.append(replace(timeline, width=width, height=height))
+    return sizes

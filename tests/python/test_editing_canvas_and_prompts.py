@@ -6,6 +6,7 @@ import json
 import subprocess
 import threading
 import unittest
+from dataclasses import replace
 from io import BytesIO
 from unittest.mock import patch
 
@@ -196,10 +197,25 @@ class CanvasAndPromptTests(unittest.TestCase):
                 kept_cut(self.repository, self.project, self.run, "stale")
             self.assertEqual(raised.exception.code, "revision_conflict")
 
-    def _kept_cut(self):
+    def test_the_live_player_finds_the_cut_of_a_preview_rendered_sharper_than_the_edit(self):
+        self.f.component(element_id="live-label", start_offset_frames=30, duration_frames=60)
+        self.f.real_media()
+        before = self.repository.current_revision(self.project, self.run)
+        timeline = before.timeline
+        self.assertLess(min(timeline.width, timeline.height), 1080)
+        from clipen.editing.aspect import aspect_of, canvas
+
+        width, height = canvas(aspect_of(timeline.width, timeline.height), 1080)
+        with patch("clipen.editing.visual_preview.MediaPreviewRepository", return_value=self.f.tools.media):
+            self._kept_cut(replace(timeline, width=width, height=height))
+            path = kept_cut(self.repository, self.project, self.run, before.revision_id)
+        self.assertTrue(path.is_file())
+        self.assertNotEqual(path, FfmpegPreviewRenderer(self.f.tools.media).media_cache_path(self.project, timeline))
+
+    def _kept_cut(self, film=None):
         """The cut without text that the last render leaves behind, which the live player plays."""
         revision = self.repository.current_revision(self.project, self.run)
-        path = FfmpegPreviewRenderer(self.f.tools.media).media_cache_path(self.project, revision.timeline)
+        path = FfmpegPreviewRenderer(self.f.tools.media).media_cache_path(self.project, film or revision.timeline)
         path.parent.mkdir(parents=True, exist_ok=True)
         seconds = revision.timeline.duration_frames / 30
         subprocess.run(
