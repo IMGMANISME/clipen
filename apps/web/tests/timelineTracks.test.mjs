@@ -94,7 +94,10 @@ test('a narrow clip says as much of its name as fits, a shot its number', () => 
   assert.equal(clipLabel('特效｜爐火', 88), '特效｜爐火')
   // Narrower still, it says its first letter; a 22px caption still says one.
   assert.equal(clipLabel('市場歇腳', 22), '市')
-  assert.equal(clipLabel('Look for the changes', 18), 'L')
+  // A single Latin letter says nothing, so a narrow English caption stays blank, as in 1.1.10.
+  assert.equal(clipLabel('the market', 18), '')
+  assert.equal(clipLabel('the market', 30), '')
+  assert.equal(clipLabel('the market', 40), 'the market')
   assert.equal(clipLabel('市場歇腳', 14), '')
   assert.equal(clipLabel('', 100), '')
 })
