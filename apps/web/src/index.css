@@ -1873,6 +1873,8 @@ video { background: var(--black); }
 .rv-motion-badge span:only-child { padding-right: 4px; }
 
 .rv-motion-badge button {
+  flex: none;
+  white-space: nowrap;
   padding: 4px 8px;
   border: 1px solid var(--line-strong);
   border-radius: var(--radius-md);
