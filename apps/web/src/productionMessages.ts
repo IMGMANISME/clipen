@@ -58,7 +58,9 @@ export function productionProblem(code?: string | null, provider = 'Codex', reas
 }
 
 type Validation = NonNullable<NonNullable<EditAgentStatus['production']>['validation']>
-const SPEECH_CAPTIONS = ['program_subtitles_missing', 'subtitle_coverage_incomplete', 'subtitle_alignment_required', 'subtitle_source_range_unresolved']
+const SPEECH_CAPTIONS = ['program_subtitles_missing', 'subtitle_coverage_incomplete', 'subtitle_source_range_unresolved']
+// Captions that are there but whose timing was not checked against the speech: not missing captions.
+const UNCHECKED_TIMING = 'subtitle_alignment_required'
 // What failed, and what to ask the AI for, in both languages.
 const PLAIN: Record<string, [string, string, string, string]> = {
   production_music_required: ['影片還沒有配樂', 'the film has no music yet', '加上配樂', 'add music'],
@@ -111,7 +113,19 @@ const LIMITS: Record<string, [string, string, string, string]> = {
 }
 type Issue = Validation['issues'][number]
 /** A check in plain words, or null for one with no plain wording. */
+/** Captions whose timing is not yet checked against the speech. Where this computer cannot check timing at
+ *  all, no edit can pass it, so it offers nothing for the AI to do. */
+function uncheckedTiming(issue: Issue): Blocker {
+  const count = issue.item_ids?.length ?? 0
+  const lines = count ? t(`${count} 段`, `${count} `) : ''
+  if (issue.alignment_supported === false) {
+    return { what: t(`這台電腦還不能核對字幕時間（${lines || '部分'}字幕），AI 再修改也無法通過這一項`, `this computer cannot check caption timing yet (${count ? `${count} ${count === 1 ? 'caption' : 'captions'}` : 'some captions'}), so no AI edit can pass this check`), fix: '', fixable: false }
+  }
+  return { what: t(`${lines}字幕的時間還沒和說話核對（字幕都在）`, `the timing of ${lines}${count === 1 ? 'caption' : 'captions'} is not yet checked against the speech (the captions are there)`),
+    fix: t('用本機字詞對齊核對這些字幕的時間，對不上的再修正', 'check these captions\' timing with local word alignment, and fix any that do not line up') }
+}
 function plain(issue: Issue): Blocker | null {
+  if (issue.code === UNCHECKED_TIMING) return uncheckedTiming(issue)
   const words = issue.code === 'production_limits_exceeded'
     ? LIMITS[(issue as { field?: string }).field ?? ''] ?? ['文字、效果或長度超過這次的上限', 'the film has more text, effects or length than this production allows', '減少超過上限的文字、效果或長度', 'cut back whatever goes over the limit']
     : PLAIN[issue.code]
@@ -124,7 +138,7 @@ function others(count: number): Blocker {
   return { what: t(`還有 ${count} 項其他檢查沒通過`, `${count} other ${count === 1 ? 'check' : 'checks'} failed`),
     fix: t('處理其他沒通過的交付檢查', 'fix the other failed delivery checks') }
 }
-type Blocker = { what: string; fix: string }
+type Blocker = { what: string; fix: string; fixable?: boolean }
 // Checks on how the AI worked rather than on the film itself.
 const STEPS = ['mix_review_required']
 /** The first check that held a draft back, said plainly; checks with no plain wording are counted instead. */
@@ -147,7 +161,9 @@ function deliveryBlocker(validation: Validation | null | undefined, frameRate: {
 }
 /** One check a draft failed, said plainly, with where in the film it is when the check says so (the time is
  *  shown beside the words, and is part of the fix sent to the AI). */
-export type DeliveryIssue = { key: string; what: string; fix: string; seconds: number | null }
+export type DeliveryIssue = { key: string; what: string; fix: string; seconds: number | null; fixable?: boolean }
+/** Whether handing this check to the AI can clear it. */
+export const aiCanFix = (issue: DeliveryIssue) => issue.fixable !== false
 /** Every check that held a draft back, one line each: each place someone speaks without a caption is its own
  *  line, so the person can jump to it. Checks with no plain wording share one last line, so none goes unsaid. */
 export function deliveryIssues(validation: Validation | null | undefined, frameRate: { num: number; den: number }): DeliveryIssue[] {
@@ -179,15 +195,18 @@ export function deliveryIssues(validation: Validation | null | undefined, frameR
 }
 /** The revision request that fixes the given checks and keeps the rest. */
 export function deliveryFixRequest(issues: DeliveryIssue[]): string | null {
-  if (issues.length === 0) return null
-  const fixes = issues.map((issue) => issue.fix)
+  const fixes = issues.filter(aiCanFix).map((issue) => issue.fix)
+  if (fixes.length === 0) return null
   return t(`請先處理沒通過交付檢查的地方：${fixes.join('；')}。其他部分保留。`, `First fix what failed the delivery checks: ${fixes.join('; ')}. Keep everything else.`)
 }
 /** The status line under a draft the checks held back. */
 export function deliveryHint(validation: Validation | null | undefined, frameRate: { num: number; den: number }): string | null {
   const blocker = deliveryBlocker(validation, frameRate)
-  return blocker && t(`還沒通過：${blocker.what}。草稿已保留，交給 AI 修改時，要改什麼已經幫你寫好。`,
-    `Not passed yet: ${blocker.what}. The draft is kept; when you hand it to the AI, the change is already written for you.`)
+  if (!blocker) return null
+  return blocker.fixable === false
+    ? t(`還沒通過：${blocker.what}。草稿已保留，可以先看。`, `Not passed yet: ${blocker.what}. The draft is kept to watch.`)
+    : t(`還沒通過：${blocker.what}。草稿已保留，交給 AI 修改時，要改什麼已經幫你寫好。`,
+      `Not passed yet: ${blocker.what}. The draft is kept; when you hand it to the AI, the change is already written for you.`)
 }
 /** The revision request that clears it, ready to send. */
 export function deliveryRequest(validation: Validation | null | undefined, frameRate: { num: number; den: number }): string | null {

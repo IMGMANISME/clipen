@@ -2,7 +2,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { createSourceLoader } from './sourceLoader.mjs'
 
-const { deliveryIssues, deliveryFixRequest } = createSourceLoader()('productionMessages')
+const { deliveryIssues, deliveryFixRequest, deliveryHint, aiCanFix } = createSourceLoader()('productionMessages')
 const rate = { num: 30, den: 1 }
 
 test('each failed check is its own line, each uncaptioned line with its time', () => {
@@ -64,4 +64,32 @@ test('the status line names a check even when it has no plain wording', () => {
   const { deliveryHint } = createSourceLoader()('productionMessages')
   assert.ok(deliveryHint({ revision_id: 'r', valid: false, issues: [{ code: 'mystery_one' }] }, rate))
   assert.equal(deliveryHint({ revision_id: 'r', valid: true, issues: [] }, rate), null)
+})
+
+test('captions whose timing is unchecked are not called missing captions', () => {
+  const issues = deliveryIssues({ revision_id: 'r', valid: false, issues: [
+    { code: 'subtitle_alignment_required', item_ids: ['a', 'b', 'c'], alignment_supported: true },
+  ] }, rate)
+  assert.equal(issues.length, 1)
+  assert.ok(!issues[0].what.includes('沒有字幕') && !issues[0].what.includes('without a caption'))
+  assert.ok(issues[0].what.includes('3'))
+  assert.ok(aiCanFix(issues[0]))
+  assert.ok(deliveryFixRequest(issues))
+})
+
+test('where this computer cannot check caption timing, nothing is handed to the AI', () => {
+  const validation = { revision_id: 'r', valid: false, issues: [
+    { code: 'subtitle_alignment_required', item_ids: Array.from({ length: 13 }, (_, i) => `s${i}`), alignment_supported: false },
+  ] }
+  const issues = deliveryIssues(validation, rate)
+  assert.equal(issues.length, 1)
+  assert.ok(issues[0].what.includes('13'))
+  assert.equal(aiCanFix(issues[0]), false)
+  assert.equal(deliveryFixRequest(issues), null)
+  const hint = deliveryHint(validation, rate)
+  assert.ok(!hint.includes('交給 AI') && !hint.includes('hand it to the AI'))
+  // Alongside a check the AI can fix, only that one goes in the request.
+  const mixed = deliveryIssues({ ...validation, issues: [...validation.issues, { code: 'production_music_required' }] }, rate)
+  const request = deliveryFixRequest(mixed)
+  assert.ok(request && !request.includes('核對') && !request.includes('timing'))
 })
