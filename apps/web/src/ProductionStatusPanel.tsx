@@ -8,6 +8,7 @@ import { StudioIcon } from './StudioIcon'
 import { when } from './reviewModel'
 import { mainWindow, markRunStart, runSpent, useQuota } from './useQuota'
 import { UsageCountdown } from './UsageCountdown'
+import { elapsedLabel, STAGE_NAMES } from './productionStages'
 
 type Props = { status: EditAgentStatus; busy: boolean; onResume: () => void; onCancel: () => void; onEdit: () => void
   /** Turns carrying on by itself, once the plan's usage is back, on or off for this draft. */
@@ -18,21 +19,6 @@ type Props = { status: EditAgentStatus; busy: boolean; onResume: () => void; onC
   expectedMinutes?: [number, number] | null
   /** What the setup page estimated this film would use of the plan's main limit, to set the spend so far against. */
   expectedPercent?: [number, number] | null }
-
-const STAGE_NAMES: Record<string, () => string> = {
-  understand: () => t('讀懂需求', 'reading the brief'), sources: () => t('看素材', 'viewing the footage'), edit: () => t('剪輯', 'cutting'),
-  graphics: () => t('畫面效果', 'effects'), music: () => t('配樂', 'music'), render: () => t('預覽', 'preview'), review: () => t('檢查', 'checks'),
-}
-
-function elapsedLabel(started: string | null | undefined, now: number): string | null {
-  const start = started ? new Date(started).getTime() : NaN
-  if (Number.isNaN(start)) return null
-  const seconds = Math.max(0, Math.floor((now - start) / 1000))
-  const minutes = Math.floor(seconds / 60)
-  if (minutes < 1) return t(`已進行 ${seconds} 秒`, `${seconds}s so far`)
-  return minutes < 60 ? t(`已進行 ${minutes} 分 ${String(seconds % 60).padStart(2, '0')} 秒`, `${minutes}m ${String(seconds % 60).padStart(2, '0')}s so far`)
-    : t(`已進行 ${Math.floor(minutes / 60)} 小時 ${minutes % 60} 分`, `${Math.floor(minutes / 60)}h ${minutes % 60}m so far`)
-}
 
 // How long the AI may stay quiet before the page says so. Thinking through a hard step takes minutes.
 const THINKING_SECONDS = 90
