@@ -6,6 +6,7 @@ fake CLIs, since the real check of Codex's Windows sandbox only happens on Windo
 
 import json
 import stat
+import sys
 import tempfile
 import textwrap
 import unittest
@@ -154,7 +155,19 @@ class WindowsSandboxTests(WindowsTestCase):
         self.addCleanup(windows_mode.stop)
 
     def sandbox(self, mode: str) -> Path:
-        return self.fake(f"codex-{mode}", f"MODE = {mode!r}\n" + SANDBOX_FAKE)
+        fake = self.fake(f"codex-{mode}", f"MODE = {mode!r}\n" + SANDBOX_FAKE)
+        # Windows cannot start a script by its first line, so the fake runs through Python.
+        run = codex.subprocess.run
+
+        def through_python(command, *args, **kwargs):
+            if command[0] == str(fake):
+                command = (sys.executable, *command)
+            return run(command, *args, **kwargs)
+
+        patch = mock.patch.object(codex.subprocess, "run", side_effect=through_python)
+        patch.start()
+        self.addCleanup(patch.stop)
+        return fake
 
     def test_canary_passes_only_when_files_outside_the_attempt_stay_unreadable(self) -> None:
         environment = {"SYSTEMROOT": r"C:\Windows"}
