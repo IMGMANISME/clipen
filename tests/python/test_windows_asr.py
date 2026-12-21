@@ -375,7 +375,7 @@ class TorchWorkerTests(unittest.TestCase):
                 qwen_worker._torch_model_files(model)
             (model / "config.json").write_text("{}", encoding="utf-8")
             qwen_worker._torch_model_files(model)
-            (model / "linked").symlink_to(model / "config.json")
+            mac_setup.symlink_or_skip(self, model / "linked", model / "config.json")
             with self.assertRaises(ValueError):
                 qwen_worker._torch_model_files(model)
 

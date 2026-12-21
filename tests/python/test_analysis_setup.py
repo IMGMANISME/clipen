@@ -19,6 +19,17 @@ def _sha256(value: bytes) -> str:
     return hashlib.sha256(value).hexdigest()
 
 
+def symlink_or_skip(test: unittest.TestCase, link: Path, target: Path, *, directory: bool = False) -> None:
+    """Make a symbolic link, or skip the test where this account may not (Windows without Developer Mode or
+    administrator rights refuses with WinError 1314)."""
+    try:
+        link.symlink_to(target, target_is_directory=directory)
+    except OSError as error:
+        if getattr(error, "winerror", None) == 1314 or isinstance(error, PermissionError):
+            test.skipTest("this account cannot create symbolic links")
+        raise
+
+
 class ASRSetupManagerTests(unittest.TestCase):
     def setUp(self) -> None:
         # Entry points speak the system language; these tests read the Chinese text.
@@ -219,7 +230,7 @@ class ASRSetupManagerTests(unittest.TestCase):
         runtime = manager.release / "runtime"
         outside = self.root / "outside-runtime"
         runtime.rename(outside)
-        runtime.symlink_to(outside, target_is_directory=True)
+        symlink_or_skip(self, runtime, outside, directory=True)
 
         restarted = self.manager()
         self.assertEqual(restarted.status().state, ASRSetupState.FAILED)
