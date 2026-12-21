@@ -5,6 +5,7 @@ import io
 import json
 import os
 import socket
+import struct
 import sys
 import tempfile
 import unittest
@@ -313,6 +314,13 @@ class ControllerServerTests(unittest.TestCase):
                 stalled.setsockopt(socket.SOL_SOCKET, socket.SO_RCVBUF, 4096)
                 stalled.sendall(f"GET /film.bin HTTP/1.1\r\nHost: localhost:{port}\r\n\r\n".encode())
                 await asyncio.to_thread(stalled.recv, 1024)
+                # And one the browser drops mid-download, as Windows reports with WinError 10054.
+                dropped = socket.create_connection(("127.0.0.1", port))
+                dropped.setsockopt(socket.SOL_SOCKET, socket.SO_RCVBUF, 4096)
+                dropped.sendall(f"GET /film.bin HTTP/1.1\r\nHost: localhost:{port}\r\n\r\n".encode())
+                await asyncio.to_thread(dropped.recv, 1024)
+                dropped.setsockopt(socket.SOL_SOCKET, socket.SO_LINGER, struct.pack("ii", 1, 0))
+                dropped.close()
                 status = await asyncio.to_thread(running._request_stop, port, secret)
                 self.assertTrue(status)
                 await asyncio.wait_for(serving, 15)
