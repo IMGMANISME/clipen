@@ -4,11 +4,12 @@ import re
 import subprocess
 import tempfile
 import unittest
+from dataclasses import replace
 from pathlib import Path
 from unittest import mock
 
 import clipen.bootstrap as bootstrap
-from clipen.asr_release import MODEL_NAME
+from clipen.asr_release import MODEL_NAME, WINDOWS_CPU_RELEASE, WINDOWS_GPU_RELEASE
 
 
 class TTYInput(io.StringIO):
@@ -357,7 +358,7 @@ class BootstrapTests(unittest.TestCase):
         runtime.assert_not_called()
         self.assertIn("Clipen 沒有在執行", output.getvalue())
 
-    def test_windows_setup_leaves_out_speech_and_the_shell_command(self) -> None:
+    def test_windows_setup_leaves_out_speech_until_its_model_is_pinned_and_the_shell_command(self) -> None:
         def fake_install(staging: Path, repo: Path, fingerprint: str, log_path: Path) -> None:
             python = bootstrap.runtime_python(staging)
             python.parent.mkdir(parents=True, exist_ok=True)
@@ -370,6 +371,7 @@ class BootstrapTests(unittest.TestCase):
         with (
             mock.patch.object(bootstrap.places, "WINDOWS", True),
             mock.patch("clipen.bootstrap.places.supported", return_value=True),
+            mock.patch("clipen.bootstrap.this_release", return_value=replace(WINDOWS_CPU_RELEASE, files=())),
             mock.patch("clipen.bootstrap._install_runtime", side_effect=fake_install),
             mock.patch("clipen.bootstrap.quick_release_is_ready", return_value=False),
             mock.patch("clipen.bootstrap._install_asr_bundle") as install_asr,
@@ -391,6 +393,40 @@ class BootstrapTests(unittest.TestCase):
         self.assertNotIn(MODEL_NAME, output.getvalue())
         self.assertNotIn(".zshrc", output.getvalue())
         self.assertIn(str(self.data), output.getvalue())
+
+    def test_windows_setup_installs_its_pinned_speech_recognition(self) -> None:
+        pinned = replace(WINDOWS_GPU_RELEASE, revision="rev", files=(("config.json", 2, "0" * 64),))
+
+        def fake_install(staging: Path, repo: Path, fingerprint: str, log_path: Path) -> None:
+            python = bootstrap.runtime_python(staging)
+            python.parent.mkdir(parents=True, exist_ok=True)
+            python.write_text("", encoding="utf-8")
+            python.chmod(0o700)
+            receipt = {"schema": 1, "fingerprint": fingerprint, "repo_root": str(repo.resolve())}
+            (staging / "clipen-runtime.json").write_text(json.dumps(receipt), encoding="utf-8")
+
+        output = io.StringIO()
+        with (
+            mock.patch.object(bootstrap.places, "WINDOWS", True),
+            mock.patch("clipen.bootstrap.places.supported", return_value=True),
+            mock.patch("clipen.bootstrap.this_release", return_value=pinned),
+            mock.patch("clipen.bootstrap._install_runtime", side_effect=fake_install),
+            mock.patch("clipen.bootstrap.quick_release_is_ready", side_effect=(False, True)),
+            mock.patch("clipen.bootstrap._install_asr_bundle") as install_asr,
+        ):
+            runtime = bootstrap.ensure_installation(
+                self.repo,
+                data_root=self.data,
+                home=self.home,
+                environment={"PATH": ""},
+                stdin=TTYInput("y\n"),
+                stdout=output,
+            )
+
+        self.assertIsNotNone(runtime)
+        install_asr.assert_called_once()
+        self.assertIn("Qwen3-ASR 1.7B", output.getvalue())
+        self.assertIn("PyTorch", output.getvalue())
 
     def test_unsupported_hardware_fails_before_creating_installation(self) -> None:
         with (

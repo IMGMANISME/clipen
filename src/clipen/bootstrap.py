@@ -21,12 +21,11 @@ from typing import Iterator, Mapping, Sequence, TextIO
 
 from clipen import __version__, file_lock, own_ffmpeg, places
 from clipen.asr_release import (
-    ASR_SOFTWARE_LICENSE,
-    DOWNLOAD_BYTES,
-    MODEL_NAME,
     PROGRESS_RECORD_PREFIX,
+    AsrRelease,
     quick_release_is_ready,
     release_root,
+    this_release,
 )
 from clipen.i18n import current, normalize, save_language, saved_language, speaking, system_language, tr
 from clipen.own_python import sealed_environment
@@ -81,9 +80,15 @@ def clipen_data_root() -> Path:
     return places.data_root()
 
 
+def _speech_release() -> AsrRelease | None:
+    """The speech recognition this computer sets up: MLX on a Mac, PyTorch on Windows (on the NVIDIA graphics
+    card when there is one); None when Clipen has none pinned for it."""
+    release = this_release()
+    return release if release is not None and release.pinned else None
+
+
 def _speech_supported() -> bool:
-    """Speech recognition runs on MLX, so only on Apple silicon; Windows gets its own in a later change."""
-    return not places.WINDOWS
+    return _speech_release() is not None
 
 
 def _command_supported() -> bool:
@@ -261,7 +266,10 @@ def _confirm_setup(
     """One short screen: how much is downloaded, how long it takes, and what changes on the Mac."""
     _check_free_space(Path.home())
     terminal = Terminal(stdout)
-    download = (_RUNTIME_DOWNLOAD_BYTES if include_runtime else 0) + (DOWNLOAD_BYTES if asr_root is not None else 0)
+    speech = _speech_release()
+    download = (_RUNTIME_DOWNLOAD_BYTES if include_runtime else 0) + (
+        speech.download_bytes if asr_root is not None and speech is not None else 0
+    )
     if include_ffmpeg:
         download += own_ffmpeg.DOWNLOAD_BYTES
     if not any(_browser_cache(Path.home()).glob("chromium_headless_shell-*/INSTALLATION_COMPLETE")):
@@ -288,12 +296,13 @@ def _confirm_setup(
             "To remove it, type clipen uninstall; your projects and footage stay",
         ),
     ]
-    if asr_root is not None:
+    if asr_root is not None and speech is not None:
+        runtime = "MLX Speech" if speech.backend == "mlx" else "PyTorch"
         fine_print.insert(
             0,
             tr(
-                f"語音辨識模型 {MODEL_NAME} 採 Apache-2.0，執行程式 MLX Speech 採 {ASR_SOFTWARE_LICENSE}",
-                f"Speech model {MODEL_NAME} is Apache-2.0; the MLX Speech runtime is {ASR_SOFTWARE_LICENSE}",
+                f"語音辨識模型 {speech.model_name} 採 Apache-2.0，執行程式 {runtime} 採 {speech.software_license}",
+                f"Speech model {speech.model_name} is Apache-2.0; the {runtime} runtime is {speech.software_license}",
             ),
         )
     terminal.note(
@@ -921,7 +930,8 @@ def ensure_installation(
     runtime = ready or selected_data_root / "runtimes" / fingerprint
     asr_requirements = repo_root / "requirements" / "asr-runtime.txt"
     runtime_ready = ready is not None
-    asr_ready = not _speech_supported() or quick_release_is_ready(selected_data_root, asr_requirements)
+    speech = _speech_release()
+    asr_ready = speech is None or quick_release_is_ready(selected_data_root, asr_requirements, speech)
     command_ready = not _command_supported() or _command_is_ready(
         repo_root, selected_data_root, selected_home, selected_environment
     )
@@ -934,7 +944,7 @@ def ensure_installation(
             stdout,
             command_path=None if command_ready else command_path,
             profile_path=None if command_ready else profile_path,
-            asr_root=None if asr_ready else release_root(selected_data_root),
+            asr_root=None if asr_ready or speech is None else release_root(selected_data_root, speech),
             include_runtime=not runtime_ready,
             include_ffmpeg=own_ffmpeg.needed(selected_data_root, selected_environment) and own_ffmpeg.downloadable(),
             data_root=selected_data_root,
@@ -955,7 +965,7 @@ def ensure_installation(
                 return None
             runtime = installed_runtime
         # A rebuilt runtime may be on a different Python from the one speech recognition was set up on.
-        if _speech_supported() and (not asr_ready or not runtime_ready):
+        if speech is not None and (not asr_ready or not runtime_ready):
             log_root = selected_data_root / "logs"
             log_root.mkdir(mode=0o700, parents=True, exist_ok=True)
             if log_root.is_symlink():
@@ -971,7 +981,7 @@ def ensure_installation(
                 asr_log,
                 stdout,
             )
-            if not quick_release_is_ready(selected_data_root, asr_requirements):
+            if not quick_release_is_ready(selected_data_root, asr_requirements, speech):
                 raise BootstrapError(
                     tr(
                         f"語音辨識安裝未通過啟動檢查；診斷紀錄：{asr_log}",
@@ -1033,7 +1043,8 @@ def completed_runtime(repo_root: Path, *, data_root: Path | None = None) -> Path
     fingerprint = runtime_fingerprint(repo_root)
     runtime = _ready_runtime(selected_data_root / "runtimes", fingerprint, repo_root)
     requirements = repo_root / "requirements" / "asr-runtime.txt"
-    speech_ready = not _speech_supported() or quick_release_is_ready(selected_data_root, requirements)
+    speech = _speech_release()
+    speech_ready = speech is None or quick_release_is_ready(selected_data_root, requirements, speech)
     if runtime is None or not speech_ready:
         raise BootstrapError(
             tr(

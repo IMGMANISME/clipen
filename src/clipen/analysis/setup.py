@@ -31,27 +31,53 @@ from clipen.asr_release import (
     LICENSE_NOTICE,
     MODEL_DOWNLOADS,
     MODEL_FILES,
-    MODEL_ID,
     MODEL_LICENSE,
     MODEL_LICENSE_URL,
     MODEL_NAME,
     MODEL_REPOSITORY,
     MODEL_REVISION,
     NOTICE_VERSION,
-    RELEASE_ID,
     SUPERSEDED_RELEASE_IDS,
+    AsrRelease,
+    runtime_python_path,
+    this_release,
 )
 from clipen.i18n import tr
+from clipen.places import venv_python
 from clipen.power import awake
 
 from .transcription import LocalModelSnapshot, Qwen3ASRAdapter
 
-_MAX_DOWNLOAD_BYTES = 4 * 1024**3
+# The largest single model file: Qwen3-ASR 1.7B in bfloat16, for Windows, is over 4 GB.
+_MAX_DOWNLOAD_BYTES = 8 * 1024**3
 _INSTALL_FREE_SPACE_MARGIN = 512 * 1024**2
 _INSTALL_TIMEOUT_SECONDS = 60 * 60
 _MAX_CAPTURE_BYTES = 4 * 1024 * 1024
 _STAGING_NAME = re.compile(r"\.staging-[0-9a-f]{32}\Z")
 _READ_SIZE = 1024 * 1024
+
+
+# Windows programs, pip's network and temporary files among them, need these from the person's environment.
+_WINDOWS_ESSENTIALS = (
+    "SYSTEMROOT",
+    "WINDIR",
+    "TEMP",
+    "TMP",
+    "COMSPEC",
+    "PATHEXT",
+    "LOCALAPPDATA",
+    "APPDATA",
+    "USERPROFILE",
+)
+
+
+def _pip_environment() -> dict[str, str]:
+    """pip runs with a minimal environment: none of the person's Python, pip or proxy settings."""
+    environment = {"LANG": "C.UTF-8", "LC_ALL": "C.UTF-8", "PIP_NO_INPUT": "1", "PYTHONNOUSERSITE": "1"}
+    if os.name == "nt":
+        environment.update({name: os.environ[name] for name in _WINDOWS_ESSENTIALS if name in os.environ})
+        environment["PYTHONUTF8"] = "1"
+    return environment
 
 
 class ASRSetupState(str, Enum):
@@ -81,7 +107,10 @@ class ASRSetupStatus:
         model_repository: str = MODEL_REPOSITORY,
         model_revision: str = MODEL_REVISION,
         model_files: tuple[tuple[str, int, str], ...] = MODEL_FILES,
+        release: AsrRelease | None = None,
     ) -> dict[str, object]:
+        download_bytes = release.download_bytes if release else DOWNLOAD_BYTES
+        installed_bytes = release.installed_bytes if release else INSTALLED_BYTES
         return {
             "state": self.state.value,
             "phase": self.phase,
@@ -94,21 +123,21 @@ class ASRSetupStatus:
             "detail_total_bytes": self.detail_total_bytes,
             "notice": {
                 "version": NOTICE_VERSION,
-                "download_bytes": DOWNLOAD_BYTES,
-                "installed_bytes": INSTALLED_BYTES,
+                "download_bytes": download_bytes,
+                "installed_bytes": installed_bytes,
                 "install_location": str(install_root),
                 "model": {
-                    "name": MODEL_NAME,
+                    "name": release.model_name if release else MODEL_NAME,
                     "source": f"https://huggingface.co/{model_repository}/tree/{model_revision}",
                     "revision": model_revision,
                     "model_bytes": sum(item[1] for item in model_files),
                 },
                 "license": {
-                    "software": ASR_SOFTWARE_LICENSE,
-                    "software_url": ASR_SOFTWARE_LICENSE_URL,
+                    "software": release.software_license if release else ASR_SOFTWARE_LICENSE,
+                    "software_url": release.software_license_url if release else ASR_SOFTWARE_LICENSE_URL,
                     "model": MODEL_LICENSE,
-                    "model_url": MODEL_LICENSE_URL,
-                    "notice": LICENSE_NOTICE,
+                    "model_url": f"https://huggingface.co/{model_repository}" if release else MODEL_LICENSE_URL,
+                    "notice": release.license_notice if release else LICENSE_NOTICE,
                 },
                 "removable": True,
             },
@@ -131,19 +160,35 @@ class ASRSetupManager:
         runtime_installer: Callable[[Path, Path, threading.Event], None] | None = None,
         system: str | None = None,
         machine: str | None = None,
-        model_repository: str = MODEL_REPOSITORY,
-        model_revision: str = MODEL_REVISION,
-        model_files: tuple[tuple[str, int, str], ...] = MODEL_FILES,
+        model_repository: str | None = None,
+        model_revision: str | None = None,
+        model_files: tuple[tuple[str, int, str], ...] | None = None,
         model_downloads: tuple[tuple[str, str, int, str], ...] | None = None,
+        release: AsrRelease | None = None,
     ) -> None:
         self.data_root = self._secure_directory(Path(data_root))
         self.root = self._secure_directory(self.data_root / "asr")
-        self.release = self.root / RELEASE_ID
-        self.requirements = Path(requirements).resolve(strict=True)
-        self._downloader = downloader or self._download
-        self._runtime_installer = runtime_installer or self._install_runtime
         self._system = system or platform.system()
         self._machine = machine or platform.machine()
+        # What this computer runs: the Mac's MLX release, or on Windows PyTorch on the graphics card or processor.
+        # requirements names the Mac file; each release keeps its own beside it.
+        self._release_info = release or this_release(self._system, self._machine) or this_release("Darwin", "arm64")
+        assert self._release_info is not None
+        if model_repository is None and model_revision is None and model_files is None:
+            model_repository = self._release_info.repository
+            model_revision = self._release_info.revision
+            model_files = self._release_info.files
+            if not self._release_info.pinned:
+                # Not pinned yet: nothing can be installed, but the status still reads.
+                model_revision = model_revision or "unpinned"
+                model_files = model_files or (("unpinned", 1, "0" * 64),)
+        model_repository = model_repository or MODEL_REPOSITORY
+        model_revision = model_revision or MODEL_REVISION
+        model_files = model_files or MODEL_FILES
+        self.release = self.root / self._release_info.release_id
+        self.requirements = self._release_info.requirements_path(Path(requirements)).resolve(strict=True)
+        self._downloader = downloader or self._download
+        self._runtime_installer = runtime_installer or self._install_runtime
         if (
             not model_repository
             or not model_revision
@@ -163,6 +208,8 @@ class ASRSetupManager:
         if model_downloads is None:
             if model_repository == MODEL_REPOSITORY and model_revision == MODEL_REVISION and model_files == MODEL_FILES:
                 model_downloads = MODEL_DOWNLOADS
+            elif self._release_info.pinned and model_files == self._release_info.files:
+                model_downloads = self._release_info.downloads
             else:
                 model_downloads = tuple(
                     (
@@ -201,6 +248,7 @@ class ASRSetupManager:
             model_repository=self._model_repository,
             model_revision=self._model_revision,
             model_files=self._model_files,
+            release=self._release_info,
         )
 
     def diagnostic_lines(self) -> tuple[str, ...]:
@@ -212,15 +260,17 @@ class ASRSetupManager:
     def start_install(self, accepted_notice: object) -> ASRSetupStatus:
         if accepted_notice != NOTICE_VERSION:
             raise ASRSetupError("asr_notice_required")
-        if self._system != "Darwin" or self._machine != "arm64":
+        if (self._system, self._machine) not in {("Darwin", "arm64"), ("Windows", "AMD64")}:
             raise ASRSetupError("asr_platform_unsupported")
+        if not self._release_info.pinned:
+            raise ASRSetupError("asr_release_unpinned")
         with self._lock:
             if self._status.state is ASRSetupState.READY:
                 return self._status
             if self._worker is not None and self._worker.is_alive():
                 raise ASRSetupError("asr_setup_busy")
         try:
-            if shutil.disk_usage(self.root).free < INSTALLED_BYTES + _INSTALL_FREE_SPACE_MARGIN:
+            if shutil.disk_usage(self.root).free < self._release_info.installed_bytes + _INSTALL_FREE_SPACE_MARGIN:
                 raise ASRSetupError("asr_disk_space_insufficient")
         except OSError as error:
             raise ASRSetupError("asr_disk_space_unavailable") from error
@@ -299,7 +349,13 @@ class ASRSetupManager:
             return None
         runtime_python, snapshot = self._read_release()
         return (
-            lambda **options: Qwen3ASRAdapter(runtime_python, snapshot, **options),
+            lambda **options: Qwen3ASRAdapter(
+                runtime_python,
+                snapshot,
+                backend=self._release_info.backend,
+                device=self._release_info.device,
+                **options,
+            ),
             {
                 "id": snapshot.model_id,
                 "revision": snapshot.revision,
@@ -372,13 +428,13 @@ class ASRSetupManager:
             manifest = self._hash_model(model)
             receipt = {
                 "schema": 3,
-                "release_id": RELEASE_ID,
+                "release_id": self._release_info.release_id,
                 "notice_version": NOTICE_VERSION,
-                "model_id": MODEL_ID,
+                "model_id": self._release_info.model_id,
                 "model_revision": self._model_revision,
                 "model_manifest_sha256": manifest,
                 "requirements_sha256": self._hash_file(self.requirements),
-                "runtime_python": "runtime/bin/python",
+                "runtime_python": runtime_python_path(self._release_info),
                 "model_path": "model",
             }
             self._write_receipt(staging / "receipt.json", receipt)
@@ -453,7 +509,7 @@ class ASRSetupManager:
             0,
             progress_percent=5,
         )
-        python = destination / "bin" / "python"
+        python = venv_python(destination)
         command = (
             str(python),
             "-m",
@@ -526,12 +582,7 @@ class ASRSetupManager:
                     str(probe),
                 ),
                 cwd="/",
-                env={
-                    "LANG": "C.UTF-8",
-                    "LC_ALL": "C.UTF-8",
-                    "PIP_NO_INPUT": "1",
-                    "PYTHONNOUSERSITE": "1",
-                },
+                env=_pip_environment(),
                 stdin=subprocess.DEVNULL,
                 stdout=subprocess.DEVNULL,
                 stderr=subprocess.DEVNULL,
@@ -654,12 +705,7 @@ class ASRSetupManager:
             process = subprocess.Popen(
                 command,
                 cwd="/",
-                env={
-                    "LANG": "C.UTF-8",
-                    "LC_ALL": "C.UTF-8",
-                    "PIP_NO_INPUT": "1",
-                    "PYTHONNOUSERSITE": "1",
-                },
+                env=_pip_environment(),
                 stdin=subprocess.DEVNULL,
                 stdout=subprocess.PIPE,
                 stderr=subprocess.STDOUT,
@@ -737,11 +783,11 @@ class ASRSetupManager:
             raise ASRSetupError("asr_receipt_invalid") from error
         required = {
             "schema": 3,
-            "release_id": RELEASE_ID,
+            "release_id": self._release_info.release_id,
             "notice_version": NOTICE_VERSION,
-            "model_id": MODEL_ID,
+            "model_id": self._release_info.model_id,
             "model_revision": self._model_revision,
-            "runtime_python": "runtime/bin/python",
+            "runtime_python": runtime_python_path(self._release_info),
             "model_path": "model",
             "requirements_sha256": self._hash_file(self.requirements),
         }
@@ -751,8 +797,8 @@ class ASRSetupManager:
         if not isinstance(manifest, str) or len(manifest) != 64:
             raise ASRSetupError("asr_receipt_invalid")
         runtime_root = self.release / "runtime"
-        runtime_bin = runtime_root / "bin"
-        runtime_python = runtime_bin / "python"
+        runtime_python = self.release / runtime_python_path(self._release_info)
+        runtime_bin = runtime_python.parent
         model = self.release / "model"
         if (
             runtime_root.is_symlink()
@@ -770,7 +816,7 @@ class ASRSetupManager:
         return (
             runtime_python,
             LocalModelSnapshot(
-                MODEL_ID,
+                self._release_info.model_id,
                 self._model_revision,
                 model,
                 manifest,
