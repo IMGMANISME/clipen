@@ -10,6 +10,15 @@ from pathlib import Path
 WINDOWS = os.name == "nt"
 
 
+def absolute(path: str) -> bool:
+    """Whether a stored folder path is absolute on this system: /… on macOS, C:\\… or \\server\\share on Windows."""
+    if WINDOWS:
+        from pathlib import PureWindowsPath
+
+        return PureWindowsPath(path).is_absolute()
+    return path.startswith("/")
+
+
 def data_root() -> Path:
     """Clipen's own folder: its runtime, models, settings and logs. Projects live beside the footage."""
     if sys.platform == "darwin":

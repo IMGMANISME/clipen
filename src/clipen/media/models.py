@@ -10,6 +10,7 @@ from enum import Enum
 from pathlib import PurePosixPath
 from typing import Any, Mapping
 
+from clipen import places
 from clipen.projects.models import DirectoryRole, ProjectError, validate_project_id
 
 _RUN_ID = re.compile(r"inv_[0-9a-f]{32}\Z")
@@ -86,7 +87,7 @@ class InventoryRoot:
     saved_at: str
 
     def __post_init__(self) -> None:
-        if not self.canonical_path.startswith("/") or "\x00" in self.canonical_path:
+        if not places.absolute(self.canonical_path) or "\x00" in self.canonical_path:
             raise ValueError("inventory root path must be absolute")
         if self.device < 0 or self.inode < 0 or not self.saved_at:
             raise ValueError("inventory root identity is invalid")

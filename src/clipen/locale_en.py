@@ -549,6 +549,7 @@ MESSAGES = {
     "資料夾選擇已失效，請重新選擇。": "The folder choice expired. Choose again.",
     "資料夾選擇已逾時，請再試一次。": "Choosing the folder timed out. Try again.",
     "無法開啟 macOS 資料夾選擇器。": "The macOS folder picker could not be opened.",
+    "無法開啟 Windows 資料夾選擇器。": "The Windows folder picker could not be opened.",
     "資料夾選擇器回傳無法辨識的路徑。": "The folder picker returned a path Clipen could not read.",
     # projects/service.py
     "毛片與參考作品請選擇不同且不重疊的資料夾。": "Choose separate, non-overlapping folders for footage and reference work.",

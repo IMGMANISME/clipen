@@ -13,6 +13,8 @@ from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Callable
 
+from clipen import places
+
 from .models import (
     DirectoryAvailability,
     DirectoryReference,
@@ -48,6 +50,8 @@ class MacOSDirectoryPicker(NativeDirectoryPicker):
         return self.choose_folder(tr(self._PROMPTS[role]))
 
     def choose_folder(self, prompt: str) -> Path | None:
+        if places.WINDOWS:
+            return self._choose_on_windows(prompt)
         if sys.platform != "darwin":
             raise ProjectError(
                 "picker_unsupported",
@@ -87,7 +91,46 @@ class MacOSDirectoryPicker(NativeDirectoryPicker):
             raise ProjectError("picker_failed", "資料夾選擇器回傳無法辨識的路徑。", status_code=500) from error
         if not output:
             return None
-        if "\x00" in output or not output.startswith("/"):
+        if "\x00" in output or not places.absolute(output):
+            raise ProjectError("picker_failed", "資料夾選擇器回傳無效的路徑。", status_code=500)
+        return Path(output)
+
+    def _choose_on_windows(self, prompt: str) -> Path | None:
+        """The Windows folder dialog, shown on top of the browser; the prompt reaches it as a variable, not code."""
+        script = (
+            "Add-Type -AssemblyName System.Windows.Forms;"
+            "[Console]::OutputEncoding = [Text.Encoding]::UTF8;"
+            "$dialog = New-Object System.Windows.Forms.FolderBrowserDialog;"
+            "$dialog.Description = $env:CLIPEN_PICKER_PROMPT;"
+            "$dialog.UseDescriptionForTitle = $true;"
+            "$owner = New-Object System.Windows.Forms.Form -Property @{TopMost = $true};"
+            "if ($dialog.ShowDialog($owner) -eq [System.Windows.Forms.DialogResult]::OK) { $dialog.SelectedPath }"
+        )
+        try:
+            completed = subprocess.run(
+                ("powershell.exe", "-NoProfile", "-NonInteractive", "-STA", "-Command", script),
+                stdin=subprocess.DEVNULL,
+                stdout=subprocess.PIPE,
+                stderr=subprocess.PIPE,
+                check=False,
+                timeout=_PICKER_TIMEOUT_SECONDS,
+                env={**os.environ, "CLIPEN_PICKER_PROMPT": prompt},
+            )
+        except subprocess.TimeoutExpired as error:
+            raise ProjectError("picker_timeout", "資料夾選擇已逾時，請再試一次。", status_code=408) from error
+        except OSError as error:
+            raise ProjectError("picker_unavailable", "無法開啟 Windows 資料夾選擇器。", status_code=500) from error
+        if completed.returncode != 0:
+            raise ProjectError("picker_failed", "無法完成資料夾選擇。", status_code=500)
+        if len(completed.stdout) > _MAX_PICKER_OUTPUT_BYTES:
+            raise ProjectError("picker_failed", "資料夾選擇器回傳的路徑過長。", status_code=500)
+        try:
+            output = completed.stdout.decode("utf-8-sig").strip()
+        except UnicodeDecodeError as error:
+            raise ProjectError("picker_failed", "資料夾選擇器回傳無法辨識的路徑。", status_code=500) from error
+        if not output:
+            return None
+        if "\x00" in output or not places.absolute(output):
             raise ProjectError("picker_failed", "資料夾選擇器回傳無效的路徑。", status_code=500)
         return Path(output)
 
