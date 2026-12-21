@@ -241,6 +241,17 @@ MESSAGES = {
     # editing/alignment_setup.py
     "本機對齊目前支援 Apple Silicon Mac。": "Local alignment runs on Apple silicon Macs.",
     "本機對齊目錄尚未設定。": "The local alignment folder is not set up.",
+    "這個版本的 Windows 字詞對齊模型還沒有鎖定版本，暫時無法安裝。": (
+        "This version has no pinned word-alignment model for Windows yet, so it cannot be installed."
+    ),
+    "請先完成本機語音辨識設定；字詞對齊會用同一套程式。": (
+        "Finish setting up local speech recognition first; word alignment runs on the same software."
+    ),
+    # editing/production_tools.py
+    "這台電腦目前無法在本機核對字幕時間，再修改字幕也無法通過這項檢查；可以先看草稿。": (
+        "This computer cannot check caption timing locally yet, so editing the captions again cannot pass this"
+        " check; the draft can still be watched."
+    ),
     "模型安裝路徑不安全。": "The model install location is not safe.",
     "現有對齊環境未通過驗證，請修復該本機環境。": "The existing alignment environment failed its check. Repair it.",
     "準備對齊模型需要額外約 2.3 GB 可用空間。": "Preparing the alignment model needs about 2.3 GB more free space.",

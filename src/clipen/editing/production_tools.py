@@ -1071,11 +1071,19 @@ class ProductionTools:
         subtitle_review = subtitle_status(self.repository.projects, self.project_id, self._timeline())
         pending = subtitle_review["unaligned_item_ids"]
         if pending:
+            from .alignment_setup import alignment_supported
+
+            supported = alignment_supported()
             delivery_issues.append(
                 {
                     "code": "subtitle_alignment_required",
                     "item_ids": pending,
-                    "message": "字幕時間尚未核對，或修改文字後原對齊已失效。請核對來源並修復相關字幕；可以先看草稿。",
+                    # Without an aligner on this computer, no edit can pass this check: say so, so neither
+                    # the AI nor the person spends another turn on it.
+                    "alignment_supported": supported,
+                    "message": "字幕時間尚未核對，或修改文字後原對齊已失效。請核對來源並修復相關字幕；可以先看草稿。"
+                    if supported
+                    else "這台電腦目前無法在本機核對字幕時間，再修改字幕也無法通過這項檢查；可以先看草稿。",
                 }
             )
         if (

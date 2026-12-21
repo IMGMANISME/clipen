@@ -1,0 +1,75 @@
+"""Offline word alignment on Windows: Qwen3-ForcedAligner on PyTorch, in the speech recognizer's runtime.
+
+Run by the speech runtime's own Python with one request file (model folder, 16 kHz mono WAV, text, language,
+device, output). It writes the words with their start and end in seconds, as the Mac's MLX worker does.
+Beside qwen_torch.py, which loads the model the way the speech worker does.
+"""
+
+import json
+import os
+import sys
+import types
+from pathlib import Path
+
+os.environ["HF_HUB_OFFLINE"] = "1"
+os.environ["TRANSFORMERS_OFFLINE"] = "1"
+
+# What each of Clipen's languages is called by the aligner. Japanese needs nagisa, a word splitter the speech
+# runtime does not carry, so it is not aligned on Windows yet.
+_LANGUAGES = {"zh": "Chinese", "en": "English"}
+
+
+def _text_processor():
+    """qwen-asr's text side of the aligner (word splitting and timestamp repair), without the modules it
+    imports for Japanese (nagisa) and for decoding audio (librosa), which this worker does not use."""
+    for name in ("nagisa", "librosa"):
+        sys.modules.setdefault(name, types.ModuleType(name))
+    import qwen_torch
+
+    qwen_torch._transformers_backend()
+    from qwen_asr.inference.qwen3_forced_aligner import Qwen3ForceAlignProcessor
+
+    return Qwen3ForceAlignProcessor()
+
+
+def align(request: dict) -> list[dict]:
+    import numpy as np
+    import qwen_torch
+    import soundfile
+    import torch
+
+    language = _LANGUAGES.get(request["language"])
+    if language is None:
+        raise SystemExit(f"alignment_language_unsupported: {request['language']}")
+    audio, rate = soundfile.read(request["audio"], dtype="float32", always_2d=True)
+    if rate != 16_000 or audio.shape[1] != 1:
+        raise SystemExit("alignment audio must be 16 kHz mono")
+    audio = np.ascontiguousarray(audio[:, 0])
+    processor = _text_processor()
+    runtime = qwen_torch.load(request["model"], request["device"])
+    words, prompt = processor.encode_timestamp(request["text"], language)
+    inputs = runtime.processor(text=[prompt], audio=[audio], return_tensors="pt", padding=True)
+    inputs = inputs.to(runtime.device).to(runtime.dtype)
+    with torch.inference_mode():
+        predicted = runtime.model.thinker(**inputs).logits.argmax(dim=-1)[0]
+    config = runtime.model.config
+    marks = predicted[inputs["input_ids"][0] == int(config.timestamp_token_id)]
+    milliseconds = (marks * float(config.timestamp_segment_time)).to("cpu").numpy()
+    return [
+        {
+            "text": item["text"],
+            "start": round(item["start_time"] / 1000.0, 3),
+            "end": round(item["end_time"] / 1000.0, 3),
+        }
+        for item in processor.parse_timestamp(words, milliseconds)
+    ]
+
+
+def main() -> None:
+    request = json.loads(Path(sys.argv[1]).read_text(encoding="utf-8"))
+    words = align(request)
+    Path(request["output"]).write_text(json.dumps(words, ensure_ascii=False), encoding="utf-8")
+
+
+if __name__ == "__main__":
+    main()

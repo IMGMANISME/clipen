@@ -1,0 +1,156 @@
+"""Word alignment on Windows: the pinned aligner model beside the speech recognizer, run by its PyTorch runtime.
+
+The model itself runs only on Windows; these check setup, the binding and the command on any system.
+"""
+
+import hashlib
+import io
+import json
+import tempfile
+import threading
+import unittest
+from pathlib import Path
+from unittest import mock
+
+from clipen import asr_release
+from clipen.editing import alignment, alignment_setup
+from clipen.projects import ProjectError
+
+WEIGHTS = b"aligner weights"
+CONFIG = b'{"model_type": "qwen3_asr"}'
+FILES = (
+    ("config.json", len(CONFIG), hashlib.sha256(CONFIG).hexdigest()),
+    ("model.safetensors", len(WEIGHTS), hashlib.sha256(WEIGHTS).hexdigest()),
+)
+CONTENT = {"config.json": CONFIG, "model.safetensors": WEIGHTS}
+
+
+class WindowsAlignmentTests(unittest.TestCase):
+    def setUp(self) -> None:
+        temporary = tempfile.TemporaryDirectory()
+        self.addCleanup(temporary.cleanup)
+        self.data = Path(temporary.name)
+        for patch in (
+            mock.patch.object(alignment_setup, "WINDOWS", True),
+            mock.patch.object(alignment_setup, "WINDOWS_FILES", FILES),
+            mock.patch.object(alignment_setup, "WINDOWS_REVISION", "abc123"),
+            mock.patch.object(
+                alignment_setup,
+                "WINDOWS_RECEIPT",
+                {"model": alignment.WINDOWS_MODEL, "revision": "abc123", "runtime": "speech-recognizer-torch"},
+            ),
+        ):
+            patch.start()
+            self.addCleanup(patch.stop)
+        self.cancel = threading.Event()
+
+    def speech_runtime(self, release=asr_release.WINDOWS_GPU_RELEASE) -> Path:
+        root = asr_release.release_root(self.data, release)
+        python = root / asr_release.runtime_python_path(release)
+        python.parent.mkdir(parents=True)
+        python.write_bytes(b"")
+        (root / "receipt.json").write_text("{}", encoding="utf-8")
+        return python
+
+    def downloads(self, request, timeout):
+        name = request.full_url.rsplit("/", 1)[1]
+        self.assertIn(f"/{alignment.WINDOWS_MODEL}/resolve/abc123/", request.full_url)
+        return io.BytesIO(CONTENT[name])
+
+    def test_setup_waits_for_speech_recognition_and_a_pinned_model(self) -> None:
+        with self.assertRaises(ProjectError) as raised:
+            alignment_setup.install_runtime(self.data, self.cancel)
+        self.assertEqual(raised.exception.code, "alignment_needs_speech")
+        self.speech_runtime()
+        with mock.patch.object(alignment_setup, "WINDOWS_FILES", ()):
+            with self.assertRaises(ProjectError) as raised:
+                alignment_setup.install_runtime(self.data, self.cancel)
+            self.assertEqual(raised.exception.code, "alignment_unpinned")
+            self.assertFalse(alignment_setup.alignment_supported())
+
+    def test_setup_adds_only_the_model_and_the_speech_runtime_runs_it(self) -> None:
+        python = self.speech_runtime()
+        self.assertIsNone(alignment_setup.alignment_binding(self.data))
+        with mock.patch.object(alignment_setup.urllib.request, "urlopen", side_effect=self.downloads):
+            result = alignment_setup.install_runtime(self.data, self.cancel)
+        self.assertEqual((result["ready"], result["reused"]), (True, False))
+        root = alignment_setup.root_for(self.data)
+        self.assertEqual(root.name, "qwen3-forcedaligner-0.6b-torch-v1")
+        self.assertEqual(alignment_setup.alignment_binding(self.data), (python, root / "model", "cuda"))
+        self.assertTrue(alignment_setup.alignment_supported())
+        # A second setup finds it ready; a changed file is no longer trusted.
+        self.assertTrue(alignment_setup.install_runtime(self.data, self.cancel)["reused"])
+        (root / "model" / "model.safetensors").write_bytes(b"aligner weightz")
+        self.assertIsNone(alignment_setup.alignment_binding(self.data))
+
+    def test_the_processor_recognizer_runs_it_on_the_processor(self) -> None:
+        python = self.speech_runtime(asr_release.WINDOWS_CPU_RELEASE)
+        with mock.patch.object(alignment_setup.urllib.request, "urlopen", side_effect=self.downloads):
+            alignment_setup.install_runtime(self.data, self.cancel)
+        self.assertEqual(alignment_setup.alignment_binding(self.data)[::2], (python, "cpu"))
+
+    def test_a_download_that_does_not_match_its_pin_is_refused_and_nothing_is_kept(self) -> None:
+        self.speech_runtime()
+
+        def tampered(request, timeout):
+            return io.BytesIO(b"x" * len(CONTENT[request.full_url.rsplit("/", 1)[1]]))
+
+        with mock.patch.object(alignment_setup.urllib.request, "urlopen", side_effect=tampered):
+            with self.assertRaises(ProjectError) as raised:
+                alignment_setup.install_runtime(self.data, self.cancel)
+        self.assertEqual(raised.exception.code, "alignment_download_invalid")
+        self.assertFalse(alignment_setup.root_for(self.data).exists())
+        self.assertEqual([p.name for p in alignment_setup.root_for(self.data).parent.glob(".setup-*")], [])
+
+    def test_alignment_runs_the_torch_worker_with_the_device(self) -> None:
+        python = self.speech_runtime()
+        model = alignment_setup.root_for(self.data) / "model"
+        output = self.data / "words.json"
+        commands = []
+
+        def run(command, cancel, timeout):
+            commands.append(command)
+            request = json.loads(Path(command[-1]).read_text(encoding="utf-8"))
+            self.assertEqual((request["device"], request["model"], request["text"]), ("cuda", str(model), "你好"))
+            output.write_text(json.dumps([{"text": "你", "start": 0.0, "end": 0.2}]), encoding="utf-8")
+
+        with (
+            mock.patch.object(alignment_setup, "alignment_binding", return_value=(python, model, "cuda")),
+            mock.patch("clipen.finishing.audio.run_process", side_effect=run),
+        ):
+            words = alignment.run_alignment(self.data, self.data / "a.wav", "你好", "zh", output, self.cancel)
+        self.assertEqual(words[0]["text"], "你")
+        self.assertEqual(commands[0][:3], [str(python), "-X", "utf8"])
+        self.assertEqual(Path(commands[0][3]).name, "qwen_align_worker.py")
+        self.assertTrue(Path(commands[0][3]).is_file())
+
+    def test_the_recorded_aligner_is_the_one_this_computer_uses(self) -> None:
+        with mock.patch.object(alignment.os, "name", "nt"):
+            self.assertEqual(alignment.alignment_revision(), alignment.WINDOWS_REVISION or "unpinned")
+        with mock.patch.object(alignment.os, "name", "posix"):
+            self.assertEqual(alignment.alignment_revision(), alignment.REVISION)
+
+
+class MacAlignmentTests(unittest.TestCase):
+    def test_the_mac_keeps_its_mlx_worker(self) -> None:
+        with tempfile.TemporaryDirectory() as folder:
+            data = Path(folder)
+            python, model = data / "python", data / "model"
+            commands = []
+
+            def run(command, cancel, timeout):
+                commands.append(command)
+                Path(json.loads(Path(command[-1]).read_text())["output"]).write_text("[]")
+
+            with (
+                mock.patch.object(alignment_setup, "WINDOWS", False),
+                mock.patch.object(alignment_setup, "verified_runtime", return_value=(python, model)),
+                mock.patch("clipen.finishing.audio.run_process", side_effect=run),
+            ):
+                alignment.run_alignment(data, data / "a.wav", "hi", "en", data / "words.json", threading.Event())
+            self.assertEqual(commands[0][0], str(python))
+            self.assertEqual(Path(commands[0][1]).name, "alignment_worker.py")
+
+
+if __name__ == "__main__":
+    unittest.main()
