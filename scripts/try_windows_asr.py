@@ -3,7 +3,7 @@
 
 For trying speech recognition on a new platform (Windows first) without the web app:
 
-    python scripts/try_windows_asr.py --data-root <empty folder> --audio <16 kHz mono 16-bit WAV>
+    python scripts/try_windows_asr.py --data-root <empty folder> --audio <16 kHz mono 16-bit WAV> [--cpu]
 
 It installs into --data-root exactly as Clipen would (runtime, pinned model files, checks), then transcribes the
 WAV once and prints timing, memory and the first segments. Make the WAV with:
@@ -27,7 +27,7 @@ sys.path.insert(0, str(ROOT / "src"))
 
 from clipen.analysis.audio import PreparedAudio  # noqa: E402
 from clipen.analysis.setup import ASRSetupManager, ASRSetupState  # noqa: E402
-from clipen.asr_release import NOTICE_VERSION  # noqa: E402
+from clipen.asr_release import NOTICE_VERSION, WINDOWS_CPU_RELEASE  # noqa: E402
 
 
 def _gib(value: float) -> str:
@@ -55,9 +55,14 @@ def main() -> int:
     parser.add_argument("--data-root", type=Path, required=True)
     parser.add_argument("--audio", type=Path, required=True)
     parser.add_argument("--language", default="zh")
+    parser.add_argument("--cpu", action="store_true", help="on Windows, use the processor even with an NVIDIA GPU")
     options = parser.parse_args()
 
-    manager = ASRSetupManager(options.data_root, ROOT / "requirements" / "asr-runtime.txt")
+    manager = ASRSetupManager(
+        options.data_root,
+        ROOT / "requirements" / "asr-runtime.txt",
+        release=WINDOWS_CPU_RELEASE if options.cpu else None,
+    )
     release = manager._release_info
     print(f"release: {release.release_id} ({release.model_id}, {release.backend}/{release.device})")
     print(f"download: {_gib(release.download_bytes)}, installed: {_gib(release.installed_bytes)}")
