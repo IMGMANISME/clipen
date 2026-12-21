@@ -130,6 +130,10 @@ class TorchAdapterTests(unittest.TestCase):
 
 class TorchWorkerTests(unittest.TestCase):
     def test_the_worker_serves_a_request_with_pytorch_and_writes_traditional_text(self) -> None:
+        try:
+            import numpy  # noqa: F401
+        except ImportError:
+            self.skipTest("numpy lives in the separately installed speech runtime")
         calls: list[object] = []
         backend = types.ModuleType("qwen_torch")
         backend.load = lambda model, device: calls.append(("load", device)) or "runtime"

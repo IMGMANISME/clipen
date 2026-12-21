@@ -12,6 +12,7 @@ from unittest import mock
 from clipen.analysis import ASRSetupError, ASRSetupManager, ASRSetupState, setup_cli
 from clipen.analysis.setup import ASRSetupStatus
 from clipen.asr_release import NOTICE_VERSION
+from clipen.places import venv_python
 
 
 def _sha256(value: bytes) -> str:
@@ -52,7 +53,7 @@ class ASRSetupManagerTests(unittest.TestCase):
     def _install_runtime(self, destination: Path, _requirements: Path, cancel: threading.Event) -> None:
         if cancel.is_set():
             raise ASRSetupError("cancelled")
-        executable = destination / "bin" / "python"
+        executable = venv_python(destination)
         executable.parent.mkdir(parents=True)
         executable.write_text("#!/bin/sh\nexit 0\n", encoding="utf-8")
         executable.chmod(0o700)
@@ -231,7 +232,7 @@ class ASRSetupManagerTests(unittest.TestCase):
         destination = self.root / "runtime"
 
         def create_runtime(path: Path) -> None:
-            executable = path / "bin" / "python"
+            executable = venv_python(path)
             executable.parent.mkdir(parents=True)
             executable.write_bytes(b"python")
 
@@ -282,7 +283,7 @@ class ASRSetupManagerTests(unittest.TestCase):
         observed = []
 
         def create_runtime(path: Path) -> None:
-            executable = path / "bin" / "python"
+            executable = venv_python(path)
             executable.parent.mkdir(parents=True)
             executable.write_bytes(b"python")
 
@@ -316,7 +317,7 @@ class ASRSetupManagerTests(unittest.TestCase):
         destination = self.root / "runtime-old-pip"
 
         def create_runtime(path: Path) -> None:
-            executable = path / "bin" / "python"
+            executable = venv_python(path)
             executable.parent.mkdir(parents=True)
             executable.write_bytes(b"python")
 
