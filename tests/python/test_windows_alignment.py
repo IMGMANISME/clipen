@@ -4,10 +4,13 @@ The model itself runs only on Windows; these check setup, the binding and the co
 """
 
 import hashlib
+import importlib.util
 import io
 import json
+import sys
 import tempfile
 import threading
+import types
 import unittest
 from pathlib import Path
 from unittest import mock
@@ -108,7 +111,7 @@ class WindowsAlignmentTests(unittest.TestCase):
         output = self.data / "words.json"
         commands = []
 
-        def run(command, cancel, timeout):
+        def run(command, cancel, timeout, diagnostics=None):
             commands.append(command)
             request = json.loads(Path(command[-1]).read_text(encoding="utf-8"))
             self.assertEqual((request["device"], request["model"], request["text"]), ("cuda", str(model), "你好"))
@@ -131,6 +134,52 @@ class WindowsAlignmentTests(unittest.TestCase):
             self.assertEqual(alignment.alignment_revision(), alignment.REVISION)
 
 
+class AlignerFailureTests(unittest.TestCase):
+    def test_the_aligners_own_error_is_kept_and_named(self) -> None:
+        with tempfile.TemporaryDirectory() as folder:
+            data = Path(folder)
+            output = data / "words-0.json"
+            # The real worker, run where PyTorch is missing: it fails, and says why.
+            with (
+                mock.patch.object(
+                    alignment_setup, "alignment_binding", return_value=(Path(sys.executable), data, "cpu")
+                ),
+                mock.patch.dict("os.environ", {"PYTHONPATH": ""}),
+            ):
+                with self.assertRaises(ProjectError) as raised:
+                    alignment.run_alignment(data, data / "a.wav", "你好", "zh", output, threading.Event())
+            self.assertEqual(raised.exception.code, "alignment_worker_failed")
+            log = output.with_suffix(".log").read_text(encoding="utf-8")
+            self.assertIn("Error", log)
+
+
+class AlignerImportOrderTests(unittest.TestCase):
+    def test_transformers_loads_before_any_stand_in_module(self) -> None:
+        worker_path = Path(alignment.__file__).parents[1] / "analysis" / "qwen_align_worker.py"
+        spec = importlib.util.spec_from_file_location("clipen_test_align_worker", worker_path)
+        worker = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(worker)
+        seen = {}
+
+        def transformers_backend():
+            # Transformers looks the packages up as it loads; a stand-in without a spec would break it.
+            seen["librosa"] = sys.modules.get("librosa")
+
+        processor = types.SimpleNamespace(Qwen3ForceAlignProcessor=lambda: "processor")
+        modules = {
+            "qwen_torch": types.SimpleNamespace(_transformers_backend=transformers_backend),
+            "qwen_asr": types.ModuleType("qwen_asr"),
+            "qwen_asr.inference": types.ModuleType("qwen_asr.inference"),
+            "qwen_asr.inference.qwen3_forced_aligner": processor,
+        }
+        with mock.patch.dict(sys.modules, modules):
+            sys.modules.pop("librosa", None)
+            sys.modules.pop("nagisa", None)
+            self.assertEqual(worker._text_processor(), "processor")
+            self.assertIsNone(seen["librosa"])
+            self.assertIn("librosa", sys.modules)
+
+
 class MacAlignmentTests(unittest.TestCase):
     def test_the_mac_keeps_its_mlx_worker(self) -> None:
         with tempfile.TemporaryDirectory() as folder:
@@ -138,7 +187,7 @@ class MacAlignmentTests(unittest.TestCase):
             python, model = data / "python", data / "model"
             commands = []
 
-            def run(command, cancel, timeout):
+            def run(command, cancel, timeout, diagnostics=None):
                 commands.append(command)
                 Path(json.loads(Path(command[-1]).read_text())["output"]).write_text("[]")
 

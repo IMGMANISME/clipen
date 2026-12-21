@@ -241,6 +241,7 @@ MESSAGES = {
     # editing/alignment_setup.py
     "本機對齊目前支援 Apple Silicon Mac。": "Local alignment runs on Apple silicon Macs.",
     "本機對齊目錄尚未設定。": "The local alignment folder is not set up.",
+    "本機字詞對齊程式執行失敗，原因寫在對齊紀錄。": "The local word aligner failed; the cause is in its alignment log.",
     "這個版本的 Windows 字詞對齊模型還沒有鎖定版本，暫時無法安裝。": (
         "This version has no pinned word-alignment model for Windows yet, so it cannot be installed."
     ),

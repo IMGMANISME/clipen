@@ -3,6 +3,7 @@
 import json
 import math
 import os
+import sys
 import unicodedata
 from pathlib import Path
 
@@ -145,6 +146,14 @@ def validate_alignment(words, text, duration):
     return result
 
 
+def _last_line(path):
+    try:
+        lines = [line.strip() for line in path.read_text(encoding="utf-8", errors="replace").splitlines()]
+    except OSError:
+        return ""
+    return next((line for line in reversed(lines) if line), "")[:300]
+
+
 def run_alignment(data_root, audio, text, language, output, cancel):
     if data_root is None:
         raise ProjectError("alignment_unavailable", "本機字詞對齊環境尚未設定。", status_code=409)
@@ -176,8 +185,19 @@ def run_alignment(data_root, audio, text, language, output, cancel):
         # Beside qwen_torch, which loads the model the same way the speech worker does.
         worker = Path(__file__).parents[1] / "analysis" / "qwen_align_worker.py"
         command = [str(python), "-X", "utf8", str(worker), str(request)]
+    diagnostics = output.with_suffix(".log")
     try:
-        run_process(command, cancel, timeout=180)
+        try:
+            run_process(command, cancel, timeout=180, diagnostics=diagnostics)
+        except ProjectError as error:
+            if error.code != "finishing_render_failed":
+                raise
+            # The aligner's own error, kept beside its result and printed where Clipen's log is.
+            reason = _last_line(diagnostics)
+            print(f"Clipen word alignment failed: {reason or 'no error output'} ({diagnostics})", file=sys.stderr)
+            raise ProjectError(
+                "alignment_worker_failed", "本機字詞對齊程式執行失敗，原因寫在對齊紀錄。", status_code=409
+            ) from error
         if output.is_symlink() or not output.is_file() or output.stat().st_size > 1024 * 1024:
             raise ProjectError("alignment_invalid", "無法讀取對齊結果。", status_code=409)
         return json.loads(output.read_text())

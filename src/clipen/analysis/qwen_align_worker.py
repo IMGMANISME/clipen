@@ -5,6 +5,7 @@ device, output). It writes the words with their start and end in seconds, as the
 Beside qwen_torch.py, which loads the model the way the speech worker does.
 """
 
+import importlib.util
 import json
 import os
 import sys
@@ -22,11 +23,14 @@ _LANGUAGES = {"zh": "Chinese", "en": "English"}
 def _text_processor():
     """qwen-asr's text side of the aligner (word splitting and timestamp repair), without the modules it
     imports for Japanese (nagisa) and for decoding audio (librosa), which this worker does not use."""
-    for name in ("nagisa", "librosa"):
-        sys.modules.setdefault(name, types.ModuleType(name))
     import qwen_torch
 
+    # Transformers first: it checks at import which packages are installed, and a stand-in without a
+    # module spec makes that check fail (ValueError: librosa.__spec__ is None).
     qwen_torch._transformers_backend()
+    for name in ("nagisa", "librosa"):
+        if importlib.util.find_spec(name) is None:
+            sys.modules.setdefault(name, types.ModuleType(name))
     from qwen_asr.inference.qwen3_forced_aligner import Qwen3ForceAlignProcessor
 
     return Qwen3ForceAlignProcessor()
