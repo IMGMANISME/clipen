@@ -269,8 +269,6 @@ class FfmpegPreviewRenderer:
         *,
         preserve_audio_gain: bool = False,
     ) -> None:
-        if os.name == "nt":
-            raise PreviewRenderError("preview_platform_unsupported")
         video = next((track for track in timeline.tracks if track.kind is TrackKind.VIDEO), None)
         audio = next((track for track in timeline.tracks if track.kind is TrackKind.AUDIO and track.items), None)
         if video is None or not video.items:

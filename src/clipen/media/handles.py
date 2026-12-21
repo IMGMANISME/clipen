@@ -63,6 +63,11 @@ def read_at(descriptor: int, size: int, offset: int) -> bytes:
     """Read size bytes at offset without sharing a file position (os.pread is not on Windows)."""
     if hasattr(os, "pread"):
         return os.pread(descriptor, size, offset)
+    import msvcrt
+
+    # A file opened without O_BINARY on Windows reads in text mode, which changes line ends and stops at
+    # Ctrl+Z; the same file must read the same bytes however it was opened.
+    msvcrt.setmode(descriptor, os.O_BINARY)
     os.lseek(descriptor, offset, os.SEEK_SET)
     return os.read(descriptor, size)
 
