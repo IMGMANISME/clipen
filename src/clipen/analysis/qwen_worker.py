@@ -22,6 +22,11 @@ _MAX_NEW_TOKENS = 128
 _REVIEW_SCORE = 0.64
 _UNSURE_FLOOR = 0.6
 _MAX_ENHANCED_RETRIES = 4
+# MLX keeps freed buffers for reuse, and by default lets that cache grow to its whole memory limit
+# (most of the Mac's memory). Each window's prompt and cache are a different size, so the buffers
+# are rarely reused and the cache can keep growing. The model itself is about 2.6 GB; this bounds
+# what is kept beside it.
+_CACHE_LIMIT_BYTES = 512 * 1024 * 1024
 _MODEL_FILES = {
     "chat_template.json",
     "config.json",
@@ -559,10 +564,24 @@ def _load_runtime(model: Path):
     return mlx_speech.asr.load(str(model))._runtime
 
 
+def _bound_memory() -> None:
+    import mlx.core as mx
+
+    mx.set_cache_limit(_CACHE_LIMIT_BYTES)
+
+
+def _release_memory() -> None:
+    """Give the buffers one request used back to the Mac before waiting for the next."""
+    import mlx.core as mx
+
+    mx.clear_cache()
+
+
 def _serve(model: Path) -> int:
     global _language
     from opencc import OpenCC
 
+    _bound_memory()
     runtime = _load_runtime(model)
     # Chinese is written in Traditional characters; other languages stay as recognised.
     traditional = OpenCC("s2twp").convert
@@ -593,6 +612,8 @@ def _serve(model: Path) -> int:
             _response({"type": "result", "ok": False, "code": "asr_request_invalid"})
         except Exception:
             _response({"type": "result", "ok": False, "code": "asr_failed"})
+        finally:
+            _release_memory()
     return 0
 
 
