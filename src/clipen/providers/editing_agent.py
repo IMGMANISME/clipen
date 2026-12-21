@@ -335,6 +335,10 @@ def mcp_server_arguments(
 ) -> list[str]:
     """Arguments that start the Clipen MCP server bound to one edit run, speaking the run's language."""
     args = [
+        # The AI CLIs start this server with their own environment; on Windows its text would
+        # otherwise follow the system code page (cp950 on Traditional Chinese Windows), not UTF-8.
+        "-X",
+        "utf8",
         "-m",
         "clipen.mcp_editing",
         "--projects-root",

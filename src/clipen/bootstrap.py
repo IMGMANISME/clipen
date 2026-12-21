@@ -31,7 +31,7 @@ from clipen.asr_release import (
 )
 from clipen.i18n import current, normalize, save_language, saved_language, speaking, system_language, tr
 from clipen.own_python import sealed_environment
-from clipen.terminal import FRAME_OPEN, Terminal, display_width
+from clipen.terminal import FRAME_OPEN, Terminal, display_width, interactive
 
 _RUNTIME_SCHEMA = 1
 # Rough download sizes, so the person knows what setup costs before agreeing to it.
@@ -353,7 +353,7 @@ def _confirm_setup(
     if _assume_yes():
         terminal.step(tr("已用 --yes 同意安裝", "Agreed to the install with --yes"))
         return True
-    if not stdin.isatty():
+    if not interactive(stdin):
         raise BootstrapError(
             tr(
                 "第一次設定需要在互動式 Terminal 中確認，或加上 --yes 一次同意。",
@@ -1036,12 +1036,12 @@ def ensure_installation(
         return runtime
 
     agreed = _assume_yes()
-    if stdin.isatty() or agreed:
+    if interactive(stdin) or agreed:
         _ensure_chrome(runtime, selected_data_root, selected_home, stdout)
         _ensure_ffmpeg(selected_data_root, selected_environment, stdout)
 
     if not command_ready:
-        if not stdin.isatty() and not agreed:
+        if not interactive(stdin) and not agreed:
             return runtime
         terminal = Terminal(stdout)
         profile_path = _shell_profile(selected_home, selected_environment)
@@ -1181,7 +1181,7 @@ def uninstall_installation(
             )
         ],
     )
-    if not stdin.isatty():
+    if not interactive(stdin):
         raise BootstrapError(
             tr(
                 "移除 Clipen 需要在互動式 Terminal 中確認",

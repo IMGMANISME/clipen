@@ -97,6 +97,28 @@ def _is_terminal(stream: TextIO) -> bool:
         return False
 
 
+def interactive(stream: TextIO) -> bool:
+    """Whether a person at a terminal can answer through this stream. Windows reports its NUL
+    device as a terminal too, so there the stream must also be a console."""
+    if not _is_terminal(stream):
+        return False
+    if os.name != "nt":
+        return True
+    try:
+        descriptor = stream.fileno()
+    except (AttributeError, OSError, ValueError):
+        return True  # Not backed by a file at all, so not NUL either.
+    try:
+        import ctypes
+        import msvcrt
+
+        handle = msvcrt.get_osfhandle(descriptor)
+        mode = ctypes.c_ulong()
+        return bool(ctypes.windll.kernel32.GetConsoleMode(ctypes.c_void_p(handle), ctypes.byref(mode)))
+    except (AttributeError, ImportError, OSError, ValueError):
+        return False
+
+
 class Terminal:
     def __init__(self, stream: TextIO | None = None) -> None:
         self.stream = stream if stream is not None else sys.stdout
@@ -212,9 +234,12 @@ class Terminal:
         self.write(self._bar())
         self.stream.write(f"{self.paint('36', '◆')}  {message} {self.dim(hint)} ")
         self.stream.flush()
-        answer = stdin.readline().strip().lower()
-        if not self.live:  # A terminal echoes the Enter; anywhere else the next item needs its own line.
+        line = stdin.readline()
+        if not self.live or not line:  # A terminal echoes the Enter; anywhere else the next item needs its own line.
             self.write()
+        if not line:
+            return False  # Input ended without an answer: that is not a yes.
+        answer = line.strip().lower()
         return answer in {"y", "yes"} or (default and answer == "")
 
     def _confirm_keys(self, message: str, descriptor: int, value: bool) -> bool:

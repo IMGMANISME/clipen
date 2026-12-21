@@ -41,6 +41,7 @@ from clipen.providers.claude import ClaudeCliAdapter
 from clipen.rendering import PreviewRenderRepository
 from clipen.running import read_record, ready_line
 from clipen.terminal import Terminal, display_width
+from clipen.terminal import interactive as terminal_interactive
 
 from .app import (
     ControllerConfig,
@@ -510,7 +511,7 @@ async def _serve(
             while not server.started and not server.should_exit:
                 await asyncio.sleep(0.02)
             if server.started:
-                interactive = sys.stdin.isatty()
+                interactive = terminal_interactive(sys.stdin)
                 try:
                     opened = browser_open(public_url)
                 except Exception:

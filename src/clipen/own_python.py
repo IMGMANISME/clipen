@@ -26,6 +26,11 @@ def sealed_environment(environment: Mapping[str, str]) -> dict[str, str]:
             "PIP_CONFIG_FILE": os.devnull,
             "PIP_NO_CACHE_DIR": "1",
             "PIP_DISABLE_PIP_VERSION_CHECK": "1",
+            # Clipen's text is UTF-8 everywhere. Without this, Windows Python reads, writes and prints
+            # in the system code page (cp950 on Traditional Chinese Windows), which cannot hold
+            # Clipen's progress bar and fails mid-install.
+            "PYTHONUTF8": "1",
+            "PYTHONIOENCODING": "utf-8",
         }
     )
     return sealed
