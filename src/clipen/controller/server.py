@@ -53,6 +53,8 @@ from .app import (
 
 HOST = "127.0.0.1"
 PRIMARY_PORT = 4200
+# How long closing Clipen waits for responses still being sent, such as a film the page is playing.
+GRACEFUL_SHUTDOWN_SECONDS = 5
 _INSTANCE_SCHEMA = 1
 # Set on a Clipen started with --detach, which runs on with no terminal and is closed with `clipen stop`.
 DETACHED = "CLIPEN_DETACHED"
@@ -507,6 +509,9 @@ async def _serve(
             server_header=False,
             date_header=False,
             lifespan="off",
+            # A page still playing a film holds its response open; without a limit, closing Clipen waits for
+            # it forever. Past this, the open responses are dropped and Clipen closes its work.
+            timeout_graceful_shutdown=GRACEFUL_SHUTDOWN_SECONDS,
         )
         server = uvicorn.Server(config)
 

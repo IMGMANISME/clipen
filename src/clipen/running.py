@@ -148,6 +148,9 @@ def stop(instance: dict, *, wait: float = 20.0) -> bool:
         if not places.alive(pid):
             return True
         time.sleep(0.2)
+    if places.WINDOWS:
+        # Asked over its endpoint, it stops serving at once; it is closed only once its process has ended.
+        return False
     return not answers(instance["port"], instance["secret"], timeout=0.3)
 
 

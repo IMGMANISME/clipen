@@ -11,6 +11,7 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
+from clipen import running
 from clipen.controller import LocalSessionAuthority, ProviderState, ProviderStatus
 from clipen.controller.server import (
     ExistingController,
@@ -273,6 +274,54 @@ class ControllerServerTests(unittest.TestCase):
             lease.close()
         self.assertFalse((self.root / ".controller.json").exists())
         self.assertEqual(occupied.getsockname()[1], occupied_port)
+
+    def test_stop_closes_clipen_even_while_a_page_holds_a_response_open(self) -> None:
+        # After a production the page keeps the film playing: a response the browser stops reading. Closing
+        # Clipen must not wait on it forever (seen on Windows: `clipen stop` said closed, the process stayed).
+        static = self.root / "dist"
+        static.mkdir()
+        (static / "index.html").write_text("clipen", encoding="utf-8")
+        (static / "film.bin").write_bytes(b"x" * (64 * 1024 * 1024))
+        paths = ServerPaths(static, self.attempt_root)
+        lease = _InstanceLease.acquire(self.root)
+        assert lease is not None
+        provider = ProviderStatus("Codex", ProviderState.LOGIN_REQUIRED, "請登入")
+
+        async def exercise():
+            from clipen.controller import server as module
+
+            ready = asyncio.Event()
+            with (
+                mock.patch.object(module, "GRACEFUL_SHUTDOWN_SECONDS", 1),
+                mock.patch.object(sys, "stdin", io.StringIO()),
+                mock.patch.object(sys, "stdout", io.StringIO()),
+            ):
+                serving = asyncio.create_task(
+                    _serve(
+                        paths,
+                        provider,
+                        LocalSessionAuthority(),
+                        browser_open=lambda url: ready.set() or True,
+                        lease=lease,
+                    )
+                )
+                await asyncio.wait_for(ready.wait(), 5)
+                port, secret = _read_instance_record(self.root / ".controller.json")
+                # A download the client never reads past its first bytes.
+                stalled = socket.create_connection(("127.0.0.1", port))
+                self.addCleanup(stalled.close)
+                stalled.setsockopt(socket.SOL_SOCKET, socket.SO_RCVBUF, 4096)
+                stalled.sendall(f"GET /film.bin HTTP/1.1\r\nHost: localhost:{port}\r\n\r\n".encode())
+                await asyncio.to_thread(stalled.recv, 1024)
+                status = await asyncio.to_thread(running._request_stop, port, secret)
+                self.assertTrue(status)
+                await asyncio.wait_for(serving, 15)
+
+        try:
+            asyncio.run(exercise())
+        finally:
+            lease.close()
+        self.assertFalse((self.root / ".controller.json").exists())
 
     def test_record_names_the_process_and_its_ai_for_a_later_launch_or_stop(self) -> None:
         lease = _InstanceLease.acquire(self.root)
