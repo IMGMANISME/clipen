@@ -81,6 +81,28 @@ def _smi(*answers):
     return run
 
 
+class CudaRequirementsTests(unittest.TestCase):
+    def test_the_card_s_packages_bring_every_cuda_library_torch_loads_each_pinned(self) -> None:
+        root = Path(__file__).resolve().parents[2] / "requirements"
+        cuda = (root / "asr-runtime-windows-cuda.txt").read_text(encoding="utf-8").splitlines()
+        cpu = (root / "asr-runtime-windows-cpu.txt").read_text(encoding="utf-8").splitlines()
+        pins = {line.split("==")[0]: line.split("==")[1] for line in cuda if line and not line.startswith(("#", "-"))}
+        self.assertTrue(pins["torch"].endswith("+cu132"))
+        for library in (
+            "nvidia-cublas",
+            "nvidia-cudnn-cu13",
+            "nvidia-cuda-runtime",
+            "nvidia-nvjitlink",
+            "cuda-toolkit",
+        ):
+            self.assertIn(library, pins)
+        # Everything the processor's list installs is there too, at the same version, except torch's own build.
+        for line in cpu:
+            if line and not line.startswith(("#", "-")) and not line.startswith("torch=="):
+                name, version = line.split("==")
+                self.assertEqual(pins.get(name), version, name)
+
+
 class GraphicsCardCheckTests(unittest.TestCase):
     def check(self, *answers) -> GpuCheck:
         with (
@@ -193,6 +215,7 @@ class WindowsSetupTests(mac_setup.ASRSetupManagerTests):
         self.assertEqual(manager.release.name, "qwen3-asr-0.6b-torch-cpu-v1")
         self.assertFalse((data / "asr" / "qwen3-asr-1.7b-torch-cuda-v1").exists())
         self.assertEqual(gpu_trial_failed(data), "asr_device_trial_failed")
+        self.assertEqual(manager.gpu_fallback_reason, "asr_device_trial_failed")
         # From then on "auto" sets up the processor's recognizer without trying the card again.
         self.assertIs(choose_release(data, "Windows", "AMD64", gpu=GpuCheck(True, "ok")), WINDOWS_CPU_RELEASE)
         with mock.patch("clipen.analysis.setup.Qwen3ASRAdapter") as adapter:
@@ -208,12 +231,45 @@ class WindowsSetupTests(mac_setup.ASRSetupManagerTests):
         self._wait(manager, ASRSetupState.FAILED)
         self.assertEqual(manager.status().error_code, "asr_gpu_unusable")
         self.assertIsNone(gpu_trial_failed(data))
+        # Nothing of the failed install is left to be taken for a working one.
+        self.assertFalse((data / "asr" / "qwen3-asr-1.7b-torch-cuda-v1").exists())
+        again = self.manager(trial=self._failing_trial, fallback=self._processor_release())
+        self.assertEqual(again.status().state, ASRSetupState.SETUP_REQUIRED)
 
     def test_without_a_pinned_processor_release_the_card_failure_is_said(self) -> None:
         manager = self.manager(trial=self._failing_trial, fallback=replace(WINDOWS_CPU_RELEASE, files=()))
         manager.start_install(NOTICE_VERSION)
         self._wait(manager, ASRSetupState.FAILED)
         self.assertEqual(manager.status().error_code, "asr_gpu_unusable")
+
+    def test_the_worker_s_last_error_says_why_the_card_failed(self) -> None:
+        holder = {}
+
+        def trial(_python, _model, _cancel):
+            manager = holder["manager"]
+            with manager._lock:
+                manager._diagnostic_lines = (
+                    "Traceback (most recent call last):",
+                    "OSError: [WinError 126] cudnn missing",
+                )
+            raise ASRSetupError("asr_device_trial_failed")
+
+        manager = holder["manager"] = self.manager(trial=trial, fallback=self._processor_release())
+        manager.start_install(NOTICE_VERSION)
+        self._wait(manager, ASRSetupState.READY)
+        self.assertIn("WinError 126", manager.gpu_fallback_reason)
+        self.assertIn("WinError 126", gpu_trial_failed(self.root / "data"))
+
+    def test_the_card_is_tried_before_the_install_is_put_in_place(self) -> None:
+        seen = []
+        manager = self.manager(
+            trial=lambda python, model, _cancel: seen.append(
+                (model.parent.name.startswith(".staging-"), model.is_dir())
+            )
+        )
+        manager.start_install(NOTICE_VERSION)
+        self._wait(manager, ASRSetupState.READY)
+        self.assertEqual(seen, [(True, True)])
 
     def test_the_card_is_tried_once_it_is_installed(self) -> None:
         tried = []

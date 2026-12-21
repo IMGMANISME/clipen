@@ -98,8 +98,8 @@ def _speech_device_line(speech: AsrRelease, data_root: Path) -> str | None:
     choice = device_choice(data_root)
     if choice != "auto":
         why = tr("你用 clipen speech 選的", "chosen with clipen speech")
-    elif gpu_trial_failed(data_root) is not None:
-        why = tr("上次顯示卡試跑沒成功", "the graphics card failed its last trial")
+    elif (failed := gpu_trial_failed(data_root)) is not None:
+        why = tr(f"上次顯示卡試跑沒成功：{failed}", f"the graphics card failed its last trial: {failed}")
     else:
         check = check_nvidia_gpu()
         why = {
@@ -1019,6 +1019,8 @@ def ensure_installation(
                 asr_log,
                 stdout,
             )
+            # A graphics card that failed its trial leaves the processor's recognizer installed instead.
+            speech = _speech_release(selected_data_root) or speech
             if not quick_release_is_ready(selected_data_root, asr_requirements, speech):
                 raise BootstrapError(
                     tr(

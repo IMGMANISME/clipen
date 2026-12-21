@@ -190,6 +190,8 @@ class ASRSetupManager:
         # On the graphics card the model is tried once after the install; if the card fails, "auto" moves to the
         # processor's recognizer (fallback) and installs that instead.
         self._trial = trial or self._run_trial
+        # Why the card failed its trial in this install, when the processor's recognizer was installed instead.
+        self.gpu_fallback_reason: str | None = None
         self._fallback = fallback or (
             WINDOWS_CPU_RELEASE
             if self._release_info.backend == "torch" and self._release_info.device == "cuda"
@@ -470,10 +472,11 @@ class ASRSetupManager:
                 "model_path": "model",
             }
             self._write_receipt(staging / "receipt.json", receipt)
-            os.replace(staging, self.release)
-            runtime_python, snapshot = self._read_release()
+            # The card is tried before the install is put in place, so a card that fails leaves nothing behind.
             if self._release_info.device == "cuda":
-                self._try_graphics_card(runtime_python, snapshot.path)
+                self._try_graphics_card(staging / runtime_python_path(self._release_info), model)
+            os.replace(staging, self.release)
+            self._read_release()
             self._remove_superseded_releases()
             status = ASRSetupStatus(
                 ASRSetupState.READY,
@@ -518,14 +521,19 @@ class ASRSetupManager:
         """Recognise one second on the graphics card. If it cannot, "auto" moves to the processor; a person who
         chose the card hears that it failed."""
         self._set_progress("trying_device", "正在用顯示卡試跑語音辨識…", 2, progress_percent=98)
+        with self._lock:
+            self._diagnostic_lines = ()
         try:
             self._trial(runtime_python, model, self._cancel)
         except ASRSetupError as error:
             if error.code == "cancelled":
                 raise
+            # The worker's last error line says why (a missing library, too little memory); keep it to show.
+            lines = self.diagnostic_lines()
+            reason = next((line for line in reversed(lines) if "Error" in line), lines[-1] if lines else error.code)
             if self._fallback is None or not self._fallback.pinned or device_choice(self.data_root) != "auto":
                 raise ASRSetupError("asr_gpu_unusable") from error
-            raise _GraphicsCardFailed(error.code) from error
+            raise _GraphicsCardFailed(reason[:200]) from error
 
     def _run_trial(self, runtime_python: Path, model: Path, cancel: threading.Event) -> None:
         worker = Path(__file__).with_name("qwen_worker.py")
@@ -546,9 +554,9 @@ class ASRSetupManager:
             raise ASRSetupError("cancelled" if error.code == "cancelled" else "asr_device_trial_failed") from error
 
     def _move_to_fallback(self, reason: str) -> None:
-        """Forget the graphics card's install, remember why, and set up the processor's recognizer next."""
+        """Remember why the card failed, and set up the processor's recognizer next."""
         record_gpu_trial(self.data_root, reason)
-        self._remove_release()
+        self.gpu_fallback_reason = reason
         fallback = self._fallback
         assert fallback is not None
         self._release_info = fallback

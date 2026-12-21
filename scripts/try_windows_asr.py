@@ -29,6 +29,8 @@ from clipen.analysis.audio import PreparedAudio  # noqa: E402
 from clipen.analysis.setup import ASRSetupManager, ASRSetupState  # noqa: E402
 from clipen.asr_release import NOTICE_VERSION, WINDOWS_CPU_RELEASE, check_nvidia_gpu  # noqa: E402
 
+CHUNK_SECONDS = 300
+
 
 def _gib(value: float) -> str:
     return f"{value / 1024**3:.2f} GiB"
@@ -56,6 +58,7 @@ def main() -> int:
     parser.add_argument("--audio", type=Path, required=True)
     parser.add_argument("--language", default="zh")
     parser.add_argument("--cpu", action="store_true", help="on Windows, use the processor even with an NVIDIA GPU")
+    parser.add_argument("--transcript", type=Path, help="also write the whole text here")
     options = parser.parse_args()
 
     manager = ASRSetupManager(
@@ -93,14 +96,13 @@ def main() -> int:
         print("install: already installed")
 
     with wave.open(str(options.audio), "rb") as source:
-        prepared = PreparedAudio(
-            options.audio.resolve(),
+        rate, channels, width, frames = (
             source.getframerate(),
             source.getnchannels(),
             source.getsampwidth(),
             source.getnframes(),
         )
-    seconds = float(prepared.duration_seconds)
+    seconds = frames / rate
     print(f"audio: {seconds:.1f} s")
 
     adapter = manager.adapter_factory()()
@@ -108,31 +110,48 @@ def main() -> int:
     stop = threading.Event()
     watcher = threading.Thread(target=_peak_memory, args=(stop, peak), daemon=True)
     watcher.start()
+    segments: list[dict[str, object]] = []
     try:
         started = time.monotonic()
         print(f"runtime: {adapter.probe()} ({time.monotonic() - started:.1f} s)")
-        with tempfile.TemporaryDirectory() as scratch:
+        with tempfile.TemporaryDirectory() as scratch, wave.open(str(options.audio), "rb") as source:
             started = time.monotonic()
-            result = adapter.transcribe(prepared, Path(scratch) / "transcript.json", language=options.language)
+            # The recognizer takes at most five minutes at a time; Clipen cuts longer audio the same way.
+            for index, first in enumerate(range(0, frames, CHUNK_SECONDS * rate)):
+                count = min(CHUNK_SECONDS * rate, frames - first)
+                chunk = Path(scratch) / f"chunk-{index}.wav"
+                with wave.open(str(chunk), "wb") as out:
+                    out.setnchannels(channels)
+                    out.setsampwidth(width)
+                    out.setframerate(rate)
+                    out.writeframes(source.readframes(count))
+                # Clipen hands the recognizer an empty file to write into.
+                output = Path(scratch) / f"chunk-{index}.json"
+                output.touch()
+                result = adapter.transcribe(
+                    PreparedAudio(chunk, rate, channels, width, count), output, language=options.language
+                )
+                for segment in result.segments:
+                    segments.append(
+                        {
+                            "start": round((first + segment.start_sample) / rate, 2),
+                            "end": round((first + segment.end_sample) / rate, 2),
+                            "confidence": segment.word_confidence,
+                            "text": segment.text,
+                        }
+                    )
             elapsed = time.monotonic() - started
     finally:
         stop.set()
         adapter.close()
     print(f"transcribe: {elapsed:.1f} s, {seconds / elapsed:.2f}x realtime")
     print(f"peak memory (this script + worker): {_gib(peak[0]) if peak[0] else 'install psutil to measure'}")
-    print(f"segments: {len(result.segments)}")
-    for segment in result.segments[:8]:
-        print(
-            json.dumps(
-                {
-                    "start": round(segment.start_sample / prepared.sample_rate, 2),
-                    "end": round(segment.end_sample / prepared.sample_rate, 2),
-                    "confidence": segment.word_confidence,
-                    "text": segment.text,
-                },
-                ensure_ascii=False,
-            )
-        )
+    print(f"segments: {len(segments)}")
+    for segment in segments[:8]:
+        print(json.dumps(segment, ensure_ascii=False))
+    if options.transcript:
+        options.transcript.write_text("\n".join(str(s["text"]) for s in segments) + "\n", encoding="utf-8")
+        print(f"full text: {options.transcript}")
     return 0
 
 

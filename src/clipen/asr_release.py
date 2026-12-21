@@ -143,8 +143,9 @@ WINDOWS_GPU_RELEASE = AsrRelease(
     software_license=_TORCH_LICENSE,
     software_license_url=_TORCH_LICENSE_URL,
     license_notice=_TORCH_NOTICE,
+    # PyTorch and the CUDA libraries it loads: 7.87 GiB installed with the 1.7B model on Windows 11.
     runtime_download_bytes=3_200_000_000,
-    runtime_installed_bytes=5_600_000_000,
+    runtime_installed_bytes=4_000_000_000,
 )
 WINDOWS_CPU_RELEASE = AsrRelease(
     "qwen3-asr-0.6b-torch-cpu-v1",

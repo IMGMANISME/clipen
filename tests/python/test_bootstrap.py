@@ -442,6 +442,11 @@ class BootstrapTests(unittest.TestCase):
         self.assertIn("處理器", line)
         self.assertIn("clipen speech", line)
         self.assertIsNone(bootstrap._speech_device_line(MAC_RELEASE, self.data))
+        # A card that failed its trial says why, so the person knows what to fix.
+        (self.data / "settings.json").write_text("{}", encoding="utf-8")
+        (self.data / "asr").mkdir(parents=True, exist_ok=True)
+        (self.data / "asr" / "gpu-unusable.json").write_text(json.dumps({"reason": "WinError 126"}), encoding="utf-8")
+        self.assertIn("WinError 126", bootstrap._speech_device_line(WINDOWS_CPU_RELEASE, self.data))
 
     def test_unsupported_hardware_fails_before_creating_installation(self) -> None:
         with (
