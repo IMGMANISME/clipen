@@ -40,7 +40,10 @@ class RunningTests(unittest.TestCase):
     def test_a_record_others_can_read_is_ignored(self) -> None:
         path = self.record(self.root / "b", pid=4321)
         path.chmod(0o644)
-        self.assertIsNone(running.read_record(path))
+        # The rule for Mac and Linux permission bits. Windows reports every writable file as 0o666,
+        # which this rule rejects too; Windows itself skips it (the next test).
+        with mock.patch.object(running.places, "WINDOWS", False):
+            self.assertIsNone(running.read_record(path))
 
     def test_windows_records_are_read_despite_their_permission_bits(self) -> None:
         # Windows reports every writable file as 0o666; its access lists keep the data folder private.
