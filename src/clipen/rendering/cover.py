@@ -11,6 +11,7 @@ from pathlib import Path, PurePosixPath
 from clipen.media import MediaPreviewRepository
 from clipen.media.discovery import open_file_beneath
 from clipen.media.models import InventoryRoot
+from clipen.places import read_id
 from clipen.projects import DirectoryRole, ProjectError, ProjectRepository
 from clipen.projects.models import validate_project_id
 
@@ -122,8 +123,8 @@ class ProjectCoverRepository:
         root = InventoryRoot(
             DirectoryRole(row["role"]),
             row["canonical_path"],
-            row["device"],
-            row["inode"],
+            read_id(row["device"]),
+            read_id(row["inode"]),
             row["saved_at"],
         )
         if root.role is DirectoryRole.ADDED:

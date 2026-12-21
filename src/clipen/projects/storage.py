@@ -15,6 +15,7 @@ from pathlib import Path
 from typing import Any, Iterator, Mapping
 
 from clipen.filesystem import restrict_permissions
+from clipen.places import read_id, stored_id
 
 from .agent_schema import EDIT_AGENT_SCHEMA, PRODUCTION_SESSION_SCHEMA
 from .annotation_schema import ANNOTATION_SCHEMA
@@ -35,6 +36,18 @@ from .models import (
 from .preview_schema import PREVIEW_SCHEMA
 from .timeline_schema import TIMELINE_SCHEMA
 from .validation_schema import VALIDATION_WORKFLOW_SCHEMA
+
+
+def _stored_id(value: int) -> int:
+    try:
+        return stored_id(value)
+    except ValueError as error:
+        raise ProjectError(
+            "directory_identity_unsupported",
+            "這個磁碟的資料夾編號超出 Clipen 能記錄的範圍，請把素材放到其他磁碟。",
+            status_code=422,
+        ) from error
+
 
 PROJECT_SCHEMA_VERSION = 20
 # Tables of the retired confirmed-plan flow, children before parents. Version 19
@@ -523,7 +536,7 @@ class ProjectRepository:
             row = connection.execute(
                 "SELECT canonical_path, device, inode FROM project_directories WHERE role = 'added'"
             ).fetchone()
-            if row is None or (row["canonical_path"], row["device"], row["inode"]) != (
+            if row is None or (row["canonical_path"], read_id(row["device"]), read_id(row["inode"])) != (
                 str(folder),
                 info.st_dev,
                 info.st_ino,
@@ -534,7 +547,14 @@ class ProjectRepository:
                     "VALUES ('added', ?, ?, ?, ?, ?, ?) "
                     "ON CONFLICT(role) DO UPDATE SET canonical_path = excluded.canonical_path, "
                     "display_path = excluded.display_path, device = excluded.device, inode = excluded.inode",
-                    (str(folder), str(folder), "追加素材", info.st_dev, info.st_ino, utc_now()),
+                    (
+                        str(folder),
+                        str(folder),
+                        "追加素材",
+                        _stored_id(info.st_dev),
+                        _stored_id(info.st_ino),
+                        utc_now(),
+                    ),
                 )
             connection.commit()
         return folder
@@ -560,8 +580,8 @@ class ProjectRepository:
                     reference.canonical_path,
                     reference.display_path,
                     reference.display_name,
-                    reference.device,
-                    reference.inode,
+                    _stored_id(reference.device),
+                    _stored_id(reference.inode),
                     reference.saved_at,
                 ),
             )
@@ -1583,8 +1603,8 @@ class ProjectRepository:
                     canonical_path=item["canonical_path"],
                     display_path=item["display_path"],
                     display_name=item["display_name"],
-                    device=item["device"],
-                    inode=item["inode"],
+                    device=read_id(item["device"]),
+                    inode=read_id(item["inode"]),
                     saved_at=item["saved_at"],
                 )
                 for item in directories

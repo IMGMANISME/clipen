@@ -9,9 +9,12 @@ import json
 import mimetypes
 import re
 import secrets
+import sys
 import threading
+import traceback
 from collections.abc import Callable
 from dataclasses import dataclass, field
+from datetime import datetime, timezone
 from enum import Enum
 from http.cookies import SimpleCookie
 from pathlib import Path
@@ -86,6 +89,8 @@ class ControllerConfig:
     # Closes Clipen as Ctrl+C would, for `clipen stop`: Windows cannot send another console's
     # process a Ctrl+C, so the request comes over the instance's own secret-guarded endpoint.
     request_stop: Callable[[], None] | None = field(default=None, compare=False)
+    # Where an unexpected server error's traceback is kept, besides the terminal.
+    error_log: Path | None = None
 
     def __post_init__(self) -> None:
         root = self.static_root.resolve(strict=True)
@@ -293,6 +298,30 @@ class LocalRequestGuard:
             status_code=status_code,
         )
         await response(scope, receive, self._secure_send(scope, send))
+
+
+_ERROR_LOG_LIMIT = 5 * 1024 * 1024
+
+
+def record_unexpected_error(method: str, path: str, error: BaseException, log: Path | None) -> None:
+    """Print an unexpected error's traceback to the terminal and append it to the error log."""
+    stamp = datetime.now(timezone.utc).isoformat(timespec="seconds")
+    text = f"[{stamp}] {method} {path}\n" + "".join(traceback.format_exception(type(error), error, error.__traceback__))
+    try:
+        sys.stderr.write(text)
+        sys.stderr.flush()
+    except (OSError, ValueError):
+        pass
+    if log is None:
+        return
+    try:
+        log.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+        if log.exists() and log.stat().st_size > _ERROR_LOG_LIMIT:
+            log.replace(log.with_name(log.name + ".1"))
+        with log.open("a", encoding="utf-8") as stream:
+            stream.write(text + "\n")
+    except OSError:
+        pass
 
 
 def create_app(
@@ -607,6 +636,19 @@ def create_app(
             return DirectoryRole(value)
         except (TypeError, ValueError) as error:
             raise ProjectError("role_invalid", "資料夾用途無效。", status_code=422) from error
+
+    async def unexpected_error(request: Request, error: Exception) -> Response:
+        """Any error no route expected: the page gets a reason it can show, and the traceback is kept."""
+        record_unexpected_error(request.method, request.url.path, error, config.error_log)
+        return JSONResponse(
+            {
+                "error": {
+                    "code": "internal_error",
+                    "message": tr("Clipen 內部發生錯誤，原因已寫進 Clipen 資料夾的 logs/server-errors.log。"),
+                }
+            },
+            status_code=500,
+        )
 
     async def project_error_response(error: ProjectError) -> JSONResponse:
         return JSONResponse(
@@ -2075,6 +2117,7 @@ def create_app(
             ),
             Mount("/", app=StaticFiles(directory=static_root, html=True), name="web"),
         ],
+        exception_handlers={Exception: unexpected_error},
     )
     return LocalRequestGuard(
         _Speaking(app),

@@ -481,6 +481,8 @@ async def _serve(
                 allowed_hosts=(f"localhost:{port}", f"127.0.0.1:{port}"),
                 instance_secret=lease.secret,
                 request_stop=lambda: setattr(server, "should_exit", True),
+                # Clipen keeps its attempts and its logs side by side in its own folder.
+                error_log=paths.attempt_root.parent / "logs" / "server-errors.log",
             ),
             provider,
             authority,

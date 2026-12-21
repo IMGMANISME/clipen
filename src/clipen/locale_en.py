@@ -617,6 +617,12 @@ MESSAGES = {
     "需要先完成 Codex 登入": "Sign in to Codex first",
     "Codex 版本需要更新": "Codex needs updating",
     "Codex 安全檢查未通過": "Codex failed the safety check",
+    "這個磁碟的資料夾編號超出 Clipen 能記錄的範圍，請把素材放到其他磁碟。": (
+        "This drive numbers its folders beyond what Clipen can record; move the footage to another drive."
+    ),
+    "Clipen 內部發生錯誤，原因已寫進 Clipen 資料夾的 logs/server-errors.log。": (
+        "Something went wrong inside Clipen; the cause is in logs/server-errors.log in Clipen's folder."
+    ),
     "AI 已連接，可以開始使用": "The AI is connected and ready",
     "找不到可用的 Claude Code CLI": "No usable Claude Code CLI was found",
     "Claude Code 檢查無法完成": "The Claude Code check could not finish",
