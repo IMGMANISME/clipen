@@ -125,10 +125,14 @@ function others(count: number): Blocker {
     fix: t('處理其他沒通過的交付檢查', 'fix the other failed delivery checks') }
 }
 type Blocker = { what: string; fix: string }
+// Checks on how the AI worked rather than on the film itself.
+const STEPS = ['mix_review_required']
 /** The first check that held a draft back, said plainly; checks with no plain wording are counted instead. */
 function deliveryBlocker(validation: Validation | null | undefined, frameRate: { num: number; den: number }): Blocker | null {
   if (!validation || validation.valid) return null
-  for (const issue of validation.issues) {
+  // A check on the AI's own steps is named only when nothing the person would notice in the film failed.
+  const ordered = [...validation.issues.filter((issue) => !STEPS.includes(issue.code)), ...validation.issues.filter((issue) => STEPS.includes(issue.code))]
+  for (const issue of ordered) {
     if (SPEECH_CAPTIONS.includes(issue.code)) {
       // Only some caption checks say where; any of them places the line.
       const frame = validation.issues.filter((each) => SPEECH_CAPTIONS.includes(each.code)).flatMap((each) => each.ranges ?? [])[0]?.start_frame
