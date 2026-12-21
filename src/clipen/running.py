@@ -36,7 +36,7 @@ def read_record(path: Path) -> dict | None:
     try:
         descriptor = os.open(path, os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0))
         info = os.fstat(descriptor)
-        if not stat.S_ISREG(info.st_mode) or info.st_size > 4096 or info.st_mode & 0o077:
+        if not stat.S_ISREG(info.st_mode) or info.st_size > 4096 or places.open_to_others(info.st_mode):
             return None
         raw = os.read(descriptor, 4097)
         if len(raw) > 4096:
@@ -85,6 +85,25 @@ def answers(port: int, secret: str, timeout: float = 0.5) -> bool:
         connection.close()
 
 
+def _request_stop(port: int, secret: str, timeout: float = 5.0) -> bool:
+    """Ask the controller that wrote the record to close itself."""
+    connection = http.client.HTTPConnection(HOST, port, timeout=timeout)
+    try:
+        connection.request(
+            "POST",
+            "/api/instance/stop",
+            body=b"",
+            headers={"Host": f"localhost:{port}", "X-Clipen-Instance": secret, "Content-Length": "0"},
+        )
+        response = connection.getresponse()
+        response.read(4097)
+        return response.status == 200
+    except (OSError, http.client.HTTPException):
+        return False
+    finally:
+        connection.close()
+
+
 def running_instances(data_root: Path) -> list[dict]:
     """Every controller that answers for its record, with the folder it was started from."""
     found = []
@@ -113,15 +132,17 @@ def stop(instance: dict, *, wait: float = 20.0) -> bool:
     if pid is None:
         return False
     if places.WINDOWS:
-        # Windows has no Ctrl+C signal to send another console's process; os.kill would end it at once,
-        # without closing its work. It is closed from its own terminal.
-        return False
-    try:
-        os.kill(pid, signal.SIGINT)
-    except ProcessLookupError:
-        return True
-    except PermissionError:
-        return False
+        # Windows has no Ctrl+C signal to send another console's process, and os.kill would end it at
+        # once, without closing its work; so Clipen is asked to close itself, as Ctrl+C would.
+        if not _request_stop(instance["port"], instance["secret"]):
+            return False
+    else:
+        try:
+            os.kill(pid, signal.SIGINT)
+        except ProcessLookupError:
+            return True
+        except PermissionError:
+            return False
     deadline = time.monotonic() + wait
     while time.monotonic() < deadline:
         if not places.alive(pid):

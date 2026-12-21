@@ -78,6 +78,12 @@ def system_language() -> str | None:
     return None
 
 
+def open_to_others(mode: int) -> bool:
+    """Whether a file's permission bits let other users read or write it. On Windows the bits only
+    say read-only or not; the user's own folders are kept private by their access lists instead."""
+    return not WINDOWS and bool(mode & 0o077)
+
+
 def alive(pid: int) -> bool:
     """Whether a process is still running. On Windows os.kill(pid, 0) would end it, so it is asked instead."""
     if not WINDOWS:

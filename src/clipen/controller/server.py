@@ -480,6 +480,7 @@ async def _serve(
                 origin=public_url,
                 allowed_hosts=(f"localhost:{port}", f"127.0.0.1:{port}"),
                 instance_secret=lease.secret,
+                request_stop=lambda: setattr(server, "should_exit", True),
             ),
             provider,
             authority,

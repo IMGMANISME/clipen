@@ -10,7 +10,8 @@ import mimetypes
 import re
 import secrets
 import threading
-from dataclasses import dataclass
+from collections.abc import Callable
+from dataclasses import dataclass, field
 from enum import Enum
 from http.cookies import SimpleCookie
 from pathlib import Path
@@ -82,6 +83,9 @@ class ControllerConfig:
     origin: str = "http://localhost:4200"
     allowed_hosts: tuple[str, ...] = ("localhost:4200", "127.0.0.1:4200")
     instance_secret: str | None = None
+    # Closes Clipen as Ctrl+C would, for `clipen stop`: Windows cannot send another console's
+    # process a Ctrl+C, so the request comes over the instance's own secret-guarded endpoint.
+    request_stop: Callable[[], None] | None = field(default=None, compare=False)
 
     def __post_init__(self) -> None:
         root = self.static_root.resolve(strict=True)
@@ -221,12 +225,13 @@ class LocalRequestGuard:
             "/api/health",
             "/api/session/connect",
             "/api/instance/reopen",
+            "/api/instance/stop",
         }:
             credentials = self.authority.authenticate(_cookie_value(headers, _session_cookie(self.origin)))
             if credentials is None:
                 await self._reject(scope, receive, send, 401, "session_required")
                 return
-        if method in _MUTATING_METHODS and path != "/api/instance/reopen":
+        if method in _MUTATING_METHODS and path not in {"/api/instance/reopen", "/api/instance/stop"}:
             if supplied_origin != self.origin or headers.get("sec-fetch-site") != "same-origin":
                 await self._reject(scope, receive, send, 403, "cross_site_request")
                 return
@@ -474,6 +479,22 @@ def create_app(
                 status_code=404,
             )
         return JSONResponse({"running": True})
+
+    async def stop_instance(request: Request) -> Response:
+        supplied = request.headers.get(_INSTANCE_HEADER)
+        expected = config.instance_secret
+        if (
+            expected is None
+            or supplied is None
+            or not secrets.compare_digest(supplied, expected)
+            or config.request_stop is None
+        ):
+            return JSONResponse(
+                {"error": {"code": "instance_invalid", "message": tr("找不到 Clipen instance。")}},
+                status_code=404,
+            )
+        config.request_stop()
+        return JSONResponse({"stopping": True})
 
     async def read_json(request: Request) -> dict[str, object]:
         content_type = request.headers.get("content-type", "").split(";", 1)[0].strip()
@@ -1921,6 +1942,7 @@ def create_app(
             Route("/api/projects/{project_id}/production/commands/start", start_production, methods=["POST"]),
             Route("/api/session/connect", connect_local_browser, methods=["POST"]),
             Route("/api/instance/reopen", reopen_instance, methods=["POST"]),
+            Route("/api/instance/stop", stop_instance, methods=["POST"]),
             Route("/api/status", status, methods=["GET"]),
             Route("/api/provider/account", account, methods=["GET"]),
             Route("/api/provider/model-selection", model_selection_status, methods=["GET"]),
