@@ -28,6 +28,12 @@ def _has_cjk(text: object) -> bool:
     return isinstance(text, str) and any("\u4e00" <= ch <= "\u9fff" for ch in text)
 
 
+def _core_ref(skill: dict) -> dict:
+    """The built-in core version and hash a frozen skill carries, for the revision's audit trail."""
+    core = skill.get("core") or {}
+    return {"version": core.get("version"), "content_hash": core.get("content_hash")}
+
+
 def _closing_message(value: str | None) -> str | None:
     """Keep the provider's last words to the user short enough to show on the status panel."""
     if not isinstance(value, str) or not value.strip():
@@ -538,6 +544,12 @@ class EditAgentRepository:
                     "previous_budget": run.to_public()["budget"],
                     "previous_attempt_id": run.provider_attempt_id,
                     "music_choice": intent.get("music_choice"),
+                    # Which built-in core this round ran on; equal before/after means it did not change.
+                    "core_versions": {
+                        "before": _core_ref(frozen),
+                        "after": _core_ref(current),
+                        "changed": _core_ref(frozen) != _core_ref(current),
+                    },
                     **({"editing_skill_ids": editing_skill_ids} if editing_skill_ids is not None else {}),
                 },
                 utc_now(),
