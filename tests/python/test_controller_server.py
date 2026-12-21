@@ -151,12 +151,15 @@ class ControllerServerTests(unittest.TestCase):
         assert replacement is not None
         replacement.close()
 
-    def test_instance_lease_fails_clearly_without_posix_file_locking(self) -> None:
-        with mock.patch("clipen.controller.server._fcntl", None):
-            with self.assertRaisesRegex(RuntimeError, "尚不支援 Windows"):
-                _InstanceLease.acquire(self.root)
-
-        self.assertFalse((self.root / ".controller.lock").exists())
+    def test_one_controller_holds_the_folder_until_it_closes(self) -> None:
+        first = _InstanceLease.acquire(self.root)
+        assert first is not None
+        self.assertIsNone(_InstanceLease.acquire(self.root))
+        first.close()
+        second = _InstanceLease.acquire(self.root)
+        self.assertIsNotNone(second)
+        assert second is not None
+        second.close()
 
     def test_dynamic_port_serves_sessions_and_second_launch_reopens_it(self) -> None:
         # Reserve a real port without interfering with an existing user server.

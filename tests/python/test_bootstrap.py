@@ -357,18 +357,40 @@ class BootstrapTests(unittest.TestCase):
         runtime.assert_not_called()
         self.assertIn("Clipen 沒有在執行", output.getvalue())
 
-    def test_windows_fails_before_setup_creates_files_or_prompts(self) -> None:
-        errors = io.StringIO()
-        with (
-            mock.patch("clipen.bootstrap._fcntl", None),
-            mock.patch("clipen.bootstrap.ensure_installation") as install,
-            mock.patch("sys.stderr", errors),
-        ):
-            result = bootstrap.main(self.repo, ["install"])
+    def test_windows_setup_leaves_out_speech_and_the_shell_command(self) -> None:
+        def fake_install(staging: Path, repo: Path, fingerprint: str, log_path: Path) -> None:
+            python = bootstrap.runtime_python(staging)
+            python.parent.mkdir(parents=True, exist_ok=True)
+            python.write_text("", encoding="utf-8")
+            python.chmod(0o700)
+            receipt = {"schema": 1, "fingerprint": fingerprint, "repo_root": str(repo.resolve())}
+            (staging / "clipen-runtime.json").write_text(json.dumps(receipt), encoding="utf-8")
 
-        self.assertEqual(result, 1)
-        self.assertIn("尚不支援 Windows", errors.getvalue())
-        install.assert_not_called()
+        output = io.StringIO()
+        with (
+            mock.patch.object(bootstrap.places, "WINDOWS", True),
+            mock.patch("clipen.bootstrap.places.supported", return_value=True),
+            mock.patch("clipen.bootstrap._install_runtime", side_effect=fake_install),
+            mock.patch("clipen.bootstrap.quick_release_is_ready", return_value=False),
+            mock.patch("clipen.bootstrap._install_asr_bundle") as install_asr,
+            mock.patch("clipen.bootstrap._install_command") as install_command,
+        ):
+            runtime = bootstrap.ensure_installation(
+                self.repo,
+                data_root=self.data,
+                home=self.home,
+                environment={"PATH": ""},
+                stdin=TTYInput("y\n"),
+                stdout=output,
+            )
+            self.assertEqual(bootstrap.completed_runtime(self.repo, data_root=self.data), runtime)
+
+        self.assertIsNotNone(runtime)
+        install_asr.assert_not_called()
+        install_command.assert_not_called()
+        self.assertNotIn(MODEL_NAME, output.getvalue())
+        self.assertNotIn(".zshrc", output.getvalue())
+        self.assertIn(str(self.data), output.getvalue())
 
     def test_unsupported_hardware_fails_before_creating_installation(self) -> None:
         with (
@@ -687,8 +709,23 @@ class BootstrapTests(unittest.TestCase):
         self.assertEqual(execute.call_args.args[0], python)
         self.assertEqual(
             execute.call_args.args[1],
-            [str(python), "-m", "clipen.cli", "codex"],
+            [str(python), "-X", "utf8", "-m", "clipen.cli", "codex"],
         )
+        self.assertEqual(execute.call_args.args[2]["PYTHONUTF8"], "1")
+
+    def test_on_windows_the_app_runs_as_a_child_and_its_exit_code_is_returned(self) -> None:
+        runtime = self.root / "runtime"
+        with (
+            mock.patch("clipen.bootstrap.completed_runtime", return_value=runtime),
+            mock.patch.object(bootstrap.places, "WINDOWS", True),
+            mock.patch("clipen.bootstrap.os.execve") as execute,
+            mock.patch("clipen.bootstrap.subprocess.run", return_value=mock.Mock(returncode=7)) as run,
+        ):
+            result = bootstrap.main(self.repo, ["claude"])
+
+        self.assertEqual(result, 7)
+        execute.assert_not_called()
+        self.assertEqual(run.call_args.args[0][1:], ["-X", "utf8", "-m", "clipen.cli", "claude"])
 
     def test_command_setup_is_idempotent_and_preserves_shell_settings(self) -> None:
         profile = self.home / ".zshrc"
@@ -1079,7 +1116,9 @@ class ChromeSetupTests(unittest.TestCase):
             ),
             encoding="utf-8",
         )
-        self.shell = self.home / "Library/Caches/ms-playwright/chromium_headless_shell-1187"
+        # Where Playwright keeps browsers on the system running the tests (~/Library/Caches on a Mac).
+        self.cache = bootstrap._browser_cache(self.home)
+        self.shell = self.cache / "chromium_headless_shell-1187"
 
     def ensure(self, run_logged, *, chrome: bool = False) -> str:
         output = io.StringIO()
@@ -1093,8 +1132,8 @@ class ChromeSetupTests(unittest.TestCase):
     def test_ready_means_the_headless_chromium_this_runtime_launches_is_installed(self):
         self.assertFalse(bootstrap._chrome_ready(self.runtime, self.home))
         # Another Playwright's build does not count.
-        (self.home / "Library/Caches/ms-playwright/chromium_headless_shell-1255").mkdir(parents=True)
-        (self.home / "Library/Caches/ms-playwright/chromium_headless_shell-1255/INSTALLATION_COMPLETE").touch()
+        (self.cache / "chromium_headless_shell-1255").mkdir(parents=True)
+        (self.cache / "chromium_headless_shell-1255/INSTALLATION_COMPLETE").touch()
         self.assertFalse(bootstrap._chrome_ready(self.runtime, self.home))
         self.shell.mkdir(parents=True)
         self.assertFalse(bootstrap._chrome_ready(self.runtime, self.home))

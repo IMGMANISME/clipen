@@ -630,11 +630,10 @@ def _write(repository, project_id, package, name, timeline, video, cancel):
 
 
 def reveal(path: Path) -> None:
-    """Show the new timeline file in Finder; a missing Finder only skips this courtesy."""
-    if os.uname().sysname == "Darwin":
-        subprocess.run(
-            ["/usr/bin/open", "-R", str(path)], stdin=subprocess.DEVNULL, capture_output=True, timeout=10, check=False
-        )
+    """Show the new timeline file in Finder or File Explorer; a missing one only skips this courtesy."""
+    from clipen.places import reveal as show
+
+    show(path)
 
 
 def _guide(package: Path, fcpxml: Path, captions: bool, notes: list[str]):

@@ -16,6 +16,7 @@ import stat
 import time
 from pathlib import Path
 
+from clipen import places
 from clipen.i18n import tr
 from clipen.terminal import Terminal
 
@@ -111,6 +112,10 @@ def stop(instance: dict, *, wait: float = 20.0) -> bool:
     pid = instance.get("pid")
     if pid is None:
         return False
+    if places.WINDOWS:
+        # Windows has no Ctrl+C signal to send another console's process; os.kill would end it at once,
+        # without closing its work. It is closed from its own terminal.
+        return False
     try:
         os.kill(pid, signal.SIGINT)
     except ProcessLookupError:
@@ -119,12 +124,8 @@ def stop(instance: dict, *, wait: float = 20.0) -> bool:
         return False
     deadline = time.monotonic() + wait
     while time.monotonic() < deadline:
-        try:
-            os.kill(pid, 0)
-        except ProcessLookupError:
+        if not places.alive(pid):
             return True
-        except PermissionError:
-            break
         time.sleep(0.2)
     return not answers(instance["port"], instance["secret"], timeout=0.3)
 

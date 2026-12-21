@@ -18,6 +18,8 @@ from decimal import Decimal, InvalidOperation
 from fractions import Fraction
 from typing import Any, Mapping
 
+from clipen.media.handles import ffmpeg_input, passed, read_at
+
 from .discovery import DiscoveredAsset, DiscoveryError, open_file_beneath
 from .models import AssetKind, InventoryRoot, MediaStream
 
@@ -113,7 +115,7 @@ class FFprobeAdapter:
                 "-show_streams",
                 "-of",
                 "json",
-                f"/dev/fd/{descriptor}",
+                ffmpeg_input(descriptor),
             )
             try:
                 stdout, _, returncode = self._run(command, (descriptor,), cancel)
@@ -192,7 +194,7 @@ class FFprobeAdapter:
                     stdin=subprocess.DEVNULL,
                     stdout=stdout_file,
                     stderr=stderr_file,
-                    pass_fds=pass_fds,
+                    pass_fds=passed(pass_fds),
                     start_new_session=os.name == "posix",
                 )
             except OSError as error:
@@ -223,9 +225,9 @@ class FFprobeAdapter:
 
 def bounded_file_fingerprint(descriptor: int, size: int) -> str:
     chunk_size = 64 * 1024
-    first = os.pread(descriptor, min(size, chunk_size), 0)
+    first = read_at(descriptor, min(size, chunk_size), 0)
     last_offset = max(0, size - chunk_size)
-    last = os.pread(descriptor, min(size, chunk_size), last_offset)
+    last = read_at(descriptor, min(size, chunk_size), last_offset)
     digest = hashlib.sha256()
     digest.update(b"clipen-bounded-file-fingerprint-v1\0")
     digest.update(str(size).encode("ascii"))

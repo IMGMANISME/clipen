@@ -10,7 +10,7 @@ import time
 from pathlib import Path
 from typing import Sequence
 
-from clipen import __version__
+from clipen import __version__, places
 from clipen.controller import LocalSessionAuthority
 from clipen.controller.server import (
     DETACHED,
@@ -50,10 +50,7 @@ def _repo_root() -> Path:
 
 
 def _data_root() -> Path:
-    if sys.platform == "darwin":
-        return Path.home() / "Library" / "Application Support" / "Clipen"
-    xdg_data = os.environ.get("XDG_DATA_HOME")
-    return Path(xdg_data) / "clipen" if xdg_data else Path.home() / ".local" / "share" / "clipen"
+    return places.data_root()
 
 
 def main(arguments: Sequence[str] | None = None) -> int:
@@ -73,6 +70,14 @@ def _main(arguments: Sequence[str] | None) -> int:
     detach = selected[1:] == ["--detach"]
     if len(selected) not in (1, 2) or selected[0] not in PROVIDERS or (len(selected) == 2 and not detach):
         Terminal(sys.stderr).error(tr("用法：clipen ", "Usage: clipen ") + tr("｜", " | ").join([*PROVIDERS, "stop"]))
+        return 2
+    if detach and places.WINDOWS:
+        Terminal(sys.stderr).error(
+            tr(
+                "Windows 版目前只能在前景執行：拿掉 --detach，要關閉時在這個視窗按 Ctrl+C。",
+                "On Windows, Clipen runs in the foreground for now: leave out --detach, and press Ctrl+C here to close it.",
+            )
+        )
         return 2
     if detach:
         return _detach(selected[0])

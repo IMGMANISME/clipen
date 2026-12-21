@@ -12,6 +12,7 @@ from typing import Callable
 
 from clipen.domain import EditTimeline, EffectRequest, MediaClip, Track, TrackKind
 from clipen.media import MediaPreviewRepository
+from clipen.media.handles import ffmpeg_input, passed
 from clipen.projects import ProjectError
 
 from .titles import FfmpegTitleCompositor, TitleCardRenderer, TitleRenderError
@@ -468,7 +469,7 @@ class FfmpegPreviewRenderer:
                         stdout=subprocess.PIPE,
                         stderr=errors,
                         text=True,
-                        pass_fds=tuple(item.descriptor for item in opened),
+                        pass_fds=passed(tuple(item.descriptor for item in opened)),
                     )
                 except FileNotFoundError as error:
                     raise PreviewRenderError("ffmpeg_unavailable") from error
@@ -527,7 +528,7 @@ class FfmpegPreviewRenderer:
                 "-threads",
                 "1",
                 "-i",
-                f"/dev/fd/{source.descriptor}",
+                ffmpeg_input(source.descriptor),
             ]
         )
         return len(opened) - 1, duration, source

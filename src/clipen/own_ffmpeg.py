@@ -7,6 +7,7 @@ from __future__ import annotations
 import hashlib
 import os
 import shutil
+import sys
 import uuid
 import zipfile
 from pathlib import Path
@@ -55,6 +56,19 @@ def on_path(data_root: Path, environment: Mapping[str, str]) -> dict[str, str]:
     if root is None:
         return dict(environment)
     return {**environment, "PATH": f"{root}{os.pathsep}{environment.get('PATH', os.defpath)}"}
+
+
+def downloadable() -> bool:
+    """Whether Clipen has its own build for this system: Apple-silicon Macs only, so far."""
+    return sys.platform == "darwin"
+
+
+def missing_message() -> str:
+    """What to do on a system where Clipen cannot fetch its own ffmpeg."""
+    return tr(
+        "找不到 ffmpeg。請在 Terminal 執行 winget install Gyan.FFmpeg，開一個新的 Terminal 視窗後再啟動 Clipen。",
+        "ffmpeg is missing. Run winget install Gyan.FFmpeg in a terminal, then open a new terminal window and start Clipen again.",
+    )
 
 
 def install(data_root: Path, on_progress: Callable[[int, int], None] = lambda done, total: None) -> Path:

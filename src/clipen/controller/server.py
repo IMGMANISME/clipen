@@ -18,16 +18,9 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Callable
 
-from clipen.i18n import tr
-from clipen.running import read_record, ready_line
-
-try:
-    import fcntl as _fcntl
-except ImportError:  # Windows does not provide POSIX advisory file locks.
-    _fcntl = None
-
 import uvicorn
 
+from clipen import file_lock
 from clipen.analysis import (
     ArtifactStore,
     ASRSetupManager,
@@ -38,6 +31,7 @@ from clipen.analysis.evidence_service import EvidenceService
 from clipen.annotations import AnnotationRepository
 from clipen.editing import EditAgentCoordinator, EditAgentRepository
 from clipen.editing.source_proxies import SourceProxies
+from clipen.i18n import tr
 from clipen.media import InventoryCoordinator, InventoryRepository, MediaPreviewRepository
 from clipen.projects import ProjectWorkspace
 from clipen.provider_registry import exec_adapter_factory
@@ -45,6 +39,7 @@ from clipen.providers import CodexExecAdapter, ProviderUnavailable
 from clipen.providers.antigravity import AntigravityCliAdapter
 from clipen.providers.claude import ClaudeCliAdapter
 from clipen.rendering import PreviewRenderRepository
+from clipen.running import read_record, ready_line
 from clipen.terminal import Terminal, display_width
 
 from .app import (
@@ -81,23 +76,16 @@ class _InstanceLease:
 
     @classmethod
     def acquire(cls, root: Path) -> "_InstanceLease | None":
-        if _fcntl is None:
-            raise RuntimeError(
-                tr(
-                    "這個開發版本尚不支援 Windows；本機工作台需要 POSIX 檔案鎖",
-                    "This version does not support Windows yet; Clipen needs POSIX file locks",
-                )
-            )
         lock_path = root / ".controller.lock"
         flags = os.O_RDWR | os.O_CREAT | getattr(os, "O_NOFOLLOW", 0)
         descriptor = os.open(lock_path, flags, 0o600)
-        os.fchmod(descriptor, 0o600)
+        if hasattr(os, "fchmod"):
+            os.fchmod(descriptor, 0o600)
         lock_file = os.fdopen(descriptor, "r+b")
         try:
-            _fcntl.flock(lock_file.fileno(), _fcntl.LOCK_EX | _fcntl.LOCK_NB)
-        except BlockingIOError:
-            lock_file.close()
-            return None
+            if not file_lock.lock(lock_file.fileno(), blocking=False):
+                lock_file.close()
+                return None
         except BaseException:
             lock_file.close()
             raise
@@ -136,8 +124,7 @@ class _InstanceLease:
                 self.registry_path.unlink(missing_ok=True)
         finally:
             try:
-                assert _fcntl is not None
-                _fcntl.flock(self._lock_file.fileno(), _fcntl.LOCK_UN)
+                file_lock.unlock(self._lock_file.fileno())
             finally:
                 self._lock_file.close()
 

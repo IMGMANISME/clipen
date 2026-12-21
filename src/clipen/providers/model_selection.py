@@ -1,11 +1,12 @@
 """Clipen's local model override, stored independently for each provider."""
 
-import fcntl
 import os
 import re
 import tempfile
 from contextlib import contextmanager
 from pathlib import Path
+
+from clipen import file_lock
 
 CLAUDE_MODELS = {"sonnet": "Sonnet", "opus": "Opus", "haiku": "Haiku"}
 _MODEL_ID = re.compile(r"[A-Za-z0-9][A-Za-z0-9._:\[\]-]{0,127}")
@@ -32,8 +33,8 @@ def model_lock(root: Path, *, exclusive: bool = False):
     flags = os.O_RDWR | os.O_CREAT | getattr(os, "O_NOFOLLOW", 0)
     descriptor = os.open(root / ".model-selection.lock", flags, 0o600)
     try:
-        operation = fcntl.LOCK_EX | fcntl.LOCK_NB if exclusive else fcntl.LOCK_SH
-        fcntl.flock(descriptor, operation)
+        if not file_lock.lock(descriptor, blocking=not exclusive, shared=not exclusive):
+            raise BlockingIOError("model selection is in use")
         yield
     finally:
         os.close(descriptor)

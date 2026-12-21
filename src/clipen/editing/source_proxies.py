@@ -15,6 +15,7 @@ import threading
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
+from clipen.media.handles import ffmpeg_input, passed
 from clipen.projects import ProjectError
 
 SHORT_SIDE = 540
@@ -111,7 +112,7 @@ def _encode(media, project_id, source, partial, decode, encode, cancel, sound=No
                 "-y",
                 *decode,
                 "-i",
-                f"/dev/fd/{opened.descriptor}",
+                ffmpeg_input(opened.descriptor),
                 "-map",
                 f"0:{source['stream_index']}",
                 # The copy's clock starts at the stream's first frame, whatever the file's other streams do;
@@ -129,7 +130,7 @@ def _encode(media, project_id, source, partial, decode, encode, cancel, sound=No
                 *heard,
             ],
             cancel,
-            pass_fds=(opened.descriptor,),
+            pass_fds=passed((opened.descriptor,)),
             timeout=max(120, int(source["duration_seconds"])),
         )
     finally:

@@ -11,6 +11,7 @@ from dataclasses import dataclass
 from pathlib import Path, PurePosixPath
 from typing import Iterator
 
+from clipen.media.handles import read_at
 from clipen.projects import DirectoryRole, ProjectError, ProjectRepository
 from clipen.projects.models import validate_project_id
 
@@ -34,7 +35,7 @@ class MediaPreview:
         position = start
         try:
             while position <= end:
-                chunk = os.pread(self.descriptor, min(chunk_size, end - position + 1), position)
+                chunk = read_at(self.descriptor, min(chunk_size, end - position + 1), position)
                 if not chunk:
                     break
                 position += len(chunk)

@@ -16,6 +16,7 @@ from pathlib import Path
 
 from clipen.media import bounded_file_fingerprint
 from clipen.media.discovery import open_file_beneath
+from clipen.media.handles import ffmpeg_input
 
 from .audio import AudioPreparationError, AudioPreparationInput, FFmpegAudioAdapter
 from .keyframes import AdaptiveKeyframeSelector
@@ -84,7 +85,7 @@ class LocalEvidenceExtractor(FFmpegAudioAdapter):
                     "-ss",
                     f"{float(absolute_time):.9f}",
                     "-i",
-                    f"/dev/fd/{descriptor}",
+                    ffmpeg_input(descriptor),
                     "-map",
                     f"0:{source.stream_index}",
                     "-an",
@@ -135,7 +136,7 @@ class LocalEvidenceExtractor(FFmpegAudioAdapter):
                     "packet=pts,size,flags",
                     "-of",
                     "csv=p=0",
-                    f"/dev/fd/{descriptor}",
+                    ffmpeg_input(descriptor),
                 ),
                 (descriptor,),
                 cancel,
@@ -187,7 +188,7 @@ class LocalEvidenceExtractor(FFmpegAudioAdapter):
                     "-loglevel",
                     "error",
                     "-i",
-                    f"/dev/fd/{descriptor}",
+                    ffmpeg_input(descriptor),
                     "-map",
                     f"0:{source.stream_index}",
                     "-t",

@@ -12,6 +12,7 @@ from typing import Iterator
 
 from clipen.projects.models import DirectoryRole
 
+from . import handles
 from .models import AssetKind, InventoryRoot, validate_relative_path
 
 _VIDEO_EXTENSIONS = frozenset(
@@ -78,18 +79,28 @@ class MediaDiscovery:
     def scan(self, root: InventoryRoot, cancel: threading.Event | None = None) -> Iterator[DiscoveredAsset]:
         deadline = time.monotonic() + self.maximum_seconds
         flags = os.O_RDONLY | getattr(os, "O_DIRECTORY", 0) | getattr(os, "O_NOFOLLOW", 0)
-        try:
-            root_fd = os.open(root.canonical_path, flags)
-        except OSError as error:
-            raise DiscoveryError("root_unavailable") from error
-        try:
-            identity = os.fstat(root_fd)
-        except OSError as error:
-            os.close(root_fd)
-            raise DiscoveryError("root_unavailable") from error
-        if identity.st_ino != root.inode:
-            os.close(root_fd)
-            raise DiscoveryError("root_changed")
+        if handles.WINDOWS:
+            # Windows cannot open a folder as a file: it is walked by path, each part checked on the way.
+            try:
+                inode = handles.directory_identity(root.canonical_path)
+            except OSError as error:
+                raise DiscoveryError("root_unavailable") from error
+            if inode != root.inode:
+                raise DiscoveryError("root_changed")
+            root_fd: int | str = root.canonical_path
+        else:
+            try:
+                root_fd = os.open(root.canonical_path, flags)
+            except OSError as error:
+                raise DiscoveryError("root_unavailable") from error
+            try:
+                identity = os.fstat(root_fd)
+            except OSError as error:
+                os.close(root_fd)
+                raise DiscoveryError("root_unavailable") from error
+            if identity.st_ino != root.inode:
+                os.close(root_fd)
+                raise DiscoveryError("root_changed")
         discovered = [0]
         yield from self._scan_directory(
             root_fd,
@@ -104,7 +115,7 @@ class MediaDiscovery:
 
     def _scan_directory(
         self,
-        directory_fd: int,
+        directory_fd: int | str,
         role: DirectoryRole,
         prefix: tuple[str, ...],
         depth: int,
@@ -134,7 +145,7 @@ class MediaDiscovery:
                 except ValueError as error:
                     raise DiscoveryError("path_too_long") from error
                 try:
-                    if entry.is_symlink():
+                    if entry.is_symlink() or (handles.WINDOWS and getattr(entry, "is_junction", bool)()):
                         discovered[0] += 1
                         self._check_file_limit(discovered[0])
                         yield DiscoveredAsset(
@@ -151,7 +162,11 @@ class MediaDiscovery:
                             continue
                         if depth + 1 > self.maximum_depth:
                             raise DiscoveryError("tree_too_deep")
-                        child_fd = os.open(name, flags, dir_fd=directory_fd)
+                        child_fd = (
+                            os.path.join(directory_fd, name)
+                            if isinstance(directory_fd, str)
+                            else os.open(name, flags, dir_fd=directory_fd)
+                        )
                         yield from self._scan_directory(
                             child_fd,
                             role,
@@ -198,7 +213,8 @@ class MediaDiscovery:
                     None if kind is not AssetKind.UNKNOWN else "non_media",
                 )
         finally:
-            os.close(directory_fd)
+            if isinstance(directory_fd, int):
+                os.close(directory_fd)
 
     def _check_file_limit(self, discovered: int) -> None:
         if discovered > self.maximum_files:
@@ -216,7 +232,7 @@ def kind_for_name(name: str) -> AssetKind:
     return AssetKind.UNKNOWN
 
 
-def _entries(directory_fd: int) -> Iterator[os.DirEntry[str]]:
+def _entries(directory_fd: int | str) -> Iterator[os.DirEntry[str]]:
     try:
         with os.scandir(directory_fd) as iterator:
             yield from iterator
@@ -227,6 +243,15 @@ def _entries(directory_fd: int) -> Iterator[os.DirEntry[str]]:
 def open_file_beneath(root: InventoryRoot, relative_path: str) -> int:
     """Open one regular file without following any component symlink."""
     path = PurePosixPath(validate_relative_path(relative_path))
+    if handles.WINDOWS:
+        try:
+            return handles.open_beneath_windows(root.canonical_path, path.parts, root.inode)
+        except FileNotFoundError as error:
+            if str(error) == "root_changed":
+                raise DiscoveryError("root_changed") from error
+            raise DiscoveryError("entry_unreadable") from error
+        except OSError as error:
+            raise DiscoveryError("entry_unreadable") from error
     directory_flags = os.O_RDONLY | getattr(os, "O_DIRECTORY", 0) | getattr(os, "O_NOFOLLOW", 0)
     file_flags = os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0)
     try:

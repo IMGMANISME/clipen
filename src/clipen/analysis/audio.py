@@ -21,6 +21,7 @@ from typing import Callable
 from clipen.domain.media_time import Rational, SourceSpan
 from clipen.media import InventoryRoot, bounded_file_fingerprint
 from clipen.media.discovery import DiscoveryError, open_file_beneath
+from clipen.media.handles import ffmpeg_input, passed
 from clipen.media.models import validate_relative_path
 
 from .resources import local_analysis_slot
@@ -145,7 +146,7 @@ class FFmpegAudioAdapter:
                 "-loglevel",
                 "error",
                 "-i",
-                f"/dev/fd/{descriptor}",
+                ffmpeg_input(descriptor),
                 "-map",
                 f"0:{source.stream_index}",
                 "-vn",
@@ -212,7 +213,7 @@ class FFmpegAudioAdapter:
                     stdin=subprocess.DEVNULL,
                     stdout=stdout_file,
                     stderr=stderr_file,
-                    pass_fds=pass_fds,
+                    pass_fds=passed(pass_fds),
                     start_new_session=os.name == "posix",
                 )
             except OSError as error:

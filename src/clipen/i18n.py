@@ -42,10 +42,9 @@ def normalize(value: object) -> str | None:
 
 
 def data_root() -> Path:
-    if sys.platform == "darwin":
-        return Path.home() / "Library" / "Application Support" / "Clipen"
-    xdg_data = os.environ.get("XDG_DATA_HOME")
-    return Path(xdg_data) / "clipen" if xdg_data else Path.home() / ".local" / "share" / "clipen"
+    from clipen.places import data_root as clipen_data_root
+
+    return clipen_data_root()
 
 
 def read_settings(root: Path | None = None) -> dict:
@@ -111,6 +110,11 @@ def system_language() -> str:
             return found
     # A Terminal often says en_US.UTF-8 whatever the person reads, so the Mac's own setting comes first.
     found = _mac_language()
+    if found:
+        return found
+    from clipen.places import system_language as windows_language
+
+    found = normalize(windows_language())
     if found:
         return found
     for name in ("LC_ALL", "LC_MESSAGES", "LANG"):

@@ -13,6 +13,7 @@ import os
 import wave
 from pathlib import Path
 
+from clipen.media.handles import ffmpeg_input, passed
 from clipen.projects import ProjectError
 
 FOLDER = "cards"
@@ -325,11 +326,11 @@ def extract_wav(media, project_id, version_id, output, cancel):
                 "-nostdin",
                 "-y",
                 "-i",
-                f"/dev/fd/{opened.descriptor}",
+                ffmpeg_input(opened.descriptor),
                 *wav_output(opened.audio_stream_indices[0], partial),
             ],
             cancel,
-            pass_fds=(opened.descriptor,),
+            pass_fds=passed((opened.descriptor,)),
             timeout=3600,
         )
         os.replace(partial, output)
