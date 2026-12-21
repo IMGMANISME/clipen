@@ -4,8 +4,8 @@ import { useEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import type { ReactNode } from 'react'
 import { addStyleSkill, exportToResolve, getProductionWorkbench, refineProduction, renderProduction, restoreProduction, editCaption, editComponent, editComponentLook, removeComponent, slipShot } from './api'
-import type { EditAgentRun, RevisionScope, FilmPreview, FilmVersion, ProductionSkill, ProductionWorkbenchState, ResolveExport } from './api'
-import { EditingSkills, isEditingSkill } from './EditingSkills'
+import type { EditAgentRun, EditingTechnique, RevisionScope, FilmPreview, FilmVersion, ProductionSkill, ProductionWorkbenchState, ResolveExport } from './api'
+import { EditingSkills, editingChoices, isEditingSkill } from './EditingSkills'
 import { ProductionMusicPicker } from './ProductionMusicPicker'
 import { useAiLive } from './aiLive'
 import { usePromptDraft } from './usePromptDraft'
@@ -47,7 +47,7 @@ type Props = { visible: boolean; projectName: string; sourceFolderName?: string 
   /** Jump to a specific second when arriving from the transcript list. */
   jumpTo?: { seconds: number; nonce: number; versionId?: string } | null
   /** The editing Skills on this film, and every Skill the person has, to add or take one off with a revision. */
-  editingSkills?: Array<{ skill_id: string; name: string }>; skills?: ProductionSkill[]
+  editingSkills?: Array<{ skill_id: string; name: string }>; skills?: ProductionSkill[]; techniques?: EditingTechnique[]
   /** The film an earlier production finished, kept downloadable after a new one starts. */
   previous?: { preview_url?: string | null; export_url?: string | null } | null
   /** While the AI edits: its latest moves and the step it is on. */
@@ -68,7 +68,7 @@ function readSlipped(runId: string): SlippedShot[] {
 const RESOLVE_EXPORT = false
 
 /** Review the film: watch, note, reword graphics, and hand the notes to the AI. Everything else waits in menus. */
-export function ProductionWorkbench({ visible, projectName, sourceFolderName = null, toolSlot, onAddFootage, projectId, csrf, runId, revisionId, active, onChanged, musicId, onMusicChange, previews, runProvider, runState, runCompletedAt = null, providerAttemptId = null, aiReview = null, suggestion = null, delivery = null, onRemake, jumpTo = null, editingSkills = [], skills = [], previous = null, aiProgress = null }: Props) {
+export function ProductionWorkbench({ visible, projectName, sourceFolderName = null, toolSlot, onAddFootage, projectId, csrf, runId, revisionId, active, onChanged, musicId, onMusicChange, previews, runProvider, runState, runCompletedAt = null, providerAttemptId = null, aiReview = null, suggestion = null, delivery = null, onRemake, jumpTo = null, editingSkills = [], skills = [], techniques = [], previous = null, aiProgress = null }: Props) {
   const provider = useProvider()
   // A revision may hand the draft to the AI Clipen was started with.
   const switching = Boolean(runProvider && provider.id && runProvider !== provider.id)
@@ -82,7 +82,7 @@ export function ProductionWorkbench({ visible, projectName, sourceFolderName = n
   // Editing Skills to put on or take off with the next revision; null keeps the film's as they are.
   const [editing, setEditing] = useState<string[] | null>(null)
   const onFilm = editingSkills.map((each) => each.skill_id)
-  const skillChoices = [...editingSkills.filter((each) => !skills.some((s) => s.skill_id === each.skill_id)), ...skills.filter(isEditingSkill)]
+  const skillChoices = editingChoices(skills.filter(isEditingSkill), techniques, editingSkills)
   const skillsChanged = editing !== null && editing.join('|') !== onFilm.join('|')
   // Fill an empty box once per suggestion; a cleared box stays cleared.
   // A time picked in the delivery list moves the playhead; a newer jump from elsewhere takes over again.

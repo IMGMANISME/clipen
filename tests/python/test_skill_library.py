@@ -326,6 +326,9 @@ class SkillLibraryApiTests(unittest.TestCase):
                 ],
                 204,
             )
+            code, _, body = request("GET", "/api/production/editing-techniques", headers={"cookie": cookie})
+            self.assertEqual(code, 200)
+            self.assertIn("freeze-pop", [t["skill_id"] for t in json.loads(body)["techniques"]])
             _, _, body = request("GET", "/api/production/skills", headers={"cookie": cookie})
             ids = [s["skill_id"] for s in json.loads(body)["skills"]]
             self.assertEqual((ids[0], ids[-1]), ("clipen-basic", "talking-head"))
@@ -631,6 +634,47 @@ class SkillCompositionTests(CustomSkillProductionTests):
                     self.root / "odd", clipen={"skill_id": "odd-editing", "kind": "editing", "extends": "clipen-basic"}
                 )
             )
+
+    def test_clipen_own_techniques_can_be_chosen_for_a_film_and_changed_with_a_revision(self):
+        from clipen.skills import list_editing_techniques
+
+        techniques = list_editing_techniques()
+        self.assertEqual(len(techniques), 34)
+        self.assertIn({"skill_id", "name", "description", "source"}, [set(t) for t in techniques])
+        run, session = self.start(
+            "technique", template_id="food-review", skill_id="clipen-basic", editing_skill_ids=["freeze-pop"]
+        )
+        chain = session["skill"]["skill_chain"]
+        self.assertEqual(chain[-1]["skill_id"], "freeze-pop")
+        self.assertEqual((chain[-1]["kind"], chain[-1]["source"]), ("editing", "builtin"))
+        self.assertEqual(chain[-1]["resource"], "editing-skills/freeze-pop/SKILL.md")
+        content = self.read(run)["content"]
+        # Chosen, the technique is read in full and not listed again among the rest.
+        self.assertIn("Selected editing Skill: freeze-pop", content)
+        self.assertNotIn("- freeze-pop（", content)
+        self.assertIn("- glitch-rgb-cut（", content)
+        revision = self.repository.current_revision(self.project.project_id, run.run_id)
+        self.repository.request_refinement(
+            self.project.project_id,
+            run.run_id,
+            "swap-technique",
+            revision.revision_id,
+            "換成 RGB 錯位轉場",
+            editing_skill_ids=["glitch-rgb-cut"],
+        )
+        session = self.repository.production_session(self.project.project_id, run.run_id)
+        self.assertEqual([e["skill_id"] for e in session["skill"]["skill_chain"]][-1:], ["glitch-rgb-cut"])
+        request = session["intent"]["latest_revision_request"]
+        self.assertEqual(request["editing_skills_removed"], ["freeze-pop"])
+
+    def test_techniques_read_in_english_when_the_interface_does(self):
+        from clipen.i18n import speaking
+        from clipen.skills import list_editing_techniques
+
+        with speaking("en"):
+            names = {t["skill_id"]: t["name"] for t in list_editing_techniques()}
+        self.assertEqual(names["freeze-pop"], "Freeze and pop")
+        self.assertTrue(all(name.isascii() for name in names.values()))
 
 
 class ExampleSkillTests(unittest.TestCase):

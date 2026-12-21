@@ -988,6 +988,11 @@ def create_app(
 
         return JSONResponse({"skills": list_skills()})
 
+    async def production_editing_techniques(request: Request) -> Response:
+        from clipen.skills import list_editing_techniques
+
+        return JSONResponse({"techniques": list_editing_techniques()})
+
     async def production_style_preview(request: Request) -> Response:
         import base64
 
@@ -1906,6 +1911,7 @@ def create_app(
             Route("/api/production/prompts", production_prompt_history, methods=["GET"]),
             Route("/api/projects/{project_id}/production/prompts", production_prompt_history, methods=["POST"]),
             Route("/api/production/skills", production_skills, methods=["GET"]),
+            Route("/api/production/editing-techniques", production_editing_techniques, methods=["GET"]),
             Route("/api/production/skill-library", skill_library_status, methods=["GET"]),
             Route("/api/production/skills/{skill_id}/document", skill_document, methods=["GET"]),
             Route("/api/production/skill-library/commands/import", import_skill, methods=["POST"]),

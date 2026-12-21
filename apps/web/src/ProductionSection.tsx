@@ -3,8 +3,9 @@ import { HelpPopover } from './HelpPopover'
 import { PowerNotice } from './PowerNotice'
 import { useEffect, useEffectEvent, useRef, useState } from 'react'
 import type { CSSProperties } from 'react'
-import { ApiError, cancelEditAgent, getEditAgent, getProductionSkills, resumeProduction, setAutoResume, startProduction } from './api'
-import type { AspectRatio, EditAgentStatus, ProductionSkill } from './api'
+import { ApiError, cancelEditAgent, getEditAgent, getEditingTechniques, getProductionSkills, resumeProduction, setAutoResume, startProduction } from './api'
+import type { AspectRatio, EditAgentStatus, EditingTechnique, ProductionSkill } from './api'
+import { EditingSkills, editingChoices, isEditingSkill } from './EditingSkills'
 import { AspectPicker } from './AspectPicker'
 import { ProductionStatusPanel } from './ProductionStatusPanel'
 import { ProductionMusicPicker } from './ProductionMusicPicker'
@@ -35,10 +36,14 @@ const SHAPE_SIZES: Record<AspectRatio, [number, number]> = { '16:9': [16, 9], '9
 // and refreshes it in place, instead of an empty loading panel each time.
 const lastStatus = new Map<string, { locale: string; value: EditAgentStatus }>()
 let lastSkills: { locale: string; value: ProductionSkill[] } | null = null
+let lastTechniques: { locale: string; value: EditingTechnique[] } | null = null
 
 export function ProductionSection({ projectId, projectName, requestedView, csrf, brief, sourceReady, sourceFolderName = null, usableClips = null, onShown, toolSlot, onAddFootage }: Props) {
   const provider = useProvider()
   const [skills, setSkills] = useState<ProductionSkill[]>(() => lastSkills?.locale === locale ? lastSkills.value : [])
+  const [techniques, setTechniques] = useState<EditingTechnique[]>(() => lastTechniques?.locale === locale ? lastTechniques.value : [])
+  // Editing techniques for the new film, on top of its template; none leaves them to the AI.
+  const [chosenTechniques, setChosenTechniques] = useState<string[]>([])
   const [musicId, setMusicId] = useState('')
   const [homeChoice] = useState(() => storedTemplateChoice(projectId))
   const [skillId, setSkillId] = useState(homeChoice?.skillId ?? 'clipen-basic')
@@ -50,6 +55,7 @@ export function ProductionSection({ projectId, projectName, requestedView, csrf,
   const [customLength, setCustomLength] = useState(false)
   // The film's shape: the template suggests it, the person decides, and it stays for every revision.
   const [aspect, setAspect] = useState<AspectRatio>(homeChoice?.aspectRatio ?? '16:9')
+  const techniqueChoices = editingChoices(skills.filter(isEditingSkill), techniques)
   const targetDuration = Math.round(Number(targetSeconds))
   const autoDuration = targetSeconds.trim() === ''
   const durationValid = autoDuration || (Number.isFinite(targetDuration) && targetDuration >= 30 && targetDuration <= 1200)
@@ -123,6 +129,12 @@ export function ProductionSection({ projectId, projectName, requestedView, csrf,
       followHomeTemplate(value)
     })
       .catch((caught) => { if (!disposed) setError(String(caught)) })
+    // Without the list the film is still made; the techniques just can't be ticked.
+    void getEditingTechniques().then((value) => {
+      if (disposed) return
+      lastTechniques = { locale, value }
+      setTechniques(value)
+    }).catch(() => undefined)
     return () => { disposed = true }
   }, [projectId, lang])
   useEffect(() => {
@@ -165,7 +177,7 @@ export function ProductionSection({ projectId, projectName, requestedView, csrf,
     setConsent(true)
     const before = mainWindow(quota)
     try {
-      const started = await startProduction(csrf, projectId, skillId, intent, visualStyleId, fontStyleId, autoDuration ? undefined : targetDuration, musicId || undefined, templateId || undefined, aspect)
+      const started = await startProduction(csrf, projectId, skillId, intent, visualStyleId, fontStyleId, autoDuration ? undefined : targetDuration, musicId || undefined, templateId || undefined, aspect, chosenTechniques)
       markRunStart(started.run_id, before)
       forgetTemplateChoice(projectId)
       setStatus(await getEditAgent(projectId)); setBriefOpen(false); setView('edit')
@@ -334,7 +346,7 @@ export function ProductionSection({ projectId, projectName, requestedView, csrf,
         </span>)}
       </div>
     </section>}
-    {production && run && timeline && timeline.duration_frames > 0 && <div hidden={view !== 'edit'}><ProductionWorkbench key={run.run_id} projectName={projectName} sourceFolderName={sourceFolderName} visible={view === 'edit'} aiProgress={active ? production.progress ?? null : null} previous={status?.result && status.result.run_id !== status.latest_run?.run_id ? status.result : null} toolSlot={toolSlot} onAddFootage={onAddFootage} runProvider={run.provider} runState={run.state} runCompletedAt={run.completed_at} providerAttemptId={run.provider_attempt_id} projectId={projectId} csrf={csrf} runId={run.run_id} revisionId={production.draft.revision_id} previews={[production.preview, production.draft_preview, production.finished_preview, production.last_successful_preview]} editingSkills={production.skill.editing_skills ?? []} skills={skills} aiReview={production.ai_review ?? null} suggestion={blockedRequest} delivery={delivery} onRemake={delivery ? remake : undefined} jumpTo={requestedView?.view === 'edit' && requestedView.seekSeconds !== undefined ? { seconds: requestedView.seekSeconds, nonce: requestedView.nonce, versionId: requestedView.seekVersionId } : null} active={active} onChanged={() => setRefreshKey((value) => value + 1)} musicId={musicId} onMusicChange={setMusicId} /></div>}
+    {production && run && timeline && timeline.duration_frames > 0 && <div hidden={view !== 'edit'}><ProductionWorkbench key={run.run_id} projectName={projectName} sourceFolderName={sourceFolderName} visible={view === 'edit'} aiProgress={active ? production.progress ?? null : null} previous={status?.result && status.result.run_id !== status.latest_run?.run_id ? status.result : null} toolSlot={toolSlot} onAddFootage={onAddFootage} runProvider={run.provider} runState={run.state} runCompletedAt={run.completed_at} providerAttemptId={run.provider_attempt_id} projectId={projectId} csrf={csrf} runId={run.run_id} revisionId={production.draft.revision_id} previews={[production.preview, production.draft_preview, production.finished_preview, production.last_successful_preview]} editingSkills={production.skill.editing_skills ?? []} skills={skills} techniques={techniques} aiReview={production.ai_review ?? null} suggestion={blockedRequest} delivery={delivery} onRemake={delivery ? remake : undefined} jumpTo={requestedView?.view === 'edit' && requestedView.seekSeconds !== undefined ? { seconds: requestedView.seekSeconds, nonce: requestedView.nonce, versionId: requestedView.seekVersionId } : null} active={active} onChanged={() => setRefreshKey((value) => value + 1)} musicId={musicId} onMusicChange={setMusicId} /></div>}
     {!loading && <details className="production-editor" hidden={Boolean(production) && view !== 'new'} open={!production || briefOpen}
       onToggle={(event) => setBriefOpen(event.currentTarget.open)}>
       <summary className="sr-only">{production ? active ? t('本次製作需求', 'This production') : t('製作下一支影片', 'Make another film') : t('設定你的影片', 'Set up your film')}</summary>
@@ -367,6 +379,12 @@ export function ProductionSection({ projectId, projectName, requestedView, csrf,
           <summary><span>{t('配樂', 'Music')}</span><small>{musicLabel || t('讓 AI 找配樂', 'Let the AI find music')}</small></summary>
           <div className="setup-fold-body">
             <ProductionMusicPicker projectId={projectId} csrf={csrf} value={musicId} onChange={setMusicId} disabled={busy} onInUse={setMusicLabel} />
+          </div>
+        </details>}
+        {!active && techniqueChoices.length > 0 && <details className="setup-fold">
+          <summary><span>{t('剪輯技巧', 'Editing Skills')}</span><small>{chosenTechniques.length ? t(`已選 ${chosenTechniques.length} 個`, `${chosenTechniques.length} chosen`) : t('讓 AI 決定', 'Let the AI decide')}</small></summary>
+          <div className="setup-fold-body">
+            <EditingSkills skills={techniqueChoices} value={chosenTechniques} disabled={busy} onChange={setChosenTechniques} />
           </div>
         </details>}
         {!active && <details className="setup-fold">

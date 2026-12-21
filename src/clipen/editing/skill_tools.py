@@ -113,6 +113,8 @@ class SkillTools:
             [skill["selected_template_skill"]] if skill.get("selected_template_skill") else []
         )
         if resource == "SKILL.md":
+            # A chosen technique a newer Clipen no longer ships is left out rather than failing the read.
+            applied = [selected for selected in applied if selected["resource"] in skill["resources"]]
             for selected in applied:
                 kind = (
                     "editing"
@@ -162,10 +164,12 @@ class SkillTools:
                 f"\n- {e['skill_id']}（{e['name']}）: {e['description']} Resource: {e['resource']}" for e in entries
             )
 
-        others = [e for e in arsenal.values() if e["skill_id"] not in cited]
-        return listed("Editing Skills the selected Skills cite", [arsenal[i] for i in cited]) + listed(
-            "Other editing Skills in the arsenal", others
-        )
+        # A technique the person chose is already above in full.
+        chosen = {selected["skill_id"] for selected in applied if selected.get("kind") == "editing"}
+        others = [e for e in arsenal.values() if e["skill_id"] not in cited and e["skill_id"] not in chosen]
+        return listed(
+            "Editing Skills the selected Skills cite", [arsenal[i] for i in cited if i not in chosen]
+        ) + listed("Other editing Skills in the arsenal", others)
 
     def _production_list_program_components(self, args):
         """How graphics are made now, the looks they share, and the ones already in the film."""
