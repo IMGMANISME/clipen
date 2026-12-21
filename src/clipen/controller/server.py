@@ -213,10 +213,10 @@ def provider_account(provider_id: str, attempt_root: Path, ttl: float = 60.0) ->
     return cached
 
 
-# Codex can keep Clipen's attempts away from other files on Windows only with its mxc sandbox
-# (recent Windows 11 24H2/25H2) or the elevated one an administrator sets up once.
+# Codex can keep Clipen's attempts away from other files on Windows only with its mxc sandbox,
+# which needs Windows 11 24H2/25H2 or later with recent updates.
 _WINDOWS_CODEX_SANDBOX_MESSAGE = (
-    "Codex 安全檢查未通過：Windows 需要 Windows 11 24H2 以上的最新更新，或先執行一次 codex sandbox setup --elevated"
+    "Codex 安全檢查未通過：Codex 在 Windows 上需要 Windows 11 24H2 以上並裝好最新更新，才能把 AI 限制在這次的工作資料夾裡"
 )
 
 

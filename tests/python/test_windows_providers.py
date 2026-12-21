@@ -92,15 +92,17 @@ class EnvironmentTests(unittest.TestCase):
 
 
 class PermissionProfileTests(unittest.TestCase):
-    def test_windows_profile_names_the_sandbox_and_denies_its_temporary_folders(self) -> None:
+    def test_windows_profile_names_the_sandbox_and_denies_nothing_by_name(self) -> None:
+        # mxc cannot start when a denied folder holds a file another program has open, as the
+        # Windows temp folders nearly always do; the canary checks temp stays unreadable instead.
         source = {"TEMP": r"C:\Users\gman\AppData\Local\Temp", "SYSTEMROOT": r"C:\Windows"}
         with mock.patch.dict(codex.os.environ, source, clear=True):
             config = codex._permission_config(Path("/work/attempt"), Path("/data/temp"), "mxc")
         text = "\n".join(config)
         self.assertEqual(config[:2], ("-c", 'windows.sandbox="mxc"'))
-        self.assertIn('"/data/temp/**"="deny"', text)
-        self.assertIn('"C:/Windows/Temp/**"="deny"', text)
-        self.assertNotIn("/tmp/**", text)
+        self.assertIn('filesystem={":minimal"="read",":workspace_roots"="read"}', text)
+        self.assertNotIn('"deny"', text)
+        self.assertNotIn(":root", text)
         self.assertNotIn("/usr/bin", text)
         self.assertIn("System32", text)
 
@@ -184,25 +186,19 @@ class WindowsSandboxTests(WindowsTestCase):
         self.assertEqual(first[:3], ["sandbox", "-c", 'windows.sandbox="mxc"'])
         self.assertEqual(first[-3:-1], [str(Path(r"C:\Windows") / "System32" / "findstr.exe"), "/C:canary"])
 
-    def test_mxc_is_tried_first_and_elevated_only_after_its_setup(self) -> None:
-        home = self.root / "codex-home"
-        environment = {"CODEX_HOME": str(home)}
+    def test_only_mxc_is_used_and_the_answer_is_remembered_until_the_next_probe(self) -> None:
         tried = []
 
         def canary(binary, environment, attempt_root, sandbox):
             tried.append(sandbox)
-            return sandbox == "elevated"
+            return len(tried) > 1
 
         with mock.patch.object(codex, "_windows_canary", side_effect=canary):
-            self.assertIsNone(codex.windows_sandbox(Path("codex.exe"), environment, self.attempts))
-            self.assertEqual(tried, ["mxc"])
-            (home / ".sandbox-secrets").mkdir(parents=True)
-            # Remembered until the next probe asks again.
-            self.assertIsNone(codex.windows_sandbox(Path("codex.exe"), environment, self.attempts))
-            self.assertEqual(
-                codex.windows_sandbox(Path("codex.exe"), environment, self.attempts, refresh=True), "elevated"
-            )
-            self.assertEqual(tried, ["mxc", "mxc", "elevated"])
+            self.assertIsNone(codex.windows_sandbox(Path("codex.exe"), {}, self.attempts))
+            self.assertIsNone(codex.windows_sandbox(Path("codex.exe"), {}, self.attempts))
+            self.assertEqual(codex.windows_sandbox(Path("codex.exe"), {}, self.attempts, refresh=True), "mxc")
+        # "elevated" needs the whole disk readable and "unelevated" cannot deny reads: never tried.
+        self.assertEqual(tried, ["mxc", "mxc"])
 
     def test_attempts_are_refused_without_a_confining_sandbox(self) -> None:
         with mock.patch.object(codex, "_windows_canary", return_value=False):

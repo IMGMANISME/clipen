@@ -18,7 +18,7 @@ import threading
 import time
 import uuid
 from dataclasses import dataclass, replace
-from pathlib import Path, PureWindowsPath
+from pathlib import Path
 from typing import Mapping
 
 from jsonschema import Draft202012Validator
@@ -286,18 +286,6 @@ def _toml_string(value: str) -> str:
     return json.dumps(value, ensure_ascii=True)
 
 
-def _windows_temporary_roots(temp_root: Path | None, environment: Mapping[str, str] | None = None) -> set[str]:
-    source = os.environ if environment is None else environment
-    roots = {temp_root.as_posix()} if temp_root is not None else set()
-    for key in ("TEMP", "TMP"):
-        if source.get(key):
-            roots.add(PureWindowsPath(source[key]).as_posix())
-    if source.get("SYSTEMROOT"):
-        roots.add((PureWindowsPath(source["SYSTEMROOT"]) / "Temp").as_posix())
-    # Codex matches these globs with forward slashes on Windows too.
-    return {f"{root.rstrip('/')}/**" for root in roots}
-
-
 def _windows_shell_environment(environment: Mapping[str, str] | None = None) -> str:
     source = os.environ if environment is None else environment
     system_root = source.get("SYSTEMROOT") or r"C:\Windows"
@@ -319,7 +307,11 @@ def _permission_config(
 ) -> tuple[str, ...]:
     workspace_key = _toml_string(str(workspace))
     if windows_sandbox is not None:
-        denied_roots = _windows_temporary_roots(temp_root)
+        # The mxc sandbox reads nothing outside :minimal and the workspace unless allowed, and it
+        # cannot start when a denied folder holds a file another program has open, which the
+        # Windows temp folders nearly always do. So nothing is denied by name there; the canary
+        # still checks that a file in the temp folder stays unreadable.
+        denied_roots: set[str] = set()
     else:
         denied_roots = {"/private/tmp/**", "/tmp/**", "/var/tmp/**"}
         if temp_root is not None:
@@ -351,27 +343,13 @@ def _permission_config(
     )
 
 
-# Codex's Windows sandboxes, in the order Clipen tries them. Only these two can deny
-# reads outside the attempt; "unelevated" cannot, so Clipen never uses it.
-# mxc needs Windows 11 24H2/25H2 with a recent update and no setup; elevated needs the
-# one-time `codex sandbox setup --elevated` that an administrator approves.
-WINDOWS_SANDBOXES = ("mxc", "elevated")
+# Codex's Windows sandboxes that Clipen uses. Only mxc keeps every file outside the attempt
+# unreadable: "elevated" requires read access to the whole disk (`:root`) and "unelevated"
+# cannot deny reads at all, so Clipen never uses either. mxc needs Windows 11 24H2/25H2 or
+# later with a recent update, and no setup.
+WINDOWS_SANDBOXES = ("mxc",)
 _WINDOWS_SANDBOX: dict[str, str | None] = {}
 _WINDOWS_SANDBOX_LOCK = threading.Lock()
-
-
-def codex_home(environment: Mapping[str, str] | None = None) -> Path | None:
-    source = os.environ if environment is None else environment
-    if source.get("CODEX_HOME"):
-        return Path(source["CODEX_HOME"])
-    profile = user_home(source)
-    return profile / ".codex" if profile else None
-
-
-def _elevated_sandbox_ready(environment: Mapping[str, str]) -> bool:
-    """The elevated sandbox keeps its users' secrets here once setup has run; Clipen never runs setup."""
-    home = codex_home(environment)
-    return home is not None and (home / ".sandbox-secrets").is_dir()
 
 
 def _windows_canary(binary: Path, environment: Mapping[str, str], attempt_root: Path, sandbox: str) -> bool:
@@ -395,11 +373,8 @@ def _windows_canary(binary: Path, environment: Mapping[str, str], attempt_root: 
             }
             for name, path in files.items():
                 path.write_text(f"{name}-canary\n", encoding="utf-8")
-            # mxc needs no state, so it runs against an empty Codex home; elevated finds its
-            # sandbox users through the real one.
-            run_environment = dict(environment)
-            if sandbox == "mxc":
-                run_environment["CODEX_HOME"] = str(probe_home)
+            # mxc needs no state, so the canary runs against an empty Codex home.
+            run_environment = {**environment, "CODEX_HOME": str(probe_home)}
             readable = {}
             for name, path in files.items():
                 completed = subprocess.run(
@@ -447,8 +422,6 @@ def windows_sandbox(
             return _WINDOWS_SANDBOX[key]
         chosen = None
         for sandbox in WINDOWS_SANDBOXES:
-            if sandbox == "elevated" and not _elevated_sandbox_ready(environment):
-                continue
             if _windows_canary(binary, environment, attempt_root, sandbox):
                 chosen = sandbox
                 break
