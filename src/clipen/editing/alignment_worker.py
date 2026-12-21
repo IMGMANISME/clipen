@@ -9,8 +9,15 @@ os.environ["HF_HUB_OFFLINE"] = "1"
 os.environ["TRANSFORMERS_OFFLINE"] = "1"
 
 
+# Bounds MLX's cache of freed buffers, which otherwise may grow to most of the Mac's memory.
+_CACHE_LIMIT_BYTES = 512 * 1024 * 1024
+
+
 def main():
+    import mlx.core as mx
     from mlx_audio.stt import load
+
+    mx.set_cache_limit(_CACHE_LIMIT_BYTES)
 
     request = json.loads(Path(sys.argv[1]).read_text())
     model = load(request["model"])

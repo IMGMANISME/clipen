@@ -353,7 +353,10 @@ def main():
     from concurrent.futures import ThreadPoolExecutor
 
     writer = ThreadPoolExecutor(max_workers=6)
-    written = []
+    # Each waiting write holds a whole frame with its alpha (about 33 MB at 4K). Frames are worked out
+    # faster than they are encoded, so without a bound a 150-frame follow would hold them all at once.
+    written = deque()
+    most_waiting = 12
     for n, (source, output) in enumerate(zip(pictures, outputs)):
         picture = Image.open(source).convert("RGB")
         width, height = picture.size
@@ -377,6 +380,8 @@ def main():
         bbox = alpha.point(lambda value: 255 if value > 127 else 0).getbbox()
         picture.putalpha(alpha)
         written.append(writer.submit(save, picture, output, not follow))
+        while len(written) > most_waiting:
+            written.popleft().result()
         reports.append(
             {
                 "score": frame["score"],
