@@ -33,6 +33,7 @@ import type { DeliveryIssue } from './productionMessages'
 import { providerName, useProvider } from './providerContext'
 import { mainWindow, markRunStart, rememberRound, roundSpent, runSpent, useQuota } from './useQuota'
 import { rememberRevision, revisionEstimate, scopedEstimate } from './productionEstimate'
+import type { ProductionProgress } from './productionStages'
 
 type Props = { visible: boolean; projectName: string; sourceFolderName?: string | null; toolSlot?: Element | null; onAddFootage?: () => void; runProvider?: string; runState?: EditAgentRun['state']; runCompletedAt?: string | null; providerAttemptId?: string | null; projectId: string; csrf: string; runId: string; revisionId: string; active: boolean; onChanged: () => void; musicId: string; previews: Array<FilmPreview | null | undefined>; onMusicChange: (id: string) => void
   aiReview?: { revision_id: string; total: number; unreviewed_item_ids: string[] } | null
@@ -48,7 +49,9 @@ type Props = { visible: boolean; projectName: string; sourceFolderName?: string 
   /** The editing Skills on this film, and every Skill the person has, to add or take one off with a revision. */
   editingSkills?: Array<{ skill_id: string; name: string }>; skills?: ProductionSkill[]
   /** The film an earlier production finished, kept downloadable after a new one starts. */
-  previous?: { preview_url?: string | null; export_url?: string | null } | null }
+  previous?: { preview_url?: string | null; export_url?: string | null } | null
+  /** While the AI edits: its latest moves and the step it is on. */
+  aiProgress?: ProductionProgress | null }
 const MAX_INSTRUCTION = 8000
 // Shots saved with another part of their footage, per film, until an AI round has had the film after them.
 const slippedKey = (runId: string) => `clipen:slipped:${runId}`
@@ -65,7 +68,7 @@ function readSlipped(runId: string): SlippedShot[] {
 const RESOLVE_EXPORT = false
 
 /** Review the film: watch, note, reword graphics, and hand the notes to the AI. Everything else waits in menus. */
-export function ProductionWorkbench({ visible, projectName, sourceFolderName = null, toolSlot, onAddFootage, projectId, csrf, runId, revisionId, active, onChanged, musicId, onMusicChange, previews, runProvider, runState, runCompletedAt = null, providerAttemptId = null, aiReview = null, suggestion = null, delivery = null, onRemake, jumpTo = null, editingSkills = [], skills = [], previous = null }: Props) {
+export function ProductionWorkbench({ visible, projectName, sourceFolderName = null, toolSlot, onAddFootage, projectId, csrf, runId, revisionId, active, onChanged, musicId, onMusicChange, previews, runProvider, runState, runCompletedAt = null, providerAttemptId = null, aiReview = null, suggestion = null, delivery = null, onRemake, jumpTo = null, editingSkills = [], skills = [], previous = null, aiProgress = null }: Props) {
   const provider = useProvider()
   // A revision may hand the draft to the AI Clipen was started with.
   const switching = Boolean(runProvider && provider.id && runProvider !== provider.id)
@@ -462,7 +465,7 @@ export function ProductionWorkbench({ visible, projectName, sourceFolderName = n
     {error && <p className="rv-alert" role="alert">{error}<button type="button" className="rv-icon" aria-label={t('關閉', 'Close')} onClick={() => setError('')}>×</button></p>}
     {message && <p className="rv-toast" role="status">{message}</p>}
     {starOpen && <StarCard onClose={closeStar} />}
-    {data && <ReviewNotes side={side} layout={layoutPrefs} onLayoutChange={updateOrientationLayout} report={report} reportUnread={Boolean(fresh)} onReportOpen={() => { if (fresh) markRead(fresh.revision_id) }} composer={<footer className="rv-composer">
+    {data && <ReviewNotes aiProgress={aiProgress} side={side} layout={layoutPrefs} onLayoutChange={updateOrientationLayout} report={report} reportUnread={Boolean(fresh)} onReportOpen={() => { if (fresh) markRead(fresh.revision_id) }} composer={<footer className="rv-composer">
       {active ? <p className="rv-working" data-tip={t('AI 正在剪輯，畫面和時間軸會跟著它動；這段時間不能手動修改，想自己改就按上方的「停止製作」。', 'The AI is editing; the film and timeline follow it. Manual edits wait until it is done; press “Stop production” above to take over.')}><span className="rv-pulse" />{t('AI 剪輯中 · 暫不能手動修改', 'AI is editing · manual edits wait')}</p>
         : <>
         <textarea ref={requestBox} aria-label={t('整支片的總體要求（選填）', 'Overall request for the film (optional)')} rows={1} value={instruction} maxLength={MAX_INSTRUCTION} onChange={(e) => setInstruction(e.target.value)}
