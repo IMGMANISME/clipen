@@ -1,8 +1,10 @@
 """A yes has to be given: ended input is a no, and Windows' NUL device is not a person at a terminal."""
 
+import ctypes
 import io
 import os
 import tempfile
+import types
 import unittest
 from unittest import mock
 
@@ -29,6 +31,35 @@ class ConfirmTests(unittest.TestCase):
         self.assertTrue(self.answer("y\n", default=False))
         self.assertTrue(self.answer("yes"))
         self.assertFalse(self.answer("n\n"))
+
+
+class WindowsLineInputTests(unittest.TestCase):
+    def test_a_console_left_in_raw_mode_is_put_back_in_line_input_before_asking(self) -> None:
+        # Raw mode as the npx launcher's spinner left it: no line input, echo or Ctrl+C, key sequences on.
+        modes = {"now": 0x0200 | 0x0080, "set": []}
+
+        def get_mode(handle, reference):
+            reference._obj.value = modes["now"]
+            return 1
+
+        def set_mode(handle, value):
+            modes["set"].append(value)
+            return 1
+
+        kernel = types.SimpleNamespace(GetConsoleMode=get_mode, SetConsoleMode=set_mode)
+
+        class Console(Typed):
+            def fileno(self) -> int:
+                return 0
+
+        with (
+            mock.patch.object(terminal.os, "name", "nt"),
+            mock.patch.dict("sys.modules", {"msvcrt": types.SimpleNamespace(get_osfhandle=lambda fd: 7)}),
+            mock.patch.object(ctypes, "windll", types.SimpleNamespace(kernel32=kernel), create=True),
+        ):
+            answered = Terminal(io.StringIO()).confirm("Start the install?", Console("y\n"))
+        self.assertTrue(answered)
+        self.assertEqual(modes["set"], [0x0080 | 0x0001 | 0x0002 | 0x0004])
 
 
 class InteractiveTests(unittest.TestCase):

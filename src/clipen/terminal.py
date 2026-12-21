@@ -97,6 +97,32 @@ def _is_terminal(stream: TextIO) -> bool:
         return False
 
 
+# Windows console input modes: Ctrl+C as a signal, whole lines ended by Enter, and the typed keys shown.
+_WINDOWS_LINE_INPUT = 0x0001 | 0x0002 | 0x0004
+# Keys sent as terminal escape sequences, which raw mode can turn on and a typed answer does not want.
+_WINDOWS_KEY_SEQUENCES = 0x0200
+
+
+def _line_input(stream: TextIO) -> None:
+    """Put a Windows console back in line input before a typed answer is read. A program that started Clipen
+    can leave it in raw mode (the npx launcher's spinner did), where Enter never ends a line."""
+    if os.name != "nt":
+        return
+    try:
+        import ctypes
+        import msvcrt
+
+        handle = ctypes.c_void_p(msvcrt.get_osfhandle(stream.fileno()))
+        mode = ctypes.c_ulong()
+        kernel = ctypes.windll.kernel32
+        if kernel.GetConsoleMode(handle, ctypes.byref(mode)):
+            wanted = (mode.value | _WINDOWS_LINE_INPUT) & ~_WINDOWS_KEY_SEQUENCES
+            if wanted != mode.value:
+                kernel.SetConsoleMode(handle, wanted)
+    except (AttributeError, ImportError, OSError, ValueError):
+        pass
+
+
 def interactive(stream: TextIO) -> bool:
     """Whether a person at a terminal can answer through this stream. Windows reports its NUL
     device as a terminal too, so there the stream must also be a console."""
@@ -231,6 +257,7 @@ class Terminal:
             if descriptor is not None:
                 return self._confirm_keys(message, descriptor, default)
         hint = "[Y/n]" if default else "[y/N]"
+        _line_input(stdin)
         self.write(self._bar())
         self.stream.write(f"{self.paint('36', '◆')}  {message} {self.dim(hint)} ")
         self.stream.flush()

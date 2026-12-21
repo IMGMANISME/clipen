@@ -260,6 +260,16 @@ async function program() {
 }
 
 /**
+ * Hands the terminal back in its ordinary line mode before Clipen's own program reads from it. On Windows the
+ * spinner (@clack/core) puts the console in raw mode and never takes it out of it there, so the installer's
+ * question waited forever for an Enter it could not see, and Ctrl+C reached nobody.
+ */
+function releaseInput() {
+  if (process.stdin.isTTY && typeof process.stdin.setRawMode === 'function') process.stdin.setRawMode(false)
+  process.stdin.pause()
+}
+
+/**
  * `yes`: the person agreed to the whole setup up front (--yes), so nothing is asked; having no terminal
  * never counts as agreeing. `extra`: what follows the command, such as --detach.
  */
@@ -296,6 +306,7 @@ async function launch(command, { yes = false, extra = [] } = {}) {
   const env = { ...process.env, ...(command === 'install' ? { CLIPEN_FRAME_OPEN: '1' } : {}), ...(yes ? { CLIPEN_ASSUME_YES: '1' } : {}) }
   // -I: the person's PYTHONPATH, PYTHONHOME and user site never reach Clipen's Python.
   // -X utf8: Windows otherwise reads and writes text in its code page (cp950 for Traditional Chinese).
+  releaseInput()
   const run = spawnSync(python, ['-I', '-X', 'utf8', path.join(target, 'clipen'), command, ...extra], { stdio: 'inherit', env })
   return run.status ?? 1
 }
