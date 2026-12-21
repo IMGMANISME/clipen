@@ -17,27 +17,21 @@ import venv
 from contextlib import contextmanager
 from datetime import datetime, timezone
 from pathlib import Path
-from types import ModuleType
 from typing import Iterator, Mapping, Sequence, TextIO
 
-from clipen import __version__, own_ffmpeg
+from clipen import __version__, file_lock, own_ffmpeg, places
 from clipen.asr_release import (
-    ASR_SOFTWARE_LICENSE,
-    DOWNLOAD_BYTES,
-    MODEL_NAME,
     PROGRESS_RECORD_PREFIX,
+    AsrRelease,
+    choose_release,
+    device_choice,
+    gpu_trial_failed,
     quick_release_is_ready,
     release_root,
 )
 from clipen.i18n import current, normalize, save_language, saved_language, speaking, system_language, tr
 from clipen.own_python import sealed_environment
 from clipen.terminal import FRAME_OPEN, Terminal, display_width
-
-try:
-    import fcntl as _fcntl
-except ImportError:  # Windows does not provide POSIX advisory file locks.
-    _fcntl = None
-
 
 _RUNTIME_SCHEMA = 1
 # Rough download sizes, so the person knows what setup costs before agreeing to it.
@@ -84,22 +78,57 @@ class BootstrapError(RuntimeError):
     """The managed source runtime could not be prepared safely."""
 
 
-def _require_posix_file_locking() -> ModuleType:
-    if _fcntl is None:
-        raise BootstrapError(
-            tr(
-                "這個開發版本尚不支援 Windows；第一次設定需要 POSIX 檔案鎖",
-                "This version does not support Windows yet; first-time setup needs POSIX file locks",
-            )
-        )
-    return _fcntl
-
-
 def clipen_data_root() -> Path:
-    if sys.platform == "darwin":
-        return Path.home() / "Library" / "Application Support" / "Clipen"
-    xdg_data = os.environ.get("XDG_DATA_HOME")
-    return Path(xdg_data) / "clipen" if xdg_data else Path.home() / ".local" / "share" / "clipen"
+    return places.data_root()
+
+
+def _speech_release(data_root: Path | None = None) -> AsrRelease | None:
+    """The speech recognition this computer sets up: MLX on a Mac, PyTorch on Windows (on the NVIDIA graphics
+    card when it passes its check, or as `clipen speech` chose); None when Clipen has none pinned for it."""
+    release = choose_release(data_root or clipen_data_root())
+    return release if release is not None and release.pinned else None
+
+
+def _speech_device_line(speech: AsrRelease, data_root: Path) -> str | None:
+    """On Windows, which recognizer this is and why, so a wrong guess can be corrected with `clipen speech`."""
+    if speech.backend != "torch":
+        return None
+    from clipen.asr_release import check_nvidia_gpu
+
+    choice = device_choice(data_root)
+    if choice != "auto":
+        why = tr("你用 clipen speech 選的", "chosen with clipen speech")
+    elif (failed := gpu_trial_failed(data_root)) is not None:
+        why = tr(f"上次顯示卡試跑沒成功：{failed}", f"the graphics card failed its last trial: {failed}")
+    else:
+        check = check_nvidia_gpu()
+        why = {
+            "ok": tr(f"偵測到 {check.detail}", f"found {check.detail}"),
+            "no_gpu": tr("沒有偵測到 NVIDIA 顯示卡", "no NVIDIA graphics card found"),
+            "driver_too_old": tr(
+                f"顯示卡驅動太舊（{check.detail}，需要 580 以上）",
+                f"the graphics driver is too old ({check.detail}; 580 or newer is needed)",
+            ),
+            "gpu_too_old": tr(f"顯示卡太舊（{check.detail}）", f"the graphics card is too old ({check.detail})"),
+            "not_enough_memory": tr(
+                f"顯示卡記憶體不足 6 GB（{check.detail}）",
+                f"the graphics card has under 6 GB of memory ({check.detail})",
+            ),
+        }[check.reason]
+    where = tr("顯示卡", "the graphics card") if speech.device == "cuda" else tr("處理器", "the processor")
+    return tr(
+        f"語音辨識用{where}執行（{why}）；要換的話輸入 npx @clipen/clipen-cli speech gpu 或 cpu",
+        f"Speech recognition runs on {where} ({why}); to change it, type npx @clipen/clipen-cli speech gpu or cpu",
+    )
+
+
+def _speech_supported() -> bool:
+    return _speech_release() is not None
+
+
+def _command_supported() -> bool:
+    """The clipen command is a shell script on the PATH; on Windows Clipen starts with npx instead."""
+    return not places.WINDOWS
 
 
 def _toml_multiline_string(line: bytes, quote: bytes | None) -> bytes | None:
@@ -179,7 +208,7 @@ def _runtime_fingerprint(repo_root: Path, *, project_version: bytes | None) -> s
 
 
 def runtime_python(runtime: Path) -> Path:
-    return runtime / ("Scripts/python.exe" if os.name == "nt" else "bin/python")
+    return places.venv_python(runtime)
 
 
 def _receipt_path(runtime: Path) -> Path:
@@ -267,11 +296,15 @@ def _confirm_setup(
     asr_root: Path | None = None,
     include_runtime: bool = True,
     include_ffmpeg: bool = False,
+    data_root: Path | None = None,
 ) -> bool:
     """One short screen: how much is downloaded, how long it takes, and what changes on the Mac."""
     _check_free_space(Path.home())
     terminal = Terminal(stdout)
-    download = (_RUNTIME_DOWNLOAD_BYTES if include_runtime else 0) + (DOWNLOAD_BYTES if asr_root is not None else 0)
+    speech = _speech_release(data_root)
+    download = (_RUNTIME_DOWNLOAD_BYTES if include_runtime else 0) + (
+        speech.download_bytes if asr_root is not None and speech is not None else 0
+    )
     if include_ffmpeg:
         download += own_ffmpeg.DOWNLOAD_BYTES
     if not any(_browser_cache(Path.home()).glob("chromium_headless_shell-*/INSTALLATION_COMPLETE")):
@@ -280,6 +313,9 @@ def _confirm_setup(
     if asr_root is not None:
         lines[0] += tr("（大部分是語音辨識模型）", " (mostly the speech recognition model)")
         lines.append(tr("依網路速度大約 5–15 分鐘", "About 5–15 minutes, depending on your connection"))
+        device_line = None if speech is None else _speech_device_line(speech, data_root or places.data_root())
+        if device_line:
+            lines.append(device_line)
     if command_path is not None and profile_path is not None:
         lines.append(
             tr(
@@ -289,20 +325,22 @@ def _confirm_setup(
         )
     fine_print = [
         tr(
-            "全部放在 ~/Library/Application Support/Clipen，不會安裝或修改你電腦上的其他程式，也不需要 sudo",
-            "Everything goes in ~/Library/Application Support/Clipen; nothing else on your Mac is installed or changed, and no sudo",
+            f"全部放在 {_shown(data_root or places.data_root())}，不會安裝或修改你電腦上的其他程式，也不需要系統管理員權限",
+            f"Everything goes in {_shown(data_root or places.data_root())}; nothing else on your computer is installed or changed, "
+            "and no administrator rights are needed",
         ),
         tr(
             "想移除時輸入 clipen uninstall，作品與毛片會保留",
             "To remove it, type clipen uninstall; your projects and footage stay",
         ),
     ]
-    if asr_root is not None:
+    if asr_root is not None and speech is not None:
+        runtime = "MLX Speech" if speech.backend == "mlx" else "PyTorch"
         fine_print.insert(
             0,
             tr(
-                f"語音辨識模型 {MODEL_NAME} 採 Apache-2.0，執行程式 MLX Speech 採 {ASR_SOFTWARE_LICENSE}",
-                f"Speech model {MODEL_NAME} is Apache-2.0; the MLX Speech runtime is {ASR_SOFTWARE_LICENSE}",
+                f"語音辨識模型 {speech.model_name} 採 Apache-2.0，執行程式 {runtime} 採 {speech.software_license}",
+                f"Speech model {speech.model_name} is Apache-2.0; the {runtime} runtime is {speech.software_license}",
             ),
         )
     terminal.note(
@@ -323,6 +361,16 @@ def _confirm_setup(
             )
         )
     return terminal.confirm(tr("開始安裝？", "Start the install?"), stdin)
+
+
+def _shown(path: Path) -> str:
+    """A path as the person reads it, with their home folder as ~ on a Mac."""
+    if places.WINDOWS:
+        return str(path)
+    try:
+        return "~/" + str(path.relative_to(Path.home()))
+    except ValueError:
+        return str(path)
 
 
 def _size(count: int) -> str:
@@ -376,13 +424,13 @@ def _install_hint(repo_root: Path) -> str:
 
 def _browser_cache(home: Path) -> Path:
     """Where Playwright keeps the browsers it downloads."""
-    selected = os.environ.get("PLAYWRIGHT_BROWSERS_PATH")
-    return Path(selected) if selected and selected != "0" else home / "Library" / "Caches" / "ms-playwright"
+    return places.browser_cache(home)
 
 
 def _headless_shell(runtime: Path, home: Path) -> Path | None:
     """The headless Chromium this runtime's Playwright launches, from the build it names in browsers.json."""
-    for listing in sorted(runtime.glob("lib/python*/site-packages/playwright/driver/package/browsers.json")):
+    listings = [packages / "playwright/driver/package/browsers.json" for packages in places.venv_site_packages(runtime)]
+    for listing in listings:
         try:
             browsers = json.loads(listing.read_text(encoding="utf-8"))["browsers"]
             revision = next(entry["revision"] for entry in browsers if entry["name"] == "chromium-headless-shell")
@@ -404,6 +452,12 @@ def _chrome_ready(runtime: Path, home: Path) -> bool:
 
 def _has_google_chrome(home: Path) -> bool:
     apps = [Path("/Applications/Google Chrome.app"), home / "Applications" / "Google Chrome.app"]
+    if places.WINDOWS:
+        apps = [
+            Path(os.environ.get(name, "")) / "Google" / "Chrome" / "Application" / "chrome.exe"
+            for name in ("PROGRAMFILES", "PROGRAMFILES(X86)", "LOCALAPPDATA")
+            if os.environ.get(name)
+        ]
     return any(app.exists() for app in apps)
 
 
@@ -439,6 +493,8 @@ def _ensure_ffmpeg(data_root: Path, environment: Mapping[str, str], stdout: Text
     """Films are cut with ffmpeg; a Mac without it gets Clipen's own, kept in Clipen's folder."""
     if not own_ffmpeg.needed(data_root, environment):
         return
+    if not own_ffmpeg.downloadable():
+        raise BootstrapError(own_ffmpeg.missing_message())
     terminal = Terminal(stdout)
     label = tr("正在下載影片處理工具（ffmpeg）", "Downloading the video tools (ffmpeg)")
     with terminal.spinner(label) as spinner:
@@ -634,14 +690,13 @@ def _command_is_ready(
 
 @contextmanager
 def _bootstrap_lock(runtime_root: Path) -> Iterator[None]:
-    locking = _require_posix_file_locking()
     lock_path = runtime_root / ".bootstrap.lock"
     with lock_path.open("a+b") as lock:
-        locking.flock(lock.fileno(), locking.LOCK_EX)
+        file_lock.lock(lock.fileno())
         try:
             yield
         finally:
-            locking.flock(lock.fileno(), locking.LOCK_UN)
+            file_lock.unlock(lock.fileno())
 
 
 def _run_logged(command: Sequence[str], *, cwd: Path, log: TextIO) -> None:
@@ -867,7 +922,7 @@ def ensure_runtime(
                     f"Clipen's runtime is incomplete; keep this folder and report the problem: {runtime}",
                 )
             )
-        if not confirmed and not _confirm_setup(stdin, stdout):
+        if not confirmed and not _confirm_setup(stdin, stdout, data_root=data_root):
             Terminal(stdout).outro(tr("已取消，沒有建立 Clipen runtime。", "Cancelled; no Clipen runtime was created."))
             return None
 
@@ -901,27 +956,36 @@ def ensure_installation(
     selected_data_root = data_root or clipen_data_root()
     selected_home = home or Path.home()
     selected_environment = environment if environment is not None else os.environ
-    if platform.system() != "Darwin" or platform.machine() != "arm64":
-        raise BootstrapError(tr("目前完整設定只支援 Apple 晶片的 macOS", "Full setup supports only Apple silicon Macs"))
+    if not places.supported():
+        raise BootstrapError(
+            tr(
+                "目前只支援 Apple 晶片的 Mac 和 64 位元 Windows",
+                "Clipen supports Apple silicon Macs and 64-bit Windows",
+            )
+        )
     fingerprint = runtime_fingerprint(repo_root)
     ready = _ready_runtime(selected_data_root / "runtimes", fingerprint, repo_root)
     runtime = ready or selected_data_root / "runtimes" / fingerprint
     asr_requirements = repo_root / "requirements" / "asr-runtime.txt"
     runtime_ready = ready is not None
-    asr_ready = quick_release_is_ready(selected_data_root, asr_requirements)
-    command_ready = _command_is_ready(repo_root, selected_data_root, selected_home, selected_environment)
+    speech = _speech_release(selected_data_root)
+    asr_ready = speech is None or quick_release_is_ready(selected_data_root, asr_requirements, speech)
+    command_ready = not _command_supported() or _command_is_ready(
+        repo_root, selected_data_root, selected_home, selected_environment
+    )
 
     if not runtime_ready or not asr_ready:
         command_path = selected_data_root / "bin" / "clipen"
-        profile_path = _shell_profile(selected_home, selected_environment)
+        profile_path = None if command_ready else _shell_profile(selected_home, selected_environment)
         if not _confirm_setup(
             stdin,
             stdout,
             command_path=None if command_ready else command_path,
             profile_path=None if command_ready else profile_path,
-            asr_root=None if asr_ready else release_root(selected_data_root),
+            asr_root=None if asr_ready or speech is None else release_root(selected_data_root, speech),
             include_runtime=not runtime_ready,
-            include_ffmpeg=own_ffmpeg.needed(selected_data_root, selected_environment),
+            include_ffmpeg=own_ffmpeg.needed(selected_data_root, selected_environment) and own_ffmpeg.downloadable(),
+            data_root=selected_data_root,
         ):
             Terminal(stdout).outro(
                 tr("已取消，既有 Clipen 資料沒有變動。", "Cancelled; your Clipen data is unchanged.")
@@ -939,7 +1003,7 @@ def ensure_installation(
                 return None
             runtime = installed_runtime
         # A rebuilt runtime may be on a different Python from the one speech recognition was set up on.
-        if not asr_ready or not runtime_ready:
+        if speech is not None and (not asr_ready or not runtime_ready):
             log_root = selected_data_root / "logs"
             log_root.mkdir(mode=0o700, parents=True, exist_ok=True)
             if log_root.is_symlink():
@@ -955,7 +1019,9 @@ def ensure_installation(
                 asr_log,
                 stdout,
             )
-            if not quick_release_is_ready(selected_data_root, asr_requirements):
+            # A graphics card that failed its trial leaves the processor's recognizer installed instead.
+            speech = _speech_release(selected_data_root) or speech
+            if not quick_release_is_ready(selected_data_root, asr_requirements, speech):
                 raise BootstrapError(
                     tr(
                         f"語音辨識安裝未通過啟動檢查；診斷紀錄：{asr_log}",
@@ -1007,12 +1073,19 @@ def completed_runtime(repo_root: Path, *, data_root: Path | None = None) -> Path
 
     repo_root = repo_root.resolve(strict=True)
     selected_data_root = data_root or clipen_data_root()
-    if platform.system() != "Darwin" or platform.machine() != "arm64":
-        raise BootstrapError(tr("目前只支援 Apple 晶片的 macOS", "Supports only Apple silicon Macs"))
+    if not places.supported():
+        raise BootstrapError(
+            tr(
+                "目前只支援 Apple 晶片的 Mac 和 64 位元 Windows",
+                "Clipen supports Apple silicon Macs and 64-bit Windows",
+            )
+        )
     fingerprint = runtime_fingerprint(repo_root)
     runtime = _ready_runtime(selected_data_root / "runtimes", fingerprint, repo_root)
     requirements = repo_root / "requirements" / "asr-runtime.txt"
-    if runtime is None or not quick_release_is_ready(selected_data_root, requirements):
+    speech = _speech_release(selected_data_root)
+    speech_ready = speech is None or quick_release_is_ready(selected_data_root, requirements, speech)
+    if runtime is None or not speech_ready:
         raise BootstrapError(
             tr(
                 f"Clipen 尚未完成安裝；第一次請執行 {_install_hint(repo_root)}，已有 clipen 指令時可執行 clipen install 修復",
@@ -1024,7 +1097,6 @@ def completed_runtime(repo_root: Path, *, data_root: Path | None = None) -> Path
 
 
 def _controller_is_running(data_root: Path) -> bool:
-    locking = _require_posix_file_locking()
     lock_path = data_root / ".controller.lock"
     if not lock_path.exists() and not lock_path.is_symlink():
         return False
@@ -1039,11 +1111,9 @@ def _controller_is_running(data_root: Path) -> bool:
         info = os.fstat(descriptor)
         if not stat.S_ISREG(info.st_mode):
             raise BootstrapError(tr("Clipen 執行鎖不是安全的實體檔案", "Clipen's run lock is not a safe, real file"))
-        try:
-            locking.flock(descriptor, locking.LOCK_EX | locking.LOCK_NB)
-        except BlockingIOError:
+        if not file_lock.lock(descriptor, blocking=False):
             return True
-        locking.flock(descriptor, locking.LOCK_UN)
+        file_lock.unlock(descriptor)
         return False
     finally:
         os.close(descriptor)
@@ -1090,7 +1160,7 @@ def uninstall_installation(
     selected_data_root = data_root or clipen_data_root()
     selected_home = home or Path.home()
     selected_environment = environment if environment is not None else os.environ
-    profile_path = _shell_profile(selected_home, selected_environment)
+    profile_path = _shell_profile(selected_home, selected_environment) if _command_supported() else None
     bin_root = selected_data_root / "bin"
     command_path = bin_root / "clipen"
 
@@ -1141,7 +1211,7 @@ def uninstall_installation(
     profile = ""
     updated_profile = ""
     profile_mode = 0o600
-    if profile_path.exists() or profile_path.is_symlink():
+    if profile_path is not None and (profile_path.exists() or profile_path.is_symlink()):
         if profile_path.is_symlink() or not profile_path.is_file():
             raise BootstrapError(
                 tr(
@@ -1196,7 +1266,7 @@ def uninstall_installation(
             command_path.unlink()
         if bin_root.is_dir() and not bin_root.is_symlink() and not any(bin_root.iterdir()):
             bin_root.rmdir()
-    if updated_profile != profile:
+    if profile_path is not None and updated_profile != profile:
         _atomic_write(profile_path, updated_profile, profile_mode)
     for name in program:
         path = resolved_data_root / name
@@ -1412,7 +1482,6 @@ def _main(repo_root: Path, arguments: Sequence[str]) -> int:
         terminal.write(terminal.dim(tr("執行 clipen 查看可用指令。", "Run clipen to see the commands.")))
         return 2
     try:
-        _require_posix_file_locking()
         if list(arguments) == ["install"]:
             terminal = Terminal()
             # Installed through npx, the launcher has already drawn the logo and opened the frame.
@@ -1421,7 +1490,23 @@ def _main(repo_root: Path, arguments: Sequence[str]) -> int:
                 terminal.intro(f"Clipen {__version__}")
             ensure_web_build(repo_root)
             runtime = ensure_installation(repo_root)
-            if runtime is not None:
+            if runtime is not None and not _command_supported():
+                start = "npx @clipen/clipen-cli claude"
+                terminal.note(
+                    tr("安裝完成，接下來這樣開始", "Installed. Here is how to start"),
+                    [
+                        tr(
+                            f"{terminal.brand('1')}  cd 到你想放作品的資料夾",
+                            f"{terminal.brand('1')}  cd to the folder for your projects",
+                        ),
+                        tr(
+                            f"{terminal.brand('2')}  輸入 {terminal.bold(start)}",
+                            f"{terminal.brand('2')}  Type {terminal.bold(start)}",
+                        ),
+                    ],
+                )
+                terminal.outro(_star(terminal))
+            elif runtime is not None:
                 terminal.note(
                     tr("安裝完成，接下來這樣開始", "Installed. Here is how to start"),
                     [
@@ -1468,10 +1553,16 @@ def _main(repo_root: Path, arguments: Sequence[str]) -> int:
     environment = {
         **own_ffmpeg.on_path(clipen_data_root(), sealed_environment(os.environ)),
         "CLIPEN_REPO_ROOT": str(repo_root.resolve(strict=True)),
+        # Windows reads and writes text in the system code page (cp950 for Traditional Chinese) unless
+        # told otherwise; Clipen's files are UTF-8. Workers Clipen starts inherit this too.
+        "PYTHONUTF8": "1",
     }
-    os.execve(
-        python,
-        [str(python), "-m", "clipen.cli", *arguments],
-        environment,
-    )
+    command = [str(python), "-X", "utf8", "-m", "clipen.cli", *arguments]
+    if places.WINDOWS:
+        # Windows has no exec: a replaced process would leave the terminal at its prompt while Clipen runs.
+        try:
+            return subprocess.run(command, env=environment, check=False).returncode
+        except KeyboardInterrupt:
+            return 130
+    os.execve(python, command, environment)
     return 1

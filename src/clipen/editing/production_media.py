@@ -14,6 +14,7 @@ from clipen.analysis.transcription import unsure
 from clipen.domain import MediaClip, TrackKind
 from clipen.finishing.audio import open_asset, run_process
 from clipen.finishing.models import digest, encoded
+from clipen.media.handles import ffmpeg_input, passed
 from clipen.projects import ProjectError
 
 
@@ -175,7 +176,7 @@ def sample_frames(media, project_id, span, offsets, directory, cancel, *, width=
                 # The stand-in's clock starts at the stream's first frame.
                 at, reading, stream, fds = float(seconds) - proxy[2], str(proxy[0]), "0:v:0", ()
             else:
-                reading, stream = f"/dev/fd/{source.descriptor}", f"0:{span.stream_index}"
+                reading, stream = ffmpeg_input(source.descriptor), f"0:{span.stream_index}"
                 at, fds = float(seconds), (source.descriptor,)
             run_process(
                 [
@@ -200,7 +201,7 @@ def sample_frames(media, project_id, span, offsets, directory, cancel, *, width=
                     str(path),
                 ],
                 cancel,
-                pass_fds=fds,
+                pass_fds=passed(fds),
                 timeout=30,
             )
             if not path.is_file() or not path.stat().st_size:
@@ -284,7 +285,7 @@ def still_frames(media, project_id, item, timeline, offset_frames, count, cancel
                     "-t",
                     duration,
                     "-i",
-                    f"/dev/fd/{source.descriptor}",
+                    ffmpeg_input(source.descriptor),
                     "-filter_complex",
                     ";".join(filters),
                     "-map",
@@ -300,7 +301,7 @@ def still_frames(media, project_id, item, timeline, offset_frames, count, cancel
                     str(pattern),
                 ],
                 cancel,
-                pass_fds=(source.descriptor,),
+                pass_fds=passed((source.descriptor,)),
                 timeout=60 + int(count),
             )
             paths = [Path(temporary) / f"still-{n:04d}.jpg" for n in range(1, int(count) + 1)]
@@ -542,7 +543,7 @@ def mix_audio_layers(media, project_id, timeline, base, output, cancel):
             start = (clip.start_frame + layer["start_frame"]) / fps
             if start + duration > seconds or layer["source_offset_seconds"] + duration > asset["duration_seconds"]:
                 raise ProjectError("agent_audio_out_of_bounds", "混音片段超出影片或來源長度。", status_code=409)
-            command += ["-ss", str(layer["source_offset_seconds"]), "-t", str(duration), "-i", f"/dev/fd/{fd}"]
+            command += ["-ss", str(layer["source_offset_seconds"]), "-t", str(duration), "-i", ffmpeg_input(fd)]
             fade = min(layer["fade_seconds"], duration / 2)
             chain = f"[{index}:{asset['stream_index']}]asetpts=PTS-STARTPTS,aresample=48000,aformat=channel_layouts=stereo,volume={layer['gain_db']:.4f}dB"
             if fade:
@@ -580,7 +581,7 @@ def mix_audio_layers(media, project_id, timeline, base, output, cancel):
             "+faststart",
             str(output),
         ]
-        run_process(command, cancel, pass_fds=tuple(opened), timeout=300)
+        run_process(command, cancel, pass_fds=passed(tuple(opened)), timeout=300)
     finally:
         for fd in opened:
             os.close(fd)

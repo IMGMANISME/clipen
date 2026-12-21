@@ -12,6 +12,7 @@ from array import array
 from pathlib import Path
 
 from clipen.media.discovery import MediaDiscovery, open_file_beneath
+from clipen.media.handles import ffmpeg_input, passed
 from clipen.media.models import AssetKind, InventoryRoot
 from clipen.media.probe import FFprobeAdapter, bounded_file_fingerprint
 from clipen.projects import DirectoryReference, ProjectError
@@ -24,7 +25,9 @@ def run_process(command, cancel, *, pass_fds=(), timeout=300, max_bytes=8 * 1024
     """Drain through bounded files, poll cancellation even if FFmpeg is silent."""
     with tempfile.TemporaryFile() as out, tempfile.TemporaryFile() as errors:
         try:
-            process = subprocess.Popen(command, stdin=subprocess.DEVNULL, stdout=out, stderr=errors, pass_fds=pass_fds)
+            process = subprocess.Popen(
+                command, stdin=subprocess.DEVNULL, stdout=out, stderr=errors, pass_fds=passed(pass_fds)
+            )
         except OSError as error:
             raise ProjectError(
                 "finishing_runtime_missing", "找不到可用的 FFmpeg／ffprobe。", status_code=409
@@ -120,7 +123,7 @@ def measure_audio(fd, stream_index, cancel):
             "error",
             "-nostdin",
             "-i",
-            f"/dev/fd/{fd}",
+            ffmpeg_input(fd),
             "-map",
             f"0:{stream_index}",
             "-t",
@@ -135,7 +138,7 @@ def measure_audio(fd, stream_index, cancel):
             "pipe:1",
         ],
         cancel,
-        pass_fds=(fd,),
+        pass_fds=passed((fd,)),
         timeout=180,
         max_bytes=ANALYZED_SECONDS_LIMIT * 8000 * 2 + 4096,
     )

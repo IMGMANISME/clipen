@@ -28,6 +28,8 @@ test('the launcher speaks English when asked', () => {
   const help = runIn('en', '--help')
   assert.match(help.stdout, /^Usage: clipen/m)
   assert.match(help.stdout, /^  language /m)
+  // Windows can choose its speech recognition: graphics card, processor or automatic.
+  assert.match(help.stdout, /^  speech .*gpu, cpu or auto/m)
   const unknown = runIn('en', 'edit')
   assert.match(unknown.stderr, /No such command: edit/)
 })

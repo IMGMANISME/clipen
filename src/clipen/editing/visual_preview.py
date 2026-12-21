@@ -17,6 +17,7 @@ from PIL import Image, ImageDraw, ImageFont
 from clipen.domain import EffectRequest, TrackKind
 from clipen.finishing.audio import run_process
 from clipen.media import MediaPreviewRepository
+from clipen.media.handles import ffmpeg_input, passed
 from clipen.projects import ProjectError
 from clipen.rendering.production_effects import grade_filters
 from clipen.rendering.renderer import FfmpegPreviewRenderer
@@ -138,7 +139,7 @@ def frame(repository, project_id, run_id, expected_revision_id, frame_number, co
                     "-ss",
                     f"{float(seconds):.9f}",
                     "-i",
-                    f"/dev/fd/{source.descriptor}",
+                    ffmpeg_input(source.descriptor),
                     "-map",
                     f"0:{span.stream_index}",
                     "-frames:v",
@@ -150,7 +151,7 @@ def frame(repository, project_id, run_id, expected_revision_id, frame_number, co
                     str(output),
                 ],
                 threading.Event(),
-                pass_fds=(source.descriptor,),
+                pass_fds=passed((source.descriptor,)),
                 timeout=30,
             )
             with Image.open(output) as pixels:

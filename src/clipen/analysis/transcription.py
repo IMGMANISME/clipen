@@ -518,13 +518,19 @@ class _PersistentASRWorkerAdapter:
 
     @staticmethod
     def _environment() -> dict[str, str]:
-        return {
+        environment = {
             "LANG": "C.UTF-8",
             "LC_ALL": "C.UTF-8",
             "PYTHONNOUSERSITE": "1",
             "HF_HUB_OFFLINE": "1",
             "HF_HUB_DISABLE_TELEMETRY": "1",
         }
+        if os.name == "nt":
+            # PyTorch on Windows loads its libraries through the system folders, and writes temporary files.
+            essentials = ("SYSTEMROOT", "WINDIR", "TEMP", "TMP", "PATH", "LOCALAPPDATA", "USERPROFILE")
+            environment.update({name: os.environ[name] for name in essentials if name in os.environ})
+            environment.update({"PYTHONUTF8": "1", "TRANSFORMERS_OFFLINE": "1"})
+        return environment
 
     def _run(
         self,
@@ -607,13 +613,19 @@ class Qwen3ASRAdapter(_PersistentASRWorkerAdapter):
         *,
         timeout_seconds: float = 6 * 60 * 60,
         background: bool = False,
+        backend: str = "mlx",
+        device: str = "metal",
     ) -> None:
+        if backend not in {"mlx", "torch"} or device not in {"metal", "cuda", "cpu"}:
+            raise ValueError("ASR backend is invalid")
         super().__init__(
             python_executable,
             model,
             timeout_seconds=timeout_seconds,
             worker=Path(__file__).with_name("qwen_worker.py"),
             readiness_key="qwen3_asr_runtime",
+            # The Mac's worker is started exactly as before; PyTorch on Windows says how it runs.
+            worker_arguments=() if backend == "mlx" else ("--backend", backend, "--device", device),
             background=background,
         )
 

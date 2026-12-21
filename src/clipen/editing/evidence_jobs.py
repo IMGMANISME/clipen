@@ -11,6 +11,7 @@ from pathlib import Path
 
 from clipen.domain import TrackKind
 from clipen.i18n import english
+from clipen.media.handles import ffmpeg_input, passed
 from clipen.projects import ProjectError
 from clipen.projects.storage import utc_now
 
@@ -259,7 +260,7 @@ class EvidenceTools:
                         "-ss",
                         str(start),
                         "-i",
-                        f"/dev/fd/{media.descriptor}",
+                        ffmpeg_input(media.descriptor),
                         "-map",
                         f"0:{stream}",
                         "-t",
@@ -273,7 +274,7 @@ class EvidenceTools:
                         str(audio),
                     ],
                     cancel,
-                    pass_fds=(media.descriptor,),
+                    pass_fds=passed((media.descriptor,)),
                     timeout=90,
                 )
             finally:

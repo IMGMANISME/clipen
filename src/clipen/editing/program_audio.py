@@ -8,6 +8,7 @@ from array import array
 from types import SimpleNamespace
 
 from clipen.domain import MediaClip
+from clipen.media.handles import ffmpeg_input, passed
 from clipen.projects import ProjectError
 
 
@@ -231,7 +232,7 @@ def render_music_stem(media, project_id, timeline, music, cancel):
                 or layer["source_offset_seconds"] + duration > asset["duration_seconds"] + 0.0001
             ):
                 raise ProjectError("agent_audio_out_of_bounds", "混音範圍超出來源或影片。", status_code=422)
-            command += ["-ss", str(layer["source_offset_seconds"]), "-t", str(duration), "-i", f"/dev/fd/{fd}"]
+            command += ["-ss", str(layer["source_offset_seconds"]), "-t", str(duration), "-i", ffmpeg_input(fd)]
             normalization = max(-18, min(18, -18 - asset["rms_db"]))
             chain = f"[{index}:{asset['stream_index']}]asetpts=PTS-STARTPTS,aresample=48000,aformat=channel_layouts=stereo,volume={normalization + layer['gain_db']:.4f}dB"
             fade = min(layer["fade_seconds"], duration / 2)
@@ -262,7 +263,7 @@ def render_music_stem(media, project_id, timeline, music, cancel):
         run_process(
             command + ["-filter_complex", ";".join(filters), "-map", "[music]", "-c:a", "pcm_s16le", str(music)],
             cancel,
-            pass_fds=tuple(opened),
+            pass_fds=passed(tuple(opened)),
             timeout=300,
         )
     finally:

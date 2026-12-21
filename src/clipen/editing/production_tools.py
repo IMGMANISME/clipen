@@ -8,6 +8,7 @@ from dataclasses import replace
 from fractions import Fraction
 
 from clipen.domain import ClipSource, EffectRequest, MediaClip, SourceSpan, TextClip, Track, TrackKind
+from clipen.media.handles import ffmpeg_input, passed
 from clipen.projects import ProjectError
 
 from .agent_models import ToolResult
@@ -908,7 +909,7 @@ class ProductionTools:
                     "-ss",
                     f"{start:.9f}",
                     "-i",
-                    f"/dev/fd/{source.descriptor}",
+                    ffmpeg_input(source.descriptor),
                     "-map",
                     f"0:{stream}",
                     "-t",
@@ -919,7 +920,7 @@ class ProductionTools:
                     str(directory / "source.wav"),
                 ],
                 self._cancel_event(),
-                pass_fds=(source.descriptor,),
+                pass_fds=passed((source.descriptor,)),
                 timeout=120,
             )
         finally:

@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// `npx @clipen/clipen-cli`: sets Clipen up on an Apple-silicon Mac with nothing installed beforehand.
+// `npx @clipen/clipen-cli`: sets Clipen up on an Apple-silicon Mac, or 64-bit Windows, with nothing installed beforehand.
 //
 // npx unpacks this package into a cache that may be cleared at any time, so the program is
 // copied into Clipen's own folder first; the `clipen` command then runs from there. Clipen runs on
@@ -21,12 +21,24 @@ import { promisify } from 'node:util'
 
 const PACKAGE = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
 const { version: VERSION, description: DESCRIPTION } = JSON.parse(fs.readFileSync(path.join(PACKAGE, 'package.json'), 'utf8'))
-const PYTHON = {
-  tag: '3.12.16+20261026',
-  url: 'https://github.com/astral-sh/python-build-standalone/releases/download/20261026/cpython-3.12.16%2B20261026-aarch64-apple-darwin-install_only_stripped.tar.gz',
-  sha256: '353d5f1b4fd2715e7053f12f068435d5bbad16b91e057006b5d01e0925709a7e',
-  bytes: 25035343,
+// Clipen's own Python for each system it runs on, checked against the SHA-256 the release publishes.
+const PYTHONS = {
+  'darwin-arm64': {
+    tag: '3.12.16+20261026',
+    url: 'https://github.com/astral-sh/python-build-standalone/releases/download/20261026/cpython-3.12.16%2B20261026-aarch64-apple-darwin-install_only_stripped.tar.gz',
+    sha256: '353d5f1b4fd2715e7053f12f068435d5bbad16b91e057006b5d01e0925709a7e',
+    bytes: 25035343,
+    executable: path.join('bin', 'python3'),
+  },
+  'win32-x64': {
+    tag: '3.12.16+20261026',
+    url: 'https://github.com/astral-sh/python-build-standalone/releases/download/20261026/cpython-3.12.16%2B20261026-x86_64-pc-windows-msvc-install_only_stripped.tar.gz',
+    sha256: '1f2ab53880fc67ea323398c6388e05af28addc99a8e389209f08a51fdff4b149',
+    bytes: 22014416,
+    executable: 'python.exe',
+  },
 }
+const PYTHON = PYTHONS[`${process.platform}-${process.arch}`]
 // What the program needs at run time; the rest of the package (this launcher) stays in npx's cache.
 const PROGRAM = ['src', 'apps/web/dist', 'requirements', 'pyproject.toml', 'clipen', 'README.md', 'LICENSE']
 const FONTS = 'src/clipen/rendering/fonts'
@@ -72,6 +84,8 @@ function savedLanguage() {
   try { return normalize(JSON.parse(fs.readFileSync(settingsPath(), 'utf8')).language) } catch { return null }
 }
 function macLanguage() {
+  // Windows: the display language the system reports to programs.
+  if (process.platform === 'win32') return normalize(Intl.DateTimeFormat().resolvedOptions().locale)
   if (process.platform !== 'darwin') return null
   const read = spawnSync('/usr/bin/defaults', ['read', '-g', 'AppleLanguages'], { encoding: 'utf8', timeout: 2000 })
   for (const entry of (read.stdout ?? '').replace(/[()]/g, ' ').split(',')) {
@@ -149,6 +163,7 @@ function logo() {
 }
 
 function dataRoot() {
+  if (process.platform === 'win32') return path.join(process.env.LOCALAPPDATA || path.join(os.homedir(), 'AppData', 'Local'), 'Clipen')
   return path.join(os.homedir(), 'Library', 'Application Support', 'Clipen')
 }
 
@@ -180,7 +195,7 @@ async function download(url, target, expected, onProgress = () => {}) {
 
 /** Clipen's own Python, if it was fetched before. */
 function findPython() {
-  const managed = path.join(dataRoot(), 'python', PYTHON.tag, 'bin', 'python3')
+  const managed = path.join(dataRoot(), 'python', PYTHON.tag, PYTHON.executable)
   return fs.existsSync(managed) ? managed : null
 }
 
@@ -204,7 +219,9 @@ async function standalonePython() {
   fs.rmSync(staging, { recursive: true, force: true })
   fs.mkdirSync(staging)
   try {
-    await promisify(execFile)('tar', ['-xzf', archive, '-C', staging, '--strip-components', '1'])
+    // Windows' own tar: another tar on the PATH (Git's) reads C:\ as a remote host.
+    const tar = process.platform === 'win32' ? path.join(process.env.SystemRoot || 'C:\\Windows', 'System32', 'tar.exe') : 'tar'
+    await promisify(execFile)(tar, ['-xzf', archive, '-C', staging, '--strip-components', '1'])
   } catch (error) {
     throw new SetupError(t('Clipen 執行環境解壓縮失敗。', 'Unpacking Clipen\'s runtime failed.') + (error.stderr ? `\n${error.stderr.trim()}` : ''))
   } finally {
@@ -212,7 +229,7 @@ async function standalonePython() {
   }
   fs.renameSync(staging, target)
   finish(t('安裝程式下載完成', 'Installer downloaded'))
-  return path.join(target, 'bin', 'python3')
+  return path.join(target, PYTHON.executable)
 }
 
 /** This version of the program, copied where it stays; fonts downloaded and checked into it. */
@@ -247,7 +264,7 @@ async function program() {
  * never counts as agreeing. `extra`: what follows the command, such as --detach.
  */
 async function launch(command, { yes = false, extra = [] } = {}) {
-  if (process.platform !== 'darwin' || process.arch !== 'arm64') throw new SetupError(t('目前只支援 Apple 晶片（M 系列）的 Mac。', 'Clipen runs only on Apple silicon (M-series) Macs.'))
+  if (!PYTHON) throw new SetupError(t('目前只支援 Apple 晶片（M 系列）的 Mac 和 64 位元的 Windows。', 'Clipen runs on Apple silicon (M-series) Macs and 64-bit Windows.'))
   let python = findPython()
   const programReady = fs.existsSync(path.join(dataRoot(), 'app', VERSION, '.clipen-npm'))
   // Nothing was set up, so nothing is running to stop.
@@ -278,7 +295,8 @@ async function launch(command, { yes = false, extra = [] } = {}) {
   // The installer continues this frame instead of drawing its own logo.
   const env = { ...process.env, ...(command === 'install' ? { CLIPEN_FRAME_OPEN: '1' } : {}), ...(yes ? { CLIPEN_ASSUME_YES: '1' } : {}) }
   // -I: the person's PYTHONPATH, PYTHONHOME and user site never reach Clipen's Python.
-  const run = spawnSync(python, ['-I', path.join(target, 'clipen'), command, ...extra], { stdio: 'inherit', env })
+  // -X utf8: Windows otherwise reads and writes text in its code page (cp950 for Traditional Chinese).
+  const run = spawnSync(python, ['-I', '-X', 'utf8', path.join(target, 'clipen'), command, ...extra], { stdio: 'inherit', env })
   return run.status ?? 1
 }
 
@@ -302,6 +320,38 @@ function language(choice) {
   const speak = (zh, en) => (now === 'en' ? en : zh)
   const name = now === 'en' ? 'English' : '繁體中文'
   console.log(`${chalk.green('◇')}  ${speak(`Clipen 使用 ${name}`, `Clipen speaks ${name}`)} ${chalk.dim(savedLanguage() ? speak('（手動設定）', '(set by you)') : speak('（跟著系統）', '(following the system)'))}`)
+  return 0
+}
+
+/** `clipen speech`: on Windows, say which recognizer Clipen sets up; with gpu, cpu or auto, choose it. The next
+ *  start sets up the chosen one and removes the other. */
+function speech(choice) {
+  const say = (zh, en) => t(zh, en)
+  if (process.platform !== 'win32') {
+    console.log(`${chalk.green('◇')}  ${say('Mac 只有一種語音辨識，這個設定只在 Windows 用得到', 'A Mac has one kind of speech recognition; this setting is for Windows')}`)
+    return 0
+  }
+  let settings = {}
+  try { settings = JSON.parse(fs.readFileSync(settingsPath(), 'utf8')) } catch { /* A first setting starts the file. */ }
+  if (choice !== undefined) {
+    const chosen = choice.trim().toLowerCase()
+    if (!['gpu', 'cpu', 'auto'].includes(chosen)) {
+      console.error(`${chalk.red('✗')} ${say('請選 gpu、cpu 或 auto', 'Choose gpu, cpu or auto')}`)
+      return 2
+    }
+    if (chosen === 'auto') delete settings.speech_device
+    else settings.speech_device = chosen
+    fs.mkdirSync(dataRoot(), { recursive: true, mode: 0o700 })
+    fs.writeFileSync(settingsPath(), `${JSON.stringify(settings, null, 2)}\n`)
+    // A new choice tries the graphics card again, even if it failed before.
+    fs.rmSync(path.join(dataRoot(), 'asr', 'gpu-unusable.json'), { force: true })
+  }
+  const now = settings.speech_device
+  const shown = now === 'gpu' ? say('顯示卡（你選的）', 'the graphics card (your choice)')
+    : now === 'cpu' ? say('處理器（你選的）', 'the processor (your choice)')
+      : say('自動：顯示卡夠用就用顯示卡，否則用處理器', 'automatic: the graphics card when it is up to it, otherwise the processor')
+  console.log(`${chalk.green('◇')}  ${say('語音辨識：', 'Speech recognition: ')}${shown}`)
+  if (choice !== undefined) console.log(chalk.dim(say('下次啟動 Clipen 時會照這個設定重新安裝語音辨識。', 'Clipen sets up speech recognition this way the next time it starts.')))
   return 0
 }
 
@@ -348,6 +398,8 @@ async function main() {
       status = await launch(name, { yes: Boolean(cli.opts().yes), extra: options.detach ? ['--detach'] : [] })
     })
   }
+  cli.command('speech').argument('[choice]').description(t('Windows 語音辨識用顯示卡或處理器：gpu、cpu 或 auto', 'Windows speech recognition on the graphics card or processor: gpu, cpu or auto')).helpOption(false)
+    .action((choice) => { status = speech(choice) })
   cli.command('language').argument('[choice]').description(t('顯示或設定介面語言：en、zh-TW 或 auto', 'Show or set the language: en, zh-TW or auto')).helpOption(false)
     .action((choice) => { status = language(choice) })
   try {

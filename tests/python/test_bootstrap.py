@@ -4,11 +4,12 @@ import re
 import subprocess
 import tempfile
 import unittest
+from dataclasses import replace
 from pathlib import Path
 from unittest import mock
 
 import clipen.bootstrap as bootstrap
-from clipen.asr_release import MODEL_NAME
+from clipen.asr_release import MAC_RELEASE, MODEL_NAME, WINDOWS_CPU_RELEASE, WINDOWS_GPU_RELEASE, GpuCheck
 
 
 class TTYInput(io.StringIO):
@@ -357,18 +358,95 @@ class BootstrapTests(unittest.TestCase):
         runtime.assert_not_called()
         self.assertIn("Clipen 沒有在執行", output.getvalue())
 
-    def test_windows_fails_before_setup_creates_files_or_prompts(self) -> None:
-        errors = io.StringIO()
-        with (
-            mock.patch("clipen.bootstrap._fcntl", None),
-            mock.patch("clipen.bootstrap.ensure_installation") as install,
-            mock.patch("sys.stderr", errors),
-        ):
-            result = bootstrap.main(self.repo, ["install"])
+    def test_windows_setup_leaves_out_speech_until_its_model_is_pinned_and_the_shell_command(self) -> None:
+        def fake_install(staging: Path, repo: Path, fingerprint: str, log_path: Path) -> None:
+            python = bootstrap.runtime_python(staging)
+            python.parent.mkdir(parents=True, exist_ok=True)
+            python.write_text("", encoding="utf-8")
+            python.chmod(0o700)
+            receipt = {"schema": 1, "fingerprint": fingerprint, "repo_root": str(repo.resolve())}
+            (staging / "clipen-runtime.json").write_text(json.dumps(receipt), encoding="utf-8")
 
-        self.assertEqual(result, 1)
-        self.assertIn("尚不支援 Windows", errors.getvalue())
-        install.assert_not_called()
+        output = io.StringIO()
+        with (
+            mock.patch.object(bootstrap.places, "WINDOWS", True),
+            mock.patch("clipen.bootstrap.places.supported", return_value=True),
+            mock.patch("clipen.bootstrap.choose_release", return_value=replace(WINDOWS_CPU_RELEASE, files=())),
+            mock.patch("clipen.bootstrap._install_runtime", side_effect=fake_install),
+            mock.patch("clipen.bootstrap.quick_release_is_ready", return_value=False),
+            mock.patch("clipen.bootstrap._install_asr_bundle") as install_asr,
+            mock.patch("clipen.bootstrap._install_command") as install_command,
+        ):
+            runtime = bootstrap.ensure_installation(
+                self.repo,
+                data_root=self.data,
+                home=self.home,
+                environment={"PATH": ""},
+                stdin=TTYInput("y\n"),
+                stdout=output,
+            )
+            self.assertEqual(bootstrap.completed_runtime(self.repo, data_root=self.data), runtime)
+
+        self.assertIsNotNone(runtime)
+        install_asr.assert_not_called()
+        install_command.assert_not_called()
+        self.assertNotIn(MODEL_NAME, output.getvalue())
+        self.assertNotIn(".zshrc", output.getvalue())
+        self.assertIn(str(self.data), output.getvalue())
+
+    def test_windows_setup_installs_its_pinned_speech_recognition(self) -> None:
+        pinned = replace(WINDOWS_GPU_RELEASE, revision="rev", files=(("config.json", 2, "0" * 64),))
+
+        def fake_install(staging: Path, repo: Path, fingerprint: str, log_path: Path) -> None:
+            python = bootstrap.runtime_python(staging)
+            python.parent.mkdir(parents=True, exist_ok=True)
+            python.write_text("", encoding="utf-8")
+            python.chmod(0o700)
+            receipt = {"schema": 1, "fingerprint": fingerprint, "repo_root": str(repo.resolve())}
+            (staging / "clipen-runtime.json").write_text(json.dumps(receipt), encoding="utf-8")
+
+        output = io.StringIO()
+        with (
+            mock.patch.object(bootstrap.places, "WINDOWS", True),
+            mock.patch("clipen.bootstrap.places.supported", return_value=True),
+            mock.patch("clipen.bootstrap.choose_release", return_value=pinned),
+            mock.patch(
+                "clipen.asr_release.check_nvidia_gpu",
+                return_value=GpuCheck(True, "ok", "NVIDIA GeForce RTX 3070 Ti · driver 591.44 · 8192 MiB"),
+            ),
+            mock.patch("clipen.bootstrap._install_runtime", side_effect=fake_install),
+            mock.patch("clipen.bootstrap.quick_release_is_ready", side_effect=(False, True)),
+            mock.patch("clipen.bootstrap._install_asr_bundle") as install_asr,
+        ):
+            runtime = bootstrap.ensure_installation(
+                self.repo,
+                data_root=self.data,
+                home=self.home,
+                environment={"PATH": ""},
+                stdin=TTYInput("y\n"),
+                stdout=output,
+            )
+
+        self.assertIsNotNone(runtime)
+        install_asr.assert_called_once()
+        self.assertIn("Qwen3-ASR 1.7B", output.getvalue())
+        self.assertIn("PyTorch", output.getvalue())
+        # The screen says which recognizer this is and why, and how to change it.
+        self.assertIn("RTX 3070 Ti", output.getvalue())
+        self.assertIn("speech gpu", output.getvalue())
+
+    def test_the_setup_screen_says_when_the_person_chose_the_processor(self) -> None:
+        self.data.mkdir(parents=True, exist_ok=True)
+        (self.data / "settings.json").write_text(json.dumps({"speech_device": "cpu"}), encoding="utf-8")
+        line = bootstrap._speech_device_line(WINDOWS_CPU_RELEASE, self.data)
+        self.assertIn("處理器", line)
+        self.assertIn("clipen speech", line)
+        self.assertIsNone(bootstrap._speech_device_line(MAC_RELEASE, self.data))
+        # A card that failed its trial says why, so the person knows what to fix.
+        (self.data / "settings.json").write_text("{}", encoding="utf-8")
+        (self.data / "asr").mkdir(parents=True, exist_ok=True)
+        (self.data / "asr" / "gpu-unusable.json").write_text(json.dumps({"reason": "WinError 126"}), encoding="utf-8")
+        self.assertIn("WinError 126", bootstrap._speech_device_line(WINDOWS_CPU_RELEASE, self.data))
 
     def test_unsupported_hardware_fails_before_creating_installation(self) -> None:
         with (
@@ -687,8 +765,23 @@ class BootstrapTests(unittest.TestCase):
         self.assertEqual(execute.call_args.args[0], python)
         self.assertEqual(
             execute.call_args.args[1],
-            [str(python), "-m", "clipen.cli", "codex"],
+            [str(python), "-X", "utf8", "-m", "clipen.cli", "codex"],
         )
+        self.assertEqual(execute.call_args.args[2]["PYTHONUTF8"], "1")
+
+    def test_on_windows_the_app_runs_as_a_child_and_its_exit_code_is_returned(self) -> None:
+        runtime = self.root / "runtime"
+        with (
+            mock.patch("clipen.bootstrap.completed_runtime", return_value=runtime),
+            mock.patch.object(bootstrap.places, "WINDOWS", True),
+            mock.patch("clipen.bootstrap.os.execve") as execute,
+            mock.patch("clipen.bootstrap.subprocess.run", return_value=mock.Mock(returncode=7)) as run,
+        ):
+            result = bootstrap.main(self.repo, ["claude"])
+
+        self.assertEqual(result, 7)
+        execute.assert_not_called()
+        self.assertEqual(run.call_args.args[0][1:], ["-X", "utf8", "-m", "clipen.cli", "claude"])
 
     def test_command_setup_is_idempotent_and_preserves_shell_settings(self) -> None:
         profile = self.home / ".zshrc"
@@ -1079,7 +1172,9 @@ class ChromeSetupTests(unittest.TestCase):
             ),
             encoding="utf-8",
         )
-        self.shell = self.home / "Library/Caches/ms-playwright/chromium_headless_shell-1187"
+        # Where Playwright keeps browsers on the system running the tests (~/Library/Caches on a Mac).
+        self.cache = bootstrap._browser_cache(self.home)
+        self.shell = self.cache / "chromium_headless_shell-1187"
 
     def ensure(self, run_logged, *, chrome: bool = False) -> str:
         output = io.StringIO()
@@ -1093,8 +1188,8 @@ class ChromeSetupTests(unittest.TestCase):
     def test_ready_means_the_headless_chromium_this_runtime_launches_is_installed(self):
         self.assertFalse(bootstrap._chrome_ready(self.runtime, self.home))
         # Another Playwright's build does not count.
-        (self.home / "Library/Caches/ms-playwright/chromium_headless_shell-1255").mkdir(parents=True)
-        (self.home / "Library/Caches/ms-playwright/chromium_headless_shell-1255/INSTALLATION_COMPLETE").touch()
+        (self.cache / "chromium_headless_shell-1255").mkdir(parents=True)
+        (self.cache / "chromium_headless_shell-1255/INSTALLATION_COMPLETE").touch()
         self.assertFalse(bootstrap._chrome_ready(self.runtime, self.home))
         self.shell.mkdir(parents=True)
         self.assertFalse(bootstrap._chrome_ready(self.runtime, self.home))

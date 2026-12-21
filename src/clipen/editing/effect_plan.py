@@ -6,9 +6,9 @@ instead of one after another. Designers share the timeline: each change to an ef
 the newest revision under one lock, and a designer can touch nothing but its own effects.
 """
 
-import fcntl
 from contextlib import contextmanager
 
+from clipen import file_lock
 from clipen.projects import ProjectError
 
 from .agent_models import ToolResult
@@ -104,13 +104,20 @@ class EffectPlanTools:
             return
         timeline = self._timeline()
         fps = timeline.frame_rate.numerator / timeline.frame_rate.denominator
-        shots = {i.item_id: (i.start_frame / fps, (i.start_frame + i.duration_frames) / fps) for i in self._video().items}
+        shots = {
+            i.item_id: (i.start_frame / fps, (i.start_frame + i.duration_frames) / fps) for i in self._video().items
+        }
         path = self._workdir("analysis") / "story-plan.json"
         plan = json.loads(path.read_text()) if path.is_file() and not path.is_symlink() else None
         if "gap" in declared(plan):
             return
         spans = sorted(designed_moments(timeline, standard) + [shots[e["item_id"]] for e in effects])
-        film, longest, covered, gaps = timeline.duration_frames / fps, float(standard.get("max_gap_seconds", 8)), 0.0, []
+        film, longest, covered, gaps = (
+            timeline.duration_frames / fps,
+            float(standard.get("max_gap_seconds", 8)),
+            0.0,
+            [],
+        )
         for start, end in spans + [(film, film)]:
             if start - covered > longest:
                 gaps.append(f"{covered:.1f}–{start:.1f} 秒")
@@ -178,11 +185,11 @@ class EffectPlanTools:
     def _timeline_lock(self):
         """Read, change and save the timeline as one step, even with several designers at work."""
         with open(self._workdir("analysis") / "timeline.lock", "a") as handle:
-            fcntl.flock(handle.fileno(), fcntl.LOCK_EX)
+            file_lock.lock(handle.fileno())
             try:
                 yield
             finally:
-                fcntl.flock(handle.fileno(), fcntl.LOCK_UN)
+                file_lock.unlock(handle.fileno())
 
 
 def assignments(plan, made, designers):
