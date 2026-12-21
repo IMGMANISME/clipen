@@ -22,6 +22,25 @@ _STILL_OFFSETS = (3.0, 0.0)
 _SOURCE_CANDIDATES = 20
 
 
+def _remove_if_free(path: Path) -> None:
+    """Remove an old still. On Windows one a page is still loading cannot be removed (PermissionError); it is
+    left for the next new still to clear."""
+    try:
+        path.unlink(missing_ok=True)
+    except PermissionError:
+        pass
+
+
+def _publish(staging: Path, cached: Path) -> None:
+    """Move a finished still into place. On Windows the place is refused while another request is serving or
+    writing the same still (PermissionError); that still is the same picture, so it is kept."""
+    try:
+        os.replace(staging, cached)
+    except PermissionError:
+        if not cached.is_file():
+            raise
+
+
 class ProjectCoverRepository:
     def __init__(
         self,
@@ -57,8 +76,8 @@ class ProjectCoverRepository:
             # A newer film or source replaces the old still rather than piling up beside it.
             for stale in directory.glob("*.jpg"):
                 if not stale.name.startswith("."):
-                    stale.unlink(missing_ok=True)
-            os.replace(staging, cached)
+                    _remove_if_free(stale)
+            _publish(staging, cached)
         finally:
             staging.unlink(missing_ok=True)
         return cached
@@ -102,7 +121,7 @@ class ProjectCoverRepository:
                     break
             else:
                 raise _unavailable()
-            os.replace(staging, cached)
+            _publish(staging, cached)
         finally:
             staging.unlink(missing_ok=True)
         return cached
