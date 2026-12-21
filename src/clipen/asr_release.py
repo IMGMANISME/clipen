@@ -163,19 +163,95 @@ WINDOWS_CPU_RELEASE = AsrRelease(
 )
 
 
-def has_nvidia_gpu() -> bool:
-    """Whether an NVIDIA graphics card with its driver answers here."""
-    import shutil
+# CUDA 13 (the cu132 PyTorch build) needs NVIDIA driver 580 or newer and a card from the GeForce 16/20 series
+# (Turing) on. The 1.7B model used about 4.4 GiB on an 8 GiB card; Windows keeps some for the screen.
+_MIN_DRIVER = 580
+_MIN_COMPUTE = (7, 5)
+_MIN_GPU_MEMORY_MIB = 6 * 1024
+# Which recognizer a Windows computer sets up: "auto" decides from the graphics card, "gpu" or "cpu" is the
+# person's own choice (`clipen speech gpu|cpu|auto`, saved as speech_device in settings.json).
+DEVICE_CHOICES = ("auto", "gpu", "cpu")
+
+
+@dataclass(frozen=True)
+class GpuCheck:
+    """Whether the NVIDIA graphics card can run speech recognition, and if not, why."""
+
+    usable: bool
+    # "ok", "no_gpu", "driver_too_old", "gpu_too_old" or "not_enough_memory".
+    reason: str
+    # The card as nvidia-smi names it, its driver and memory, for the person to read.
+    detail: str = ""
+
+
+def _query_gpus(tool: str, fields: str) -> list[list[str]] | None:
     import subprocess
+
+    try:
+        listed = subprocess.run(
+            [tool, f"--query-gpu={fields}", "--format=csv,noheader,nounits"],
+            capture_output=True,
+            text=True,
+            timeout=10,
+            check=False,
+        )
+    except (OSError, subprocess.SubprocessError):
+        return None
+    if listed.returncode != 0:
+        return None
+    rows = [[part.strip() for part in line.split(",")] for line in listed.stdout.splitlines() if line.strip()]
+    return rows or None
+
+
+def _number(text: str) -> float | None:
+    try:
+        return float(text)
+    except ValueError:
+        return None
+
+
+def _compute(text: str) -> tuple[int, int] | None:
+    parts = text.split(".")
+    return (int(parts[0]), int(parts[1])) if len(parts) == 2 and all(p.isdigit() for p in parts) else None
+
+
+def check_nvidia_gpu() -> GpuCheck:
+    """Check the driver, the card's generation and its memory before anything is downloaded for it."""
+    import shutil
 
     tool = shutil.which("nvidia-smi")
     if tool is None:
-        return False
-    try:
-        listed = subprocess.run([tool, "-L"], capture_output=True, text=True, timeout=10, check=False)
-    except (OSError, subprocess.SubprocessError):
-        return False
-    return listed.returncode == 0 and "GPU" in listed.stdout
+        return GpuCheck(False, "no_gpu")
+    # Drivers older than about 2022 do not know compute_cap; ask again without it.
+    rows = _query_gpus(tool, "name,driver_version,memory.total,compute_cap")
+    with_compute = rows is not None
+    if rows is None:
+        rows = _query_gpus(tool, "name,driver_version,memory.total")
+    if rows is None:
+        return GpuCheck(False, "no_gpu")
+    first_problem: GpuCheck | None = None
+    for row in rows:
+        if len(row) < 3:
+            continue
+        name, driver, memory = row[0], row[1], _number(row[2])
+        detail = f"{name} · driver {driver}" + (f" · {int(memory)} MiB" if memory is not None else "")
+        major = _number(driver.split(".")[0]) if driver else None
+        compute = _compute(row[3]) if with_compute and len(row) > 3 else None
+        if major is None or major < _MIN_DRIVER:
+            problem = GpuCheck(False, "driver_too_old", detail)
+        elif compute is not None and compute < _MIN_COMPUTE:
+            problem = GpuCheck(False, "gpu_too_old", detail)
+        elif memory is None or memory < _MIN_GPU_MEMORY_MIB:
+            problem = GpuCheck(False, "not_enough_memory", detail)
+        else:
+            return GpuCheck(True, "ok", detail)
+        first_problem = first_problem or problem
+    return first_problem or GpuCheck(False, "no_gpu")
+
+
+def has_nvidia_gpu() -> bool:
+    """Whether an NVIDIA graphics card here can run speech recognition."""
+    return check_nvidia_gpu().usable
 
 
 def this_release(system: str | None = None, machine: str | None = None, gpu: bool | None = None) -> AsrRelease | None:
@@ -189,6 +265,57 @@ def this_release(system: str | None = None, machine: str | None = None, gpu: boo
     if (system, machine) == ("Windows", "AMD64"):
         return WINDOWS_GPU_RELEASE if (has_nvidia_gpu() if gpu is None else gpu) else WINDOWS_CPU_RELEASE
     return None
+
+
+def device_choice(data_root: Path) -> str:
+    """The person's choice of recognizer on Windows, saved in settings.json by `clipen speech`: "auto" unless
+    they chose "gpu" or "cpu"."""
+    try:
+        chosen = json.loads((Path(data_root) / "settings.json").read_text(encoding="utf-8")).get("speech_device")
+    except (OSError, ValueError, AttributeError):
+        return "auto"
+    return chosen if chosen in DEVICE_CHOICES else "auto"
+
+
+def _unusable_file(data_root: Path) -> Path:
+    return Path(data_root) / "asr" / "gpu-unusable.json"
+
+
+def gpu_trial_failed(data_root: Path) -> str | None:
+    """Why the graphics card failed its trial after an install, if it did; "auto" then stays on the processor."""
+    try:
+        return str(json.loads(_unusable_file(data_root).read_text(encoding="utf-8")).get("reason") or "failed")
+    except (OSError, ValueError, AttributeError):
+        return None
+
+
+def record_gpu_trial(data_root: Path, reason: str | None) -> None:
+    """Remember that the card failed its trial (reason), or forget it (None) when the person chooses again."""
+    path = _unusable_file(data_root)
+    if reason is None:
+        path.unlink(missing_ok=True)
+        return
+    path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+    path.write_text(json.dumps({"reason": reason[:200]}) + "\n", encoding="utf-8")
+
+
+def choose_release(
+    data_root: Path, system: str | None = None, machine: str | None = None, gpu: GpuCheck | None = None
+) -> AsrRelease | None:
+    """The recognizer this computer sets up. On Windows: the person's choice; otherwise the graphics card if it
+    passes its check and has not failed a trial here, else the processor."""
+    import platform
+
+    system = system or platform.system()
+    machine = machine or platform.machine()
+    if (system, machine) != ("Windows", "AMD64"):
+        return this_release(system, machine)
+    choice = device_choice(data_root)
+    if choice == "gpu":
+        return WINDOWS_GPU_RELEASE
+    if choice == "cpu" or gpu_trial_failed(data_root) is not None:
+        return WINDOWS_CPU_RELEASE
+    return WINDOWS_GPU_RELEASE if (gpu or check_nvidia_gpu()).usable else WINDOWS_CPU_RELEASE
 
 
 def release_root(data_root: Path, release: AsrRelease = MAC_RELEASE) -> Path:

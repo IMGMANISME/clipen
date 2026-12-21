@@ -23,9 +23,11 @@ from clipen import __version__, file_lock, own_ffmpeg, places
 from clipen.asr_release import (
     PROGRESS_RECORD_PREFIX,
     AsrRelease,
+    choose_release,
+    device_choice,
+    gpu_trial_failed,
     quick_release_is_ready,
     release_root,
-    this_release,
 )
 from clipen.i18n import current, normalize, save_language, saved_language, speaking, system_language, tr
 from clipen.own_python import sealed_environment
@@ -80,11 +82,44 @@ def clipen_data_root() -> Path:
     return places.data_root()
 
 
-def _speech_release() -> AsrRelease | None:
+def _speech_release(data_root: Path | None = None) -> AsrRelease | None:
     """The speech recognition this computer sets up: MLX on a Mac, PyTorch on Windows (on the NVIDIA graphics
-    card when there is one); None when Clipen has none pinned for it."""
-    release = this_release()
+    card when it passes its check, or as `clipen speech` chose); None when Clipen has none pinned for it."""
+    release = choose_release(data_root or clipen_data_root())
     return release if release is not None and release.pinned else None
+
+
+def _speech_device_line(speech: AsrRelease, data_root: Path) -> str | None:
+    """On Windows, which recognizer this is and why, so a wrong guess can be corrected with `clipen speech`."""
+    if speech.backend != "torch":
+        return None
+    from clipen.asr_release import check_nvidia_gpu
+
+    choice = device_choice(data_root)
+    if choice != "auto":
+        why = tr("你用 clipen speech 選的", "chosen with clipen speech")
+    elif gpu_trial_failed(data_root) is not None:
+        why = tr("上次顯示卡試跑沒成功", "the graphics card failed its last trial")
+    else:
+        check = check_nvidia_gpu()
+        why = {
+            "ok": tr(f"偵測到 {check.detail}", f"found {check.detail}"),
+            "no_gpu": tr("沒有偵測到 NVIDIA 顯示卡", "no NVIDIA graphics card found"),
+            "driver_too_old": tr(
+                f"顯示卡驅動太舊（{check.detail}，需要 580 以上）",
+                f"the graphics driver is too old ({check.detail}; 580 or newer is needed)",
+            ),
+            "gpu_too_old": tr(f"顯示卡太舊（{check.detail}）", f"the graphics card is too old ({check.detail})"),
+            "not_enough_memory": tr(
+                f"顯示卡記憶體不足 6 GB（{check.detail}）",
+                f"the graphics card has under 6 GB of memory ({check.detail})",
+            ),
+        }[check.reason]
+    where = tr("顯示卡", "the graphics card") if speech.device == "cuda" else tr("處理器", "the processor")
+    return tr(
+        f"語音辨識用{where}執行（{why}）；要換的話輸入 npx @clipen/clipen-cli speech gpu 或 cpu",
+        f"Speech recognition runs on {where} ({why}); to change it, type npx @clipen/clipen-cli speech gpu or cpu",
+    )
 
 
 def _speech_supported() -> bool:
@@ -266,7 +301,7 @@ def _confirm_setup(
     """One short screen: how much is downloaded, how long it takes, and what changes on the Mac."""
     _check_free_space(Path.home())
     terminal = Terminal(stdout)
-    speech = _speech_release()
+    speech = _speech_release(data_root)
     download = (_RUNTIME_DOWNLOAD_BYTES if include_runtime else 0) + (
         speech.download_bytes if asr_root is not None and speech is not None else 0
     )
@@ -278,6 +313,9 @@ def _confirm_setup(
     if asr_root is not None:
         lines[0] += tr("（大部分是語音辨識模型）", " (mostly the speech recognition model)")
         lines.append(tr("依網路速度大約 5–15 分鐘", "About 5–15 minutes, depending on your connection"))
+        device_line = None if speech is None else _speech_device_line(speech, data_root or places.data_root())
+        if device_line:
+            lines.append(device_line)
     if command_path is not None and profile_path is not None:
         lines.append(
             tr(
@@ -930,7 +968,7 @@ def ensure_installation(
     runtime = ready or selected_data_root / "runtimes" / fingerprint
     asr_requirements = repo_root / "requirements" / "asr-runtime.txt"
     runtime_ready = ready is not None
-    speech = _speech_release()
+    speech = _speech_release(selected_data_root)
     asr_ready = speech is None or quick_release_is_ready(selected_data_root, asr_requirements, speech)
     command_ready = not _command_supported() or _command_is_ready(
         repo_root, selected_data_root, selected_home, selected_environment
@@ -1043,7 +1081,7 @@ def completed_runtime(repo_root: Path, *, data_root: Path | None = None) -> Path
     fingerprint = runtime_fingerprint(repo_root)
     runtime = _ready_runtime(selected_data_root / "runtimes", fingerprint, repo_root)
     requirements = repo_root / "requirements" / "asr-runtime.txt"
-    speech = _speech_release()
+    speech = _speech_release(selected_data_root)
     speech_ready = speech is None or quick_release_is_ready(selected_data_root, requirements, speech)
     if runtime is None or not speech_ready:
         raise BootstrapError(

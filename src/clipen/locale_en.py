@@ -596,6 +596,8 @@ MESSAGES = {
     "本機語音辨識安裝不完整。": "Local speech recognition is not fully installed.",
     "正在下載固定版本的語音辨識模型…": "Downloading the pinned speech model…",
     "正在驗證安裝內容…": "Verifying the install…",
+    "正在用顯示卡試跑語音辨識…": "Trying speech recognition on the graphics card…",
+    "顯示卡無法執行語音辨識，改裝處理器版本…": "The graphics card can't run speech recognition; installing the processor version instead…",
     "本機語音辨識安裝完成。": "Local speech recognition is installed.",
     "安裝已取消。": "Install cancelled.",
     "本機語音辨識安裝失敗。": "Installing local speech recognition failed.",

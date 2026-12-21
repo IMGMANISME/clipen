@@ -38,7 +38,12 @@ from clipen.asr_release import (
     MODEL_REVISION,
     NOTICE_VERSION,
     SUPERSEDED_RELEASE_IDS,
+    WINDOWS_CPU_RELEASE,
+    WINDOWS_GPU_RELEASE,
     AsrRelease,
+    choose_release,
+    device_choice,
+    record_gpu_trial,
     runtime_python_path,
     this_release,
 )
@@ -150,6 +155,10 @@ class ASRSetupError(RuntimeError):
         self.code = code
 
 
+class _GraphicsCardFailed(ASRSetupError):
+    """The graphics card could not run the model it was installed for."""
+
+
 class ASRSetupManager:
     def __init__(
         self,
@@ -165,6 +174,8 @@ class ASRSetupManager:
         model_files: tuple[tuple[str, int, str], ...] | None = None,
         model_downloads: tuple[tuple[str, str, int, str], ...] | None = None,
         release: AsrRelease | None = None,
+        trial: Callable[[Path, Path, threading.Event], None] | None = None,
+        fallback: AsrRelease | None = None,
     ) -> None:
         self.data_root = self._secure_directory(Path(data_root))
         self.root = self._secure_directory(self.data_root / "asr")
@@ -172,7 +183,18 @@ class ASRSetupManager:
         self._machine = machine or platform.machine()
         # What this computer runs: the Mac's MLX release, or on Windows PyTorch on the graphics card or processor.
         # requirements names the Mac file; each release keeps its own beside it.
-        self._release_info = release or this_release(self._system, self._machine) or this_release("Darwin", "arm64")
+        self._release_info = (
+            release or choose_release(self.data_root, self._system, self._machine) or this_release("Darwin", "arm64")
+        )
+        self._requirements_anchor = Path(requirements)
+        # On the graphics card the model is tried once after the install; if the card fails, "auto" moves to the
+        # processor's recognizer (fallback) and installs that instead.
+        self._trial = trial or self._run_trial
+        self._fallback = fallback or (
+            WINDOWS_CPU_RELEASE
+            if self._release_info.backend == "torch" and self._release_info.device == "cuda"
+            else None
+        )
         assert self._release_info is not None
         if model_repository is None and model_revision is None and model_files is None:
             model_repository = self._release_info.repository
@@ -395,7 +417,17 @@ class ASRSetupManager:
             )
 
     def _install_worker(self) -> None:
+        status = self._install_once()
+        if status is None:
+            # The graphics card failed its trial: install the processor's recognizer instead.
+            status = self._install_once()
+        with self._lock:
+            self._status = status
+
+    def _install_once(self) -> ASRSetupStatus | None:
+        """Install the chosen release; None when the graphics card failed its trial and the fallback was chosen."""
         staging = self.root / f".staging-{secrets.token_hex(16)}"
+        status: ASRSetupStatus | None
         try:
             if self.release.exists():
                 raise ASRSetupError("asr_release_conflict")
@@ -439,7 +471,9 @@ class ASRSetupManager:
             }
             self._write_receipt(staging / "receipt.json", receipt)
             os.replace(staging, self.release)
-            self._read_release()
+            runtime_python, snapshot = self._read_release()
+            if self._release_info.device == "cuda":
+                self._try_graphics_card(runtime_python, snapshot.path)
             self._remove_superseded_releases()
             status = ASRSetupStatus(
                 ASRSetupState.READY,
@@ -448,6 +482,12 @@ class ASRSetupManager:
                 completed_units=3,
                 progress_percent=100,
             )
+        except _GraphicsCardFailed as failure:
+            try:
+                self._move_to_fallback(failure.code)
+                status = None
+            except ASRSetupError as error:
+                status = ASRSetupStatus(ASRSetupState.FAILED, "install_failed", "本機語音辨識安裝失敗。", error.code)
         except ASRSetupError as error:
             status = ASRSetupStatus(
                 ASRSetupState.SETUP_REQUIRED if error.code == "cancelled" else ASRSetupState.FAILED,
@@ -472,8 +512,60 @@ class ASRSetupManager:
                     "本機語音辨識安裝失敗，且暫存內容無法安全清除。",
                     "asr_setup_cleanup_failed",
                 )
+        return status
+
+    def _try_graphics_card(self, runtime_python: Path, model: Path) -> None:
+        """Recognise one second on the graphics card. If it cannot, "auto" moves to the processor; a person who
+        chose the card hears that it failed."""
+        self._set_progress("trying_device", "正在用顯示卡試跑語音辨識…", 2, progress_percent=98)
+        try:
+            self._trial(runtime_python, model, self._cancel)
+        except ASRSetupError as error:
+            if error.code == "cancelled":
+                raise
+            if self._fallback is None or not self._fallback.pinned or device_choice(self.data_root) != "auto":
+                raise ASRSetupError("asr_gpu_unusable") from error
+            raise _GraphicsCardFailed(error.code) from error
+
+    def _run_trial(self, runtime_python: Path, model: Path, cancel: threading.Event) -> None:
+        worker = Path(__file__).with_name("qwen_worker.py")
+        command = (
+            str(runtime_python),
+            str(worker),
+            "--trial",
+            "--backend",
+            self._release_info.backend,
+            "--device",
+            self._release_info.device,
+            "--model",
+            str(model),
+        )
+        try:
+            self._run(command, cancel)
+        except ASRSetupError as error:
+            raise ASRSetupError("cancelled" if error.code == "cancelled" else "asr_device_trial_failed") from error
+
+    def _move_to_fallback(self, reason: str) -> None:
+        """Forget the graphics card's install, remember why, and set up the processor's recognizer next."""
+        record_gpu_trial(self.data_root, reason)
+        self._remove_release()
+        fallback = self._fallback
+        assert fallback is not None
+        self._release_info = fallback
+        self._fallback = None
+        self._model_repository = fallback.repository
+        self._model_revision = fallback.revision
+        self._model_files = fallback.files
+        self._model_downloads = fallback.downloads
+        self.release = self.root / fallback.release_id
+        self.requirements = fallback.requirements_path(self._requirements_anchor).resolve(strict=True)
         with self._lock:
-            self._status = status
+            self._status = ASRSetupStatus(
+                ASRSetupState.INSTALLING,
+                "creating_runtime",
+                "顯示卡無法執行語音辨識，改裝處理器版本…",
+                progress_percent=1,
+            )
 
     def _set_progress(
         self,
@@ -929,7 +1021,9 @@ class ASRSetupManager:
         self._remove_tree(self.release, missing_ok=True)
 
     def _remove_superseded_releases(self) -> None:
-        for release_id in SUPERSEDED_RELEASE_IDS:
+        # On Windows the card's and the processor's recognizers replace each other when the choice changes.
+        alternates = (WINDOWS_GPU_RELEASE.release_id, WINDOWS_CPU_RELEASE.release_id)
+        for release_id in SUPERSEDED_RELEASE_IDS + (alternates if self._release_info.backend == "torch" else ()):
             candidate = self.root / release_id
             if candidate == self.release:
                 continue

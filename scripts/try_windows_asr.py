@@ -27,7 +27,7 @@ sys.path.insert(0, str(ROOT / "src"))
 
 from clipen.analysis.audio import PreparedAudio  # noqa: E402
 from clipen.analysis.setup import ASRSetupManager, ASRSetupState  # noqa: E402
-from clipen.asr_release import NOTICE_VERSION, WINDOWS_CPU_RELEASE  # noqa: E402
+from clipen.asr_release import NOTICE_VERSION, WINDOWS_CPU_RELEASE, check_nvidia_gpu  # noqa: E402
 
 
 def _gib(value: float) -> str:
@@ -65,6 +65,9 @@ def main() -> int:
     )
     release = manager._release_info
     print(f"release: {release.release_id} ({release.model_id}, {release.backend}/{release.device})")
+    if release.backend == "torch":
+        card = check_nvidia_gpu()
+        print(f"graphics card check: {card.reason}{f' ({card.detail})' if card.detail else ''}")
     print(f"download: {_gib(release.download_bytes)}, installed: {_gib(release.installed_bytes)}")
 
     started = time.monotonic()

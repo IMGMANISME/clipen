@@ -9,7 +9,7 @@ from pathlib import Path
 from unittest import mock
 
 import clipen.bootstrap as bootstrap
-from clipen.asr_release import MODEL_NAME, WINDOWS_CPU_RELEASE, WINDOWS_GPU_RELEASE
+from clipen.asr_release import MAC_RELEASE, MODEL_NAME, WINDOWS_CPU_RELEASE, WINDOWS_GPU_RELEASE, GpuCheck
 
 
 class TTYInput(io.StringIO):
@@ -371,7 +371,7 @@ class BootstrapTests(unittest.TestCase):
         with (
             mock.patch.object(bootstrap.places, "WINDOWS", True),
             mock.patch("clipen.bootstrap.places.supported", return_value=True),
-            mock.patch("clipen.bootstrap.this_release", return_value=replace(WINDOWS_CPU_RELEASE, files=())),
+            mock.patch("clipen.bootstrap.choose_release", return_value=replace(WINDOWS_CPU_RELEASE, files=())),
             mock.patch("clipen.bootstrap._install_runtime", side_effect=fake_install),
             mock.patch("clipen.bootstrap.quick_release_is_ready", return_value=False),
             mock.patch("clipen.bootstrap._install_asr_bundle") as install_asr,
@@ -409,7 +409,11 @@ class BootstrapTests(unittest.TestCase):
         with (
             mock.patch.object(bootstrap.places, "WINDOWS", True),
             mock.patch("clipen.bootstrap.places.supported", return_value=True),
-            mock.patch("clipen.bootstrap.this_release", return_value=pinned),
+            mock.patch("clipen.bootstrap.choose_release", return_value=pinned),
+            mock.patch(
+                "clipen.asr_release.check_nvidia_gpu",
+                return_value=GpuCheck(True, "ok", "NVIDIA GeForce RTX 3070 Ti · driver 591.44 · 8192 MiB"),
+            ),
             mock.patch("clipen.bootstrap._install_runtime", side_effect=fake_install),
             mock.patch("clipen.bootstrap.quick_release_is_ready", side_effect=(False, True)),
             mock.patch("clipen.bootstrap._install_asr_bundle") as install_asr,
@@ -427,6 +431,17 @@ class BootstrapTests(unittest.TestCase):
         install_asr.assert_called_once()
         self.assertIn("Qwen3-ASR 1.7B", output.getvalue())
         self.assertIn("PyTorch", output.getvalue())
+        # The screen says which recognizer this is and why, and how to change it.
+        self.assertIn("RTX 3070 Ti", output.getvalue())
+        self.assertIn("speech gpu", output.getvalue())
+
+    def test_the_setup_screen_says_when_the_person_chose_the_processor(self) -> None:
+        self.data.mkdir(parents=True, exist_ok=True)
+        (self.data / "settings.json").write_text(json.dumps({"speech_device": "cpu"}), encoding="utf-8")
+        line = bootstrap._speech_device_line(WINDOWS_CPU_RELEASE, self.data)
+        self.assertIn("處理器", line)
+        self.assertIn("clipen speech", line)
+        self.assertIsNone(bootstrap._speech_device_line(MAC_RELEASE, self.data))
 
     def test_unsupported_hardware_fails_before_creating_installation(self) -> None:
         with (

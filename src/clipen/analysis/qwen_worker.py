@@ -43,6 +43,8 @@ def _arguments() -> argparse.Namespace:
     parser = argparse.ArgumentParser(add_help=False)
     parser.add_argument("--probe", action="store_true")
     parser.add_argument("--serve", action="store_true")
+    # After an install on Windows: load the model on its device and recognise one second, to prove the device works.
+    parser.add_argument("--trial", action="store_true")
     parser.add_argument("--model", required=True)
     # The Mac runs MLX; Windows runs PyTorch on an NVIDIA graphics card or on the processor.
     parser.add_argument("--backend", choices=("mlx", "torch"), default="mlx")
@@ -637,6 +639,17 @@ def _serve(model: Path) -> int:
     return 0
 
 
+def _trial(model: Path) -> int:
+    """Load the model where it will run and recognise one second of quiet; any failure exits non-zero."""
+    import numpy as np
+    import qwen_torch
+
+    runtime = _load_runtime(model)
+    qwen_torch.transcribe(runtime, np.zeros(16_000, dtype=np.float32), _SPOKEN["zh"], 8)
+    _response({"qwen3_asr_trial": qwen_torch.version(_device)})
+    return 0
+
+
 def _torch_model_files(model: Path) -> None:
     """A PyTorch model folder holds only regular files; Clipen's setup has checked each by size and SHA-256."""
     children = tuple(model.iterdir())
@@ -658,6 +671,8 @@ def main() -> int:
 
             _response({"qwen3_asr_runtime": qwen_torch.version(_device)})
             return 0
+        if arguments.trial:
+            return _trial(model)
         return _serve(model) if arguments.serve else 2
     _model_files(model)
     if arguments.probe:

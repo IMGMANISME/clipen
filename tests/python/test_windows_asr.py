@@ -23,6 +23,11 @@ from clipen.asr_release import (
     NOTICE_VERSION,
     WINDOWS_CPU_RELEASE,
     WINDOWS_GPU_RELEASE,
+    GpuCheck,
+    check_nvidia_gpu,
+    choose_release,
+    device_choice,
+    gpu_trial_failed,
     quick_release_is_ready,
     this_release,
 )
@@ -65,6 +70,68 @@ class ReleaseChoiceTests(unittest.TestCase):
                 manager.start_install(NOTICE_VERSION)
 
 
+def _smi(*answers):
+    """A stand-in for nvidia-smi: each call answers with the next (returncode, stdout)."""
+    replies = iter(answers)
+
+    def run(*_args, **_kwargs):
+        code, out = next(replies)
+        return types.SimpleNamespace(returncode=code, stdout=out)
+
+    return run
+
+
+class GraphicsCardCheckTests(unittest.TestCase):
+    def check(self, *answers) -> GpuCheck:
+        with (
+            mock.patch("shutil.which", return_value="nvidia-smi"),
+            mock.patch("subprocess.run", side_effect=_smi(*answers)),
+        ):
+            return check_nvidia_gpu()
+
+    def test_a_recent_card_with_enough_memory_passes(self) -> None:
+        check = self.check((0, "NVIDIA GeForce RTX 3070 Ti, 591.44, 8192, 8.6\n"))
+        self.assertEqual((check.usable, check.reason), (True, "ok"))
+        self.assertIn("RTX 3070 Ti", check.detail)
+
+    def test_an_old_driver_an_old_card_or_too_little_memory_each_say_why(self) -> None:
+        self.assertEqual(self.check((0, "NVIDIA GeForce RTX 3070 Ti, 546.33, 8192, 8.6\n")).reason, "driver_too_old")
+        self.assertEqual(self.check((0, "NVIDIA GeForce GTX 1080, 591.44, 8192, 6.1\n")).reason, "gpu_too_old")
+        self.assertEqual(self.check((0, "NVIDIA GeForce GTX 1650, 591.44, 4096, 7.5\n")).reason, "not_enough_memory")
+
+    def test_a_driver_that_does_not_know_compute_cap_is_asked_again_without_it(self) -> None:
+        check = self.check((6, ""), (0, "NVIDIA GeForce RTX 4060, 590.10, 8188\n"))
+        self.assertTrue(check.usable)
+
+    def test_any_good_card_among_several_is_enough(self) -> None:
+        listed = "NVIDIA GeForce GT 1030, 591.44, 2048, 6.1\nNVIDIA GeForce RTX 4070, 591.44, 12282, 8.9\n"
+        self.assertTrue(self.check((0, listed)).usable)
+
+    def test_no_nvidia_smi_means_no_card(self) -> None:
+        with mock.patch("shutil.which", return_value=None):
+            self.assertEqual(check_nvidia_gpu().reason, "no_gpu")
+
+
+class DeviceChoiceTests(unittest.TestCase):
+    def test_the_person_s_choice_wins_and_auto_follows_the_card(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            data = Path(directory)
+            good, poor = GpuCheck(True, "ok"), GpuCheck(False, "driver_too_old")
+            self.assertEqual(device_choice(data), "auto")
+            self.assertIs(choose_release(data, "Windows", "AMD64", gpu=good), WINDOWS_GPU_RELEASE)
+            self.assertIs(choose_release(data, "Windows", "AMD64", gpu=poor), WINDOWS_CPU_RELEASE)
+            (data / "settings.json").write_text(
+                json.dumps({"speech_device": "cpu", "language": "en"}), encoding="utf-8"
+            )
+            self.assertIs(choose_release(data, "Windows", "AMD64", gpu=good), WINDOWS_CPU_RELEASE)
+            (data / "settings.json").write_text(json.dumps({"speech_device": "gpu"}), encoding="utf-8")
+            self.assertIs(choose_release(data, "Windows", "AMD64", gpu=poor), WINDOWS_GPU_RELEASE)
+            (data / "settings.json").write_text(json.dumps({"speech_device": "fast"}), encoding="utf-8")
+            self.assertEqual(device_choice(data), "auto")
+            # A Mac has one recognizer, whatever was chosen.
+            self.assertIs(choose_release(data, "Darwin", "arm64"), MAC_RELEASE)
+
+
 class WindowsSetupTests(mac_setup.ASRSetupManagerTests):
     """The Mac's setup checks, run again as a Windows computer with a graphics card would install."""
 
@@ -78,6 +145,8 @@ class WindowsSetupTests(mac_setup.ASRSetupManagerTests):
             "release": release,
             "runtime_installer": self._install_runtime,
             "downloader": self._download,
+            # The graphics card's trial runs the real worker; here the card always works unless a test says not.
+            "trial": lambda _python, _model, _cancel: None,
         }
         arguments.update(overrides)
         return ASRSetupManager(**arguments)
@@ -108,6 +177,50 @@ class WindowsSetupTests(mac_setup.ASRSetupManagerTests):
             manager.adapter_factory()()
         self.assertEqual(adapter.call_args.kwargs["backend"], "torch")
         self.assertEqual(adapter.call_args.kwargs["device"], "cuda")
+
+    def _failing_trial(self, _python, _model, _cancel) -> None:
+        raise ASRSetupError("asr_device_trial_failed")
+
+    def _processor_release(self):
+        (self.root / "asr-runtime-windows-cpu.txt").write_text("example==1.0\n", encoding="utf-8")
+        return replace(WINDOWS_CPU_RELEASE, revision="fixed-test-revision", files=self.model_files)
+
+    def test_a_card_that_fails_its_trial_gives_way_to_the_processor(self) -> None:
+        data = self.root / "data"
+        manager = self.manager(trial=self._failing_trial, fallback=self._processor_release())
+        manager.start_install(NOTICE_VERSION)
+        self._wait(manager, ASRSetupState.READY)
+        self.assertEqual(manager.release.name, "qwen3-asr-0.6b-torch-cpu-v1")
+        self.assertFalse((data / "asr" / "qwen3-asr-1.7b-torch-cuda-v1").exists())
+        self.assertEqual(gpu_trial_failed(data), "asr_device_trial_failed")
+        # From then on "auto" sets up the processor's recognizer without trying the card again.
+        self.assertIs(choose_release(data, "Windows", "AMD64", gpu=GpuCheck(True, "ok")), WINDOWS_CPU_RELEASE)
+        with mock.patch("clipen.analysis.setup.Qwen3ASRAdapter") as adapter:
+            manager.adapter_factory()()
+        self.assertEqual(adapter.call_args.kwargs["device"], "cpu")
+
+    def test_a_person_who_chose_the_card_hears_that_it_failed(self) -> None:
+        data = self.root / "data"
+        data.mkdir(parents=True, exist_ok=True)
+        (data / "settings.json").write_text(json.dumps({"speech_device": "gpu"}), encoding="utf-8")
+        manager = self.manager(trial=self._failing_trial, fallback=self._processor_release())
+        manager.start_install(NOTICE_VERSION)
+        self._wait(manager, ASRSetupState.FAILED)
+        self.assertEqual(manager.status().error_code, "asr_gpu_unusable")
+        self.assertIsNone(gpu_trial_failed(data))
+
+    def test_without_a_pinned_processor_release_the_card_failure_is_said(self) -> None:
+        manager = self.manager(trial=self._failing_trial, fallback=replace(WINDOWS_CPU_RELEASE, files=()))
+        manager.start_install(NOTICE_VERSION)
+        self._wait(manager, ASRSetupState.FAILED)
+        self.assertEqual(manager.status().error_code, "asr_gpu_unusable")
+
+    def test_the_card_is_tried_once_it_is_installed(self) -> None:
+        tried = []
+        manager = self.manager(trial=lambda python, model, _cancel: tried.append(model.name))
+        manager.start_install(NOTICE_VERSION)
+        self._wait(manager, ASRSetupState.READY)
+        self.assertEqual(tried, ["model"])
 
     # Moving the setup's own contract is covered by the Mac tests; these do not depend on the system.
     test_successful_upgrade_removes_only_known_superseded_releases = None
@@ -173,6 +286,30 @@ class TorchWorkerTests(unittest.TestCase):
         self.assertEqual(responses[0]["qwen3_asr_runtime"], "qwen-asr-0.0.6-cuda")
         self.assertEqual(responses[-1], {"type": "result", "ok": True})
         self.assertEqual(result["segments"][0]["text"], "今天天氣很好")
+
+    def test_the_trial_loads_the_model_on_its_device_and_recognises_one_second(self) -> None:
+        try:
+            import numpy  # noqa: F401
+        except ImportError:
+            self.skipTest("numpy lives in the separately installed speech runtime")
+        calls: list[object] = []
+        backend = types.ModuleType("qwen_torch")
+        backend.load = lambda model, device: calls.append(("load", device)) or "runtime"
+        backend.transcribe = lambda runtime, audio, language, tokens: (
+            calls.append(("heard", len(audio))) or ("", [], True)
+        )
+        backend.version = lambda device: f"torch-{device}"
+        responses: list[dict] = []
+        with (
+            tempfile.TemporaryDirectory() as directory,
+            mock.patch.dict(sys.modules, {"qwen_torch": backend}),
+            mock.patch.object(qwen_worker, "_backend", "torch"),
+            mock.patch.object(qwen_worker, "_device", "cuda"),
+            mock.patch.object(qwen_worker, "_response", responses.append),
+        ):
+            self.assertEqual(qwen_worker._trial(Path(directory)), 0)
+        self.assertEqual(calls, [("load", "cuda"), ("heard", 16_000)])
+        self.assertEqual(responses, [{"qwen3_asr_trial": "torch-cuda"}])
 
     def test_a_pytorch_model_folder_must_hold_only_regular_files_with_a_config(self) -> None:
         with tempfile.TemporaryDirectory() as directory:

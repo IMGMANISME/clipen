@@ -323,6 +323,38 @@ function language(choice) {
   return 0
 }
 
+/** `clipen speech`: on Windows, say which recognizer Clipen sets up; with gpu, cpu or auto, choose it. The next
+ *  start sets up the chosen one and removes the other. */
+function speech(choice) {
+  const say = (zh, en) => t(zh, en)
+  if (process.platform !== 'win32') {
+    console.log(`${chalk.green('◇')}  ${say('Mac 只有一種語音辨識，這個設定只在 Windows 用得到', 'A Mac has one kind of speech recognition; this setting is for Windows')}`)
+    return 0
+  }
+  let settings = {}
+  try { settings = JSON.parse(fs.readFileSync(settingsPath(), 'utf8')) } catch { /* A first setting starts the file. */ }
+  if (choice !== undefined) {
+    const chosen = choice.trim().toLowerCase()
+    if (!['gpu', 'cpu', 'auto'].includes(chosen)) {
+      console.error(`${chalk.red('✗')} ${say('請選 gpu、cpu 或 auto', 'Choose gpu, cpu or auto')}`)
+      return 2
+    }
+    if (chosen === 'auto') delete settings.speech_device
+    else settings.speech_device = chosen
+    fs.mkdirSync(dataRoot(), { recursive: true, mode: 0o700 })
+    fs.writeFileSync(settingsPath(), `${JSON.stringify(settings, null, 2)}\n`)
+    // A new choice tries the graphics card again, even if it failed before.
+    fs.rmSync(path.join(dataRoot(), 'asr', 'gpu-unusable.json'), { force: true })
+  }
+  const now = settings.speech_device
+  const shown = now === 'gpu' ? say('顯示卡（你選的）', 'the graphics card (your choice)')
+    : now === 'cpu' ? say('處理器（你選的）', 'the processor (your choice)')
+      : say('自動：顯示卡夠用就用顯示卡，否則用處理器', 'automatic: the graphics card when it is up to it, otherwise the processor')
+  console.log(`${chalk.green('◇')}  ${say('語音辨識：', 'Speech recognition: ')}${shown}`)
+  if (choice !== undefined) console.log(chalk.dim(say('下次啟動 Clipen 時會照這個設定重新安裝語音辨識。', 'Clipen sets up speech recognition this way the next time it starts.')))
+  return 0
+}
+
 function formatHelp(command, helper) {
   const rows = (items, term, describe) => {
     const width = Math.max(...items.map((item) => term(item).length))
@@ -366,6 +398,8 @@ async function main() {
       status = await launch(name, { yes: Boolean(cli.opts().yes), extra: options.detach ? ['--detach'] : [] })
     })
   }
+  cli.command('speech').argument('[choice]').description(t('Windows 語音辨識用顯示卡或處理器：gpu、cpu 或 auto', 'Windows speech recognition on the graphics card or processor: gpu, cpu or auto')).helpOption(false)
+    .action((choice) => { status = speech(choice) })
   cli.command('language').argument('[choice]').description(t('顯示或設定介面語言：en、zh-TW 或 auto', 'Show or set the language: en, zh-TW or auto')).helpOption(false)
     .action((choice) => { status = language(choice) })
   try {
