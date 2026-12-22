@@ -136,7 +136,7 @@ EXTRA_TOOLS = (
             "deviations": {
                 "type": "array",
                 "maxItems": 10,
-                "description": "Defaults of the Skill this film departs from on purpose (film_checks names: duration, opening, ending, gap, black, long_shot, uncaptioned_speech), each with its reason.",
+                "description": "Defaults of the Skill this film departs from on purpose (film_checks names: duration, opening, ending, gap, black, long_shot, uncaptioned_speech, muted_speech), each with its reason.",
                 "items": {
                     "type": "object",
                     "properties": {
@@ -150,6 +150,7 @@ EXTRA_TOOLS = (
                                 "black",
                                 "long_shot",
                                 "uncaptioned_speech",
+                                "muted_speech",
                             ],
                         },
                         "reason": TEXT,
