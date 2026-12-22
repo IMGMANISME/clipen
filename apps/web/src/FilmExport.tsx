@@ -4,6 +4,7 @@ import { HelpPopover } from './HelpPopover'
 import { fileSize, sizeRange } from './filmNames'
 import { addStyleSkill, cancelFilmExport, getFilmExport, revealFilmExport, startFilmExport } from './api'
 import type { FilmExportJob, FilmExportOptions, FilmExportQuality } from './api'
+import { fileBrowser } from './system'
 
 const SIZE_NOTES: Record<number, () => string> = {
   720: () => t('檔案小，傳訊息分享夠用', 'Small file; fine for sharing in a message'),
@@ -67,7 +68,7 @@ export function FilmExport({ projectId, runId, csrf, revisionId, sourceFolderNam
     </div>
     {error && <p className="rv-note" role="alert">{error}</p>}
     {running ? <>
-      <p>{t('正在用較好的畫質匯出這一版。可以關掉這個視窗繼續做別的事，好了會在 Finder 打開。', 'Rendering this version again at a finer quality. You can close this and carry on; Finder opens it when done.')}</p>
+      <p>{t(`正在用較好的畫質匯出這一版。可以關掉這個視窗繼續做別的事，好了會在${fileBrowser()}打開。`, `Rendering this version again at a finer quality. You can close this and carry on; ${fileBrowser()} opens it when done.`)}</p>
       {/* Drawing graphics takes most of the time but little of the measured work, so a percentage would stall
           and then jump; the step and its count (製作畫面效果 3/12) say honestly where it is. */}
       <div className="rv-export-progress" role="status" aria-live="polite">
@@ -89,7 +90,7 @@ export function FilmExport({ projectId, runId, csrf, revisionId, sourceFolderNam
       </div>}
       <div className="rv-row rv-dialog-actions">
         <button type="button" className="button ghost" onClick={() => setAgain(true)}>{t('用其他設定再匯出', 'Export with other settings')}</button>
-        <button type="button" className="button secondary" onClick={() => void act(() => revealFilmExport(csrf, projectId, runId))}>{t('在 Finder 顯示', 'Show in Finder')}</button>
+        <button type="button" className="button secondary" onClick={() => void act(() => revealFilmExport(csrf, projectId, runId))}>{t(`在${fileBrowser()}顯示`, `Show in ${fileBrowser()}`)}</button>
         <button type="button" className="button primary" onClick={onClose}>{t('好', 'OK')}</button>
       </div>
     </> : <>

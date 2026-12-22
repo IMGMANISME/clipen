@@ -52,6 +52,7 @@ import { BuiltInTemplates } from './BuiltInTemplates'
 import { keepTemplateChoice, storedTemplateChoice } from './templateChoice'
 import type { TemplateChoice } from './templateChoice'
 import { clock } from './reviewModel'
+import { pickerOwner } from './system'
 
 type ApplicationState =
   | { kind: 'connecting' }
@@ -81,7 +82,7 @@ const availabilityCopy: Record<DirectoryAvailability, { label: string; help: str
   available: { label: t('可使用', 'Available'), help: t('Clipen 只保存這個位置，不會修改裡面的檔案。', 'Clipen only remembers this folder and never changes the files in it.') },
   offline: { label: t('磁碟未連接', 'Drive not connected'), help: t('重新連接外接磁碟後，Clipen 會再次確認這個位置。', 'Reconnect the external drive and Clipen checks the folder again.') },
   changed: { label: t('位置已改變', 'Folder changed'), help: t('這個路徑現在指向不同資料夾，請重新選擇。', 'This path now points to a different folder. Choose it again.') },
-  permission_required: { label: t('需要權限', 'Needs permission'), help: t('請重新選擇資料夾，讓 macOS 確認存取。', 'Choose the folder again so macOS can confirm access.') },
+  permission_required: { label: t('需要權限', 'Needs permission'), help: t(`請重新選擇資料夾，讓 ${pickerOwner()} 確認存取。`, `Choose the folder again so ${pickerOwner()} can confirm access.`) },
 }))
 
 const inventoryErrorCopy: Record<string, string> = localized(() => ({
@@ -750,7 +751,7 @@ function NextStep({ step, usable, busy, checking, film, choosing, onInspect, onS
   // The three steps read down the card; the one to do now says what it needs and, past the first, holds its button.
   // Choosing the folder happens on the right, in the media bin, so it is said here and not repeated.
   const [title, detail, action] = step === 1
-    ? [nextSteps[1], choosing ? t('macOS 的選擇視窗開著，選好資料夾就會自動檢查素材。', 'The macOS window is open; footage is checked once you pick a folder.') : t('在右邊選擇素材資料夾，選好後自動檢查可用素材。', 'Choose the footage folder on the right; usable files are checked automatically.'), null]
+    ? [nextSteps[1], choosing ? t(`${pickerOwner()} 的選擇視窗開著，選好資料夾就會自動檢查素材。`, `The ${pickerOwner()} window is open; footage is checked once you pick a folder.`) : t('在右邊選擇素材資料夾，選好後自動檢查可用素材。', 'Choose the footage folder on the right; usable files are checked automatically.'), null]
     : step === 2
       ? [checking ? t('正在檢查素材…', 'Checking footage…') : t('檢查素材', 'Check footage'), checking ? t('完成後就能設定影片。', 'You can set up the film once it is done.') : t('確認哪些影音檔可用。', 'See which files can be edited.'), checking ? null : <button key="inspect" type="button" className="button primary" disabled={busy} onClick={onInspect}>{t('檢查素材', 'Check footage')}</button>]
       : [nextSteps[2], usable !== null ? t(`${usable.toLocaleString()} 個素材可用，可以開始設定影片。`, `${usable.toLocaleString()} usable media files ready.`) : t('可以開始設定影片。', 'Ready to set up your film.'), <button key="start" type="button" className="button primary" disabled={busy} onClick={onStart}>{t('前往設定與製作', 'Set up & start')}</button>]
@@ -989,7 +990,7 @@ function InventorySection({
             <span className="inventory-empty-icon" aria-hidden="true"><StudioIcon name="folder" size={28} /></span>
             <strong>{current ? t('重新確認素材資料夾', 'Confirm the footage folder again') : t('選擇素材資料夾', 'Choose the footage folder')}</strong>
             <span id="inventory-choose-note" className="inventory-choose-note">{choosing
-              ? t('請在 macOS 的視窗選資料夾。沒看到的話，它可能在瀏覽器後面。', 'Pick the folder in the macOS window. If you cannot see it, it may be behind the browser.')
+              ? t(`請在 ${pickerOwner()} 的視窗選資料夾。沒看到的話，它可能在瀏覽器後面。`, `Pick the folder in the ${pickerOwner()} window. If you cannot see it, it may be behind the browser.`)
               : t('支援 MP4、MOV、WAV、MP3、JPG 等常見格式。Clipen 只讀取素材資訊，不會移動或改動原始檔。', 'MP4, MOV, WAV, MP3, JPG and other common formats. Clipen only reads them; your originals are never moved or changed.')}</span>
             <span className="button primary inventory-choose-button">{choosing
               ? <><span className="button-spinner" aria-hidden="true" />{t('等待選擇資料夾…', 'Waiting for a folder…')}</>
@@ -1376,7 +1377,7 @@ function MaterialsWorkspace({
   function cancelChoose() {
     pick.current += 1
     setBusyRole(null)
-    setNotice(t('已取消。如果 macOS 的選擇視窗還開著，把它關掉就好。', 'Cancelled. If the macOS window is still open, just close it.'))
+    setNotice(t(`已取消。如果 ${pickerOwner()} 的選擇視窗還開著，把它關掉就好。`, `Cancelled. If the ${pickerOwner()} window is still open, just close it.`))
   }
 
   async function choose(role: DirectoryRole) {

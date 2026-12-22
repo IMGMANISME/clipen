@@ -10,7 +10,7 @@ from test_custom_components import CHROME
 
 from clipen.projects import ProjectError
 
-PAGE = """<style>:root { --clipen-主色: #ff2e63; --clipen-字色: #ffffff; --clipen-size: 40px; }
+PAGE = """<style>:root { --clipen-主色: #ff2e63; --clipen-字色: #ffffff; --clipen-label-字色: "文字顏色"; --clipen-size: 40px; }
 .t { position: absolute; left: 20px; top: 20px; padding: 10px; background: var(--clipen-主色); color: var(--clipen-字色); font: 700 40px var(--look-font-main); }</style>
 <div class="t"><span data-clipen-text="title" data-clipen-label="主標">SHIBUYA</span></div>"""
 
@@ -57,7 +57,8 @@ class CustomFieldTests(unittest.TestCase):
             html=PAGE,
             summary="設計",
         ).payload
-        self.assertEqual(result["editable_by_people"], {"texts": ["主標"], "colors": ["主色", "字色"]})
+        # A colour named with --clipen-label-<key> shows that name; the label itself is no colour.
+        self.assertEqual(result["editable_by_people"], {"texts": ["主標"], "colors": ["主色", "文字顏色"]})
         self.assertEqual(self.profile()["fields"]["texts"], [{"key": "title", "label": "主標", "value": "SHIBUYA"}])
         self.f.repository.cancel(self.f.project.project_id, self.f.run.run_id)
         self.f.tools._user_edit = True

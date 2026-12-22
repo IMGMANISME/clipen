@@ -701,7 +701,8 @@ CUSTOM_COMPONENT_HELP = (
     "and clocks do not advance. No network: inline everything. Any installed, carried or get_font typeface; look_id is optional. "
     "The page must load, run without errors, draw each frame within 10 seconds, draw something and stay under 2 MB. The result "
     "returns a still over the footage and a sheet of frames from entry to exit: look at both. Mark main words with "
-    'data-clipen-text="key" and main colours as :root --clipen-<name> properties.'
+    'data-clipen-text="key" data-clipen-label="<plain name in the person\'s language, e.g. 標題>" and main colours as '
+    ':root --clipen-<name> properties, each with --clipen-label-<name>: "<plain name, e.g. 粉紅>"; people edit by these names.'
 )
 CUSTOM_COMPONENT_FIELDS = {
     "element_id": ID,

@@ -6,6 +6,7 @@ work: an agent revisits steps and has no fixed number of them.
 
 import json
 
+from clipen import places
 from clipen.i18n import english, tr
 
 _TOOL_GROUPS = (
@@ -273,9 +274,10 @@ def production_activity(database, run_id):
         elif kind == "machine_slept":
             if row["sequence"] >= boundary:
                 slept += payload.get("seconds", 0)
+            machine = tr("電腦", "computer") if places.WINDOWS else "Mac"
             label = tr(
-                f"Mac 睡眠約 {_duration(payload.get('seconds', 0))}，製作暫停",
-                f"The Mac slept for about {_duration(payload.get('seconds', 0))}; paused",
+                f"{machine}睡眠約 {_duration(payload.get('seconds', 0))}，製作暫停",
+                f"The {machine} slept for about {_duration(payload.get('seconds', 0))}; paused",
             )
         elif kind == "provider_switched":
             label = tr(

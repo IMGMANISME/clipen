@@ -116,6 +116,9 @@ def reveal(path: Path) -> None:
     if sys.platform == "darwin":
         command = ["/usr/bin/open", "-R", str(path)]
     elif WINDOWS:
+        # Like Finder, a File Explorer window already showing the folder is reused instead of opening another.
+        if _select_in_open_window(path):
+            return
         command = ["explorer", f"/select,{path}"]
     else:
         return
@@ -123,3 +126,34 @@ def reveal(path: Path) -> None:
         subprocess.run(command, stdin=subprocess.DEVNULL, capture_output=True, timeout=10, check=False)
     except (OSError, subprocess.SubprocessError):
         pass
+
+
+def _select_in_open_window(path: Path) -> bool:
+    """Select a file in File Explorer through the shell, which brings forward a window already showing its
+    folder; `explorer /select` opens a new window every time. False when the shell could not do it."""
+    import ctypes
+
+    try:
+        ole32 = ctypes.OleDLL("ole32")
+        shell32 = ctypes.WinDLL("shell32")
+    except (AttributeError, OSError):
+        return False
+    shell32.ILCreateFromPathW.argtypes = [ctypes.c_wchar_p]
+    shell32.ILCreateFromPathW.restype = ctypes.c_void_p
+    shell32.ILFree.argtypes = [ctypes.c_void_p]
+    shell32.SHOpenFolderAndSelectItems.argtypes = [ctypes.c_void_p, ctypes.c_uint, ctypes.c_void_p, ctypes.c_ulong]
+    shell32.SHOpenFolderAndSelectItems.restype = ctypes.c_long
+    ole32.CoUninitialize.restype = None
+    try:
+        # 2: COINIT_APARTMENTTHREADED, as the shell expects. S_FALSE (already set up) also counts.
+        initialized = ole32.CoInitializeEx(None, 2) in (0, 1)
+    except OSError:
+        initialized = False
+    item = shell32.ILCreateFromPathW(str(Path(path).resolve()))
+    try:
+        return bool(item) and shell32.SHOpenFolderAndSelectItems(item, 0, None, 0) == 0
+    finally:
+        if item:
+            shell32.ILFree(item)
+        if initialized:
+            ole32.CoUninitialize()
