@@ -52,11 +52,18 @@ _SOFTWARE = ([], ["-c:v", "libx264", "-preset", "veryfast", "-crf", "26", "-thre
 def _codecs(platform=None):
     """(decoder flags, encoder flags) to try in turn; the only part that differs between systems.
 
-    A Mac uses its media engine and falls back to a fast software encode where there is none (some Intel
-    Macs, virtual machines). Other systems use the software encode until a hardware path is added here.
+    A Mac uses its media engine, and Windows its graphics card's encoder (NVENC, Quick Sync or AMF, the
+    first that works); both fall back to a fast software encode where there is none (some Intel Macs,
+    virtual machines, a computer whose card has no encoder).
     """
     if (platform or sys.platform) == "darwin":
         return [(["-hwaccel", "videotoolbox"], ["-c:v", "h264_videotoolbox", "-b:v", "1500k"]), _SOFTWARE]
+    if (platform or sys.platform) == "win32":
+        from clipen.rendering.hardware import encode_flags
+
+        accelerated = encode_flags("1500k")
+        if accelerated:
+            return [([], accelerated), _SOFTWARE]
     return [_SOFTWARE]
 
 

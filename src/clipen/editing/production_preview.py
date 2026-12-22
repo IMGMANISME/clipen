@@ -5,7 +5,6 @@ import json
 import math
 import os
 import secrets
-import sys
 import threading
 import time
 from pathlib import Path
@@ -17,6 +16,7 @@ from clipen.power import awake
 from clipen.projects import ProjectError
 from clipen.projects.storage import utc_now
 from clipen.rendering import FfmpegPreviewRenderer, PreviewRenderRepository
+from clipen.rendering.hardware import encoder as hardware_encoder
 from clipen.rendering.stage import current_stage, set_stage, stage_path
 
 from .agent_models import ToolResult
@@ -192,7 +192,7 @@ def render_preview(tools):
     if not hasattr(tools, "_preview_jobs"):
         tools._preview_jobs = {}
     renderer = getattr(tools, "preview_renderer", None) or FfmpegPreviewRenderer(
-        MediaPreviewRepository(tools.repository.projects), hardware_acceleration=sys.platform == "darwin"
+        MediaPreviewRepository(tools.repository.projects), hardware_acceleration=hardware_encoder() is not None
     )
 
     def worker():

@@ -164,6 +164,31 @@ class FfmpegPreviewRendererTests(unittest.TestCase):
         self.assertEqual(progress[-1], 1)
         self.assertTrue(all(item.closed for item in media.opened))
 
+    def test_windows_encodes_on_the_graphics_card_and_decodes_on_the_processor(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            output = Path(temporary) / "preview.mp4"
+            commands = []
+
+            def popen(command, **options):
+                commands.append(command)
+                output.write_bytes(b"mp4")
+                return FakeProcess()
+
+            edit = timeline("prj_" + "e" * 32)
+            with patch("sys.platform", "win32"), patch("clipen.rendering.hardware.os.name", "nt"), patch(
+                "clipen.rendering.hardware._windows_encoder", return_value="h264_nvenc"
+            ):
+                FfmpegPreviewRenderer(FakeMedia(), popen=popen, hardware_acceleration=True).render(
+                    edit.project_id, edit, output, threading.Event(), lambda value: None
+                )
+            (command,) = commands
+            self.assertEqual(command[command.index("-c:v") + 1], "h264_nvenc")
+            self.assertEqual(command[command.index("-b:v") + 1], "8000k")
+            self.assertEqual(command[command.index("-pix_fmt") + 1], "yuv420p")
+            self.assertNotIn("libx264", command)
+            self.assertNotIn("-crf", command)
+            self.assertNotIn("-hwaccel", command)
+
     def test_hardware_failure_retries_same_timeline_with_software(self):
         with tempfile.TemporaryDirectory() as temporary:
             output = Path(temporary) / "preview.mp4"
@@ -180,9 +205,10 @@ class FfmpegPreviewRendererTests(unittest.TestCase):
                 return process
 
             edit = timeline("prj_" + "e" * 32)
-            FfmpegPreviewRenderer(media, popen=popen, hardware_acceleration=True).render(
-                edit.project_id, edit, output, threading.Event(), lambda value: None
-            )
+            with patch("sys.platform", "darwin"):
+                FfmpegPreviewRenderer(media, popen=popen, hardware_acceleration=True).render(
+                    edit.project_id, edit, output, threading.Event(), lambda value: None
+                )
             self.assertEqual(len(commands), 2)
             self.assertIn("videotoolbox", commands[0])
             self.assertIn("h264_videotoolbox", commands[0])
