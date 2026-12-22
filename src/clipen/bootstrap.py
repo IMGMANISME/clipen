@@ -40,6 +40,7 @@ _RUNTIME_DOWNLOAD_BYTES = 80_000_000
 _CHROMIUM_DOWNLOAD_BYTES = 86_000_000
 # Free space setup needs on the disk that holds the home folder: the downloads, unpacked, with room to spare.
 _MIN_FREE_BYTES = 4_000_000_000
+_SETUP_MARGIN_BYTES = 1_000_000_000
 # Set by `--yes`: the person (or the AI acting for them) agreed to the whole setup up front, so no question
 # is asked. Only an explicit --yes sets it; having no terminal never counts as agreeing.
 ASSUME_YES = "CLIPEN_ASSUME_YES"
@@ -270,19 +271,19 @@ def _assume_yes() -> bool:
     return os.environ.get(ASSUME_YES) == "1"
 
 
-def _check_free_space(folder: Path) -> None:
+def _check_free_space(folder: Path, need: int = _MIN_FREE_BYTES) -> None:
     """Stop before anything is downloaded when the disk cannot hold the setup."""
     try:
         free = shutil.disk_usage(folder).free
     except OSError:
         return
-    if free < _MIN_FREE_BYTES:
+    if free < need:
         raise BootstrapError(
             tr(
-                f"硬碟空間不夠：Clipen 需要至少 {_size(_MIN_FREE_BYTES)} 可用空間，目前剩 {_size(free)}，"
-                f"還差 {_size(_MIN_FREE_BYTES - free)}。清出空間後再安裝一次。",
-                f"Not enough disk space: Clipen needs at least {_size(_MIN_FREE_BYTES)} free and "
-                f"{_size(free)} is left, {_size(_MIN_FREE_BYTES - free)} short. Free some space and install again.",
+                f"硬碟空間不夠：Clipen 需要至少 {_size(need)} 可用空間，目前剩 {_size(free)}，"
+                f"還差 {_size(need - free)}。清出空間後再安裝一次。",
+                f"Not enough disk space: Clipen needs at least {_size(need)} free and "
+                f"{_size(free)} is left, {_size(need - free)} short. Free some space and install again.",
             )
         )
 
@@ -299,9 +300,14 @@ def _confirm_setup(
     data_root: Path | None = None,
 ) -> bool:
     """One short screen: how much is downloaded, how long it takes, and what changes on the Mac."""
-    _check_free_space(Path.home())
-    terminal = Terminal(stdout)
     speech = _speech_release(data_root)
+    need = _MIN_FREE_BYTES
+    if asr_root is not None and speech is not None:
+        # Windows with an NVIDIA card sets up about 8.7 GB of speech recognition, more than the 4 GB that covers
+        # a Mac or the processor-only setup; about 1 GB more holds the runtime, browser and download staging.
+        need = max(need, speech.installed_bytes + _SETUP_MARGIN_BYTES)
+    _check_free_space(Path.home(), need)
+    terminal = Terminal(stdout)
     download = (_RUNTIME_DOWNLOAD_BYTES if include_runtime else 0) + (
         speech.download_bytes if asr_root is not None and speech is not None else 0
     )
