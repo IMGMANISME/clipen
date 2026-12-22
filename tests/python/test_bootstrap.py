@@ -789,6 +789,8 @@ class BootstrapTests(unittest.TestCase):
         execute.assert_not_called()
         self.assertEqual(run.call_args.args[0][1:], ["-X", "utf8", "-m", "clipen.cli", "claude"])
 
+    # The shell-script command and its .zshrc line, as a Mac has them, wherever the tests run.
+    @mock.patch.object(bootstrap.places, "WINDOWS", False)
     def test_command_setup_is_idempotent_and_preserves_shell_settings(self) -> None:
         profile = self.home / ".zshrc"
         profile.write_text("export EDITOR=vim\n", encoding="utf-8")
@@ -824,6 +826,8 @@ class BootstrapTests(unittest.TestCase):
         self.assertEqual(completed.returncode, 0, completed.stderr)
         self.assertEqual(completed.stdout.strip(), str(command))
 
+    # The shell-script command and its .zshrc line, as a Mac has them, wherever the tests run.
+    @mock.patch.object(bootstrap.places, "WINDOWS", False)
     def test_command_setup_refuses_a_symlinked_shell_profile(self) -> None:
         target = self.home / "real-profile"
         target.write_text("keep\n", encoding="utf-8")
@@ -835,6 +839,8 @@ class BootstrapTests(unittest.TestCase):
         self.assertEqual(target.read_text(encoding="utf-8"), "keep\n")
         self.assertFalse((self.data / "bin" / "clipen").exists())
 
+    # The shell-script command and its .zshrc line, as a Mac has them, wherever the tests run.
+    @mock.patch.object(bootstrap.places, "WINDOWS", False)
     def test_uninstall_removes_only_managed_installation_and_preserves_work(self) -> None:
         command, profile = bootstrap._install_command(self.repo, self.data, self.home, self.environment)
         for name in bootstrap._REMOVABLE_DIRECTORIES:
@@ -874,6 +880,8 @@ class BootstrapTests(unittest.TestCase):
         self.assertEqual(raw.read_text(encoding="utf-8"), "keep raw")
         self.assertIn("作品資料與所有毛片均已保留", output.getvalue())
 
+    # The shell-script command and its .zshrc line, as a Mac has them, wherever the tests run.
+    @mock.patch.object(bootstrap.places, "WINDOWS", False)
     def test_declining_uninstall_changes_nothing(self) -> None:
         command, profile = bootstrap._install_command(self.repo, self.data, self.home, self.environment)
         runtime = self.data / "runtimes" / "release"
@@ -892,6 +900,8 @@ class BootstrapTests(unittest.TestCase):
         self.assertTrue(runtime.is_dir())
         self.assertIn("Clipen managed PATH", profile.read_text(encoding="utf-8"))
 
+    # The shell-script command and its .zshrc line, as a Mac has them, wherever the tests run.
+    @mock.patch.object(bootstrap.places, "WINDOWS", False)
     def test_uninstall_refuses_symlinked_runtime_before_changing_command(self) -> None:
         command, profile = bootstrap._install_command(self.repo, self.data, self.home, self.environment)
         outside = self.root / "outside-runtime"
@@ -930,6 +940,8 @@ class BootstrapTests(unittest.TestCase):
             )
         self.assertEqual(project.read_text(encoding="utf-8"), "keep")
 
+    # The shell-script command and its .zshrc line, as a Mac has them, wherever the tests run.
+    @mock.patch.object(bootstrap.places, "WINDOWS", False)
     def test_uninstall_never_removes_an_unmanaged_command(self) -> None:
         command = self.data / "bin" / "clipen"
         command.parent.mkdir(parents=True)

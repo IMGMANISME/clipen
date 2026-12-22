@@ -53,17 +53,17 @@ def registry(path=None, kind=2):
 
 class CommandFileTests(unittest.TestCase):
     def test_the_command_is_the_launcher_a_python_line_and_a_zip_that_starts_clipen(self) -> None:
+        python = Path("C:/Users/Ann Lee/AppData/Local/Clipen/python/python.exe")
+        launcher = Path("C:/clipen/app/1.1.12/clipen")
         with mock.patch.object(windows_command, "launcher", return_value=LAUNCHER):
-            contents = windows_command.command_bytes(
-                Path("C:/Users/Ann Lee/AppData/Local/Clipen/python/python.exe"), Path("C:/clipen/app/1.1.12/clipen")
-            )
+            contents = windows_command.command_bytes(python, launcher)
         self.assertTrue(contents.startswith(LAUNCHER))
         # A path with a space is quoted; the Python starts as the npm launcher starts it.
-        self.assertIn(b'#!"C:/Users/Ann Lee/AppData/Local/Clipen/python/python.exe" -I -X utf8\n', contents)
+        self.assertIn(f'#!"{python}" -I -X utf8\n'.encode(), contents)
         with zipfile.ZipFile(io.BytesIO(contents)) as bundle:
             script = bundle.read("__main__.py").decode()
         self.assertIn(windows_command.MARKER, script)
-        self.assertIn("C:/clipen/app/1.1.12/clipen", script)
+        self.assertIn(repr(str(launcher)), script)
 
     def test_python_runs_the_command_and_it_starts_clipens_launcher_with_the_arguments(self) -> None:
         """The zip at the end of clipen.exe is what Python runs; here Python runs the file directly."""
