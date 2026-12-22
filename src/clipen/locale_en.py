@@ -266,7 +266,7 @@ MESSAGES = {
     "還沒有本機去背模型，先用 prepare_local_cutout 準備。": "The local cutout model is not ready yet; prepare it with prepare_local_cutout.",
     "無法讀取去背結果。": "The cutout result could not be read.",
     "框裡沒有找到可以取出的物件，請換一格或重新框選。": "Nothing could be lifted out of that box; try another frame or box.",
-    "本機去背目前支援 Mac。": "Local cutout runs on Macs.",
+    "本機去背目前支援 Mac 和 Windows。": "Local cutout runs on Macs and Windows.",
     "本機去背目錄尚未設定。": "The local cutout folder is not set up.",
     "現有去背環境未通過驗證，請修復該本機環境。": "The existing cutout environment failed its check. Repair it.",
     "準備去背模型需要額外約 600 MB 可用空間。": "Preparing the cutout model needs about 600 MB more free space.",
