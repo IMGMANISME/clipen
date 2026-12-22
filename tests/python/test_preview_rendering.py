@@ -177,6 +177,10 @@ class FfmpegPreviewRendererTests(unittest.TestCase):
             edit = timeline("prj_" + "e" * 32)
             with patch("sys.platform", "win32"), patch("clipen.rendering.hardware.os.name", "nt"), patch(
                 "clipen.rendering.hardware._windows_encoder", return_value="h264_nvenc"
+            ), patch(
+                # The stand-in media's descriptors are not real files; only the encoder is under test here.
+                "clipen.rendering.renderer.ffmpeg_input",
+                side_effect=lambda descriptor: f"pipe:{descriptor}",
             ):
                 FfmpegPreviewRenderer(FakeMedia(), popen=popen, hardware_acceleration=True).render(
                     edit.project_id, edit, output, threading.Event(), lambda value: None
