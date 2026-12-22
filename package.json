@@ -1,6 +1,6 @@
 {
   "name": "@clipen/clipen-cli",
-  "version": "1.1.12-rc.2",
+  "version": "1.1.12-rc.3",
   "description": "Let AI edit your videos with Claude Code, Codex or Antigravity on a Mac or Windows, then revise them with review notes on the timeline",
   "keywords": [
     "video-editing",
