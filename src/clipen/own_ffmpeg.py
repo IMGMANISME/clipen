@@ -115,7 +115,7 @@ def downloadable() -> bool:
 def missing_message() -> str:
     """What to do on a system where Clipen cannot fetch its own ffmpeg."""
     return tr(
-        "找不到 ffmpeg。請在 Terminal 執行 winget install Gyan.FFmpeg，開一個新的 Terminal 視窗後再啟動 Clipen。",
+        "找不到 ffmpeg。請在終端機執行 winget install Gyan.FFmpeg，開一個新的終端機視窗後再啟動 Clipen。",
         "ffmpeg is missing. Run winget install Gyan.FFmpeg in a terminal, then open a new terminal window and start Clipen again.",
     )
 
