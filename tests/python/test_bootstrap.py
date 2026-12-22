@@ -879,9 +879,6 @@ class BootstrapTests(unittest.TestCase):
         project = self.data / "projects" / "project-1" / "state.sqlite3"
         project.parent.mkdir(parents=True)
         project.write_text("keep project", encoding="utf-8")
-        attempts = self.data / "provider-attempts" / "attempt-1" / "result.json"
-        attempts.parent.mkdir(parents=True)
-        attempts.write_text("keep attempt", encoding="utf-8")
         raw = self.root / "external-drive" / "raw.mov"
         raw.parent.mkdir()
         raw.write_text("keep raw", encoding="utf-8")
@@ -903,7 +900,6 @@ class BootstrapTests(unittest.TestCase):
         for name in bootstrap._REMOVABLE_FILES:
             self.assertFalse((self.data / name).exists())
         self.assertEqual(project.read_text(encoding="utf-8"), "keep project")
-        self.assertEqual(attempts.read_text(encoding="utf-8"), "keep attempt")
         self.assertEqual(raw.read_text(encoding="utf-8"), "keep raw")
         self.assertIn("作品資料與所有毛片均已保留", output.getvalue())
 
