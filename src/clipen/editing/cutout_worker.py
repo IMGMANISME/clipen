@@ -360,8 +360,13 @@ def main():
     import numpy as np
     from PIL import Image
 
+    import time
+
+    started = time.perf_counter()
     request = json.loads(Path(sys.argv[1]).read_text(encoding="utf-8"))
     sam = (OnnxSam if request.get("backend") == "onnx" else Sam)(request["model"])
+    loaded = time.perf_counter()
+    inference = 0.0
     # One picture, or a run of consecutive frames where each frame is prompted with where the object
     # was in the frame before, so the cutout follows it as it moves.
     pictures = request.get("pictures") or [request["picture"]]
@@ -383,7 +388,9 @@ def main():
         # Frame 0 uses any caller-supplied include/exclude points; later frames use points on the object
         # and safely buffered background points inside the box.
         labels = [1] * len(pos_points) + [0] * len(neg_points)
+        asked = time.perf_counter()
         scores, masks = sam.masks(picture, box, pos_points + neg_points, labels)
+        inference += time.perf_counter() - asked
         if previous is None:
             best = choose_first(scores, masks, pos_points, neg_points)
         else:
@@ -475,6 +482,13 @@ def main():
     for job in written:
         job.result()
     writer.shutdown()
+    # Where the time went, to compare computers fairly: loading the model happens once per run.
+    found_frames = sum(1 for frame in found if frame is not None)
+    print(
+        f"cutout timing: load {loaded - started:.2f} s; model {inference:.2f} s for {found_frames} frames"
+        f" ({inference / max(1, found_frames):.3f} s each); everything else {time.perf_counter() - loaded - inference:.2f} s",
+        file=sys.stderr,
+    )
     Path(request["report"]).write_text(json.dumps(reports if follow else reports[0]), encoding="utf-8")
 
 
