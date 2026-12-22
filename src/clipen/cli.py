@@ -179,7 +179,7 @@ def _detach(provider_id: str) -> int:
             if ready is not None:
                 spinner.done(
                     tr(
-                        "Clipen 已在背景執行，關掉 Terminal 也會繼續；輸入 clipen stop 關閉",
+                        "Clipen 已在背景執行，關掉終端機也會繼續；輸入 clipen stop 關閉",
                         "Clipen is running in the background and keeps going after the terminal closes; type clipen stop to quit",
                     )
                 )

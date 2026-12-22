@@ -762,7 +762,7 @@ class BootstrapTests(unittest.TestCase):
         setup.assert_called_once_with(self.repo)
         execute.assert_not_called()
         self.assertIn("安裝完成", output.getvalue())
-        self.assertIn("開一個新的 Terminal", output.getvalue())
+        self.assertIn("開一個新的終端機視窗", output.getvalue())
         self.assertIn("放作品的資料夾", output.getvalue())
         self.assertIn("clipen codex", output.getvalue())
 

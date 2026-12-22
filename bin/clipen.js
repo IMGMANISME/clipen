@@ -293,7 +293,7 @@ async function launch(command, { yes = false, extra = [] } = {}) {
   }
   // Asking to install is already the yes; only a download the person did not ask for is confirmed here.
   if (download && command !== 'install' && !yes) {
-    if (!process.stdin.isTTY) throw new SetupError(t('第一次設定需要在互動式 Terminal 中確認，或加上 --yes 一次同意。', 'First-time setup needs confirming in an interactive Terminal, or agreeing up front with --yes.'))
+    if (!process.stdin.isTTY) throw new SetupError(t('第一次設定需要在互動式終端機中確認，或加上 --yes 一次同意。', 'First-time setup needs confirming in an interactive terminal, or agreeing up front with --yes.'))
     const proceed = await p.confirm({ message: t(`需要先下載 Clipen 程式（約 ${megabytes(download)} MB），要繼續嗎？`, `Clipen needs to download its program first (about ${megabytes(download)} MB). Continue?`), active: t('是', 'Yes'), inactive: t('否', 'No'), initialValue: true })
     if (p.isCancel(proceed) || !proceed) {
       p.cancel(t('已取消，沒有下載任何東西。', 'Cancelled; nothing was downloaded.'))
@@ -406,7 +406,7 @@ async function main() {
   for (const [name, summary] of COMMANDS) {
     const command = cli.command(name).description(t(...summary)).helpOption(false)
     // --detach: run Clipen in the background, so it keeps going after the terminal closes; clipen stop closes it.
-    if (PROVIDERS.includes(name)) command.option('--detach', t('在背景執行，關掉 Terminal 也照跑', 'Run in the background, even after the terminal closes'))
+    if (PROVIDERS.includes(name)) command.option('--detach', t('在背景執行，關掉終端機也照跑', 'Run in the background, even after the terminal closes'))
     command.action(async (options) => {
       status = await launch(name, { yes: Boolean(cli.opts().yes), extra: options.detach ? ['--detach'] : [] })
     })

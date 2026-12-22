@@ -5,7 +5,7 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "clipen"
 version = "1.1.12-rc.1"
-description = "Let AI cut your video with Claude Code or Codex, and review it with notes on the timeline"
+description = "Let AI cut your video with Claude Code, Codex or Antigravity on a Mac or Windows, and review it with notes on the timeline"
 readme = "README.md"
 requires-python = ">=3.10"
 license = { text = "MIT" }
@@ -14,9 +14,11 @@ keywords = ["video-editing", "ai", "claude-code", "codex", "vlog", "local-first"
 classifiers = [
     "Development Status :: 5 - Production/Stable",
     "Environment :: MacOS X",
+    "Environment :: Win32 (MS Windows)",
     "Intended Audience :: End Users/Desktop",
     "License :: OSI Approved :: MIT License",
     "Operating System :: MacOS",
+    "Operating System :: Microsoft :: Windows",
     "Programming Language :: Python :: 3",
     "Topic :: Multimedia :: Video :: Non-Linear Editor",
 ]

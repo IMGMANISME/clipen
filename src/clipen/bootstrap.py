@@ -435,8 +435,8 @@ def _confirm_setup(
     if not interactive(stdin):
         raise BootstrapError(
             tr(
-                "第一次設定需要在互動式 Terminal 中確認，或加上 --yes 一次同意。",
-                "First-time setup needs confirming in an interactive Terminal, or agreeing up front with --yes.",
+                "第一次設定需要在互動式終端機中確認，或加上 --yes 一次同意。",
+                "First-time setup needs confirming in an interactive terminal, or agreeing up front with --yes.",
             )
         )
     return terminal.confirm(tr("開始安裝？", "Start the install?"), stdin)
@@ -1282,8 +1282,8 @@ def uninstall_installation(
     if not interactive(stdin):
         raise BootstrapError(
             tr(
-                "移除 Clipen 需要在互動式 Terminal 中確認",
-                "Removing Clipen needs confirming in an interactive Terminal",
+                "移除 Clipen 需要在互動式終端機中確認",
+                "Removing Clipen needs confirming in an interactive terminal",
             )
         )
     if not terminal.confirm(tr("確定移除？", "Remove it?"), stdin, default=False):
@@ -1299,8 +1299,8 @@ def uninstall_installation(
         if _controller_is_running(resolved_data_root):
             raise BootstrapError(
                 tr(
-                    "Clipen 仍在執行；請先在啟動它的 Terminal 按 Ctrl+C",
-                    "Clipen is still running; press Ctrl+C in the Terminal that started it",
+                    "Clipen 仍在執行；請先輸入 clipen stop 關閉它",
+                    "Clipen is still running; close it first with clipen stop",
                 )
             )
     else:
@@ -1665,8 +1665,8 @@ def _main(repo_root: Path, arguments: Sequence[str]) -> int:
                     tr("安裝完成，接下來這樣開始", "Installed. Here is how to start"),
                     [
                         tr(
-                            f"{terminal.brand('1')}  開一個新的 Terminal 視窗",
-                            f"{terminal.brand('1')}  Open a new Terminal window",
+                            f"{terminal.brand('1')}  開一個新的終端機視窗",
+                            f"{terminal.brand('1')}  Open a new terminal window",
                         ),
                         tr(
                             f"{terminal.brand('2')}  cd 到你想放作品的資料夾",
