@@ -102,6 +102,20 @@ class UpdateTests(unittest.TestCase):
         self.assertEqual(seen, ["npx.cmd"])
         self.assertEqual(run.call_args.args[0][0], "C:/nodejs/npx.cmd")
 
+    def test_clipen_update_from_a_test_version_installs_the_release(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            repo = Path(directory)
+            (repo / ".clipen-npm").write_text("1.1.12-rc.3\n")
+            with (
+                mock.patch.object(bootstrap, "__version__", "1.1.12-rc.3"),
+                mock.patch("clipen.bootstrap._latest_version", return_value="1.1.12"),
+                mock.patch("clipen.bootstrap.shutil.which", side_effect=lambda name: f"/usr/bin/{name}"),
+                mock.patch("clipen.bootstrap.subprocess.run", return_value=subprocess.CompletedProcess([], 0)) as run,
+                mock.patch("sys.stdout", io.StringIO()),
+            ):
+                self.assertEqual(bootstrap._update(repo), 0)
+        self.assertIn("@clipen/clipen-cli@1.1.12", run.call_args.args[0])
+
 
 class UserPathTests(unittest.TestCase):
     def test_the_bin_folder_joins_the_user_path_once_and_leaves_with_uninstall(self) -> None:

@@ -45,8 +45,12 @@ def _ours(url: object) -> bool:
     return isinstance(url, str) and url.startswith(SITES)
 
 
-def _key(version: str) -> tuple[int, ...]:
-    return tuple(int(part) for part in re.findall(r"\d+", version.split("-")[0]))
+def _key(version: str) -> tuple[float, ...]:
+    """Release order: a test version x.y.z-rc.N comes before x.y.z, so it is offered x.y.z."""
+    release, _, test = version.partition("-")
+    numbers = tuple(int(part) for part in re.findall(r"\d+", release))
+    rc = re.findall(r"\d+", test)
+    return (*numbers, (int(rc[0]) if rc else 0) if test else float("inf"))
 
 
 def _pair(value: object) -> dict | None:
