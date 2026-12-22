@@ -147,7 +147,8 @@ class DetachTests(unittest.TestCase):
             )
             return mock.Mock(poll=mock.Mock(return_value=None))
 
-        status, output, _, popen = self.detach(child)
+        with mock.patch.object(cli.places, "WINDOWS", False):
+            status, output, _, popen = self.detach(child)
         self.assertEqual(status, 0)
         self.assertEqual(popen.call_args.args[0], [sys.executable, "-m", "clipen.cli", "claude"])
         options = popen.call_args.kwargs
@@ -158,6 +159,27 @@ class DetachTests(unittest.TestCase):
         self.assertIn("CLIPEN_READY url=http://localhost:4207 provider=claude state=ready", output)
         self.assertIn("clipen stop", output)
         self.assertEqual(self.log.stat().st_mode & 0o777, 0o600)
+
+    def test_on_windows_detach_starts_clipen_without_a_window_outside_this_terminal(self) -> None:
+        calls = []
+
+        def child(command, **options):
+            calls.append(options)
+            # The first try leaves the terminal's job; a job that forbids that refuses it.
+            if len(calls) == 1:
+                raise PermissionError("access denied")
+            os.write(options["stdout"], b"CLIPEN_READY url=http://localhost:4207 provider=claude state=ready\n")
+            return mock.Mock(poll=mock.Mock(return_value=None))
+
+        with mock.patch.object(cli.places, "WINDOWS", True):
+            status, output, _, popen = self.detach(child)
+        self.assertEqual(status, 0)
+        self.assertEqual(popen.call_args.args[0], [sys.executable, "-X", "utf8", "-m", "clipen.cli", "claude"])
+        group, no_window, breakaway = 0x200, 0x08000000, 0x01000000
+        self.assertEqual(calls[0]["creationflags"], group | no_window | breakaway)
+        self.assertEqual(calls[1]["creationflags"], group | no_window)
+        self.assertNotIn("start_new_session", calls[1])
+        self.assertIn("CLIPEN_READY", output)
 
     def test_detach_reports_a_clipen_that_could_not_start(self) -> None:
         def child(command, **options):

@@ -132,8 +132,8 @@ def _main(arguments: list[str] | None) -> int:
                     )
                     print(
                         tr(
-                            "  更新顯示卡驅動後，輸入 npx @clipen/clipen-cli speech auto 可以再試一次顯示卡",
-                            "  After updating the graphics driver, type npx @clipen/clipen-cli speech auto to try the card again",
+                            "  更新顯示卡驅動後，輸入 clipen speech auto 可以再試一次顯示卡",
+                            "  After updating the graphics driver, type clipen speech auto to try the card again",
                         ),
                         flush=True,
                     )

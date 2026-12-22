@@ -1,0 +1,165 @@
+"""The clipen command on Windows: clipen.exe built from pip's launcher, and Clipen's bin folder on the user PATH."""
+
+import io
+import subprocess
+import sys
+import tempfile
+import unittest
+import zipfile
+from pathlib import Path
+from unittest import mock
+
+from clipen import bootstrap, places, windows_command
+
+LAUNCHER = b"MZ-launcher-stand-in"
+
+
+class FakeRegistry:
+    """HKEY_CURRENT_USER\\Environment, as winreg sees it."""
+
+    HKEY_CURRENT_USER = "HKCU"
+    KEY_SET_VALUE = 2
+    REG_SZ = 1
+    REG_EXPAND_SZ = 2
+
+    def __init__(self, path=None, kind=2):
+        self.values = {} if path is None else {"Path": (path, kind)}
+
+    def OpenKey(self, root, name, *_):
+        registry = self
+
+        class Key:
+            def __enter__(self):
+                return registry
+
+            def __exit__(self, *_):
+                return False
+
+        return Key()
+
+    def QueryValueEx(self, key, name):
+        if name not in self.values:
+            raise FileNotFoundError(name)
+        return self.values[name]
+
+    def SetValueEx(self, key, name, _reserved, kind, value):
+        self.values[name] = (value, kind)
+
+
+def registry(path=None, kind=2):
+    fake = FakeRegistry(path, kind)
+    return fake, mock.patch.dict(sys.modules, {"winreg": fake})
+
+
+class CommandFileTests(unittest.TestCase):
+    def test_the_command_is_the_launcher_a_python_line_and_a_zip_that_starts_clipen(self) -> None:
+        with mock.patch.object(windows_command, "launcher", return_value=LAUNCHER):
+            contents = windows_command.command_bytes(
+                Path("C:/Users/Ann Lee/AppData/Local/Clipen/python/python.exe"), Path("C:/clipen/app/1.1.12/clipen")
+            )
+        self.assertTrue(contents.startswith(LAUNCHER))
+        # A path with a space is quoted; the Python starts as the npm launcher starts it.
+        self.assertIn(b'#!"C:/Users/Ann Lee/AppData/Local/Clipen/python/python.exe" -I -X utf8\n', contents)
+        with zipfile.ZipFile(io.BytesIO(contents)) as bundle:
+            script = bundle.read("__main__.py").decode()
+        self.assertIn(windows_command.MARKER, script)
+        self.assertIn("C:/clipen/app/1.1.12/clipen", script)
+
+    def test_python_runs_the_command_and_it_starts_clipens_launcher_with_the_arguments(self) -> None:
+        """The zip at the end of clipen.exe is what Python runs; here Python runs the file directly."""
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            launcher = root / "clipen"
+            launcher.write_text("import sys\nprint('started', sys.argv[0].endswith('clipen'), sys.argv[1:])\n")
+            with mock.patch.object(windows_command, "launcher", return_value=LAUNCHER):
+                command = root / "clipen.exe"
+                command.write_bytes(windows_command.command_bytes(Path(sys.executable), launcher))
+            run = subprocess.run([sys.executable, str(command), "codex", "--detach"], capture_output=True, text=True)
+        self.assertEqual(run.returncode, 0, run.stderr)
+        self.assertEqual(run.stdout.strip(), "started True ['codex', '--detach']")
+
+    def test_without_pips_launcher_there_is_no_command(self) -> None:
+        with mock.patch("importlib.util.find_spec", return_value=None):
+            self.assertIsNone(windows_command.launcher())
+            self.assertFalse(windows_command.available())
+
+
+class UserPathTests(unittest.TestCase):
+    def test_the_bin_folder_joins_the_user_path_once_and_leaves_with_uninstall(self) -> None:
+        fake, patch = registry(r"C:\Tools;%USERPROFILE%\bin", kind=2)
+        folder = Path(r"C:\Users\ann\AppData\Local\Clipen\bin")
+        with patch, mock.patch.object(windows_command, "_announce") as announce:
+            self.assertFalse(windows_command.on_user_path(folder))
+            windows_command.add_to_user_path(folder)
+            windows_command.add_to_user_path(folder)
+            self.assertTrue(windows_command.on_user_path(folder))
+            self.assertEqual(fake.values["Path"], (rf"C:\Tools;%USERPROFILE%\bin;{folder}", 2))
+            windows_command.remove_from_user_path(folder)
+            self.assertEqual(fake.values["Path"], (r"C:\Tools;%USERPROFILE%\bin", 2))
+        # Terminals opened afterwards are told each time the PATH changed, and only then.
+        self.assertEqual(announce.call_count, 2)
+
+    def test_a_person_with_no_user_path_gets_one(self) -> None:
+        fake, patch = registry()
+        with patch, mock.patch.object(windows_command, "_announce"):
+            windows_command.add_to_user_path(Path(r"C:\Clipen\bin"))
+        self.assertEqual(fake.values["Path"], (r"C:\Clipen\bin", 2))
+
+
+class InstallTests(unittest.TestCase):
+    def setUp(self) -> None:
+        temporary = tempfile.TemporaryDirectory()
+        self.addCleanup(temporary.cleanup)
+        self.root = Path(temporary.name)
+        self.repo = self.root / "app"
+        self.repo.mkdir()
+        (self.repo / "clipen").write_text("print('clipen')\n")
+        self.data = self.root / "data"
+        self.fake, patch = registry(r"C:\Tools")
+        for each in (
+            patch,
+            mock.patch.object(places, "WINDOWS", True),
+            mock.patch.object(windows_command, "launcher", return_value=LAUNCHER),
+            mock.patch.object(windows_command, "_announce"),
+        ):
+            each.start()
+            self.addCleanup(each.stop)
+
+    def test_install_makes_clipen_exe_puts_it_on_path_and_then_reads_as_ready(self) -> None:
+        self.assertTrue(bootstrap._command_supported())
+        self.assertFalse(bootstrap._command_is_ready(self.repo, self.data, self.root, {}))
+        command, profile = bootstrap._install_command(self.repo, self.data, self.root, {})
+        self.assertEqual(command, self.data / "bin" / "clipen.exe")
+        self.assertIsNone(profile)
+        self.assertTrue(windows_command.is_managed(command))
+        self.assertIn(str(self.data / "bin"), self.fake.values["Path"][0])
+        self.assertTrue(bootstrap._command_is_ready(self.repo, self.data, self.root, {}))
+        # A new version of Clipen lives elsewhere, so its command is made again.
+        newer = self.root / "app-next"
+        newer.mkdir()
+        (newer / "clipen").write_text("print('clipen')\n")
+        self.assertFalse(bootstrap._command_is_ready(newer, self.data, self.root, {}))
+
+    def test_another_programs_clipen_exe_is_left_alone(self) -> None:
+        (self.data / "bin").mkdir(parents=True)
+        (self.data / "bin" / "clipen.exe").write_bytes(b"MZ someone else's")
+        with self.assertRaises(bootstrap.BootstrapError):
+            bootstrap._install_command(self.repo, self.data, self.root, {})
+        self.assertEqual((self.data / "bin" / "clipen.exe").read_bytes(), b"MZ someone else's")
+
+    def test_clipen_speech_saves_the_choice_and_tries_the_card_again(self) -> None:
+        marker = self.data / "asr" / "gpu-unusable.json"
+        marker.parent.mkdir(parents=True)
+        marker.write_text("{}")
+        with mock.patch.object(bootstrap, "clipen_data_root", return_value=self.data), mock.patch("sys.stdout", io.StringIO()):
+            self.assertEqual(bootstrap._speech(["speech", "cpu"]), 0)
+            self.assertEqual(bootstrap.device_choice(self.data), "cpu")
+            self.assertFalse(marker.exists())
+            self.assertEqual(bootstrap._speech(["speech", "auto"]), 0)
+            self.assertEqual(bootstrap.device_choice(self.data), "auto")
+        with mock.patch.object(bootstrap, "clipen_data_root", return_value=self.data), mock.patch("sys.stderr", io.StringIO()):
+            self.assertEqual(bootstrap._speech(["speech", "fast"]), 2)
+
+
+if __name__ == "__main__":
+    unittest.main()
