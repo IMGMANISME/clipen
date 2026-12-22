@@ -13,6 +13,8 @@ from typing import Callable, Iterable
 
 from clipen.domain import EditTimeline, TextClip, TrackKind
 
+from .hardware import encode_flags
+
 
 class TitleRenderError(RuntimeError):
     """Raised when a trusted timeline cannot be composed locally."""
@@ -481,12 +483,13 @@ def compose_dense_titles(
 
     software = video or ["-c:v", "libx264", "-preset", "veryfast", "-crf", "21"]
     try:
-        if not hardware:
+        accelerated = encode_flags("8000k") if hardware else []
+        if not accelerated:
             encode(software)
         else:
-            # The Mac's video encoder is about a third faster; any machine that refuses it gets the software path.
+            # The graphics hardware's encoder is about a third faster; any machine that refuses it gets the software path.
             try:
-                encode(["-c:v", "h264_videotoolbox", "-b:v", "8000k"])
+                encode(accelerated)
             except Exception:
                 if cancel.is_set():
                     raise

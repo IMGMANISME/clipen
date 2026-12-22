@@ -10,7 +10,6 @@ from __future__ import annotations
 import os
 import secrets
 import shutil
-import sys
 import threading
 from dataclasses import replace
 from datetime import datetime, timezone
@@ -19,6 +18,7 @@ from pathlib import Path
 from clipen.domain import MediaClip, TrackKind
 from clipen.power import awake
 from clipen.projects import ProjectError
+from clipen.rendering.hardware import encoder as hardware_encoder
 
 from .aspect import aspect_of, canvas
 
@@ -155,7 +155,7 @@ def start(repository, project_id, run_id, short_side, quality) -> dict:
         _jobs[(project_id, run_id)] = job
     staging = repository.projects.root / project_id / "exports" / f"{job['export_id']}.mp4"
     renderer = FfmpegPreviewRenderer(
-        MediaPreviewRepository(repository.projects), hardware_acceleration=sys.platform == "darwin", quality=quality
+        MediaPreviewRepository(repository.projects), hardware_acceleration=hardware_encoder() is not None, quality=quality
     )
 
     def update(**values):

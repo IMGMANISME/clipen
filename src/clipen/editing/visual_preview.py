@@ -19,6 +19,7 @@ from clipen.finishing.audio import run_process
 from clipen.media import MediaPreviewRepository
 from clipen.media.handles import ffmpeg_input, passed
 from clipen.projects import ProjectError
+from clipen.rendering.hardware import encoder as hardware_encoder
 from clipen.rendering.production_effects import grade_filters
 from clipen.rendering.renderer import FfmpegPreviewRenderer
 from clipen.rendering.titles import TitleCardRenderer, TitleRenderError
@@ -487,7 +488,6 @@ def prepare_cut(repository, project_id, run_id, expected_revision_id):
 
 
 def _make_cut(repository, project_id, run_id, revision, job):
-    import sys
     import time
 
     cancel = job["cancel"]
@@ -504,7 +504,7 @@ def _make_cut(repository, project_id, run_id, revision, job):
                 cancel.set()
 
     renderer = FfmpegPreviewRenderer(
-        MediaPreviewRepository(repository.projects), hardware_acceleration=sys.platform == "darwin"
+        MediaPreviewRepository(repository.projects), hardware_acceleration=hardware_encoder() is not None
     )
     try:
         path = renderer.keep_cut(project_id, revision.timeline, cancel, progress)
