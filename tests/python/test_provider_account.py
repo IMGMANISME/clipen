@@ -193,7 +193,8 @@ class PowerStatusTests(unittest.TestCase):
                 [], 0, "Now drawing from 'AC Power'\n -InternalBattery-0\t100%; charged\n"
             )
             self.assertEqual(power.power_status()["on_battery"], False)
-        with patch.object(power.sys, "platform", "linux"):
+        # Neither a Mac nor Windows: the power source cannot be told.
+        with patch.object(power.sys, "platform", "linux"), patch.object(power.os, "name", "posix"):
             self.assertEqual(power.power_status(), {"on_battery": None, "percent": None})
 
 
