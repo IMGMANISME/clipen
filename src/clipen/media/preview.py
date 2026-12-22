@@ -12,6 +12,7 @@ from pathlib import Path, PurePosixPath
 from typing import Iterator
 
 from clipen.media.handles import read_at
+from clipen.places import read_id
 from clipen.projects import DirectoryRole, ProjectError, ProjectRepository
 from clipen.projects.models import validate_project_id
 
@@ -103,8 +104,8 @@ class MediaPreviewRepository:
             root = InventoryRoot(
                 DirectoryRole(row["role"]),
                 row["canonical_path"],
-                row["device"],
-                row["inode"],
+                read_id(row["device"]),
+                read_id(row["inode"]),
                 row["saved_at"],
             )
             if root.role is DirectoryRole.ADDED:

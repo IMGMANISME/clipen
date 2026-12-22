@@ -40,7 +40,36 @@ class RunningTests(unittest.TestCase):
     def test_a_record_others_can_read_is_ignored(self) -> None:
         path = self.record(self.root / "b", pid=4321)
         path.chmod(0o644)
-        self.assertIsNone(running.read_record(path))
+        # The rule for Mac and Linux permission bits. Windows reports every writable file as 0o666,
+        # which this rule rejects too; Windows itself skips it (the next test).
+        with mock.patch.object(running.places, "WINDOWS", False):
+            self.assertIsNone(running.read_record(path))
+
+    def test_windows_records_are_read_despite_their_permission_bits(self) -> None:
+        # Windows reports every writable file as 0o666; its access lists keep the data folder private.
+        path = self.record(self.root / "w", pid=4321)
+        path.chmod(0o644)
+        with mock.patch.object(running.places, "WINDOWS", True):
+            record = running.read_record(path)
+        self.assertIsNotNone(record)
+        self.assertEqual(record["pid"], 4321)
+
+    def test_windows_stop_asks_clipen_to_close_itself(self) -> None:
+        instance = {"port": 4207, "secret": "s" * 32, "pid": 4321}
+        with (
+            mock.patch.object(running.places, "WINDOWS", True),
+            mock.patch.object(running.places, "alive", return_value=False),
+            mock.patch("clipen.running._request_stop", return_value=True) as request,
+            mock.patch("clipen.running.os.kill") as kill,
+        ):
+            self.assertTrue(running.stop(instance, wait=1))
+        request.assert_called_once_with(4207, "s" * 32)
+        kill.assert_not_called()
+        with (
+            mock.patch.object(running.places, "WINDOWS", True),
+            mock.patch("clipen.running._request_stop", return_value=False),
+        ):
+            self.assertFalse(running.stop(instance, wait=1))
 
     def test_only_records_whose_clipen_answers_are_listed(self) -> None:
         instances = self.root / "workspace-instances"

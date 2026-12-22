@@ -97,6 +97,54 @@ def _is_terminal(stream: TextIO) -> bool:
         return False
 
 
+# Windows console input modes: Ctrl+C as a signal, whole lines ended by Enter, and the typed keys shown.
+_WINDOWS_LINE_INPUT = 0x0001 | 0x0002 | 0x0004
+# Keys sent as terminal escape sequences, which raw mode can turn on and a typed answer does not want.
+_WINDOWS_KEY_SEQUENCES = 0x0200
+
+
+def _line_input(stream: TextIO) -> None:
+    """Put a Windows console back in line input before a typed answer is read. A program that started Clipen
+    can leave it in raw mode (the npx launcher's spinner did), where Enter never ends a line."""
+    if os.name != "nt":
+        return
+    try:
+        import ctypes
+        import msvcrt
+
+        handle = ctypes.c_void_p(msvcrt.get_osfhandle(stream.fileno()))
+        mode = ctypes.c_ulong()
+        kernel = ctypes.windll.kernel32
+        if kernel.GetConsoleMode(handle, ctypes.byref(mode)):
+            wanted = (mode.value | _WINDOWS_LINE_INPUT) & ~_WINDOWS_KEY_SEQUENCES
+            if wanted != mode.value:
+                kernel.SetConsoleMode(handle, wanted)
+    except (AttributeError, ImportError, OSError, ValueError):
+        pass
+
+
+def interactive(stream: TextIO) -> bool:
+    """Whether a person at a terminal can answer through this stream. Windows reports its NUL
+    device as a terminal too, so there the stream must also be a console."""
+    if not _is_terminal(stream):
+        return False
+    if os.name != "nt":
+        return True
+    try:
+        descriptor = stream.fileno()
+    except (AttributeError, OSError, ValueError):
+        return True  # Not backed by a file at all, so not NUL either.
+    try:
+        import ctypes
+        import msvcrt
+
+        handle = msvcrt.get_osfhandle(descriptor)
+        mode = ctypes.c_ulong()
+        return bool(ctypes.windll.kernel32.GetConsoleMode(ctypes.c_void_p(handle), ctypes.byref(mode)))
+    except (AttributeError, ImportError, OSError, ValueError):
+        return False
+
+
 class Terminal:
     def __init__(self, stream: TextIO | None = None) -> None:
         self.stream = stream if stream is not None else sys.stdout
@@ -209,12 +257,16 @@ class Terminal:
             if descriptor is not None:
                 return self._confirm_keys(message, descriptor, default)
         hint = "[Y/n]" if default else "[y/N]"
+        _line_input(stdin)
         self.write(self._bar())
         self.stream.write(f"{self.paint('36', '◆')}  {message} {self.dim(hint)} ")
         self.stream.flush()
-        answer = stdin.readline().strip().lower()
-        if not self.live:  # A terminal echoes the Enter; anywhere else the next item needs its own line.
+        line = stdin.readline()
+        if not self.live or not line:  # A terminal echoes the Enter; anywhere else the next item needs its own line.
             self.write()
+        if not line:
+            return False  # Input ended without an answer: that is not a yes.
+        answer = line.strip().lower()
         return answer in {"y", "yes"} or (default and answer == "")
 
     def _confirm_keys(self, message: str, descriptor: int, value: bool) -> bool:

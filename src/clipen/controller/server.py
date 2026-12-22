@@ -20,7 +20,7 @@ from typing import Callable
 
 import uvicorn
 
-from clipen import file_lock
+from clipen import file_lock, places
 from clipen.analysis import (
     ArtifactStore,
     ASRSetupManager,
@@ -41,6 +41,7 @@ from clipen.providers.claude import ClaudeCliAdapter
 from clipen.rendering import PreviewRenderRepository
 from clipen.running import read_record, ready_line
 from clipen.terminal import Terminal, display_width
+from clipen.terminal import interactive as terminal_interactive
 
 from .app import (
     ControllerConfig,
@@ -52,6 +53,8 @@ from .app import (
 
 HOST = "127.0.0.1"
 PRIMARY_PORT = 4200
+# How long closing Clipen waits for responses still being sent, such as a film the page is playing.
+GRACEFUL_SHUTDOWN_SECONDS = 5
 _INSTANCE_SCHEMA = 1
 # Set on a Clipen started with --detach, which runs on with no terminal and is closed with `clipen stop`.
 DETACHED = "CLIPEN_DETACHED"
@@ -403,6 +406,23 @@ def _terminal_reopen_loop(
             _print_ui_url(public_url, first_connection=True)
 
 
+def _quiet_dropped_connections(loop: asyncio.AbstractEventLoop) -> None:
+    """On Windows, a browser that drops a connection (closing a tab, a video seeking) makes asyncio's Proactor
+    loop print "Exception in callback _ProactorBasePipeTransport._call_connection_lost" with ConnectionResetError
+    [WinError 10054] as it tidies up: harmless, but dozens of lines in the log. Only that one is left out; every
+    other error is reported as before."""
+
+    def handle(loop: asyncio.AbstractEventLoop, context: dict) -> None:
+        if isinstance(context.get("exception"), ConnectionResetError) and "_call_connection_lost" in repr(
+            context.get("handle") or context.get("message") or ""
+        ):
+            return
+        loop.default_exception_handler(context)
+
+    if places.WINDOWS:
+        loop.set_exception_handler(handle)
+
+
 async def _serve(
     paths: ServerPaths,
     provider: ProviderStatus,
@@ -411,6 +431,7 @@ async def _serve(
     browser_open: Callable[[str], bool],
     lease: _InstanceLease,
 ) -> None:
+    _quiet_dropped_connections(asyncio.get_running_loop())
     listener, port = _bind_socket()
     public_url = f"http://localhost:{port}"
     inventories = None
@@ -488,6 +509,9 @@ async def _serve(
                 origin=public_url,
                 allowed_hosts=(f"localhost:{port}", f"127.0.0.1:{port}"),
                 instance_secret=lease.secret,
+                request_stop=lambda: setattr(server, "should_exit", True),
+                # Clipen keeps its attempts and its logs side by side in its own folder.
+                error_log=paths.attempt_root.parent / "logs" / "server-errors.log",
             ),
             provider,
             authority,
@@ -512,6 +536,9 @@ async def _serve(
             server_header=False,
             date_header=False,
             lifespan="off",
+            # A page still playing a film holds its response open; without a limit, closing Clipen waits for
+            # it forever. Past this, the open responses are dropped and Clipen closes its work.
+            timeout_graceful_shutdown=GRACEFUL_SHUTDOWN_SECONDS,
         )
         server = uvicorn.Server(config)
 
@@ -519,7 +546,7 @@ async def _serve(
             while not server.started and not server.should_exit:
                 await asyncio.sleep(0.02)
             if server.started:
-                interactive = sys.stdin.isatty()
+                interactive = terminal_interactive(sys.stdin)
                 try:
                     opened = browser_open(public_url)
                 except Exception:

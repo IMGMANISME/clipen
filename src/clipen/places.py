@@ -78,6 +78,30 @@ def system_language() -> str | None:
     return None
 
 
+_ID_RANGE = 1 << 64
+
+
+def stored_id(value: int) -> int:
+    """A folder's device or file number as SQLite can hold it.
+
+    Windows gives both as unsigned 64-bit numbers (a drive's serial can be above 2**63), while
+    SQLite holds signed 64-bit integers; the top half is stored as negative numbers, the same bits."""
+    if not 0 <= value < _ID_RANGE:
+        raise ValueError("device or file number does not fit in 64 bits")
+    return value - _ID_RANGE if value >= _ID_RANGE >> 1 else value
+
+
+def read_id(value: int) -> int:
+    """A device or file number read back from SQLite, as the system gives it."""
+    return value + _ID_RANGE if value < 0 else value
+
+
+def open_to_others(mode: int) -> bool:
+    """Whether a file's permission bits let other users read or write it. On Windows the bits only
+    say read-only or not; the user's own folders are kept private by their access lists instead."""
+    return not WINDOWS and bool(mode & 0o077)
+
+
 def alive(pid: int) -> bool:
     """Whether a process is still running. On Windows os.kill(pid, 0) would end it, so it is asked instead."""
     if not WINDOWS:

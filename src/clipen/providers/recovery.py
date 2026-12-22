@@ -11,6 +11,8 @@ from datetime import datetime, timezone
 from enum import Enum
 from pathlib import Path
 
+from clipen.places import open_to_others
+
 _RECEIPT_SCHEMA = 1
 _MAX_RECEIPT_BYTES = 64 * 1024
 _SHA256_HEX_LENGTH = 64
@@ -264,6 +266,6 @@ class AttemptReceiptStore:
             receipt = ProviderAttemptReceipt.from_dict(value)
         except (OSError, UnicodeError, json.JSONDecodeError, ValueError) as error:
             raise AttemptReceiptError("provider attempt receipt is malformed") from error
-        if self.path.stat().st_mode & 0o077:
+        if open_to_others(self.path.stat().st_mode):
             raise AttemptReceiptError("provider attempt receipt permissions are unsafe")
         return receipt

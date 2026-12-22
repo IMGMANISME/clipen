@@ -5,6 +5,7 @@ import subprocess
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 from unittest.mock import patch
 
 import test_skill_production as fixtures
@@ -173,3 +174,32 @@ class CoverApiTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class WindowsCoverFileTests(unittest.TestCase):
+    """Windows refuses to remove or replace a file another request still has open (PermissionError)."""
+
+    def test_a_still_in_use_is_left_for_later(self):
+        from clipen.rendering import cover
+
+        with tempfile.TemporaryDirectory() as folder:
+            old = Path(folder) / "old.jpg"
+            old.write_bytes(b"old")
+            with mock.patch.object(Path, "unlink", side_effect=PermissionError(13, "in use")):
+                cover._remove_if_free(old)
+            self.assertTrue(old.exists())
+
+    def test_a_still_another_request_just_put_in_place_is_kept(self):
+        from clipen.rendering import cover
+
+        with tempfile.TemporaryDirectory() as folder:
+            staging, cached = Path(folder) / ".new.partial.jpg", Path(folder) / "film.jpg"
+            staging.write_bytes(b"new")
+            cached.write_bytes(b"same picture")
+            with mock.patch.object(cover.os, "replace", side_effect=PermissionError(13, "in use")):
+                cover._publish(staging, cached)
+            self.assertEqual(cached.read_bytes(), b"same picture")
+            cached.unlink()
+            with mock.patch.object(cover.os, "replace", side_effect=PermissionError(13, "in use")):
+                with self.assertRaises(PermissionError):
+                    cover._publish(staging, cached)
