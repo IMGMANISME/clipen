@@ -366,7 +366,7 @@ class LivePageTests(unittest.TestCase):
         }
         page = custom_components.live_page(TIMELINE, item(), profile)
         # The clock and the page's own words come before the page's scripts, after its doctype.
-        self.assertTrue(page.startswith("<!DOCTYPE html><script>"))
+        self.assertTrue(page.startswith("<!DOCTYPE html><style>html,body{overflow:hidden!important}</style><script>"))
         self.assertLess(page.index("__clipenTime"), page.index('<p data-clipen-text="title">'))
         self.assertIn("clipenFrame", page)
         # Nothing typed can close the script it sits in.
@@ -377,6 +377,8 @@ class LivePageTests(unittest.TestCase):
         self.assertTrue(
             custom_components.live_page(TIMELINE, item(), {"html": "<p>x</p>"}).startswith("<!doctype html>")
         )
+        # A design that spills past the frame's edge gets no scroll bar (Windows draws it over the picture).
+        self.assertLess(page.index("overflow:hidden!important"), page.index('<p data-clipen-text="title">'))
 
 
     def test_stills_a_design_builds_the_address_of_in_code_still_load(self):

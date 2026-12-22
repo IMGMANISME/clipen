@@ -92,7 +92,7 @@ add_custom_component 的 category 填它屬於哪一類（transition、text、pi
 ## 外觀與可編輯的地方
 
 - set_component_look 存一組字型與顏色，頁面用 `var(--look-font-鍵名)` 與 `var(--look-鍵名)` 使用，之後用 look_id 套用；改外觀時，用到它的畫面效果會一起重畫。
-- 標出使用者可以改的地方：主要文字放在 `data-clipen-text="鍵名"` 的元素裡（可加 `data-clipen-label`），元素內只放純文字；主要顏色寫成 `:root` 上的 `--clipen-名稱` 變數再用 `var()` 套用。要逐字拆開做動畫時，在 DOMContentLoaded 之後依元素目前的文字拆。每個畫面效果都要標。
+- 標出使用者可以改的地方：主要文字放在 `data-clipen-text="鍵名"` 的元素裡，並用 `data-clipen-label` 寫上使用者看得懂的名字（例如「標題」「副標」），元素內只放純文字；主要顏色寫成 `:root` 上的 `--clipen-名稱` 變數再用 `var()` 套用，並加一行 `--clipen-label-名稱: "粉紅"` 寫上顏色的名字。編輯面板會直接顯示這些名字，不要讓使用者看到 title、ink 這類代號。要逐字拆開做動畫時，在 DOMContentLoaded 之後依元素目前的文字拆。每個畫面效果都要標。
 - 共用的是字型、顏色與動態的變數，不是外形：每個畫面效果仍是自足的頁面。
 
 ## 看結果與修改

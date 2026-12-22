@@ -34,6 +34,7 @@ import { providerName, useProvider } from './providerContext'
 import { mainWindow, markRunStart, rememberRound, roundSpent, runSpent, useQuota } from './useQuota'
 import { rememberRevision, revisionEstimate, scopedEstimate } from './productionEstimate'
 import type { ProductionProgress } from './productionStages'
+import { fileBrowser, redoKey } from './system'
 
 type Props = { visible: boolean; projectName: string; sourceFolderName?: string | null; toolSlot?: Element | null; onAddFootage?: () => void; runProvider?: string; runState?: EditAgentRun['state']; runCompletedAt?: string | null; providerAttemptId?: string | null; projectId: string; csrf: string; runId: string; revisionId: string; active: boolean; onChanged: () => void; musicId: string; previews: Array<FilmPreview | null | undefined>; onMusicChange: (id: string) => void
   aiReview?: { revision_id: string; total: number; unreviewed_item_ids: string[] } | null
@@ -311,7 +312,7 @@ export function ProductionWorkbench({ visible, projectName, sourceFolderName = n
   }
   function exportResolve() {
     setExporting(true)
-    void action(async () => { try { setResolved(await exportToResolve(csrf, projectId, runId)) } finally { setExporting(false) } }, t('已匯出，Finder 打開了匯出的資料夾。', 'Exported. Finder opened the export folder.'))
+    void action(async () => { try { setResolved(await exportToResolve(csrf, projectId, runId)) } finally { setExporting(false) } }, t(`已匯出，${fileBrowser()}打開了匯出的資料夾。`, `Exported. ${fileBrowser()} opened the export folder.`))
   }
 
   function returnTo(version: FilmVersion) {
@@ -319,18 +320,20 @@ export function ProductionWorkbench({ visible, projectName, sourceFolderName = n
     setReturning(null)
     void action(() => restoreProduction(csrf, projectId, runId, data.revision.revision_id, version.revision_id), t(`已回到${when(version.created_at)} 的樣子。`, `Back to ${when(version.created_at)}.`)).then((ok) => { if (ok) setCompare(null) })
   }
-  // ⌘Z steps back through the versions, ⇧⌘Z forward again; any other change starts a new trail.
+  // ⌘Z (Ctrl+Z) steps back through the versions, ⇧⌘Z (Ctrl+Shift+Z or Ctrl+Y) forward again; any other change starts a new trail.
   const trail = useRef<{ undone: string[]; landed: string | null }>({ undone: [], landed: null })
   useEffect(() => {
     if (!visible || !data) return
     function key(event: KeyboardEvent) {
-      if (!(event.metaKey || event.ctrlKey) || event.key.toLowerCase() !== 'z' || locked || !data) return
+      // Ctrl+Y is how Windows says redo; it does what ⇧⌘Z does.
+      const redo = event.ctrlKey && !event.metaKey && event.key.toLowerCase() === 'y'
+      if (!(event.metaKey || event.ctrlKey) || (event.key.toLowerCase() !== 'z' && !redo) || locked || !data) return
       const target = event.target as HTMLElement | null
       if (target && (target.closest('input, textarea, select, [contenteditable="true"]'))) return
       const current = data.revision.revision_id
       if (trail.current.landed !== current) trail.current = { undone: [], landed: null }
       event.preventDefault()
-      if (event.shiftKey) {
+      if (event.shiftKey || redo) {
         const next = trail.current.undone.pop()
         const version = next ? data.history.find((v) => v.revision_id === next) : undefined
         if (!version) { setMessage(t('沒有可以重做的版本。', 'Nothing to redo.')); return }
@@ -342,7 +345,7 @@ export function ProductionWorkbench({ visible, projectName, sourceFolderName = n
       const version = data.history.find((v) => !seen.has(v.revision_id))
       if (!version) { setMessage(t('已經是最早的版本了。', 'This is the earliest version.')); return }
       trail.current.undone.push(current); trail.current.landed = version.revision_id
-      void action(() => restoreProduction(csrf, projectId, runId, current, version.revision_id), t(`已復原到${when(version.created_at)} 的樣子（⇧⌘Z 重做）。`, `Back to ${when(version.created_at)} (⇧⌘Z to redo).`))
+      void action(() => restoreProduction(csrf, projectId, runId, current, version.revision_id), t(`已復原到${when(version.created_at)} 的樣子（${redoKey()} 重做）。`, `Back to ${when(version.created_at)} (${redoKey()} to redo).`))
     }
     window.addEventListener('keydown', key)
     return () => window.removeEventListener('keydown', key)

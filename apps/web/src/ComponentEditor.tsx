@@ -7,6 +7,7 @@ import type { ComponentDraft, ComponentEditing, ComponentSettings, EditAgentTime
 import { SHIFT, clamp, componentChanged, retime, shotAt } from './componentEdit'
 import type { ComponentEdit, Values } from './componentEdit'
 import { clock, parseClock } from './reviewModel'
+import { fieldLabel } from './fieldLabels'
 
 /** A text field that commits a parsed value on Enter or leaving it, so typing is never clamped mid-word. */
 function Field({ label, value, format, parse, onCommit, disabled, suffix }: { label: string; value: number; format: (value: number) => string; parse: (text: string) => number; onCommit: (value: number) => void; disabled: boolean; suffix?: string }) {
@@ -40,13 +41,13 @@ export function ComponentInspector({ edit, settings, editing, fps, busy, disable
       </HelpPopover>
       <button type="button" className="rv-icon" aria-label={t('關閉', 'Close')} onClick={onCancel}>×</button></div>
     {locked && <p className="rv-locked" role="status"><span className="rv-spinner" aria-hidden="true" />{locked}</p>}
-    {(settings.fields?.texts ?? []).map((field) => <label key={field.key}>{field.label}
+    {(settings.fields?.texts ?? []).map((field, index) => <label key={field.key}>{fieldLabel(field, 'texts', index)}
         <input value={edit.words[field.key] ?? ''} maxLength={120} disabled={disabled || busy} onChange={(e) => update({ words: { ...edit.words, [field.key]: e.target.value } })} onKeyDown={enter} /></label>)}
     {(settings.fields?.colors.length ?? 0) > 0 && <div className="rv-colors" role="group" aria-label={t('顏色', 'Colours')}>
-      {settings.fields?.colors.map((field) => <label key={field.key} className="rv-swatch" title={field.label}>
-        <input type="color" value={edit.paints[field.key] ?? field.value} disabled={disabled || busy} aria-label={field.label}
+      {settings.fields?.colors.map((field, index) => <label key={field.key} className="rv-swatch" title={fieldLabel(field, 'colors', index)}>
+        <input type="color" value={edit.paints[field.key] ?? field.value} disabled={disabled || busy} aria-label={fieldLabel(field, 'colors', index)}
           onChange={(e) => update({ paints: { ...edit.paints, [field.key]: e.target.value } })} />
-        <span style={{ background: edit.paints[field.key] ?? field.value }} />{field.label}</label>)}
+        <span style={{ background: edit.paints[field.key] ?? field.value }} />{fieldLabel(field, 'colors', index)}</label>)}
     </div>}
     {designChanged && <button type="button" className="rv-link" onClick={() => update(designDefaults)}>{t('恢復 AI 的設計', "Back to the AI's design")}</button>}
     {(editing.looks?.length ?? 0) > 0 && <label>{t('外觀', 'Look')}<select value={edit.look} disabled={disabled || busy} onChange={(e) => update({ look: e.target.value })}>
