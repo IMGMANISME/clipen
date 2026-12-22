@@ -442,3 +442,36 @@ class ControllerServerTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class DroppedConnectionLogTests(unittest.TestCase):
+    def _handler(self, windows: bool):
+        from clipen.controller import server
+
+        loop = asyncio.new_event_loop()
+        self.addCleanup(loop.close)
+        with mock.patch.object(server.places, "WINDOWS", windows):
+            server._quiet_dropped_connections(loop)
+        return loop
+
+    def test_windows_leaves_out_only_the_dropped_connection_noise(self):
+        loop = self._handler(True)
+        noise = {
+            "message": "Exception in callback _ProactorBasePipeTransport._call_connection_lost(None)",
+            "exception": ConnectionResetError(10054, "An existing connection was forcibly closed by the remote host"),
+        }
+        other_reset = {"message": "Exception in callback something_else()", "exception": ConnectionResetError()}
+        other_error = {
+            "message": "Exception in callback _ProactorBasePipeTransport._call_connection_lost(None)",
+            "exception": ValueError("real problem"),
+        }
+        with mock.patch.object(loop, "default_exception_handler") as default:
+            loop.call_exception_handler(noise)
+            default.assert_not_called()
+            loop.call_exception_handler(other_reset)
+            loop.call_exception_handler(other_error)
+        self.assertEqual([call.args[0] for call in default.call_args_list], [other_reset, other_error])
+
+    def test_other_systems_keep_the_default_handler(self):
+        loop = self._handler(False)
+        self.assertIsNone(loop.get_exception_handler())
