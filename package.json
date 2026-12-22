@@ -1,6 +1,6 @@
 {
   "name": "@clipen/clipen-cli",
-  "version": "1.1.11",
+  "version": "1.1.12-rc.1",
   "description": "Let AI edit your videos with Claude Code or Codex, then revise them with review notes on the timeline",
   "keywords": [
     "video-editing",
@@ -49,6 +49,7 @@
   ],
   "scripts": {
     "prepack": "npm --prefix apps/web run build 1>&2",
+    "prepublishOnly": "node scripts/check-publish-tag.mjs",
     "test": "node --test tests/npm/*.test.mjs",
     "release": "node scripts/release.mjs"
   },
