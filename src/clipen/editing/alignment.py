@@ -154,6 +154,22 @@ def _last_line(path):
     return next((line for line in reversed(lines) if line), "")[:300]
 
 
+def _word_packages(data_root, language, device):
+    """Japanese on Windows: where nagisa, which splits it into words, was installed beside the aligner."""
+    if language != "ja" or device == "metal":
+        return {}
+    from .alignment_setup import japanese_words
+
+    packages = japanese_words(data_root)
+    if packages is None:
+        raise ProjectError(
+            "alignment_unavailable",
+            "日文字詞對齊還缺斷詞套件，請再準備一次字詞對齊（prepare_local_speech alignment）。",
+            status_code=409,
+        )
+    return {"word_packages": str(packages)}
+
+
 def run_alignment(data_root, audio, text, language, output, cancel):
     if data_root is None:
         raise ProjectError("alignment_unavailable", "本機字詞對齊環境尚未設定。", status_code=409)
@@ -177,6 +193,7 @@ def run_alignment(data_root, audio, text, language, output, cancel):
             "language": language,
             "output": str(output),
             "device": device,
+            **_word_packages(data_root, language, device),
         },
     )
     if device == "metal":

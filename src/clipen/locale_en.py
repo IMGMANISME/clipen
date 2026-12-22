@@ -245,6 +245,9 @@ MESSAGES = {
     "這個版本的 Windows 字詞對齊模型還沒有鎖定版本，暫時無法安裝。": (
         "This version has no pinned word-alignment model for Windows yet, so it cannot be installed."
     ),
+    "日文字詞對齊還缺斷詞套件，請再準備一次字詞對齊（prepare_local_speech alignment）。": (
+        "Japanese word alignment is missing its word splitter; prepare word alignment again (prepare_local_speech alignment)."
+    ),
     "請先完成本機語音辨識設定；字詞對齊會用同一套程式。": (
         "Finish setting up local speech recognition first; word alignment runs on the same software."
     ),

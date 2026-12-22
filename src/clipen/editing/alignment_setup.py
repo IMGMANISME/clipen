@@ -31,6 +31,10 @@ RECEIPT = {"model": MODEL, "revision": REVISION, "runtime": "mlx-audio-0.6.0"}
 # On Windows the aligner runs in the speech recognizer's own PyTorch runtime; only its model is added.
 WINDOWS_RECEIPT = {"model": WINDOWS_MODEL, "revision": WINDOWS_REVISION, "runtime": "speech-recognizer-torch"}
 WINDOWS = os.name == "nt"
+# Japanese text is split into words by nagisa before it is aligned; the speech runtime does not carry it, so
+# it is installed beside the aligner, apart from the runtime, and put on the path only for Japanese.
+JAPANESE_PACKAGES = ("nagisa==0.2.11", "DyNet38==2.2", "six==1.17.0")
+JAPANESE_RECEIPT = {"packages": list(JAPANESE_PACKAGES)}
 
 
 def root_for(data_root):
@@ -93,6 +97,69 @@ def _windows_binding(data_root):
         return None
     python = release_root(Path(data_root), release) / runtime_python_path(release)
     return python, model, release.device
+
+
+def japanese_root(data_root):
+    return Path(data_root) / "alignment" / "japanese-words-v1"
+
+
+def japanese_words(data_root):
+    """The folder holding nagisa for the Windows aligner, once installed; None otherwise."""
+    root = japanese_root(data_root)
+    receipt = root / "ready.json"
+    packages = root / "packages"
+    if any(p.is_symlink() for p in (root, receipt, packages)) or not receipt.is_file() or receipt.stat().st_size > 4096:
+        return None
+    try:
+        if json.loads(receipt.read_text(encoding="utf-8")) != JAPANESE_RECEIPT:
+            return None
+    except (OSError, ValueError):
+        return None
+    return packages if (packages / "nagisa").is_dir() else None
+
+
+def _install_japanese(data_root, python, cancel):
+    """nagisa and what it needs, built packages only, into their own folder with the speech runtime's pip."""
+    from clipen.finishing.audio import run_process
+
+    from .production_media import atomic_json
+
+    if japanese_words(data_root) is not None:
+        return
+    root = japanese_root(data_root)
+    if root.is_symlink():
+        raise ProjectError("storage_unsafe", "模型安裝路徑不安全。", status_code=409)
+    root.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+    staging = root.parent / (".setup-ja-" + uuid.uuid4().hex)
+    staging.mkdir(mode=0o700)
+    try:
+        run_process(
+            [
+                str(python),
+                "-m",
+                "pip",
+                "install",
+                "--disable-pip-version-check",
+                "--no-input",
+                "--no-cache-dir",
+                "--only-binary=:all:",
+                "--no-deps",
+                "--target",
+                str(staging / "packages"),
+                *JAPANESE_PACKAGES,
+            ],
+            cancel,
+            timeout=600,
+        )
+        atomic_json(staging / "ready.json", JAPANESE_RECEIPT)
+        if root.exists():
+            # An earlier, unfinished or outdated copy: replaced as a whole.
+            shutil.rmtree(root)
+        os.rename(staging, root)
+        staging = None
+    finally:
+        if staging is not None:
+            shutil.rmtree(staging, ignore_errors=True)
 
 
 def verified_runtime(root):
@@ -203,7 +270,9 @@ def _install_windows(data_root, cancel, progress):
             if time.monotonic() > deadline:
                 raise ProjectError("alignment_setup_timeout", "模型準備逾時。", status_code=409)
             cancel.wait(0.2)
-        if _windows_binding(data_root):
+        if binding := _windows_binding(data_root):
+            # The aligner is ready; Japanese word splitting, added later, may still be missing.
+            _install_japanese(data_root, binding[0], cancel)
             return {"ready": True, "model": WINDOWS_MODEL, "revision": WINDOWS_REVISION, "reused": True}
         if root.exists():
             raise ProjectError(
@@ -219,6 +288,9 @@ def _install_windows(data_root, cancel, progress):
         atomic_json(staging / "ready.json", WINDOWS_RECEIPT)
         os.rename(staging, root)
         staging = None
+        binding = _windows_binding(data_root)
+        if binding:
+            _install_japanese(data_root, binding[0], cancel)
         return {"ready": True, "model": WINDOWS_MODEL, "revision": WINDOWS_REVISION, "reused": False}
     finally:
         if staging is not None:
