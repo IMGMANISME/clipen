@@ -295,6 +295,13 @@ export async function getProductionSkills(): Promise<ProductionSkill[]> {
   return (await request<{ skills: ProductionSkill[] }>('/api/production/skills')).skills
 }
 
+/** One of Clipen's own editing techniques, which stack on any template. */
+export type EditingTechnique = { skill_id: string; name: string; description: string; source: 'builtin' }
+
+export async function getEditingTechniques(): Promise<EditingTechnique[]> {
+  return (await request<{ techniques: EditingTechnique[] }>('/api/production/editing-techniques')).techniques
+}
+
 /** A film's shape, chosen when it is set up; a template suggests one. */
 export type AspectRatio = '16:9' | '9:16' | '1:1' | '4:5'
 

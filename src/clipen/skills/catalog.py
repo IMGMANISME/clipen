@@ -307,7 +307,7 @@ def with_editing_skills(skill, wanted):
     """The film's Skills with exactly these editing Skills on top, in this order.
 
     An editing Skill is a technique or style that stacks on any template. Ones already on the film
-    keep their frozen copy; new ones come from the person's library and are frozen now.
+    keep their frozen copy; new ones come from Clipen's own techniques or the person's library.
     """
     wanted = list(dict.fromkeys(wanted))
     if not all(isinstance(i, str) for i in wanted):
@@ -325,10 +325,27 @@ def with_editing_skills(skill, wanted):
         if dropped
         else dict(skill.get("assets", {}))
     )
+    # Clipen's own techniques (the arsenal) can be chosen too; their files are already part of the core.
+    arsenal = {e["skill_id"]: e for e in skill.get("editing_arsenal") or []}
     entries = []
     for skill_id in wanted:
         if skill_id in kept:
             entries.append(kept[skill_id])
+            continue
+        if skill_id in arsenal and arsenal[skill_id]["resource"] in resources:
+            technique = arsenal[skill_id]
+            entries.append(
+                {
+                    "skill_id": skill_id,
+                    "version": technique["version"],
+                    "resource": technique["resource"],
+                    "content_hash": hashlib.sha256(resources[technique["resource"]].encode("utf-8")).hexdigest(),
+                    "source": "builtin",
+                    "kind": "editing",
+                    "name": technique["name"],
+                    "delivery": [],
+                }
+            )
             continue
         package = skill_library().load(skill_id)
         if package.binding.get("kind") != "editing":
@@ -493,6 +510,27 @@ def _english(skill):
             for key in ("title", "takeaway"):
                 reference[key] = display["references"].get(reference.get(key), reference.get(key))
     return skill
+
+
+def list_editing_techniques():
+    """Clipen's own editing techniques, as the person picks them: id, name and what each does."""
+    from clipen.i18n import english
+
+    core = _core()
+    display = (
+        json.loads(_root().joinpath("display.en.json").read_text(encoding="utf-8")).get("editing_skills", {})
+        if english()
+        else {}
+    )
+    return [
+        {
+            "skill_id": e["skill_id"],
+            "name": display.get(e["skill_id"], {}).get("name", e["name"]),
+            "description": display.get(e["skill_id"], {}).get("description", e["description"]),
+            "source": "builtin",
+        }
+        for e in core["editing_skills"]
+    ]
 
 
 def list_skills():
