@@ -358,7 +358,7 @@ class BootstrapTests(unittest.TestCase):
         runtime.assert_not_called()
         self.assertIn("Clipen 沒有在執行", output.getvalue())
 
-    def test_windows_setup_leaves_out_speech_until_its_model_is_pinned_and_the_shell_command(self) -> None:
+    def test_windows_setup_leaves_out_speech_until_its_model_is_pinned_and_adds_the_clipen_command(self) -> None:
         def fake_install(staging: Path, repo: Path, fingerprint: str, log_path: Path) -> None:
             python = bootstrap.runtime_python(staging)
             python.parent.mkdir(parents=True, exist_ok=True)
@@ -375,6 +375,8 @@ class BootstrapTests(unittest.TestCase):
             mock.patch("clipen.bootstrap._install_runtime", side_effect=fake_install),
             mock.patch("clipen.bootstrap.quick_release_is_ready", return_value=False),
             mock.patch("clipen.bootstrap._install_asr_bundle") as install_asr,
+            mock.patch("clipen.windows_command.available", return_value=True),
+            mock.patch("clipen.bootstrap._command_is_ready", return_value=False),
             mock.patch("clipen.bootstrap._install_command") as install_command,
         ):
             runtime = bootstrap.ensure_installation(
@@ -389,7 +391,9 @@ class BootstrapTests(unittest.TestCase):
 
         self.assertIsNotNone(runtime)
         install_asr.assert_not_called()
-        install_command.assert_not_called()
+        # Windows gets clipen.exe and Clipen's folder on the user PATH, with no shell profile.
+        install_command.assert_called_once()
+        self.assertIn("使用者 PATH", output.getvalue())
         self.assertNotIn(MODEL_NAME, output.getvalue())
         self.assertNotIn(".zshrc", output.getvalue())
         self.assertIn(str(self.data), output.getvalue())
@@ -417,6 +421,8 @@ class BootstrapTests(unittest.TestCase):
             mock.patch("clipen.bootstrap._install_runtime", side_effect=fake_install),
             mock.patch("clipen.bootstrap.quick_release_is_ready", side_effect=(False, True)),
             mock.patch("clipen.bootstrap._install_asr_bundle") as install_asr,
+            # The command has its own test; this one is about speech recognition.
+            mock.patch("clipen.windows_command.available", return_value=False),
         ):
             runtime = bootstrap.ensure_installation(
                 self.repo,
