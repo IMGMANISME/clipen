@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import uuid
 from pathlib import Path
 from typing import Mapping
 
@@ -12,6 +13,7 @@ from .antigravity import (
     _stream_events,
     antigravity_environment,
     model_arguments,
+    print_argument,
     raise_for_antigravity_failure,
     raise_for_failed_result,
     stream_event_types,
@@ -73,9 +75,7 @@ class AntigravityEditingAgent(BoundedEditingAgent):
             }
         }
         prompt = getattr(self, "_prompt", _PRODUCTION_PROMPT)
-        return (
-            str(self.binary),
-            f"--print={prompt}",
+        rest = (
             "--output-format",
             "stream-json",
             "--disable-slash-commands",
@@ -83,6 +83,8 @@ class AntigravityEditingAgent(BoundedEditingAgent):
             json.dumps(settings, ensure_ascii=True),
             *model_arguments(self.environment, model=selected_model(self.attempt_root, "antigravity")),
         )
+        prompt_file = agents_dir / f"prompt-{uuid.uuid4().hex}.md"
+        return (str(self.binary), print_argument(prompt, (str(self.binary), *rest), prompt_file), *rest)
 
     def drafting_reader(self) -> AntigravityReader:
         return AntigravityReader(MCP_SERVER)

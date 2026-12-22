@@ -8,10 +8,12 @@ from pathlib import Path
 from typing import Mapping
 
 from .codex import (
+    _WINDOWS,
     CodexExecAdapter,
     _permission_config,
     _provider_environment,
     _toml_string,
+    confining_windows_sandbox,
     exec_yield_config,
     model_config,
 )
@@ -26,6 +28,7 @@ from .editing_agent import (
 )
 from .model_selection import selected_model
 from .recovery import ProviderUsage
+from .windows import native_codex
 
 __all__ = ["CodexEditingAgent", "CodexEditingResult", "_MCP_TOOLS", "_PRODUCTION_PROMPT"]
 
@@ -41,6 +44,9 @@ class CodexEditingAgent(BoundedEditingAgent):
 
     def provider_environment(self, source: Mapping[str, str] | None) -> dict[str, str]:
         return _provider_environment(source)
+
+    def native_binary(self, selected: Path) -> Path:
+        return native_codex(selected) if _WINDOWS else selected
 
     def command(
         self,
@@ -62,7 +68,11 @@ class CodexEditingAgent(BoundedEditingAgent):
             str(self.binary),
             "--ask-for-approval",
             "never",
-            *_permission_config(workspace, Path(tempfile.gettempdir()).resolve()),
+            *_permission_config(
+                workspace,
+                Path(tempfile.gettempdir()).resolve(),
+                confining_windows_sandbox(self.binary, self.environment, self.attempt_root),
+            ),
             "exec",
             "--ephemeral",
             "--ignore-user-config",

@@ -14,6 +14,7 @@ import shutil
 import signal
 import subprocess
 import tempfile
+import threading
 import time
 import uuid
 from dataclasses import dataclass, replace
@@ -45,6 +46,7 @@ from .recovery import (
     sha256_file,
     utc_now,
 )
+from .windows import native_codex, terminate_tree
 
 _MAX_PROMPT_BYTES = 1_000_000
 _MAX_SCHEMA_BYTES = 1_000_000
@@ -53,6 +55,7 @@ _MAX_RESULT_BYTES = 2_000_000
 _POLL_INTERVAL_SECONDS = 0.05
 _SAFE_IDENTIFIER = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]{0,127}")
 _PERMISSION_PROFILE = "clipen_attempt"
+_WINDOWS = os.name == "nt"
 _CONFINEMENT_MARKER = b"clipen-confinement-ok\n"
 _CONFINEMENT_SCRIPT = """
 if ! /bin/cat "$1" >/dev/null 2>&1; then exit 10; fi
@@ -82,6 +85,33 @@ _ENVIRONMENT_ALLOWLIST = frozenset(
         "SSL_CERT_FILE",
         "TMPDIR",
         "USER",
+    }
+)
+# Windows programs, the AI CLIs included, need these to find the user's profile,
+# their own settings and logins, and the system itself (Winsock fails without SYSTEMROOT).
+_WINDOWS_ENVIRONMENT_ALLOWLIST = frozenset(
+    {
+        "APPDATA",
+        "COMSPEC",
+        "HOMEDRIVE",
+        "HOMEPATH",
+        "LOCALAPPDATA",
+        "NUMBER_OF_PROCESSORS",
+        "OS",
+        "PATHEXT",
+        "PROCESSOR_ARCHITECTURE",
+        "PROGRAMDATA",
+        "PROGRAMFILES",
+        "PROGRAMFILES(X86)",
+        "PROGRAMW6432",
+        "SYSTEMDRIVE",
+        "SYSTEMROOT",
+        "TEMP",
+        "TMP",
+        "USERDOMAIN",
+        "USERNAME",
+        "USERPROFILE",
+        "WINDIR",
     }
 )
 
@@ -124,7 +154,8 @@ _STRING = re.compile(r"""^\s*([A-Za-z0-9_]+)\s*=\s*(?:"([^"\\]*)"|'([^']*)')\s*(
 def codex_preferences(environment: Mapping[str, str] | None = None) -> tuple[str | None, str | None]:
     """The model and reasoning effort from the user's Codex config, honouring `profile`."""
     source = os.environ if environment is None else environment
-    home = source.get("CODEX_HOME") or (str(Path(source["HOME"]) / ".codex") if source.get("HOME") else None)
+    profile = user_home(source)
+    home = source.get("CODEX_HOME") or (str(profile / ".codex") if profile else None)
     if not home:
         return None, None
     path = Path(home) / "config.toml"
@@ -204,9 +235,21 @@ def model_config(
     )
 
 
+def user_home(source: Mapping[str, str] | None = None) -> Path | None:
+    """The user's home folder: HOME, or on Windows, where HOME is usually unset, USERPROFILE."""
+    environment = os.environ if source is None else source
+    home = environment.get("HOME") or (environment.get("USERPROFILE") if _WINDOWS else None)
+    return Path(home) if home else None
+
+
 def _provider_environment(source: Mapping[str, str] | None = None) -> dict[str, str]:
     inherited = os.environ if source is None else source
-    environment = {key: value for key, value in inherited.items() if key in _ENVIRONMENT_ALLOWLIST}
+    if _WINDOWS:
+        # Windows variable names ignore case.
+        allowed = _ENVIRONMENT_ALLOWLIST | _WINDOWS_ENVIRONMENT_ALLOWLIST
+        environment = {key: value for key, value in inherited.items() if key.upper() in allowed}
+    else:
+        environment = {key: value for key, value in inherited.items() if key in _ENVIRONMENT_ALLOWLIST}
     environment["CLICOLOR"] = "0"
     environment["NO_COLOR"] = "1"
     return environment
@@ -243,17 +286,46 @@ def _toml_string(value: str) -> str:
     return json.dumps(value, ensure_ascii=True)
 
 
-def _permission_config(workspace: Path, temp_root: Path | None = None) -> tuple[str, ...]:
+def _windows_shell_environment(environment: Mapping[str, str] | None = None) -> str:
+    source = os.environ if environment is None else environment
+    system_root = source.get("SYSTEMROOT") or r"C:\Windows"
+    system32 = f"{system_root}\\System32"
+    variables = {
+        "PATH": f"{system32};{system_root};{system32}\\WindowsPowerShell\\v1.0",
+        "SystemRoot": system_root,
+        "ComSpec": f"{system32}\\cmd.exe",
+        "PATHEXT": ".COM;.EXE;.BAT;.CMD",
+        "LANG": "C",
+    }
+    return "{" + ",".join(f"{key}={_toml_string(value)}" for key, value in variables.items()) + "}"
+
+
+def _permission_config(
+    workspace: Path,
+    temp_root: Path | None = None,
+    windows_sandbox: str | None = None,
+) -> tuple[str, ...]:
     workspace_key = _toml_string(str(workspace))
-    denied_roots = {"/private/tmp/**", "/tmp/**", "/var/tmp/**"}
-    if temp_root is not None:
-        denied_roots.add(f"{temp_root}/**")
+    if windows_sandbox is not None:
+        # The mxc sandbox reads nothing outside :minimal and the workspace unless allowed, and it
+        # cannot start when a denied folder holds a file another program has open, which the
+        # Windows temp folders nearly always do. So nothing is denied by name there; the canary
+        # still checks that a file in the temp folder stays unreadable.
+        denied_roots: set[str] = set()
+    else:
+        denied_roots = {"/private/tmp/**", "/tmp/**", "/var/tmp/**"}
+        if temp_root is not None:
+            denied_roots.add(f"{temp_root}/**")
     filesystem_entries = [
         f'{_toml_string(":minimal")}="read"',
         f'{_toml_string(":workspace_roots")}="read"',
     ]
     filesystem_entries.extend(f'{_toml_string(path)}="deny"' for path in sorted(denied_roots))
+    # Clipen ignores the user's Codex config, so on Windows it names the sandbox itself.
+    sandbox = ("-c", f"windows.sandbox={_toml_string(windows_sandbox)}") if windows_sandbox is not None else ()
+    shell = _windows_shell_environment() if windows_sandbox is not None else '{PATH="/usr/bin:/bin",LANG="C"}'
     return (
+        *sandbox,
         "-c",
         f"default_permissions={_toml_string(_PERMISSION_PROFILE)}",
         "-c",
@@ -267,8 +339,104 @@ def _permission_config(workspace: Path, temp_root: Path | None = None) -> tuple[
         "-c",
         'shell_environment_policy.inherit="none"',
         "-c",
-        'shell_environment_policy.set={PATH="/usr/bin:/bin",LANG="C"}',
+        f"shell_environment_policy.set={shell}",
     )
+
+
+# Codex's Windows sandboxes that Clipen uses. Only mxc keeps every file outside the attempt
+# unreadable: "elevated" requires read access to the whole disk (`:root`) and "unelevated"
+# cannot deny reads at all, so Clipen never uses either. mxc needs Windows 11 24H2/25H2 or
+# later with a recent update, and no setup.
+WINDOWS_SANDBOXES = ("mxc",)
+_WINDOWS_SANDBOX: dict[str, str | None] = {}
+_WINDOWS_SANDBOX_LOCK = threading.Lock()
+
+
+def _windows_canary(binary: Path, environment: Mapping[str, str], attempt_root: Path, sandbox: str) -> bool:
+    """Read three files through Codex's Windows sandbox: only the one inside the attempt may be readable."""
+    system_root = environment.get("SYSTEMROOT") or os.environ.get("SYSTEMROOT") or r"C:\Windows"
+    findstr = str(Path(system_root) / "System32" / "findstr.exe")
+    try:
+        with (
+            tempfile.TemporaryDirectory(prefix=".permission-probe-", dir=attempt_root) as probe_directory,
+            tempfile.TemporaryDirectory(prefix="clipen-denied-") as denied_directory,
+        ):
+            probe_root = Path(probe_directory)
+            workspace = probe_root / "attempt"
+            probe_home = probe_root / "codex-home"
+            workspace.mkdir(mode=0o700)
+            probe_home.mkdir(mode=0o700)
+            files = {
+                "inside": workspace / "inside.txt",
+                "outside": probe_root / "outside.txt",
+                "temp": Path(denied_directory) / "temp.txt",
+            }
+            for name, path in files.items():
+                path.write_text(f"{name}-canary\n", encoding="utf-8")
+            # mxc needs no state, so the canary runs against an empty Codex home.
+            run_environment = {**environment, "CODEX_HOME": str(probe_home)}
+            readable = {}
+            for name, path in files.items():
+                completed = subprocess.run(
+                    (
+                        str(binary),
+                        "sandbox",
+                        *_permission_config(workspace, Path(tempfile.gettempdir()).resolve(), sandbox),
+                        "--permission-profile",
+                        _PERMISSION_PROFILE,
+                        "--cd",
+                        str(workspace),
+                        "--",
+                        findstr,
+                        "/C:canary",
+                        str(path),
+                    ),
+                    stdin=subprocess.DEVNULL,
+                    stdout=subprocess.PIPE,
+                    stderr=subprocess.PIPE,
+                    env=run_environment,
+                    check=False,
+                    timeout=30,
+                )
+                readable[name] = f"{name}-canary".encode() in completed.stdout
+                if name == "inside" and not readable[name]:
+                    return False
+    except (OSError, subprocess.TimeoutExpired):
+        return False
+    return readable["inside"] and not readable["outside"] and not readable["temp"]
+
+
+def windows_sandbox(
+    binary: Path,
+    environment: Mapping[str, str],
+    attempt_root: Path,
+    *,
+    refresh: bool = False,
+) -> str | None:
+    """The first Windows sandbox that passes Clipen's canary, remembered for this Codex binary."""
+    if not _WINDOWS:
+        return None
+    key = str(binary)
+    with _WINDOWS_SANDBOX_LOCK:
+        if not refresh and key in _WINDOWS_SANDBOX:
+            return _WINDOWS_SANDBOX[key]
+        chosen = None
+        for sandbox in WINDOWS_SANDBOXES:
+            if _windows_canary(binary, environment, attempt_root, sandbox):
+                chosen = sandbox
+                break
+        _WINDOWS_SANDBOX[key] = chosen
+        return chosen
+
+
+def confining_windows_sandbox(binary: Path, environment: Mapping[str, str], attempt_root: Path) -> str | None:
+    """None off Windows; on Windows the sandbox to name, or a refusal when none confines."""
+    if not _WINDOWS:
+        return None
+    chosen = windows_sandbox(binary, environment, attempt_root)
+    if chosen is None:
+        raise ProviderPermissionError("Codex could not confine this attempt on Windows")
+    return chosen
 
 
 @dataclass(frozen=True)
@@ -393,11 +561,9 @@ class CodexExecAdapter:
         selected = str(binary) if binary is not None else shutil.which("codex")
         if not selected:
             raise ProviderUnavailable("Codex CLI is not installed or not on PATH")
-        candidate = Path(selected)
-        if candidate.is_symlink():
-            candidate = candidate.resolve(strict=True)
-        else:
-            candidate = candidate.resolve(strict=True)
+        candidate = Path(selected).resolve(strict=True)
+        if _WINDOWS:
+            candidate = native_codex(candidate)
         if not candidate.is_file() or not os.access(candidate, os.X_OK):
             raise ProviderUnavailable("Codex CLI is not an executable regular file")
         self._binary = candidate
@@ -456,6 +622,8 @@ class CodexExecAdapter:
     def _verify_confinement(self) -> bool:
         """Run a model-free canary under the exact filesystem permission profile."""
 
+        if _WINDOWS:
+            return windows_sandbox(self._binary, self._environment, self._attempt_root, refresh=True) is not None
         try:
             with (
                 tempfile.TemporaryDirectory(prefix=".permission-probe-", dir=self._attempt_root) as probe_directory,
@@ -533,7 +701,11 @@ class CodexExecAdapter:
             str(self._binary),
             "--ask-for-approval",
             "never",
-            *_permission_config(workspace, Path(tempfile.gettempdir()).resolve()),
+            *_permission_config(
+                workspace,
+                Path(tempfile.gettempdir()).resolve(),
+                confining_windows_sandbox(self._binary, self._environment, self._attempt_root),
+            ),
             "exec",
             "--ephemeral",
             "--ignore-user-config",
@@ -1004,30 +1176,31 @@ class CodexExecAdapter:
             return ProviderAttemptState.FAILED, "unavailable"
         return ProviderAttemptState.FAILED, "protocol"
 
-    @staticmethod
-    def _terminate(process: subprocess.Popen[bytes]) -> None:
+    def _terminate(self, process: subprocess.Popen[bytes]) -> None:
         if process.poll() is not None:
             return
-        if os.name == "posix":
+        if os.name != "posix":
+            terminate_tree(process.pid, self._environment)
             try:
-                os.killpg(process.pid, signal.SIGTERM)
-            except ProcessLookupError:
+                process.wait(timeout=5)
+            except subprocess.TimeoutExpired:
+                process.kill()
                 process.wait(timeout=2)
-                return
-            except PermissionError:
-                process.terminate()
-        else:
+            return
+        try:
+            os.killpg(process.pid, signal.SIGTERM)
+        except ProcessLookupError:
+            process.wait(timeout=2)
+            return
+        except PermissionError:
             process.terminate()
         try:
             process.wait(timeout=2)
         except subprocess.TimeoutExpired:
-            if os.name == "posix":
-                try:
-                    os.killpg(process.pid, signal.SIGKILL)
-                except ProcessLookupError:
-                    pass
-                except PermissionError:
-                    process.kill()
-            else:
+            try:
+                os.killpg(process.pid, signal.SIGKILL)
+            except ProcessLookupError:
+                pass
+            except PermissionError:
                 process.kill()
             process.wait(timeout=2)

@@ -213,6 +213,13 @@ def provider_account(provider_id: str, attempt_root: Path, ttl: float = 60.0) ->
     return cached
 
 
+# Codex can keep Clipen's attempts away from other files on Windows only with its mxc sandbox,
+# which needs Windows 11 24H2/25H2 or later with recent updates.
+_WINDOWS_CODEX_SANDBOX_MESSAGE = (
+    "Codex 安全檢查未通過：Codex 在 Windows 上需要 Windows 11 24H2 以上並裝好最新更新，才能把 AI 限制在這次的工作資料夾裡"
+)
+
+
 def probe_codex(attempt_root: Path) -> ProviderStatus:
     try:
         adapter = CodexExecAdapter(attempt_root)
@@ -227,6 +234,8 @@ def probe_codex(attempt_root: Path) -> ProviderStatus:
     if not result.capabilities.supports_bounded_attempts:
         return ProviderStatus("Codex", ProviderState.UNSUPPORTED, "Codex 版本需要更新")
     if not result.confinement_verified:
+        if os.name == "nt":
+            return ProviderStatus("Codex", ProviderState.CONFINEMENT_FAILED, _WINDOWS_CODEX_SANDBOX_MESSAGE)
         return ProviderStatus("Codex", ProviderState.CONFINEMENT_FAILED, "Codex 安全檢查未通過")
     return ProviderStatus("Codex", ProviderState.READY, "AI 已連接，可以開始使用")
 

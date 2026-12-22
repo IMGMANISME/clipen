@@ -617,6 +617,10 @@ MESSAGES = {
     "需要先完成 Codex 登入": "Sign in to Codex first",
     "Codex 版本需要更新": "Codex needs updating",
     "Codex 安全檢查未通過": "Codex failed the safety check",
+    "Codex 安全檢查未通過：Codex 在 Windows 上需要 Windows 11 24H2 以上並裝好最新更新，才能把 AI 限制在這次的工作資料夾裡": (
+        "Codex failed the safety check: on Windows, Codex needs Windows 11 24H2 or later with recent updates"
+        " to keep the AI inside this attempt's folder"
+    ),
     "AI 已連接，可以開始使用": "The AI is connected and ready",
     "找不到可用的 Claude Code CLI": "No usable Claude Code CLI was found",
     "Claude Code 檢查無法完成": "The Claude Code check could not finish",
