@@ -1608,8 +1608,12 @@ def _latest_version() -> str:
         return str(json.load(response)["version"])
 
 
-def _version_key(version: str) -> tuple[int, ...]:
-    return tuple(int(part) for part in re.findall(r"\d+", version.split("-")[0]))
+def _version_key(version: str) -> tuple[float, ...]:
+    """Release order: a test version x.y.z-rc.N comes before x.y.z, so it is offered x.y.z."""
+    release, _, test = version.partition("-")
+    numbers = tuple(int(part) for part in re.findall(r"\d+", release))
+    rc = re.findall(r"\d+", test)
+    return (*numbers, (int(rc[0]) if rc else 0) if test else float("inf"))
 
 
 def _update(repo_root: Path) -> int:
