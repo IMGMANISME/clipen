@@ -274,7 +274,7 @@ export type EditAgentStatus = {
     last_successful_preview?: FilmPreview | null
     finished_preview?: FilmPreview | null
     draft_preview?: FilmPreview | null
-    validation: { revision_id: string; valid: boolean; issues: Array<{ code: string; message?: string; ranges?: Array<{ start_frame: number }> }> } | null
+    validation: { revision_id: string; valid: boolean; issues: Array<{ code: string; message?: string; ranges?: Array<{ start_frame: number }>; item_ids?: string[]; alignment_supported?: boolean }> } | null
     /** Texts and graphics of an AI's version that it never looked at in a rendered still. */
     ai_review?: { revision_id: string; total: number; unreviewed_item_ids: string[] } | null
     progress?: { updated_at: string | null; ai_output_at?: string | null; slept_seconds?: number; ai_message?: string | null; error_reason?: string | null; request?: string | null; started_at?: string | null; stages?: string[]; reached?: number; activity: Array<{ sequence: number; kind: string; label: string; tool: string | null; created_at: string; count?: number }> }

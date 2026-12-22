@@ -28,7 +28,7 @@ import type { OrientationLayout, StoredReviewLayout } from './reviewLayout'
 import { overallInstruction } from './reviewDraft'
 import { captionsIn, redoInstruction, slipFollowUp, waitingSlips } from './slipFollowUp'
 import type { SlippedShot } from './slipFollowUp'
-import { deliveryFixRequest } from './productionMessages'
+import { aiCanFix, deliveryFixRequest } from './productionMessages'
 import type { DeliveryIssue } from './productionMessages'
 import { providerName, useProvider } from './providerContext'
 import { mainWindow, markRunStart, rememberRound, roundSpent, runSpent, useQuota } from './useQuota'
@@ -383,8 +383,10 @@ export function ProductionWorkbench({ visible, projectName, sourceFolderName = n
                 onClick={() => setSeek({ seconds: issue.seconds!, nonce: -Date.now() })}>{clock(issue.seconds)}</button>}
               <span>{issue.what}</span></li>)}</ul>
             : <p>{t('草稿已保留。交給 AI 時說明要怎麼處理沒通過的地方，其他部分會保留。', 'The draft is kept. Tell the AI how to handle what failed when you hand it over; everything else stays.')}</p>}
-          <button type="button" className="button secondary" disabled={active} onClick={() => { close(); askForFixes(delivery.issues) }}>
-            <StudioIcon name="sparkle" size={16} />{delivery.issues.length > 1 ? t('全部交給 AI 修', 'Have the AI fix them all') : t('讓 AI 補上', 'Have the AI fix it')}</button>
+          {delivery.issues.length > 0 && !delivery.issues.some(aiCanFix)
+            ? <p>{t('這一項 AI 再修改也無法通過，所以不提供交給 AI；草稿已保留，可以先看。', 'An AI edit cannot pass this, so it is not offered; the draft is kept to watch.')}</p>
+            : <button type="button" className="button secondary" disabled={active} onClick={() => { close(); askForFixes(delivery.issues.filter(aiCanFix)) }}>
+            <StudioIcon name="sparkle" size={16} />{delivery.issues.filter(aiCanFix).length > 1 ? t('全部交給 AI 修', 'Have the AI fix them all') : t('讓 AI 補上', 'Have the AI fix it')}</button>}
         </div>}</Menu>}
         {delivery && <span className="rv-tool-sep" aria-hidden="true" />}
         <IconButton className="rv-side-toggle" icon="sidebar" aria-pressed={side} onClick={() => showSide(!side)} badge={!side && notes.length ? notes.length : undefined}
