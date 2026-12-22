@@ -805,7 +805,14 @@ def live_page(timeline, item, profile):
         suffix = "png" if kind in ("png", "webp") else "jpg"
         pictures[key] = f"data:image/{kind};base64,{data}"
         html = html.replace(f"{STILL_ORIGIN}{key}.{suffix}", pictures[key])
-    head = "<script>" + prelude + "</script>" + _LIVE.replace("__SEEK__", _SEEK.strip())
+    # The page is exactly the film's size; anything a design lets spill past an edge must not give the frame a
+    # scroll bar, which Windows draws as a white bar over the picture's edge (a Mac's overlay bars stay hidden).
+    head = (
+        "<style>html,body{overflow:hidden!important}</style><script>"
+        + prelude
+        + "</script>"
+        + _LIVE.replace("__SEEK__", _SEEK.strip())
+    )
     # Only a design that still names the stills' address builds one in code; others carry nothing twice.
     if STILL_ORIGIN in html:
         head += _LIVE_STILLS.replace("__ORIGIN__", safe(STILL_ORIGIN)).replace("__STILLS__", safe(pictures))

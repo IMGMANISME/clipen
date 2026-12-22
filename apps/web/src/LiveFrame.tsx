@@ -182,7 +182,7 @@ export function LiveFrame(props: Props) {
       onError={() => setCutState({ revision: revisionId, state: attempt < 2 ? 'preparing' : 'failed', progress: 0 })} aria-label={t('畫面效果即時預覽', 'The graphic, live')} />
     <div className="rv-live-page" style={{ width, height, transform: `scale(${scale})` }}>
       {[pages.shown, pages.next].filter(Boolean).map((src) => <iframe key={src} ref={(element) => { frames.current[src] = element }} src={src} title={t('畫面效果設計', 'Graphic design')}
-        sandbox="allow-scripts" referrerPolicy="no-referrer" tabIndex={-1}
+        sandbox="allow-scripts" referrerPolicy="no-referrer" tabIndex={-1} scrolling="no"
         style={{ width, height, left: anchored ? 0 : x * width, top: anchored ? 0 : y * height, opacity: src === pages.shown ? 1 : 0 }} />)}
     </div>
     {box && onMove && <div className="rv-grab" role="slider" tabIndex={0} aria-label={t('畫面效果位置，拖曳或用方向鍵移動', 'Graphic position; drag or use the arrow keys')}
