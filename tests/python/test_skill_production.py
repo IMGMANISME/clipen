@@ -1405,6 +1405,12 @@ class SkillProductionTests(unittest.TestCase):
         ]
         self.assertEqual(progress["slept_seconds"], 7200)
         self.assertEqual(progress["activity"][-1]["label"], "Mac 睡眠約 2 小時 0 分鐘，製作暫停")
+        # Windows names the computer instead.
+        with patch("clipen.places.WINDOWS", True):
+            progress = EditAgentCoordinator(self.repository, self.root).status(self.project.project_id)["production"][
+                "progress"
+            ]
+        self.assertEqual(progress["activity"][-1]["label"], "電腦睡眠約 2 小時 0 分鐘，製作暫停")
 
     def test_an_early_stop_can_continue_the_same_draft(self):
         self.cut()
