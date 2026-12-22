@@ -23,7 +23,7 @@ from clipen.controller.server import (
 from clipen.i18n import speaking, system_language, tr
 from clipen.provider_registry import PROVIDERS
 from clipen.providers.attempt_cleanup import sweep_now_and_then as sweep_attempts_now_and_then
-from clipen.running import READY_PREFIX, answers, read_record, ready_line, stop_all
+from clipen.running import READY_PREFIX, answers, other_ai, read_record, ready_line, stop_all
 from clipen.terminal import Terminal
 from clipen.updates import start_update_check, update_notice
 from clipen.workspace import (
@@ -155,7 +155,10 @@ def _detach(provider_id: str) -> int:
         if record is not None and answers(record["port"], record["secret"]):
             url = f"http://localhost:{record['port']}"
             terminal.step(tr("Clipen 已在執行", "Clipen is already running"))
-            terminal.write(ready_line(url, record["provider"], record["state"]))
+            note = other_ai(record["provider"], provider_id)
+            if note:
+                terminal.warn(note)
+            terminal.write(ready_line(url, record["provider"], record["state"], requested=provider_id))
             return 0
         logs = data_root / "logs"
         logs.mkdir(mode=0o700, parents=True, exist_ok=True)

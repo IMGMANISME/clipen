@@ -26,8 +26,30 @@ RECORD_SCHEMA = 1
 READY_PREFIX = "CLIPEN_READY"
 
 
-def ready_line(url: str, provider: str | None, state: str | None) -> str:
-    return f"{READY_PREFIX} url={url} provider={provider or 'unknown'} state={state or 'unknown'}"
+_NAMES = {"claude": "Claude Code", "codex": "Codex", "antigravity": "Antigravity"}
+
+
+def ready_line(url: str, provider: str | None, state: str | None, requested: str | None = None) -> str:
+    """The line an AI reads. When a Clipen already running here uses another AI than the one asked for, it
+    also says which was asked for, so the AI can tell that its choice did not take."""
+    line = f"{READY_PREFIX} url={url} provider={provider or 'unknown'} state={state or 'unknown'}"
+    if requested is not None and provider is not None and requested != provider:
+        line += f" requested={requested}"
+    return line
+
+
+def other_ai(running: str | None, requested: str) -> str | None:
+    """What to tell someone who asked for one AI where Clipen already runs with another; None when it is the
+    same AI, or the running one is not known. Switching is theirs to do: a running edit would stop."""
+    if running is None or running == requested:
+        return None
+    now, wanted = _NAMES.get(running, running), _NAMES.get(requested, requested)
+    return tr(
+        f"這個資料夾的 Clipen 已經在用 {now} 執行，不是你要的 {wanted}。要換成 {wanted}：先輸入 clipen stop 關閉"
+        f"（正在剪的會停下來，請等它剪完），再執行 clipen {requested}",
+        f"Clipen is already running in this folder with {now}, not {wanted}. To switch to {wanted}, type clipen stop"
+        f" (an edit in progress would stop, so let it finish first), then run clipen {requested}",
+    )
 
 
 def read_record(path: Path) -> dict | None:

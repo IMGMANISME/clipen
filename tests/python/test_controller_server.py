@@ -403,6 +403,30 @@ class ControllerServerTests(unittest.TestCase):
         self.assertIn("網址  http://localhost:4207\n", output.getvalue())
         self.assertIn("CLIPEN_READY url=http://localhost:4207 provider=unknown state=unknown", output.getvalue())
 
+    def test_asking_for_another_ai_says_which_one_runs_and_how_to_switch(self) -> None:
+        static = self.root / "dist"
+        static.mkdir()
+        (static / "index.html").write_text("clipen", encoding="utf-8")
+        existing = ExistingController("http://localhost:4207", "claude", "ready")
+        output = io.StringIO()
+        with (
+            mock.patch("clipen.controller.server._InstanceLease.acquire", return_value=None),
+            mock.patch("clipen.controller.server._find_existing_controller", return_value=existing),
+            mock.patch("sys.stdout", output),
+        ):
+            result = run_server(
+                ServerPaths(static, self.attempt_root),
+                ProviderStatus("Codex", ProviderState.READY, "AI 已連接", provider_id="codex"),
+                LocalSessionAuthority(),
+                browser_open=lambda url: True,
+            )
+        self.assertEqual(result, 0)
+        text = output.getvalue()
+        self.assertIn("已經在用 Claude Code 執行，不是你要的 Codex", text)
+        self.assertIn("clipen stop", text)
+        self.assertIn("clipen codex", text)
+        self.assertIn("CLIPEN_READY url=http://localhost:4207 provider=claude state=ready requested=codex", text)
+
     def test_pressing_enter_reopens_the_fixed_ui_url(self) -> None:
         opened: list[str] = []
         input_stream = io.StringIO("\n")

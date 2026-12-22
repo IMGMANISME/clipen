@@ -39,7 +39,7 @@ from clipen.providers import CodexExecAdapter, ProviderUnavailable
 from clipen.providers.antigravity import AntigravityCliAdapter
 from clipen.providers.claude import ClaudeCliAdapter
 from clipen.rendering import PreviewRenderRepository
-from clipen.running import read_record, ready_line
+from clipen.running import other_ai, read_record, ready_line
 from clipen.terminal import Terminal, display_width
 from clipen.terminal import interactive as terminal_interactive
 
@@ -635,9 +635,14 @@ def run_server(
         Terminal().step(
             tr("Clipen 已在執行，已幫你重新開啟網頁", "Clipen is already running; reopened the page for you")
         )
+        note = other_ai(existing.provider, provider.provider_id)
+        if note:
+            Terminal().warn(note)
         _print_ui_url(existing.public_url)
         if not Terminal().live:
-            Terminal().write(ready_line(existing.public_url, existing.provider, existing.state))
+            Terminal().write(
+                ready_line(existing.public_url, existing.provider, existing.state, requested=provider.provider_id)
+            )
         try:
             opened = browser_open(existing.public_url)
         except Exception:

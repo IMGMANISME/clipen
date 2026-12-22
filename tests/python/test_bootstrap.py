@@ -945,15 +945,49 @@ class BootstrapTests(unittest.TestCase):
         self.assertIn("Clipen managed PATH", profile.read_text(encoding="utf-8"))
         self.assertEqual((outside / "sentinel").read_text(encoding="utf-8"), "keep")
 
-    def test_uninstall_refuses_while_controller_is_running(self) -> None:
+    def test_uninstall_refuses_while_a_workspace_clipen_is_running(self) -> None:
+        # A real controller lock, held where a running Clipen holds it: in its workspace's record folder.
+        from clipen.controller.server import _InstanceLease
+
+        instance = self.data / "workspace-instances" / "wsp_0123456789abcdef"
+        instance.mkdir(parents=True)
+        (instance / "workspace.json").write_text(json.dumps({"path": str(self.home / "Movies")}), encoding="utf-8")
+        speech = self.data / "asr" / "model.bin"
+        speech.parent.mkdir(parents=True)
+        speech.write_text("keep while running", encoding="utf-8")
+        lease = _InstanceLease.acquire(instance)
+        self.assertIsNotNone(lease)
+        try:
+            with self.assertRaisesRegex(bootstrap.BootstrapError, "還在執行.*Movies.*clipen stop") as raised:
+                bootstrap.uninstall_installation(
+                    data_root=self.data,
+                    home=self.home,
+                    environment=self.environment,
+                    stdin=TTYInput("y\n"),
+                    stdout=io.StringIO(),
+                )
+            self.assertIn("沒有移除任何東西", str(raised.exception))
+            self.assertEqual(speech.read_text(encoding="utf-8"), "keep while running")
+            self.assertTrue(instance.is_dir())
+        finally:
+            lease.close()
+        # Once it has closed, the lock it leaves behind no longer counts as running.
+        self.assertEqual(bootstrap._running_folders(self.data), [])
+
+    def test_a_folder_that_cannot_move_stops_uninstall_before_anything_is_removed(self) -> None:
         self.data.mkdir()
-        project = self.data / "projects" / "project-1" / "state.sqlite3"
-        project.parent.mkdir(parents=True)
-        project.write_text("keep", encoding="utf-8")
-        with (
-            mock.patch("clipen.bootstrap._controller_is_running", return_value=True),
-            self.assertRaisesRegex(bootstrap.BootstrapError, "仍在執行"),
-        ):
+        for name in ("runtimes", "asr", "cutout"):
+            (self.data / name).mkdir()
+            (self.data / name / "file").write_text(name, encoding="utf-8")
+        real_rename = Path.rename
+
+        def rename(path, target):
+            # On Windows a folder with a file in use cannot be moved.
+            if path.name == "cutout":
+                raise PermissionError(5, "Access is denied")
+            return real_rename(path, target)
+
+        with mock.patch.object(Path, "rename", rename), self.assertRaisesRegex(bootstrap.BootstrapError, "沒有移除任何東西"):
             bootstrap.uninstall_installation(
                 data_root=self.data,
                 home=self.home,
@@ -961,7 +995,33 @@ class BootstrapTests(unittest.TestCase):
                 stdin=TTYInput("y\n"),
                 stdout=io.StringIO(),
             )
-        self.assertEqual(project.read_text(encoding="utf-8"), "keep")
+        for name in ("runtimes", "asr", "cutout"):
+            self.assertEqual((self.data / name / "file").read_text(encoding="utf-8"), name)
+        self.assertFalse(any(path.name.startswith(".removing-") for path in self.data.iterdir()))
+
+    @mock.patch.object(bootstrap.places, "WINDOWS", False)
+    def test_a_file_still_in_use_after_moving_leaves_a_way_to_finish(self) -> None:
+        self.data.mkdir()
+        (self.data / "runtimes").mkdir()
+        (self.data / "runtimes" / "lib.pyd").write_text("x", encoding="utf-8")
+        real_rmtree = bootstrap.shutil.rmtree
+
+        def rmtree(path, *args, **kwargs):
+            if Path(path).name.startswith(".removing-runtimes"):
+                raise PermissionError(5, "Access is denied")
+            return real_rmtree(path, *args, **kwargs)
+
+        with mock.patch.object(bootstrap.shutil, "rmtree", rmtree), self.assertRaisesRegex(
+            bootstrap.BootstrapError, "再執行一次 clipen uninstall"
+        ):
+            bootstrap.uninstall_installation(
+                data_root=self.data, home=self.home, environment=self.environment, stdin=TTYInput("y\n"), stdout=io.StringIO()
+            )
+        # The next uninstall finishes what the last one moved aside.
+        self.assertTrue(bootstrap.uninstall_installation(
+            data_root=self.data, home=self.home, environment=self.environment, stdin=TTYInput("y\n"), stdout=io.StringIO()
+        ))
+        self.assertEqual([path.name for path in self.data.iterdir() if path.name.startswith(".removing-")], [])
 
     # The shell-script command and its .zshrc line, as a Mac has them, wherever the tests run.
     @mock.patch.object(bootstrap.places, "WINDOWS", False)
