@@ -385,7 +385,7 @@ class BootstrapTests(unittest.TestCase):
         runtime.assert_not_called()
         self.assertIn("Clipen 沒有在執行", output.getvalue())
 
-    def test_windows_setup_leaves_out_speech_until_its_model_is_pinned_and_the_shell_command(self) -> None:
+    def test_windows_setup_leaves_out_speech_until_its_model_is_pinned_and_adds_the_clipen_command(self) -> None:
         def fake_install(staging: Path, repo: Path, fingerprint: str, log_path: Path) -> None:
             python = bootstrap.runtime_python(staging)
             python.parent.mkdir(parents=True, exist_ok=True)
@@ -402,6 +402,8 @@ class BootstrapTests(unittest.TestCase):
             mock.patch("clipen.bootstrap._install_runtime", side_effect=fake_install),
             mock.patch("clipen.bootstrap.quick_release_is_ready", return_value=False),
             mock.patch("clipen.bootstrap._install_asr_bundle") as install_asr,
+            mock.patch("clipen.windows_command.available", return_value=True),
+            mock.patch("clipen.bootstrap._command_is_ready", return_value=False),
             mock.patch("clipen.bootstrap._install_command") as install_command,
         ):
             runtime = bootstrap.ensure_installation(
@@ -416,7 +418,9 @@ class BootstrapTests(unittest.TestCase):
 
         self.assertIsNotNone(runtime)
         install_asr.assert_not_called()
-        install_command.assert_not_called()
+        # Windows gets clipen.exe and Clipen's folder on the user PATH, with no shell profile.
+        install_command.assert_called_once()
+        self.assertIn("使用者 PATH", output.getvalue())
         self.assertNotIn(MODEL_NAME, output.getvalue())
         self.assertNotIn(".zshrc", output.getvalue())
         self.assertIn(str(self.data), output.getvalue())
@@ -444,6 +448,8 @@ class BootstrapTests(unittest.TestCase):
             mock.patch("clipen.bootstrap._install_runtime", side_effect=fake_install),
             mock.patch("clipen.bootstrap.quick_release_is_ready", side_effect=(False, True)),
             mock.patch("clipen.bootstrap._install_asr_bundle") as install_asr,
+            # The command has its own test; this one is about speech recognition.
+            mock.patch("clipen.windows_command.available", return_value=False),
         ):
             runtime = bootstrap.ensure_installation(
                 self.repo,
@@ -810,6 +816,8 @@ class BootstrapTests(unittest.TestCase):
         execute.assert_not_called()
         self.assertEqual(run.call_args.args[0][1:], ["-X", "utf8", "-m", "clipen.cli", "claude"])
 
+    # The shell-script command and its .zshrc line, as a Mac has them, wherever the tests run.
+    @mock.patch.object(bootstrap.places, "WINDOWS", False)
     def test_command_setup_is_idempotent_and_preserves_shell_settings(self) -> None:
         profile = self.home / ".zshrc"
         profile.write_text("export EDITOR=vim\n", encoding="utf-8")
@@ -845,6 +853,8 @@ class BootstrapTests(unittest.TestCase):
         self.assertEqual(completed.returncode, 0, completed.stderr)
         self.assertEqual(completed.stdout.strip(), str(command))
 
+    # The shell-script command and its .zshrc line, as a Mac has them, wherever the tests run.
+    @mock.patch.object(bootstrap.places, "WINDOWS", False)
     def test_command_setup_refuses_a_symlinked_shell_profile(self) -> None:
         target = self.home / "real-profile"
         target.write_text("keep\n", encoding="utf-8")
@@ -856,6 +866,8 @@ class BootstrapTests(unittest.TestCase):
         self.assertEqual(target.read_text(encoding="utf-8"), "keep\n")
         self.assertFalse((self.data / "bin" / "clipen").exists())
 
+    # The shell-script command and its .zshrc line, as a Mac has them, wherever the tests run.
+    @mock.patch.object(bootstrap.places, "WINDOWS", False)
     def test_uninstall_removes_only_managed_installation_and_preserves_work(self) -> None:
         command, profile = bootstrap._install_command(self.repo, self.data, self.home, self.environment)
         for name in bootstrap._REMOVABLE_DIRECTORIES:
@@ -895,6 +907,8 @@ class BootstrapTests(unittest.TestCase):
         self.assertEqual(raw.read_text(encoding="utf-8"), "keep raw")
         self.assertIn("作品資料與所有毛片均已保留", output.getvalue())
 
+    # The shell-script command and its .zshrc line, as a Mac has them, wherever the tests run.
+    @mock.patch.object(bootstrap.places, "WINDOWS", False)
     def test_declining_uninstall_changes_nothing(self) -> None:
         command, profile = bootstrap._install_command(self.repo, self.data, self.home, self.environment)
         runtime = self.data / "runtimes" / "release"
@@ -913,6 +927,8 @@ class BootstrapTests(unittest.TestCase):
         self.assertTrue(runtime.is_dir())
         self.assertIn("Clipen managed PATH", profile.read_text(encoding="utf-8"))
 
+    # The shell-script command and its .zshrc line, as a Mac has them, wherever the tests run.
+    @mock.patch.object(bootstrap.places, "WINDOWS", False)
     def test_uninstall_refuses_symlinked_runtime_before_changing_command(self) -> None:
         command, profile = bootstrap._install_command(self.repo, self.data, self.home, self.environment)
         outside = self.root / "outside-runtime"
@@ -951,6 +967,8 @@ class BootstrapTests(unittest.TestCase):
             )
         self.assertEqual(project.read_text(encoding="utf-8"), "keep")
 
+    # The shell-script command and its .zshrc line, as a Mac has them, wherever the tests run.
+    @mock.patch.object(bootstrap.places, "WINDOWS", False)
     def test_uninstall_never_removes_an_unmanaged_command(self) -> None:
         command = self.data / "bin" / "clipen"
         command.parent.mkdir(parents=True)
@@ -988,7 +1006,11 @@ class NpmInstallTests(unittest.TestCase):
             self.assertIn(str(Path(sys.executable).resolve()), script)
             self.assertEqual(bootstrap._install_hint(root), "./clipen install")
             (root / ".clipen-npm").write_text("1.0.0\n")
-            self.assertEqual(bootstrap._install_hint(root), "npx @clipen/clipen-cli install")
+            with mock.patch.object(bootstrap.places, "WINDOWS", False):
+                self.assertEqual(bootstrap._install_hint(root), "npx @clipen/clipen-cli install")
+            # PowerShell refuses npx.ps1 under its default settings; npx.cmd runs.
+            with mock.patch.object(bootstrap.places, "WINDOWS", True):
+                self.assertEqual(bootstrap._install_hint(root), "npx.cmd @clipen/clipen-cli install")
 
 
 if __name__ == "__main__":

@@ -28,6 +28,8 @@ cd the-folder-for-your-projects
 clipen claude                   # or clipen codex / clipen antigravity
 ```
 
+On Windows, type `npx.cmd` instead of `npx` in PowerShell: its default settings refuse to run `npx.ps1`, and `npx.cmd` needs no change to them. Then, as on a Mac, open a new terminal and type `clipen claude`.
+
 After installation, open a new Terminal before running `clipen`. Keep the workbench’s Terminal running. In the browser, confirm your AI provider is connected, then create a project, point it at your footage folder, pick a template and press Start.
 
 ## Features

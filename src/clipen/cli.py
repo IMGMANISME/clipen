@@ -42,8 +42,8 @@ def _repo_root() -> Path:
     if not (resolved / "apps" / "web" / "dist" / "index.html").is_file():
         raise RuntimeError(
             tr(
-                "找不到 Clipen 操作介面，請重新安裝（npx @clipen/clipen-cli 或 ./clipen install）。",
-                "The Clipen interface is missing. Install again (npx @clipen/clipen-cli or ./clipen install).",
+                f"找不到 Clipen 操作介面，請重新安裝（{places.npx()} @clipen/clipen-cli 或 ./clipen install）。",
+                f"The Clipen interface is missing. Install again ({places.npx()} @clipen/clipen-cli or ./clipen install).",
             )
         )
     return resolved
@@ -70,14 +70,6 @@ def _main(arguments: Sequence[str] | None) -> int:
     detach = selected[1:] == ["--detach"]
     if len(selected) not in (1, 2) or selected[0] not in PROVIDERS or (len(selected) == 2 and not detach):
         Terminal(sys.stderr).error(tr("用法：clipen ", "Usage: clipen ") + tr("｜", " | ").join([*PROVIDERS, "stop"]))
-        return 2
-    if detach and places.WINDOWS:
-        Terminal(sys.stderr).error(
-            tr(
-                "Windows 版目前只能在前景執行：拿掉 --detach，要關閉時在這個視窗按 Ctrl+C。",
-                "On Windows, Clipen runs in the foreground for now: leave out --detach, and press Ctrl+C here to close it.",
-            )
-        )
         return 2
     if detach:
         return _detach(selected[0])
@@ -170,14 +162,10 @@ def _detach(provider_id: str) -> int:
         log_path = logs / f"clipen-{workspace.workspace_id}.log"
         descriptor = os.open(log_path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC | getattr(os, "O_NOFOLLOW", 0), 0o600)
         try:
-            process = subprocess.Popen(
-                [sys.executable, "-m", "clipen.cli", provider_id],
-                cwd=Path.cwd(),
-                stdin=subprocess.DEVNULL,
-                stdout=descriptor,
-                stderr=subprocess.STDOUT,
-                start_new_session=True,
-                env={**os.environ, "CLIPEN_REPO_ROOT": str(repo_root), DETACHED: "1"},
+            process = _start_detached(
+                [sys.executable, *(["-X", "utf8"] if places.WINDOWS else []), "-m", "clipen.cli", provider_id],
+                descriptor,
+                {**os.environ, "CLIPEN_REPO_ROOT": str(repo_root), DETACHED: "1"},
             )
         finally:
             os.close(descriptor)
@@ -217,6 +205,29 @@ def _detach(provider_id: str) -> int:
     terminal.write(terminal.dim(tr(f"   紀錄：{log_path}", f"   Log: {log_path}")))
     terminal.write(ready)
     return 0
+
+
+def _start_detached(command: list[str], log: int, environment: dict[str, str]) -> subprocess.Popen:
+    """The same command with no terminal of its own, so it outlives the one that started it.
+
+    On a Mac, a new session. On Windows, a new process group (Ctrl+C in this terminal does not reach it)
+    with a hidden console of its own (closing this terminal does not close it, and the programs it starts
+    open no windows). It also leaves the job this terminal or an AI's shell may run in, which would otherwise
+    end it once that shell's command returns; where the job does not allow that, it stays in it."""
+    options: dict = {
+        "cwd": Path.cwd(),
+        "stdin": subprocess.DEVNULL,
+        "stdout": log,
+        "stderr": subprocess.STDOUT,
+        "env": environment,
+    }
+    if not places.WINDOWS:
+        return subprocess.Popen(command, start_new_session=True, **options)
+    group, no_window, breakaway = 0x00000200, 0x08000000, 0x01000000
+    try:
+        return subprocess.Popen(command, creationflags=group | no_window | breakaway, **options)
+    except PermissionError:
+        return subprocess.Popen(command, creationflags=group | no_window, **options)
 
 
 def _ready_in(log_path: Path) -> str | None:

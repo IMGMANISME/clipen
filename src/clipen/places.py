@@ -63,6 +63,12 @@ def supported() -> bool:
     return (platform.system(), platform.machine()) in {("Darwin", "arm64"), ("Windows", "AMD64")}
 
 
+def npx() -> str:
+    """How to type npx here: npx.cmd on Windows, which PowerShell runs under its default settings; there,
+    plain npx finds npx.ps1, which PowerShell refuses to run unless the person loosens its policy."""
+    return "npx.cmd" if WINDOWS else "npx"
+
+
 def system_language() -> str | None:
     """The Windows display language as a tag such as zh-TW, when this is Windows."""
     if not WINDOWS:
