@@ -84,6 +84,25 @@ class CommandFileTests(unittest.TestCase):
             self.assertFalse(windows_command.available())
 
 
+class UpdateTests(unittest.TestCase):
+    def test_clipen_update_on_windows_runs_npx_cmd(self) -> None:
+        """A bare "npx" can find Node's shell script on Windows, which Windows cannot start."""
+        seen = []
+        with tempfile.TemporaryDirectory() as directory:
+            repo = Path(directory)
+            (repo / ".clipen-npm").write_text("1.0.0\n")
+            with (
+                mock.patch.object(places, "WINDOWS", True),
+                mock.patch("clipen.bootstrap._latest_version", return_value="99.0.0"),
+                mock.patch("clipen.bootstrap.shutil.which", side_effect=lambda name: seen.append(name) or f"C:/nodejs/{name}"),
+                mock.patch("clipen.bootstrap.subprocess.run", return_value=subprocess.CompletedProcess([], 0)) as run,
+                mock.patch("sys.stdout", io.StringIO()),
+            ):
+                self.assertEqual(bootstrap._update(repo), 0)
+        self.assertEqual(seen, ["npx.cmd"])
+        self.assertEqual(run.call_args.args[0][0], "C:/nodejs/npx.cmd")
+
+
 class UserPathTests(unittest.TestCase):
     def test_the_bin_folder_joins_the_user_path_once_and_leaves_with_uninstall(self) -> None:
         fake, patch = registry(r"C:\Tools;%USERPROFILE%\bin", kind=2)

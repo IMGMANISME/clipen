@@ -979,7 +979,11 @@ class NpmInstallTests(unittest.TestCase):
             self.assertIn(str(Path(sys.executable).resolve()), script)
             self.assertEqual(bootstrap._install_hint(root), "./clipen install")
             (root / ".clipen-npm").write_text("1.0.0\n")
-            self.assertEqual(bootstrap._install_hint(root), "npx @clipen/clipen-cli install")
+            with mock.patch.object(bootstrap.places, "WINDOWS", False):
+                self.assertEqual(bootstrap._install_hint(root), "npx @clipen/clipen-cli install")
+            # PowerShell refuses npx.ps1 under its default settings; npx.cmd runs.
+            with mock.patch.object(bootstrap.places, "WINDOWS", True):
+                self.assertEqual(bootstrap._install_hint(root), "npx.cmd @clipen/clipen-cli install")
 
 
 if __name__ == "__main__":

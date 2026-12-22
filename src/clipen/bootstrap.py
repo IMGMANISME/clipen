@@ -492,7 +492,7 @@ def ensure_web_build(repo_root: Path, stream: TextIO = sys.stdout) -> None:
 
 def _install_hint(repo_root: Path) -> str:
     """How this copy of Clipen is set up again: from npm (npx) or from a source checkout."""
-    return "npx @clipen/clipen-cli install" if (repo_root / ".clipen-npm").is_file() else "./clipen install"
+    return f"{places.npx()} @clipen/clipen-cli install" if (repo_root / ".clipen-npm").is_file() else "./clipen install"
 
 
 def _browser_cache(home: Path) -> Path:
@@ -1477,7 +1477,8 @@ def _update(repo_root: Path) -> int:
     if _version_key(latest) <= _version_key(__version__):
         terminal.outro(tr(f"已經是最新版 Clipen {__version__}", f"Clipen {__version__} is the latest version"))
         return 0
-    npx = shutil.which("npx")
+    # npx.cmd on Windows: a bare "npx" can find Node's shell script there, which Windows cannot start.
+    npx = shutil.which(places.npx())
     if npx is None:
         terminal.outro(tr("更新需要 Node.js：https://nodejs.org", "Updating needs Node.js: https://nodejs.org"))
         return 1
@@ -1638,7 +1639,7 @@ def _main(repo_root: Path, arguments: Sequence[str]) -> int:
             ensure_web_build(repo_root)
             runtime = ensure_installation(repo_root)
             if runtime is not None and not _command_supported():
-                start = "npx @clipen/clipen-cli claude"
+                start = f"{places.npx()} @clipen/clipen-cli claude"
                 terminal.note(
                     tr("安裝完成，接下來這樣開始", "Installed. Here is how to start"),
                     [

@@ -147,3 +147,9 @@ def reveal(path: Path) -> None:
         subprocess.run(command, stdin=subprocess.DEVNULL, capture_output=True, timeout=10, check=False)
     except (OSError, subprocess.SubprocessError):
         pass
+
+
+def npx() -> str:
+    """How to type npx here: npx.cmd on Windows, which PowerShell runs under its default settings; there,
+    plain npx finds npx.ps1, which PowerShell refuses to run unless the person loosens its policy."""
+    return "npx.cmd" if WINDOWS else "npx"

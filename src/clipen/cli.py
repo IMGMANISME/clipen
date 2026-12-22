@@ -42,8 +42,8 @@ def _repo_root() -> Path:
     if not (resolved / "apps" / "web" / "dist" / "index.html").is_file():
         raise RuntimeError(
             tr(
-                "找不到 Clipen 操作介面，請重新安裝（npx @clipen/clipen-cli 或 ./clipen install）。",
-                "The Clipen interface is missing. Install again (npx @clipen/clipen-cli or ./clipen install).",
+                f"找不到 Clipen 操作介面，請重新安裝（{places.npx()} @clipen/clipen-cli 或 ./clipen install）。",
+                f"The Clipen interface is missing. Install again ({places.npx()} @clipen/clipen-cli or ./clipen install).",
             )
         )
     return resolved

@@ -97,6 +97,7 @@ function macLanguage() {
 const LANGUAGE = normalize(process.env.CLIPEN_LANG) ?? savedLanguage() ?? macLanguage()
   ?? normalize(process.env.LC_ALL) ?? normalize(process.env.LC_MESSAGES) ?? normalize(process.env.LANG) ?? 'en'
 const t = (zh, en) => (LANGUAGE === 'en' ? en : zh)
+const NPX = process.platform === 'win32' ? 'npx.cmd' : 'npx'
 
 // The spinner or progress bar on screen, so a failure can close it before the message is shown.
 let active = null
@@ -382,7 +383,8 @@ function formatHelp(command, helper) {
     chalk.bold(t('選項：', 'Options:')),
     ...rows(helper.visibleOptions(command), (option) => option.flags, (option) => option.description),
     '',
-    chalk.dim(t('第一次使用：npx @clipen/clipen-cli', 'First time: npx @clipen/clipen-cli')),
+    // npx.cmd on Windows: PowerShell refuses npx.ps1 under its default settings.
+    chalk.dim(t(`第一次使用：${NPX} @clipen/clipen-cli`, `First time: ${NPX} @clipen/clipen-cli`)),
     chalk.dim(t('在背景執行：clipen claude --detach，用 clipen stop 關閉', 'In the background: clipen claude --detach; clipen stop closes it')),
     `${brand('★')} ${chalk.dim(t('喜歡 Clipen 的話，到 GitHub 給顆星：', 'Like Clipen? Give it a star on GitHub: '))}https://github.com/IMGMANISME/clipen`,
     '',

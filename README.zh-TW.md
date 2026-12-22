@@ -28,6 +28,8 @@ cd 要存放作品的資料夾
 clipen claude                   # 或 clipen codex / clipen antigravity
 ```
 
+Windows 請在 PowerShell 輸入 `npx.cmd` 取代 `npx`：PowerShell 的預設設定不允許執行 `npx.ps1`，用 `npx.cmd` 不必改任何設定。之後和 Mac 一樣，開一個新的終端機輸入 `clipen claude`。
+
 安裝完成後先重新開啟 Terminal，再啟動工作台，並保持 Terminal 執行。瀏覽器開啟後確認 AI 已連接，再建立作品、指定毛片資料夾、選一個樣板，按「開始製作」。
 
 ## 功能
