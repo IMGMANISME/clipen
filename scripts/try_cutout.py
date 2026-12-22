@@ -83,6 +83,10 @@ def main() -> int:
             found = found if isinstance(found, list) else [found]
             lost = sum(1 for frame in found if not frame.get("bbox"))
             print(f"  score {found[0].get('score')}, coverage {found[0].get('coverage')}, frames lost {lost}")
+            if len(found) > 1:
+                # Each frame, to compare with the same run on a Mac: how sure the model was and how much it kept.
+                for number, frame in enumerate(found, 1):
+                    print(f"  frame {number:3d}: score {frame.get('score')}, coverage {frame.get('coverage')}, bbox {frame.get('bbox')}")
     print(f"cutouts written to {output}")
     return 0
 
