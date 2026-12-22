@@ -279,6 +279,33 @@ class BootstrapTests(unittest.TestCase):
         self.assertEqual(installs, [])
         self.assertEqual([p.name for p in (self.data / "runtimes").iterdir()], [".bootstrap.lock"])
 
+    def test_free_space_covers_the_speech_recognition_being_set_up(self) -> None:
+        from clipen import asr_release
+
+        cases = (
+            (asr_release.MAC_RELEASE, 4_000_000_000),
+            (asr_release.WINDOWS_CPU_RELEASE, 4_000_000_000),
+            (asr_release.WINDOWS_GPU_RELEASE, asr_release.WINDOWS_GPU_RELEASE.installed_bytes + 1_000_000_000),
+        )
+        for release, need in cases:
+            with (
+                self.subTest(device=release.device),
+                mock.patch("clipen.bootstrap._speech_release", return_value=release),
+                mock.patch("clipen.bootstrap._speech_device_line", return_value=None),
+                mock.patch("clipen.bootstrap.shutil.disk_usage", return_value=mock.Mock(free=need - 1)),
+                mock.patch.dict("os.environ", {bootstrap.ASSUME_YES: "1"}),
+            ):
+                with self.assertRaisesRegex(bootstrap.BootstrapError, "硬碟空間不夠"):
+                    bootstrap._confirm_setup(io.StringIO(), io.StringIO(), asr_root=self.data / "asr")
+            with (
+                self.subTest(device=release.device, enough=True),
+                mock.patch("clipen.bootstrap._speech_release", return_value=release),
+                mock.patch("clipen.bootstrap._speech_device_line", return_value=None),
+                mock.patch("clipen.bootstrap.shutil.disk_usage", return_value=mock.Mock(free=need)),
+                mock.patch.dict("os.environ", {bootstrap.ASSUME_YES: "1"}),
+            ):
+                self.assertTrue(bootstrap._confirm_setup(io.StringIO(), io.StringIO(), asr_root=self.data / "asr"))
+
     def test_yes_finishes_a_first_install_and_its_command_without_a_terminal(self) -> None:
         def fake_install(staging: Path, repo: Path, fingerprint: str, log_path: Path) -> None:
             python = bootstrap.runtime_python(staging)
