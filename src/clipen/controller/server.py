@@ -20,7 +20,7 @@ from typing import Callable
 
 import uvicorn
 
-from clipen import file_lock
+from clipen import file_lock, places
 from clipen.analysis import (
     ArtifactStore,
     ASRSetupManager,
@@ -397,6 +397,23 @@ def _terminal_reopen_loop(
             _print_ui_url(public_url, first_connection=True)
 
 
+def _quiet_dropped_connections(loop: asyncio.AbstractEventLoop) -> None:
+    """On Windows, a browser that drops a connection (closing a tab, a video seeking) makes asyncio's Proactor
+    loop print "Exception in callback _ProactorBasePipeTransport._call_connection_lost" with ConnectionResetError
+    [WinError 10054] as it tidies up: harmless, but dozens of lines in the log. Only that one is left out; every
+    other error is reported as before."""
+
+    def handle(loop: asyncio.AbstractEventLoop, context: dict) -> None:
+        if isinstance(context.get("exception"), ConnectionResetError) and "_call_connection_lost" in repr(
+            context.get("handle") or context.get("message") or ""
+        ):
+            return
+        loop.default_exception_handler(context)
+
+    if places.WINDOWS:
+        loop.set_exception_handler(handle)
+
+
 async def _serve(
     paths: ServerPaths,
     provider: ProviderStatus,
@@ -405,6 +422,7 @@ async def _serve(
     browser_open: Callable[[str], bool],
     lease: _InstanceLease,
 ) -> None:
+    _quiet_dropped_connections(asyncio.get_running_loop())
     listener, port = _bind_socket()
     public_url = f"http://localhost:{port}"
     inventories = None
