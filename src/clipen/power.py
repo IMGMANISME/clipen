@@ -32,10 +32,8 @@ _CHECK_SECONDS = 30
 
 def power_status() -> dict:
     """`{"on_battery": bool | None, "percent": int | None}`; None when it cannot be told."""
-    if os.name == "nt":
-        return _windows_power_status()
     if sys.platform != "darwin":
-        return {"on_battery": None, "percent": None}
+        return _windows_power_status() if os.name == "nt" else {"on_battery": None, "percent": None}
     try:
         output = subprocess.run(
             ["/usr/bin/pmset", "-g", "batt"], capture_output=True, text=True, timeout=3, check=False
