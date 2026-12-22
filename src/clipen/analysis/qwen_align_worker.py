@@ -16,8 +16,8 @@ os.environ["HF_HUB_OFFLINE"] = "1"
 os.environ["TRANSFORMERS_OFFLINE"] = "1"
 
 # What each of Clipen's languages is called by the aligner. Japanese needs nagisa, a word splitter the speech
-# runtime does not carry, so it is not aligned on Windows yet.
-_LANGUAGES = {"zh": "Chinese", "en": "English"}
+# runtime does not carry; Clipen installs it beside the aligner and names that folder as word_packages.
+_LANGUAGES = {"zh": "Chinese", "en": "English", "ja": "Japanese"}
 
 
 def _text_processor():
@@ -45,6 +45,11 @@ def align(request: dict) -> list[dict]:
     language = _LANGUAGES.get(request["language"])
     if language is None:
         raise SystemExit(f"alignment_language_unsupported: {request['language']}")
+    if language == "Japanese":
+        packages = request.get("word_packages")
+        if not packages or not Path(packages, "nagisa").is_dir():
+            raise SystemExit("alignment_language_unsupported: ja needs nagisa (word_packages)")
+        sys.path.insert(0, str(packages))
     audio, rate = soundfile.read(request["audio"], dtype="float32", always_2d=True)
     if rate != 16_000 or audio.shape[1] != 1:
         raise SystemExit("alignment audio must be 16 kHz mono")

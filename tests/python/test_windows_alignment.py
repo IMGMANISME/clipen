@@ -46,6 +46,18 @@ class WindowsAlignmentTests(unittest.TestCase):
             patch.start()
             self.addCleanup(patch.stop)
         self.cancel = threading.Event()
+        # pip, as the speech runtime runs it: puts nagisa in the --target folder.
+        self.pip_runs = []
+        pip = mock.patch("clipen.finishing.audio.run_process", side_effect=self.pip)
+        pip.start()
+        self.addCleanup(pip.stop)
+
+    def pip(self, command, cancel, timeout=300, **_):
+        self.pip_runs.append(command)
+        target = Path(command[command.index("--target") + 1])
+        (target / "nagisa").mkdir(parents=True)
+        (target / "nagisa" / "__init__.py").write_text("")
+        return b""
 
     def speech_runtime(self, release=asr_release.WINDOWS_GPU_RELEASE) -> Path:
         root = asr_release.release_root(self.data, release)
@@ -85,6 +97,60 @@ class WindowsAlignmentTests(unittest.TestCase):
         self.assertTrue(alignment_setup.install_runtime(self.data, self.cancel)["reused"])
         (root / "model" / "model.safetensors").write_bytes(b"aligner weightz")
         self.assertIsNone(alignment_setup.alignment_binding(self.data))
+
+    def test_setup_also_installs_japanese_word_splitting_apart_from_the_runtime(self) -> None:
+        python = self.speech_runtime()
+        with mock.patch.object(alignment_setup.urllib.request, "urlopen", side_effect=self.downloads):
+            alignment_setup.install_runtime(self.data, self.cancel)
+        (command,) = self.pip_runs
+        self.assertEqual(command[:4], [str(python), "-m", "pip", "install"])
+        self.assertIn("--only-binary=:all:", command)
+        self.assertIn("--no-deps", command)
+        self.assertEqual(command[-3:], ["nagisa==0.2.11", "DyNet38==2.2", "six==1.17.0"])
+        packages = alignment_setup.japanese_words(self.data)
+        self.assertEqual(packages, self.data / "alignment" / "japanese-words-v1" / "packages")
+        # Ready once: a second setup installs nothing more.
+        alignment_setup.install_runtime(self.data, self.cancel)
+        self.assertEqual(len(self.pip_runs), 1)
+
+    def test_an_aligner_set_up_before_japanese_gets_it_without_downloading_the_model_again(self) -> None:
+        self.speech_runtime()
+        with (
+            mock.patch.object(alignment_setup.urllib.request, "urlopen", side_effect=self.downloads),
+            mock.patch.object(alignment_setup, "_install_japanese"),
+        ):
+            alignment_setup.install_runtime(self.data, self.cancel)
+        self.assertIsNone(alignment_setup.japanese_words(self.data))
+        with mock.patch.object(alignment_setup.urllib.request, "urlopen", side_effect=AssertionError("downloaded")):
+            result = alignment_setup.install_runtime(self.data, self.cancel)
+        self.assertTrue(result["reused"])
+        self.assertIsNotNone(alignment_setup.japanese_words(self.data))
+
+    def test_japanese_alignment_names_the_word_splitter_and_asks_for_setup_without_it(self) -> None:
+        python = self.speech_runtime()
+        model = alignment_setup.root_for(self.data) / "model"
+        output = self.data / "words.json"
+        seen = []
+
+        def run(command, cancel, timeout, diagnostics=None):
+            if "--target" in command:
+                return self.pip(command, cancel, timeout)
+            seen.append(json.loads(Path(command[-1]).read_text(encoding="utf-8")))
+            output.write_text(json.dumps([{"text": "今日", "start": 0.0, "end": 0.3}]), encoding="utf-8")
+
+        with (
+            mock.patch.object(alignment_setup, "alignment_binding", return_value=(python, model, "cuda")),
+            mock.patch("clipen.finishing.audio.run_process", side_effect=run),
+        ):
+            with self.assertRaises(ProjectError) as raised:
+                alignment.run_alignment(self.data, self.data / "a.wav", "今日は", "ja", output, self.cancel)
+            self.assertEqual(raised.exception.code, "alignment_unavailable")
+            alignment_setup._install_japanese(self.data, python, self.cancel)
+            alignment.run_alignment(self.data, self.data / "a.wav", "今日は", "ja", output, self.cancel)
+            # Chinese needs no word splitter.
+            alignment.run_alignment(self.data, self.data / "a.wav", "你好", "zh", output, self.cancel)
+        self.assertEqual(seen[0]["word_packages"], str(alignment_setup.japanese_words(self.data)))
+        self.assertNotIn("word_packages", seen[1])
 
     def test_the_processor_recognizer_runs_it_on_the_processor(self) -> None:
         python = self.speech_runtime(asr_release.WINDOWS_CPU_RELEASE)
