@@ -8,6 +8,7 @@ import os
 import platform
 import re
 import shlex
+import secrets
 import shutil
 import stat
 import subprocess
@@ -1195,8 +1196,8 @@ def completed_runtime(repo_root: Path, *, data_root: Path | None = None) -> Path
     return runtime
 
 
-def _controller_is_running(data_root: Path) -> bool:
-    lock_path = data_root / ".controller.lock"
+def _lock_is_held(lock_path: Path) -> bool:
+    """Whether a running Clipen holds this lock. Each controller holds its workspace's lock while it runs."""
     if not lock_path.exists() and not lock_path.is_symlink():
         return False
     flags = os.O_RDWR | getattr(os, "O_NOFOLLOW", 0)
@@ -1216,6 +1217,29 @@ def _controller_is_running(data_root: Path) -> bool:
         return False
     finally:
         os.close(descriptor)
+
+
+def _running_folders(data_root: Path) -> list[str]:
+    """The folders a Clipen is running in, found by the lock each one holds in its workspace record (and the
+    lock an older Clipen kept in the data folder itself); "" for one whose folder is not recorded."""
+    found = [""] if _lock_is_held(data_root / ".controller.lock") else []
+    try:
+        roots = sorted((data_root / "workspace-instances").glob("wsp_*"))
+    except OSError:
+        roots = []
+    for root in roots:
+        if root.is_symlink() or not root.is_dir() or not _lock_is_held(root / ".controller.lock"):
+            continue
+        try:
+            folder = json.loads((root / "workspace.json").read_text(encoding="utf-8")).get("path")
+        except (OSError, UnicodeError, ValueError, AttributeError):
+            folder = None
+        found.append(folder if isinstance(folder, str) else "")
+    return found
+
+
+def _controller_is_running(data_root: Path) -> bool:
+    return bool(_running_folders(data_root))
 
 
 def _validate_removable_path(path: Path, data_root: Path, *, directory: bool) -> None:
@@ -1303,11 +1327,14 @@ def uninstall_installation(
                 tr("Clipen 資料根目錄不安全，未進行移除", "Clipen's data folder is not safe, so nothing was removed")
             )
         resolved_data_root = selected_data_root.resolve(strict=True)
-        if _controller_is_running(resolved_data_root):
+        running = _running_folders(resolved_data_root)
+        if running:
+            where = "、".join(folder for folder in running if folder)
+            where_en = ", ".join(folder for folder in running if folder)
             raise BootstrapError(
                 tr(
-                    "Clipen 仍在執行；請先輸入 clipen stop 關閉它",
-                    "Clipen is still running; close it first with clipen stop",
+                    f"Clipen 還在執行{f'（{where}）' if where else ''}，沒有移除任何東西。請先輸入 clipen stop 關閉它，再移除一次",
+                    f"Clipen is still running{f' ({where_en})' if where_en else ''}, so nothing was removed. Close it with clipen stop, then remove it again",
                 )
             )
     else:
@@ -1364,14 +1391,15 @@ def uninstall_installation(
 
     program = ("app", "python")
     if selected_data_root.exists():
-        for name in _REMOVABLE_DIRECTORIES:
-            path = resolved_data_root / name
-            if name not in program and path.exists():
-                shutil.rmtree(path)
+        # Each folder is first moved aside, all of them before anything is deleted: on Windows a folder with
+        # a file in use cannot be moved, so a file some program still holds stops the removal while nothing
+        # is gone yet, and everything moved goes back.
+        moved = _move_aside(resolved_data_root, [name for name in _REMOVABLE_DIRECTORIES if name not in program])
         for name in _REMOVABLE_FILES:
             path = resolved_data_root / name
             if path.exists():
                 path.unlink()
+        _delete_moved([*moved, *(path for path in _leftovers(resolved_data_root) if path not in moved)])
         bin_root = resolved_data_root / "bin"
         # On Windows a running program's files cannot be deleted, and this one runs from Clipen's own Python
         # (and often from clipen.exe); they go once it has exited.
@@ -1415,6 +1443,66 @@ def uninstall_installation(
     terminal.step(tr("Clipen 已移除", "Clipen removed"))
     terminal.outro(tr("作品資料與所有毛片均已保留。", "Your projects and all your footage are kept."))
     return True
+
+
+_ASIDE_PREFIX = ".removing-"
+
+
+def _move_aside(data_root: Path, names: list[str]) -> list[Path]:
+    """Move each existing folder to a name uninstall alone uses; if one cannot move, put back the ones that
+    did and stop, so nothing has been removed."""
+    moved: list[tuple[Path, Path]] = []
+    for name in names:
+        path = data_root / name
+        if not path.exists():
+            continue
+        aside = data_root / f"{_ASIDE_PREFIX}{name}-{secrets.token_hex(4)}"
+        try:
+            path.rename(aside)
+        except OSError as error:
+            for original, moved_to in reversed(moved):
+                try:
+                    moved_to.rename(original)
+                except OSError:
+                    pass
+            raise BootstrapError(
+                tr(
+                    f"{path} 裡有檔案正在被其他程式使用，沒有移除任何東西。請先輸入 clipen stop，關掉 Clipen 開的視窗後再移除一次；還是不行就重新開機後再試",
+                    f"A file in {path} is in use by another program, so nothing was removed. Type clipen stop and close any window Clipen opened, then remove it again; if that fails, restart the computer and try again",
+                )
+            ) from error
+        moved.append((path, aside))
+    return [aside for _, aside in moved]
+
+
+def _leftovers(data_root: Path) -> list[Path]:
+    """Folders an earlier uninstall moved aside but could not finish deleting."""
+    try:
+        return [
+            path
+            for path in data_root.iterdir()
+            if path.name.startswith(_ASIDE_PREFIX) and path.is_dir() and not path.is_symlink()
+        ]
+    except OSError:
+        return []
+
+
+def _delete_moved(paths: list[Path]) -> None:
+    stuck = []
+    for path in paths:
+        try:
+            shutil.rmtree(path)
+        except FileNotFoundError:
+            continue
+        except OSError:
+            stuck.append(path)
+    if stuck:
+        raise BootstrapError(
+            tr(
+                f"大部分已經移除，但 {stuck[0]} 裡還有檔案在使用中。重新開機後再執行一次 clipen uninstall 就能刪完；也可以直接重新安裝",
+                f"Most of Clipen is removed, but a file in {stuck[0]} is still in use. Restart the computer and run clipen uninstall again to finish, or install again",
+            )
+        )
 
 
 def _remove_after_exit(paths: list[Path], bin_root: Path, wait_for: int | None = None) -> None:

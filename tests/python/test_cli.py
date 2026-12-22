@@ -208,6 +208,23 @@ class DetachTests(unittest.TestCase):
         popen.assert_not_called()
         self.assertIn("CLIPEN_READY url=http://localhost:4208 provider=codex state=ready", output)
 
+    def test_detach_with_another_ai_says_so_and_keeps_the_running_one(self) -> None:
+        instance = self.data / "workspace-instances" / self.workspace.workspace_id
+        instance.mkdir(parents=True)
+        record = instance / ".controller.json"
+        record.write_text(
+            json.dumps(
+                {"schema": 1, "port": 4208, "secret": "s" * 32, "pid": 4321, "provider": "claude", "state": "ready"}
+            )
+        )
+        record.chmod(0o600)
+        with mock.patch("clipen.cli.answers", return_value=True):
+            status, output, _, popen = self.detach(lambda *a, **k: self.fail("started a second Clipen"), provider="codex")
+        self.assertEqual(status, 0)
+        popen.assert_not_called()
+        self.assertIn("不是你要的 Codex", output)
+        self.assertIn("CLIPEN_READY url=http://localhost:4208 provider=claude state=ready requested=codex", output)
+
     def test_only_detach_may_follow_the_ai(self) -> None:
         with mock.patch("sys.stderr", io.StringIO()):
             self.assertEqual(cli.main(["claude", "--now"]), 2)
