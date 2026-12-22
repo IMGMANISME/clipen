@@ -6,7 +6,7 @@ import sys
 import tempfile
 import unittest
 import zipfile
-from pathlib import Path
+from pathlib import Path, PureWindowsPath
 from unittest import mock
 
 from clipen import bootstrap, places, windows_command
@@ -178,6 +178,79 @@ class InstallTests(unittest.TestCase):
             self.assertEqual(bootstrap.device_choice(self.data), "auto")
         with mock.patch.object(bootstrap, "clipen_data_root", return_value=self.data), mock.patch("sys.stderr", io.StringIO()):
             self.assertEqual(bootstrap._speech(["speech", "fast"]), 2)
+
+    def test_uninstall_leaves_what_it_runs_from_to_a_helper_that_waits_for_it(self) -> None:
+        class Answer(io.StringIO):
+            def isatty(self) -> bool:
+                return True
+
+        command, _ = bootstrap._install_command(self.repo, self.data, self.root, {})
+        for name in bootstrap._REMOVABLE_DIRECTORIES:
+            (self.data / name).mkdir(parents=True, exist_ok=True)
+            (self.data / name / "managed.txt").write_text("remove")
+        project = self.data / "projects" / "film" / "state.sqlite3"
+        project.parent.mkdir(parents=True)
+        project.write_text("keep")
+        output = io.StringIO()
+        with mock.patch.object(bootstrap.subprocess, "Popen") as popen:
+            self.assertTrue(
+                bootstrap.uninstall_installation(
+                    data_root=self.data, home=self.root, environment={}, stdin=Answer("y\n"), stdout=output
+                )
+            )
+        # Everything else goes now, the cutout model and the AI's working copies included.
+        for name in ("runtimes", "asr", "alignment", "cutout", "provider-attempts", "workspace-instances", "ffmpeg", "logs"):
+            self.assertFalse((self.data / name).exists(), name)
+        self.assertEqual(project.read_text(), "keep")
+        self.assertNotIn(str(self.data / "bin"), self.fake.values["Path"][0])
+        # What this process runs from is left for the helper, which waits for this process first.
+        for path in (self.data / "app", self.data / "python", command):
+            self.assertTrue(path.exists(), path)
+        popen.assert_called_once()
+        arguments = popen.call_args.args[0]
+        self.assertTrue(arguments[0].endswith("powershell.exe"))
+        script = arguments[-1]
+        self.assertIn(f"Wait-Process -Id {bootstrap.os.getpid()}", script)
+        resolved = self.data.resolve()
+        for path in (resolved / "app", resolved / "python", resolved / "bin" / "clipen.exe", resolved / "bin"):
+            self.assertIn(f"'{path}'", script)
+        self.assertIn("幾秒內刪掉", output.getvalue())
+
+    def test_the_helper_quotes_paths_with_an_apostrophe(self) -> None:
+        folder = PureWindowsPath(r"C:\Users\o'brien\AppData\Local\Clipen")
+        with mock.patch.object(bootstrap.subprocess, "Popen") as popen:
+            bootstrap._remove_after_exit([folder / "python"], folder / "bin")
+        script = popen.call_args.args[0][-1]
+        self.assertIn("'C:\\Users\\o''brien\\AppData\\Local\\Clipen\\python'", script)
+        self.assertEqual(popen.call_args.kwargs["stdin"], subprocess.DEVNULL)
+
+
+@unittest.skipUnless(sys.platform == "win32", "runs Windows PowerShell")
+class RemoveAfterExitOnWindowsTests(unittest.TestCase):
+    def test_the_helper_waits_for_the_process_then_removes_everything_and_the_empty_bin(self) -> None:
+        temporary = tempfile.TemporaryDirectory()
+        self.addCleanup(temporary.cleanup)
+        root = Path(temporary.name)
+        program = root / "python"
+        (program / "Lib").mkdir(parents=True)
+        (program / "Lib" / "os.py").write_text("x")
+        bin_root = root / "bin"
+        bin_root.mkdir()
+        (bin_root / "clipen.exe").write_bytes(b"MZ")
+        waiting = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(2)"])
+        self.addCleanup(waiting.wait)
+        bootstrap._remove_after_exit([program, bin_root / "clipen.exe"], bin_root, wait_for=waiting.pid)
+        # Nothing goes while the process it waits for is still running.
+        import time
+
+        time.sleep(0.5)
+        self.assertTrue(program.exists())
+        waiting.wait()
+        deadline = time.monotonic() + 30
+        while (program.exists() or bin_root.exists()) and time.monotonic() < deadline:
+            time.sleep(0.5)
+        self.assertFalse(program.exists())
+        self.assertFalse(bin_root.exists())
 
 
 if __name__ == "__main__":

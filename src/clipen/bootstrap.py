@@ -62,6 +62,9 @@ _REMOVABLE_DIRECTORIES = (
     "logs",
     "fonts",  # Open fonts the AI fetched by name.
     "ffmpeg",
+    "cutout",  # The cutout model, set up the first time something is cut out.
+    "provider-attempts",  # The AI's working copies for each run; finished work is already in the project.
+    "workspace-instances",  # Which folders Clipen was started in, for `clipen stop`.
     # What `npx @clipen/clipen-cli` set up: Clipen's own Python and its copies of the program. They go
     # last, since the uninstaller itself runs from them.
     "app",
@@ -1268,15 +1271,19 @@ def uninstall_installation(
         tr("移除 Clipen", "Remove Clipen"),
         [
             tr(
-                f"會移除 Clipen 程式、語音辨識模型和 {terminal.bold('clipen')} 指令",
-                f"Removes the Clipen program, the speech model and the {terminal.bold('clipen')} command",
+                f"會移除 Clipen 程式、語音辨識和去背等模型、AI 的工作暫存和 {terminal.bold('clipen')} 指令",
+                f"Removes the Clipen program, the speech, cutout and other models, the AI's working copies and the {terminal.bold('clipen')} command",
             )
         ],
         [
             tr(
                 "你的作品、毛片、參考作品和匯出檔都會保留",
                 "Your projects, footage, reference work and exports are all kept",
-            )
+            ),
+            tr(
+                f"畫面截圖用的瀏覽器元件放在共用的 {_browser_cache(selected_home)}，別的程式也可能在用，所以不會刪",
+                f"The browser Clipen draws pictures with is in the shared {_browser_cache(selected_home)}, which other programs may use, so it stays",
+            ),
         ],
     )
     if not interactive(stdin):
@@ -1366,7 +1373,9 @@ def uninstall_installation(
             if path.exists():
                 path.unlink()
         bin_root = resolved_data_root / "bin"
-        if command_path.exists():
+        # On Windows a running program's files cannot be deleted, and this one runs from Clipen's own Python
+        # (and often from clipen.exe); they go once it has exited.
+        if command_path.exists() and not places.WINDOWS:
             command_path.unlink()
         if bin_root.is_dir() and not bin_root.is_symlink() and not any(bin_root.iterdir()):
             bin_root.rmdir()
@@ -1384,6 +1393,21 @@ def uninstall_installation(
                     f"Could not take {selected_data_root / 'bin'} off your PATH; remove it in Edit environment variables for your account",
                 )
             )
+    if places.WINDOWS:
+        left = [resolved_data_root / name for name in program] + [resolved_data_root / "bin" / command_path.name]
+        left = [path for path in left if selected_data_root.exists() and path.exists()]
+        if left:
+            _remove_after_exit(left, resolved_data_root / "bin")
+            terminal.step(
+                tr(
+                    "Clipen 已移除；它自己的程式檔會在這個指令結束後幾秒內刪掉",
+                    "Clipen removed; its own program files go a few seconds after this command ends",
+                )
+            )
+        else:
+            terminal.step(tr("Clipen 已移除", "Clipen removed"))
+        terminal.outro(tr("作品資料與所有毛片均已保留。", "Your projects and all your footage are kept."))
+        return True
     for name in program:
         path = resolved_data_root / name
         if selected_data_root.exists() and path.exists():
@@ -1391,6 +1415,42 @@ def uninstall_installation(
     terminal.step(tr("Clipen 已移除", "Clipen removed"))
     terminal.outro(tr("作品資料與所有毛片均已保留。", "Your projects and all your footage are kept."))
     return True
+
+
+def _remove_after_exit(paths: list[Path], bin_root: Path, wait_for: int | None = None) -> None:
+    """Windows: delete what this process runs from once it has exited. A hidden PowerShell, started outside
+    this terminal (as `--detach` starts Clipen), waits for this process, then removes each path, trying again
+    for a while as the clipen.exe that started it closes too; the bin folder goes when it is left empty."""
+
+    def quoted(path: Path) -> str:
+        return "'" + str(path).replace("'", "''") + "'"
+
+    script = "; ".join(
+        (
+            f"try {{ Wait-Process -Id {wait_for or os.getpid()} -Timeout 300 -ErrorAction Stop }} catch {{}}",
+            f"foreach ($p in @({', '.join(quoted(path) for path in paths)})) {{"
+            " for ($n = 0; $n -lt 60 -and (Test-Path -LiteralPath $p); $n++) {"
+            " Remove-Item -LiteralPath $p -Recurse -Force -ErrorAction SilentlyContinue;"
+            " if (Test-Path -LiteralPath $p) { Start-Sleep -Milliseconds 500 } } }",
+            f"$b = {quoted(bin_root)}",
+            "if ((Test-Path -LiteralPath $b) -and -not (Get-ChildItem -LiteralPath $b -Force))"
+            " { Remove-Item -LiteralPath $b -Force -ErrorAction SilentlyContinue }",
+        )
+    )
+    system_root = os.environ.get("SystemRoot") or r"C:\Windows"
+    powershell = str(Path(system_root) / "System32" / "WindowsPowerShell" / "v1.0" / "powershell.exe")
+    command = [powershell, "-NoProfile", "-NonInteractive", "-WindowStyle", "Hidden", "-Command", script]
+    options: dict = {
+        "cwd": Path.home(),
+        "stdin": subprocess.DEVNULL,
+        "stdout": subprocess.DEVNULL,
+        "stderr": subprocess.DEVNULL,
+    }
+    group, no_window, breakaway = 0x00000200, 0x08000000, 0x01000000
+    try:
+        subprocess.Popen(command, creationflags=group | no_window | breakaway, **options)
+    except PermissionError:
+        subprocess.Popen(command, creationflags=group | no_window, **options)
 
 
 def _print_usage(stream: TextIO, repo_root: Path | None = None) -> None:
