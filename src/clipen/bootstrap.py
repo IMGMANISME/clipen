@@ -306,7 +306,7 @@ def _confirm_setup(
         speech.download_bytes if asr_root is not None and speech is not None else 0
     )
     if include_ffmpeg:
-        download += own_ffmpeg.DOWNLOAD_BYTES
+        download += own_ffmpeg.download_bytes()
     if not any(_browser_cache(Path.home()).glob("chromium_headless_shell-*/INSTALLATION_COMPLETE")):
         download += _CHROMIUM_DOWNLOAD_BYTES
     lines = [tr(f"需要下載約 {terminal.bold(_size(download))}", f"Downloads about {terminal.bold(_size(download))}")]
