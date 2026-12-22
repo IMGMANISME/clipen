@@ -325,6 +325,118 @@ class CaptionFindingTests(unittest.TestCase):
         self.assertIn("uncaptioned_speech", [x["check"] for x in checks["fix_first"]])
 
 
+class MutedSpeechTests(unittest.TestCase):
+    """People speaking about what is on screen are heard by default; a film that still mutes them says so."""
+
+    def setUp(self):
+        from clipen.editing.source_cards import folder, name
+
+        self.f = fixtures.SkillProductionTests()
+        self.f.setUp()
+        self.addCleanup(self.f.tearDown)
+        self.f.cut()
+        # Two shots cut from one clip, 1–5 s and 5–9 s of it, back to back in the film.
+        self.shots = [item.item_id for item in self.f.tools._video().items]
+        span = self.f.tools._video().items[0].source.span
+        self.speech = folder(self.f.projects, self.f.project.project_id) / (
+            name(span.version_id, span.stream_index) + ".speech-zh.json"
+        )
+        self.speech.parent.mkdir(parents=True, exist_ok=True)
+
+    def says(self, *lines):
+        import json
+
+        self.speech.write_text(json.dumps({"segments": [list(line) for line in lines]}), encoding="utf-8")
+
+    def mute(self, *item_ids):
+        self.f.call("set_source_audio", item_ids=list(item_ids), mode="mute", gain_db=0, summary="只放配樂")
+
+    def found(self):
+        checks = self.f.call("validate_sequence").payload["film_checks"]
+        return checks, [x for x in checks["findings"] + checks["declared"] if x["check"] == "muted_speech"]
+
+    def test_the_core_skill_sets_six_seconds_like_uncaptioned_speech(self):
+        standard = standards(self.f.tools._skill_value())
+        self.assertEqual(standard["max_muted_speech_seconds"], standard["max_uncaptioned_speech_seconds"])
+
+    def test_a_whole_sentence_across_two_muted_shots_is_found(self):
+        # The speaker talks about what is on screen from 1.5 to 8.5 s of the clip, over both shots.
+        self.says((1.5, 8.5, "這是我剛買的 Subway，還有這些零食和公仔", False))
+        self.mute(*self.shots)
+        checks, muted = self.found()
+        self.assertEqual(len(muted), 1)
+        self.assertEqual(muted[0]["seconds"], 7.0)
+        self.assertIn("muted_speech", [x["check"] for x in checks["fix_first"]])
+        self.assertIn("deviations", muted[0]["message"])
+
+    def test_half_sentences_in_a_montage_and_kept_sound_are_not(self):
+        # The sentence starts before the first shot: the cut holds only part of it.
+        self.says((0.0, 8.5, "半句話", False))
+        self.mute(*self.shots)
+        self.assertEqual(self.found()[1], [])
+        # Only one of the two shots muted: the sentence is heard in the other, so nobody lost it.
+        self.says((1.5, 8.5, "完整的一句", False))
+        self.f.call("set_source_audio", item_ids=[self.shots[1]], mode="keep", gain_db=0, summary="留下原音")
+        self.assertEqual(self.found()[1], [])
+
+    def test_an_unsure_line_such_as_a_background_song_is_not(self):
+        self.says((1.5, 8.5, "背景的歌", True))
+        self.mute(*self.shots)
+        self.assertEqual(self.found()[1], [])
+
+    def test_music_only_on_purpose_is_declared_and_still_told_beside_the_film(self):
+        import json
+
+        from clipen.editing.film_checks import muted_speech_notice
+
+        self.says((1.5, 8.5, "這是我剛買的 Subway", False))
+        self.mute(*self.shots)
+        plan = self.f.tools._workdir("analysis") / "story-plan.json"
+        plan.write_text(
+            json.dumps({"deviations": [{"default": "muted_speech", "reason": "使用者要只放配樂"}]}), encoding="utf-8"
+        )
+        checks, muted = self.found()
+        self.assertEqual([x["check"] for x in checks["declared"]], ["muted_speech"])
+        self.assertNotIn("muted_speech", [x["check"] for x in checks["fix_first"]])
+        notice = muted_speech_notice(checks)
+        self.assertIn("7 秒有人講話的原音被靜音", notice)
+        self.assertIn("AI 的理由：使用者要只放配樂", notice)
+        self.assertIn("保留原聲", notice)
+        self.assertIsNone(muted_speech_notice({"findings": [], "declared": []}))
+
+    def test_finish_puts_the_notice_in_the_report_without_blocking_or_asking_again(self):
+        from unittest.mock import MagicMock
+
+        found = {
+            "rendered": True,
+            "fix_first": [],
+            "findings": [],
+            "declared": [
+                {"check": "muted_speech", "range_seconds": [0.0, 8.0], "seconds": 7.0, "declared": "使用者要只放配樂"}
+            ],
+        }
+        finished = MagicMock()
+        finished.to_public.return_value = {"status": "completed"}
+        with (
+            patch.object(EditAgentTools, "_production_validate_sequence", return_value=ToolResult({"issues": []})),
+            patch("clipen.editing.film_checks.film_check_summary", return_value=found),
+            patch("clipen.editing.change_report.check_report", return_value={"changes": [], "notes": [], "not_done": []}),
+            patch("clipen.editing.change_report.unfinished", return_value=False),
+            patch.object(EditAgentTools, "_production_export_edit", return_value=ToolResult({})),
+            patch.object(self.f.tools.repository, "finish", return_value=finished) as finish,
+        ):
+            self.f.call("finish_edit", summary="完成")
+        report = finish.call_args.kwargs["report"]
+        self.assertEqual(len(report["notices"]), 1)
+        self.assertIn("原音被靜音", report["notices"][0])
+
+    def test_the_versions_list_carries_the_notice_to_the_page(self):
+        from clipen.editing.versions import _report
+
+        shown = _report({"summary": "完成", "report": {"changes": [], "notes": [], "not_done": [], "notices": ["原音被靜音"]}}, {})
+        self.assertEqual(shown["notices"], ["原音被靜音"])
+        self.assertEqual(_report({"summary": "完成", "report": {}}, {})["notices"], [])
+
 def replace_names(timeline, names):
     from dataclasses import replace
 

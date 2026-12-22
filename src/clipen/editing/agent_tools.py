@@ -645,6 +645,13 @@ class EditAgentTools(SkillTools, EvidenceTools, ProductionTools, EffectPlanTools
         report = check_report(arguments, intent)
         if unfinished(report) and not self._challenged():
             raise challenge(report)
+        if checks is not None:
+            from .film_checks import muted_speech_notice
+
+            notice = muted_speech_notice(checks)
+            if notice:
+                # Written by Clipen, not the AI, so a film that mutes what people say always says so.
+                report = {**report, "notices": [notice]}
         request = intent.get("latest_revision_request") or {}
         asked = (
             (request.get("instruction") or "").strip()

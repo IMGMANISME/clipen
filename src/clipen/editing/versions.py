@@ -237,6 +237,7 @@ def _report(payload, sent):
         "changes": report.get("changes", []),
         "notes": notes,
         "not_done": left,
+        "notices": [n for n in report.get("notices", []) if isinstance(n, str)],
     }
 
 

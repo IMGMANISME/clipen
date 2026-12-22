@@ -7,6 +7,7 @@ import { ApiError, cancelEditAgent, getEditAgent, getEditingTechniques, getProdu
 import type { AspectRatio, EditAgentStatus, EditingTechnique, ProductionSkill } from './api'
 import { EditingSkills, editingChoices, isEditingSkill } from './EditingSkills'
 import { AspectPicker } from './AspectPicker'
+import { shapeAfterTemplateChange } from './templateShape'
 import { ProductionStatusPanel } from './ProductionStatusPanel'
 import { ProductionMusicPicker } from './ProductionMusicPicker'
 import { ProductionWorkbench } from './ProductionWorkbench'
@@ -55,6 +56,9 @@ export function ProductionSection({ projectId, projectName, requestedView, csrf,
   const [customLength, setCustomLength] = useState(false)
   // The film's shape: the template suggests it, the person decides, and it stays for every revision.
   const [aspect, setAspect] = useState<AspectRatio>(homeChoice?.aspectRatio ?? '16:9')
+  // A shape the person picks for this film outranks the one each template brings; the home page's start and
+  // a reopened film set the shape without it.
+  const [shapeByHand, setShapeByHand] = useState(false)
   const techniqueChoices = editingChoices(skills.filter(isEditingSkill), techniques)
   const targetDuration = Math.round(Number(targetSeconds))
   const autoDuration = targetSeconds.trim() === ''
@@ -416,6 +420,7 @@ export function ProductionSection({ projectId, projectName, requestedView, csrf,
         {active && production ? <p className="setup-readonly">{production.skill.name === '不使用樣板' ? t('不使用樣板', 'No template') : production.skill.name}</p>
           : skills.length > 0 && <SkillPicker skills={skills} skillId={skillId} templateId={templateId} disabled={busy} onChoose={(choice) => {
             setSkillId(choice.skillId); setTemplateId(choice.templateId); setVisualStyleId(choice.visualStyleId); setFontStyleId(choice.fontStyleId)
+            setAspect(shapeAfterTemplateChange(aspect, shapeByHand, choice.aspectRatio))
             followTemplateBrief(choice.templateId, skills)
             if (choice.defaultDurationSeconds) { setTargetSeconds(String(choice.defaultDurationSeconds)); setCustomLength(!LENGTH_CHOICES.includes(choice.defaultDurationSeconds)) }
           }} />}
@@ -435,9 +440,9 @@ export function ProductionSection({ projectId, projectName, requestedView, csrf,
       <section className="setup-block" aria-labelledby="setup-step-shape">
         <h3 className="production-step" id="setup-step-shape">{t('畫面比例與片長', 'Shape & length')}</h3>
         {active && production ? <p className="setup-readonly">{(() => { const ratio = production.intent.aspect_ratio ?? '16:9'; return `${ratio} ${SHAPE_NAMES[ratio]()}` })()} · {production.intent.target_duration_seconds ? lengthText(production.intent.target_duration_seconds) : t('片長依樣板自動', 'Length set by the template')}</p> : <>
-        <AspectPicker value={aspect} disabled={busy} projectId={projectId} onChange={setAspect}>
+        <AspectPicker value={aspect} disabled={busy} projectId={projectId} onChange={(value) => { setShapeByHand(true); setAspect(value) }}>
           {suggestedAspect && suggestedAspect !== aspect && <p className="production-brief-note" role="status">{t(`「${templateName}」預設為 ${suggestedAspect}，用 ${aspect} 也沒問題，AI 會自動重新構圖。`, `${templateName} defaults to ${suggestedAspect}; ${aspect} works too and AI will reframe.`)}
-            <button type="button" className="link-button" onClick={() => setAspect(suggestedAspect)}>{t(`改回 ${suggestedAspect}`, `Use ${suggestedAspect}`)}</button></p>}
+            <button type="button" className="link-button" onClick={() => { setShapeByHand(false); setAspect(suggestedAspect) }}>{t(`改回 ${suggestedAspect}`, `Use ${suggestedAspect}`)}</button></p>}
         </AspectPicker>
         <div className="setup-length-block">
           <span className="setup-sub-label" id="setup-length-label">{t('片長', 'Length')}</span>

@@ -13,6 +13,7 @@ render_preview 輸出一次、inspect_mix 之後，validate_sequence 的 film_ch
 invisible 是清理，不算在三件裡，每一個都要處理，也不用問使用者：
 
 - **duration（太長或太短）**：整段刪掉最弱的段落（remove_item），不要每段平均修短。
+- **muted_speech（有人講話卻被靜音）**：那段鏡頭的原音有完整的人話，卻設成 mute。講的內容和畫面相符就用 set_source_audio 打開原音、補字幕，配樂在那段壓低；是背景歌、聽不清楚，或使用者要只放配樂，就維持靜音，在 deviations 寫 muted_speech 和理由。整支片仍有人話被靜音時，Clipen 會在成品旁告訴使用者。
 - **uncaptioned_speech（有人講話卻沒字幕）**：那段的原音有話但沒有對應字幕。先用 list_transcripts 看那段有沒有字幕草稿；沒有就用 prepare_local_speech 轉寫那個範圍，再用 replace_subtitles 補上。原音是歌詞或聽不清楚的背景人聲時，把那段原音改成 mute 或剪短，不要編台詞。
 - **caption_repeat（同一句字幕重複出現）**：每句字幕要對應它自己那段話。訊息列出的地方，改成各自那段話的字幕；翻譯的字幕用 replace_subtitles 的 translation，一句一列。
 - **caption_swapped（字幕顯示的不是給它的字）**：字幕設計把 Clipen 放進去的字藏起來或換掉了。用 set_caption_design 改成直接顯示 data-clipen-caption 的字；要翻譯就用 replace_subtitles 的 translation 重建字幕。

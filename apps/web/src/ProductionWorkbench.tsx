@@ -452,7 +452,7 @@ export function ProductionWorkbench({ visible, projectName, sourceFolderName = n
   // AI notes: one line on what this version is, with the changes and the music credits folded underneath.
   const filmInfo = video?.film_info
   const lead = reported?.report?.summary || filmInfo?.summary
-  const changeCount = reported?.report ? reported.report.changes.length + reported.report.notes.length + reported.report.not_done.length : 0
+  const changeCount = reported?.report ? reported.report.changes.length + reported.report.notes.length + reported.report.not_done.length + (reported.report.notices?.length ?? 0) : 0
   const report = lead || changeCount > 0 || filmInfo?.music?.length ? <section className="rv-report" aria-label={t('AI 說明', 'AI notes')}>
     {reported && <div className="rv-report-head"><span>{when(reported.created_at)}</span></div>}
     {lead && <p className="rv-report-lead">{lead}</p>}

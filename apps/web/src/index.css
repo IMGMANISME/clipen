@@ -2637,6 +2637,7 @@ video { background: var(--black); }
 
 .is-not_done .rv-report-outcome { color: var(--tone-16); border-color: var(--tone-17); }
 
+.rv-report-notices ul,
 .rv-report-missing ul {
   margin: 0;
   padding: 0;
@@ -2646,6 +2647,8 @@ video { background: var(--black); }
 }
 
 .rv-report-missing li { display: grid; gap: 4px; }
+
+.rv-report-notices li { color: var(--tone-18); }
 
 .rv-report-missing li strong { color: var(--tone-18); font-weight: 500; }
 

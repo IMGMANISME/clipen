@@ -4,10 +4,13 @@ import type { ChangeReport } from './api'
 /** The account the AI gave of one change: what it is now, what changed and why, each note answered, and what it did not do. */
 export function ChangeReportView({ report, request, excludeNeedsYou = false, hideSummary = false }: { report: ChangeReport; request?: string | null; excludeNeedsYou?: boolean; hideSummary?: boolean }) {
   const notDone = excludeNeedsYou ? report.not_done.filter((item) => item.reason !== 'needs_you') : report.not_done
-  const empty = !report.changes.length && !report.notes.length && !report.not_done.length
+  const notices = report.notices ?? []
+  const empty = !report.changes.length && !report.notes.length && !report.not_done.length && !notices.length
   return <div className="rv-report-body">
     {request && <p className="rv-report-request"><span>{t('你的要求', 'You asked')}</span>{request}</p>}
     {report.summary && !hideSummary && <p className="rv-report-summary">{report.summary}</p>}
+    {notices.length > 0 && <section className="rv-report-notices"><h5>{t('請留意', 'Worth knowing')}</h5><ul>
+      {notices.map((notice, index) => <li key={index}>{notice}</li>)}</ul></section>}
     {report.changes.length > 0 && <section><h5>{t('改了什麼', 'What changed')}</h5><ol className="rv-report-changes">
       {report.changes.map((change, index) => <li key={index}><strong>{change.what}</strong><span>{change.why}</span></li>)}</ol></section>}
     {report.notes.length > 0 && <section><h5>{t('你的注記', 'Your notes')}</h5><ul className="rv-report-notes">
