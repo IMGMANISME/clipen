@@ -102,7 +102,6 @@ class UpdateTests(unittest.TestCase):
         self.assertEqual(seen, ["npx.cmd"])
         self.assertEqual(run.call_args.args[0][0], "C:/nodejs/npx.cmd")
 
-
     def test_clipen_update_from_a_test_version_installs_the_release(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
             repo = Path(directory)
@@ -116,6 +115,7 @@ class UpdateTests(unittest.TestCase):
             ):
                 self.assertEqual(bootstrap._update(repo), 0)
         self.assertIn("@clipen/clipen-cli@1.1.12", run.call_args.args[0])
+
 
 class UserPathTests(unittest.TestCase):
     def test_the_bin_folder_joins_the_user_path_once_and_leaves_with_uninstall(self) -> None:
