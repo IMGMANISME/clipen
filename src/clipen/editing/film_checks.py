@@ -547,11 +547,11 @@ def muted_speech_notice(checks: dict) -> str | None:
     return tr(
         f"這一版有 {finding['seconds']:.0f} 秒有人講話的原音被靜音，那裡只聽得到配樂（{start:.0f}–{end:.0f} 秒之間）。"
         + (f"AI 的理由：{reason}。" if reason else "")
-        + "想聽到原聲，可以在那幾個鏡頭留一則聲音注記，例如「保留原聲」，下次修改就會打開。",
+        + "想聽到原聲，可以在那幾個鏡頭記一筆「要修改」的注記，寫「這裡保留原聲」，AI 下次修改時就會打開。",
         f"In this version, {finding['seconds']:.0f} seconds of people speaking are muted, so only the music plays"
         f" there (between {start:.0f} and {end:.0f} s). "
         + (f"The AI's reason: {reason}. " if reason else "")
-        + "To hear what they say, leave a sound note on those shots, such as \"keep the original sound\", and the next revision turns it back on.",
+        + "To hear what they say, leave a Change note on those shots saying \"keep the original sound here\", and the AI turns it back on in the next revision.",
     )
 
 
