@@ -21,8 +21,9 @@ from clipen.projects.picker import refresh_availability
 from .models import digest
 
 
-def run_process(command, cancel, *, pass_fds=(), timeout=300, max_bytes=8 * 1024 * 1024):
-    """Drain through bounded files, poll cancellation even if FFmpeg is silent."""
+def run_process(command, cancel, *, pass_fds=(), timeout=300, max_bytes=8 * 1024 * 1024, diagnostics=None):
+    """Drain through bounded files, poll cancellation even if FFmpeg is silent. With diagnostics, a failed
+    process's error output (its last 64 KB) is kept in that file, so the real cause is not lost."""
     with tempfile.TemporaryFile() as out, tempfile.TemporaryFile() as errors:
         try:
             process = subprocess.Popen(
@@ -45,6 +46,8 @@ def run_process(command, cancel, *, pass_fds=(), timeout=300, max_bytes=8 * 1024
             if cancel.is_set():
                 raise ProjectError("user_cancelled", "已取消製作。", status_code=409)
             if process.returncode:
+                if diagnostics is not None:
+                    _keep_errors(errors, diagnostics)
                 raise ProjectError("finishing_render_failed", "本機製作失敗，請檢查素材格式與磁碟。", status_code=409)
             out.seek(0)
             result = out.read(max_bytes + 1)
@@ -59,6 +62,15 @@ def run_process(command, cancel, *, pass_fds=(), timeout=300, max_bytes=8 * 1024
                 except subprocess.TimeoutExpired:
                     process.kill()
                     process.wait()
+
+
+def _keep_errors(errors, path, limit=64 * 1024):
+    try:
+        size = os.fstat(errors.fileno()).st_size
+        errors.seek(max(0, size - limit))
+        Path(path).write_bytes(errors.read(limit))
+    except OSError:
+        pass
 
 
 def inventory_root(reference):

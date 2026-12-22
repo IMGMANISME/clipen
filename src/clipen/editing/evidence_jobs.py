@@ -54,18 +54,18 @@ class EvidenceTools:
             "model": runtime[1],
         }
         if request["align_words"]:
-            from .alignment import REVISION
+            from .alignment import alignment_revision
 
-            request["alignment_revision"] = REVISION
+            request["alignment_revision"] = alignment_revision()
         return self._start_evidence("transcribe", request, runtime[0])
 
     def _production_align_source_speech(self, args):
         job = self._evidence_job(args["transcript_job_id"])
         if job["state"] != "succeeded" or job["kind"] != "transcribe":
             raise ProjectError("transcript_job_required", "請指定已完成的來源轉寫工作。", status_code=422)
-        from .alignment import REVISION
+        from .alignment import alignment_revision
 
-        request = {**job["request"], "transcript_job_id": job["job_id"], "alignment_revision": REVISION}
+        request = {**job["request"], "transcript_job_id": job["job_id"], "alignment_revision": alignment_revision()}
         return self._start_evidence("align", request, None)
 
     def _production_retry_evidence_job(self, args):
@@ -90,12 +90,12 @@ class EvidenceTools:
         index = args["segment_ordinal"]
         if index >= len(job["result"]["segments"]):
             raise ProjectError("speech_segment_missing", "指定口語段落不存在。", status_code=422)
-        from .alignment import REVISION
+        from .alignment import alignment_revision
 
         request = {
             **job["request"],
             "transcript_job_id": job["job_id"],
-            "alignment_revision": REVISION,
+            "alignment_revision": alignment_revision(),
             "correction": {key: args[key] for key in ("segment_ordinal", "text", "evidence")},
         }
         return self._start_evidence("align", request, None)
@@ -124,6 +124,7 @@ class EvidenceTools:
             Path(__file__),
             Path(__file__).with_name("alignment.py"),
             Path(__file__).with_name("alignment_worker.py"),
+            Path(transcription.__file__).with_name("qwen_align_worker.py"),
             Path(transcription.__file__),
             Path(transcription.__file__).with_name("qwen_worker.py"),
         ):
@@ -189,7 +190,7 @@ class EvidenceTools:
             from clipen.finishing.audio import run_process
             from clipen.media import MediaPreviewRepository
 
-            from .alignment import REVISION, run_alignment, validate_alignment
+            from .alignment import alignment_revision, run_alignment, validate_alignment
 
             job = self._evidence_job(identifier)
             if job["kind"] == "setup":
@@ -374,7 +375,7 @@ class EvidenceTools:
                 "timing_basis": "forced_alignment"
                 if segments and all(s.get("words") for s in segments)
                 else "asr_segment",
-                "alignment_revision": REVISION if any(s.get("words") for s in segments) else None,
+                "alignment_revision": alignment_revision() if any(s.get("words") for s in segments) else None,
                 "alignment_error": alignment_error,
                 "audio_listened": False,
                 "source_start_seconds": start,

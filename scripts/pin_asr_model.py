@@ -4,8 +4,10 @@
 Run it where huggingface.co can be reached:
 
     python scripts/pin_asr_model.py Qwen/Qwen3-ASR-1.7B Qwen/Qwen3-ASR-0.6B
+    python scripts/pin_asr_model.py --alignment Qwen/Qwen3-ForcedAligner-0.6B
 
-It writes src/clipen/asr_windows_models.json, which Clipen's speech setup downloads from and checks against.
+It writes src/clipen/asr_windows_models.json, which Clipen's speech setup downloads from and checks against;
+with --alignment, src/clipen/alignment_windows_model.json, for the word aligner on Windows.
 Large files are pinned by the SHA-256 Hugging Face stores for them; small files are downloaded and hashed here.
 """
 
@@ -19,6 +21,7 @@ from urllib.request import Request, urlopen
 
 _KEEP = (".json", ".txt", ".safetensors", ".jinja", ".model", ".tiktoken")
 _TARGET = Path(__file__).resolve().parents[1] / "src" / "clipen" / "asr_windows_models.json"
+_ALIGNMENT_TARGET = _TARGET.with_name("alignment_windows_model.json")
 
 
 def _get(url: str) -> bytes:
@@ -48,15 +51,18 @@ def pin(repository: str, revision: str | None = None) -> dict:
 
 
 def main(repositories: list[str]) -> int:
+    target = _TARGET
+    if repositories[:1] == ["--alignment"]:
+        target, repositories = _ALIGNMENT_TARGET, repositories[1:]
     if not repositories:
         print(__doc__, file=sys.stderr)
         return 2
-    pinned = json.loads(_TARGET.read_text(encoding="utf-8")) if _TARGET.is_file() else {}
+    pinned = json.loads(target.read_text(encoding="utf-8")) if target.is_file() else {}
     for repository in repositories:
         print(repository, file=sys.stderr)
         pinned[repository] = pin(repository)
-    _TARGET.write_text(json.dumps(pinned, indent=2) + "\n", encoding="utf-8")
-    print(f"Wrote {_TARGET}", file=sys.stderr)
+    target.write_text(json.dumps(pinned, indent=2) + "\n", encoding="utf-8")
+    print(f"Wrote {target}", file=sys.stderr)
     return 0
 
 

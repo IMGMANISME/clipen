@@ -323,6 +323,17 @@ def release_root(data_root: Path, release: AsrRelease = MAC_RELEASE) -> Path:
     return Path(data_root) / "asr" / release.release_id
 
 
+def installed_windows_release(data_root: Path) -> AsrRelease | None:
+    """The Windows recognizer set up on this computer, if any. Setup keeps one: it removes the other when it
+    finishes, so the graphics card's is the one whenever both folders are there mid-switch."""
+    for release in (WINDOWS_GPU_RELEASE, WINDOWS_CPU_RELEASE):
+        root = release_root(data_root, release)
+        python = root / runtime_python_path(release)
+        if not root.is_symlink() and (root / "receipt.json").is_file() and python.is_file() and not python.is_symlink():
+            return release
+    return None
+
+
 def requirements_digest(requirements: Path) -> str:
     digest = hashlib.sha256()
     with Path(requirements).open("rb") as source:
