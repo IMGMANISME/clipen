@@ -370,7 +370,9 @@ def drafting_page(repository, project_id, run_id, revision_id=None, element_id=N
     # A tag cut part way would show as text.
     if html.rfind("<") > html.rfind(">"):
         html = html[: html.rfind("<")]
-    item = SimpleNamespace(duration_frames=state["duration_frames"])
+    # Where the graphic starts places a followed cutout's frames in it; a graphic the AI has not placed on a
+    # shot yet has no followed cutout either.
+    item = SimpleNamespace(start_frame=state.get("start_frame") or 0, duration_frames=state["duration_frames"])
     return custom_components.live_page(timeline, item, {**profile, "html": html or " "})
 
 
