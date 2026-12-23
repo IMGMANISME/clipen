@@ -446,6 +446,45 @@ class TemplateLibraryTests(unittest.TestCase):
             finally:
                 tools.close_production()
 
+    def _refinement_events(self, run_id):
+        with self.repo.projects.connect(self.project) as db:
+            rows = db.execute(
+                "SELECT payload_json FROM edit_agent_events WHERE run_id=? AND event_type='refinement_requested' ORDER BY sequence",
+                (run_id,),
+            ).fetchall()
+        return [json.loads(r["payload_json"]) for r in rows]
+
+    def test_refinement_event_records_core_version_before_and_after(self):
+        options = {"skill_id": "travel-program", "intent": "做一集日常研究", "template_id": "food-review"}
+        run, _ = self.repo.create_run(self.project, "core-trace", production=options)
+        frozen = self.repo.production_session(self.project, run.run_id)["skill"]
+        ref = {"version": frozen["core"]["version"], "content_hash": frozen["core"]["content_hash"]}
+        self.repo.cancel(self.project, run.run_id)
+        revision = self.repo.current_revision(self.project, run.run_id)
+
+        # Nothing changed in the catalog: the current core is still recorded, flagged unchanged.
+        self.repo.request_refinement(self.project, run.run_id, "core-same", revision.revision_id, "第一輪")
+        first = self._refinement_events(run.run_id)[-1]["core_versions"]
+        self.assertEqual(first, {"before": ref, "after": ref, "changed": False})
+
+        # A newer installed core replaces the frozen one and the event names both.
+        newer = {"version": "9.9.9", "content_hash": "newhash"}
+        from clipen.skills import catalog
+
+        real = catalog.with_current_core
+
+        def bumped(skill):
+            return {**real(skill), "core": {**skill["core"], **newer}, "editing_arsenal": ["changed"]}
+
+        self.repo.cancel(self.project, run.run_id)
+        revision = self.repo.current_revision(self.project, run.run_id)
+        with patch.object(catalog, "with_current_core", bumped):
+            self.repo.request_refinement(self.project, run.run_id, "core-bumped", revision.revision_id, "第二輪")
+        second = self._refinement_events(run.run_id)[-1]["core_versions"]
+        self.assertEqual(second, {"before": ref, "after": newer, "changed": True})
+        stored = self.repo.production_session(self.project, run.run_id)["skill"]["core"]
+        self.assertEqual({k: stored[k] for k in newer}, newer)
+
     def test_legacy_frozen_sessions_can_still_read_their_original_skill(self):
         tools = EditAgentTools(self.repo, self.project, self.f.run.run_id)
         # Sessions frozen before the core/skill split have no skill_chain.
