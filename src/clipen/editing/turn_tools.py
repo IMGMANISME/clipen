@@ -112,5 +112,15 @@ PHASE_TOOLS = {
         "remove_item",
         "undo_revision",
         "restore_revision",
+        # What references/delivery.md asks of muted or uncaptioned speech: bring the voice back and caption
+        # it, transcribing the range when it has no transcript yet, or keep it muted and record why.
+        "list_transcripts",
+        "replace_subtitles",
+        "set_caption_design",
+        "prepare_local_speech",
+        "register_source_range",
+        "transcribe_source_range",
+        "read_evidence_job",
+        "record_story_plan",
     },
 }
