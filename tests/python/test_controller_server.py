@@ -5,12 +5,14 @@ import io
 import json
 import os
 import socket
+import struct
 import sys
 import tempfile
 import unittest
 from pathlib import Path
 from unittest import mock
 
+from clipen import running
 from clipen.controller import LocalSessionAuthority, ProviderState, ProviderStatus
 from clipen.controller.server import (
     ExistingController,
@@ -151,12 +153,15 @@ class ControllerServerTests(unittest.TestCase):
         assert replacement is not None
         replacement.close()
 
-    def test_instance_lease_fails_clearly_without_posix_file_locking(self) -> None:
-        with mock.patch("clipen.controller.server._fcntl", None):
-            with self.assertRaisesRegex(RuntimeError, "尚不支援 Windows"):
-                _InstanceLease.acquire(self.root)
-
-        self.assertFalse((self.root / ".controller.lock").exists())
+    def test_one_controller_holds_the_folder_until_it_closes(self) -> None:
+        first = _InstanceLease.acquire(self.root)
+        assert first is not None
+        self.assertIsNone(_InstanceLease.acquire(self.root))
+        first.close()
+        second = _InstanceLease.acquire(self.root)
+        self.assertIsNotNone(second)
+        assert second is not None
+        second.close()
 
     def test_dynamic_port_serves_sessions_and_second_launch_reopens_it(self) -> None:
         # Reserve a real port without interfering with an existing user server.
@@ -271,6 +276,61 @@ class ControllerServerTests(unittest.TestCase):
         self.assertFalse((self.root / ".controller.json").exists())
         self.assertEqual(occupied.getsockname()[1], occupied_port)
 
+    def test_stop_closes_clipen_even_while_a_page_holds_a_response_open(self) -> None:
+        # After a production the page keeps the film playing: a response the browser stops reading. Closing
+        # Clipen must not wait on it forever (seen on Windows: `clipen stop` said closed, the process stayed).
+        static = self.root / "dist"
+        static.mkdir()
+        (static / "index.html").write_text("clipen", encoding="utf-8")
+        (static / "film.bin").write_bytes(b"x" * (64 * 1024 * 1024))
+        paths = ServerPaths(static, self.attempt_root)
+        lease = _InstanceLease.acquire(self.root)
+        assert lease is not None
+        provider = ProviderStatus("Codex", ProviderState.LOGIN_REQUIRED, "請登入")
+
+        async def exercise():
+            from clipen.controller import server as module
+
+            ready = asyncio.Event()
+            with (
+                mock.patch.object(module, "GRACEFUL_SHUTDOWN_SECONDS", 1),
+                mock.patch.object(sys, "stdin", io.StringIO()),
+                mock.patch.object(sys, "stdout", io.StringIO()),
+            ):
+                serving = asyncio.create_task(
+                    _serve(
+                        paths,
+                        provider,
+                        LocalSessionAuthority(),
+                        browser_open=lambda url: ready.set() or True,
+                        lease=lease,
+                    )
+                )
+                await asyncio.wait_for(ready.wait(), 5)
+                port, secret = _read_instance_record(self.root / ".controller.json")
+                # A download the client never reads past its first bytes.
+                stalled = socket.create_connection(("127.0.0.1", port))
+                self.addCleanup(stalled.close)
+                stalled.setsockopt(socket.SOL_SOCKET, socket.SO_RCVBUF, 4096)
+                stalled.sendall(f"GET /film.bin HTTP/1.1\r\nHost: localhost:{port}\r\n\r\n".encode())
+                await asyncio.to_thread(stalled.recv, 1024)
+                # And one the browser drops mid-download, as Windows reports with WinError 10054.
+                dropped = socket.create_connection(("127.0.0.1", port))
+                dropped.setsockopt(socket.SOL_SOCKET, socket.SO_RCVBUF, 4096)
+                dropped.sendall(f"GET /film.bin HTTP/1.1\r\nHost: localhost:{port}\r\n\r\n".encode())
+                await asyncio.to_thread(dropped.recv, 1024)
+                dropped.setsockopt(socket.SOL_SOCKET, socket.SO_LINGER, struct.pack("ii", 1, 0))
+                dropped.close()
+                status = await asyncio.to_thread(running._request_stop, port, secret)
+                self.assertTrue(status)
+                await asyncio.wait_for(serving, 15)
+
+        try:
+            asyncio.run(exercise())
+        finally:
+            lease.close()
+        self.assertFalse((self.root / ".controller.json").exists())
+
     def test_record_names_the_process_and_its_ai_for_a_later_launch_or_stop(self) -> None:
         lease = _InstanceLease.acquire(self.root)
         assert lease is not None
@@ -343,6 +403,30 @@ class ControllerServerTests(unittest.TestCase):
         self.assertIn("網址  http://localhost:4207\n", output.getvalue())
         self.assertIn("CLIPEN_READY url=http://localhost:4207 provider=unknown state=unknown", output.getvalue())
 
+    def test_asking_for_another_ai_says_which_one_runs_and_how_to_switch(self) -> None:
+        static = self.root / "dist"
+        static.mkdir()
+        (static / "index.html").write_text("clipen", encoding="utf-8")
+        existing = ExistingController("http://localhost:4207", "claude", "ready")
+        output = io.StringIO()
+        with (
+            mock.patch("clipen.controller.server._InstanceLease.acquire", return_value=None),
+            mock.patch("clipen.controller.server._find_existing_controller", return_value=existing),
+            mock.patch("sys.stdout", output),
+        ):
+            result = run_server(
+                ServerPaths(static, self.attempt_root),
+                ProviderStatus("Codex", ProviderState.READY, "AI 已連接", provider_id="codex"),
+                LocalSessionAuthority(),
+                browser_open=lambda url: True,
+            )
+        self.assertEqual(result, 0)
+        text = output.getvalue()
+        self.assertIn("已經在用 Claude Code 執行，不是你要的 Codex", text)
+        self.assertIn("clipen stop", text)
+        self.assertIn("clipen codex", text)
+        self.assertIn("CLIPEN_READY url=http://localhost:4207 provider=claude state=ready requested=codex", text)
+
     def test_pressing_enter_reopens_the_fixed_ui_url(self) -> None:
         opened: list[str] = []
         input_stream = io.StringIO("\n")
@@ -382,3 +466,36 @@ class ControllerServerTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class DroppedConnectionLogTests(unittest.TestCase):
+    def _handler(self, windows: bool):
+        from clipen.controller import server
+
+        loop = asyncio.new_event_loop()
+        self.addCleanup(loop.close)
+        with mock.patch.object(server.places, "WINDOWS", windows):
+            server._quiet_dropped_connections(loop)
+        return loop
+
+    def test_windows_leaves_out_only_the_dropped_connection_noise(self):
+        loop = self._handler(True)
+        noise = {
+            "message": "Exception in callback _ProactorBasePipeTransport._call_connection_lost(None)",
+            "exception": ConnectionResetError(10054, "An existing connection was forcibly closed by the remote host"),
+        }
+        other_reset = {"message": "Exception in callback something_else()", "exception": ConnectionResetError()}
+        other_error = {
+            "message": "Exception in callback _ProactorBasePipeTransport._call_connection_lost(None)",
+            "exception": ValueError("real problem"),
+        }
+        with mock.patch.object(loop, "default_exception_handler") as default:
+            loop.call_exception_handler(noise)
+            default.assert_not_called()
+            loop.call_exception_handler(other_reset)
+            loop.call_exception_handler(other_error)
+        self.assertEqual([call.args[0] for call in default.call_args_list], [other_reset, other_error])
+
+    def test_other_systems_keep_the_default_handler(self):
+        loop = self._handler(False)
+        self.assertIsNone(loop.get_exception_handler())

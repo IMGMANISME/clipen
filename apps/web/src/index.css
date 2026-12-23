@@ -2637,6 +2637,7 @@ video { background: var(--black); }
 
 .is-not_done .rv-report-outcome { color: var(--tone-16); border-color: var(--tone-17); }
 
+.rv-report-notices ul,
 .rv-report-missing ul {
   margin: 0;
   padding: 0;
@@ -2646,6 +2647,8 @@ video { background: var(--black); }
 }
 
 .rv-report-missing li { display: grid; gap: 4px; }
+
+.rv-report-notices li { color: var(--tone-18); }
 
 .rv-report-missing li strong { color: var(--tone-18); font-weight: 500; }
 
@@ -3008,6 +3011,26 @@ button.version-label { cursor: pointer; }
   color: var(--text-2);
   font-size: var(--fs-aux);
   font-weight: 600;
+}
+
+/* Clipen ships dozens of techniques: the list scrolls, and each one's note sits quietly under its name. */
+.editing-skills-list {
+  display: grid;
+  gap: 8px;
+  max-height: min(52dvh, 440px);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding-right: 4px;
+}
+
+.editing-skills-list strong { margin-bottom: 0; color: var(--text-1); font-size: var(--fs-body); }
+
+.editing-skills-list small {
+  display: block;
+  margin-top: 2px;
+  color: var(--text-2);
+  font-size: var(--fs-aux);
+  line-height: 1.45;
 }
 
 .rv-editing-skills { width: min(380px, calc(100vw - 48px)); padding: 4px 8px 8px; }
@@ -10659,3 +10682,14 @@ html.has-usage-banner .provider-quota-pill.is-limited { display: none; }
 /* A clip too narrow for its name says a short one (a shot's number, or a first letter) with a slimmer margin. */
 .nle-clip span.is-short { padding: 0 2px; text-overflow: clip; text-align: center; }
 .is-shot .nle-clip span.is-short { padding: 4px 2px; max-width: calc(100% - 2px); }
+
+/* The picture while the AI works before it saves a change: what it is doing, its step, and for how long. */
+.rv-ai-working { padding: 24px; }
+.rv-ai-working-card { display: grid; gap: 10px; max-width: 420px; text-align: center; justify-items: center; }
+.rv-ai-working-now { display: inline-flex; align-items: center; gap: 10px; color: var(--text-1); font-size: var(--fs-body, 16px); }
+.rv-ai-working-where { color: var(--text-2); font-size: var(--fs-aux); font-variant-numeric: tabular-nums; }
+.rv-ai-working-note { color: var(--text-3); font-size: var(--fs-aux); }
+.rv-ai-working-steps { display: flex; gap: 6px; margin: 2px 0; padding: 0; list-style: none; }
+.rv-ai-working-steps li { width: 28px; height: 4px; border-radius: 2px; background: var(--line); }
+.rv-ai-working-steps li.is-done { background: var(--text-3); }
+.rv-ai-working-steps li.is-now { background: var(--accent); }

@@ -1,5 +1,7 @@
 #!/usr/bin/env node
-// `npm run release -- <patch|minor|major|x.y.z>`: gets a new version ready to publish.
+// `npm run release -- <patch|minor|major|x.y.z|x.y.z-rc.N>`: gets a new version ready to publish.
+// A test version (x.y.z-rc.N) goes out under npm's `next` tag, so `latest`, which people install and
+// `clipen update` follows, stays on the last release.
 // It writes the version everywhere Clipen states it, rebuilds the web app the package ships,
 // runs the tests and a dry-run publish. Publishing itself stays a separate `npm publish`,
 // which npm asks you to approve in the browser.
@@ -24,21 +26,37 @@ export const PLACES = [
   ['apps/web/package-lock.json', /("": \{\n\s*"name": "[^"]+",\n\s*"version": ")([^"]+)(")/],
 ]
 
-/** The version after `bump` (patch, minor, major or an explicit x.y.z) is applied to `current`. */
+const VERSION = /^(\d+)\.(\d+)\.(\d+)(?:-rc\.(\d+))?$/
+
+/** A version as numbers that sort in release order: a test version x.y.z-rc.N comes before x.y.z. */
+function order(version) {
+  const match = VERSION.exec(version ?? '')
+  if (!match) return null
+  const [, major, minor, patch, rc] = match
+  return [Number(major), Number(minor), Number(patch), rc === undefined ? Infinity : Number(rc)]
+}
+
+/** The tag a version is published under: `next` for a test version, `latest` for a release. */
+export function publishTag(version) {
+  return version.includes('-') ? 'next' : 'latest'
+}
+
+/** The version after `bump` (patch, minor, major, an explicit x.y.z or a test version x.y.z-rc.N) is applied
+ *  to `current`. From a test version, patch gives the release it was testing. */
 export function next(current, bump) {
-  const parts = current.split('.').map(Number)
-  if (parts.length !== 3 || parts.some((n) => !Number.isInteger(n) || n < 0)) throw new Error(`目前的版本號看不懂：${current}`)
-  const [major, minor, patch] = parts
-  if (bump === 'patch') return `${major}.${minor}.${patch + 1}`
+  const parts = order(current)
+  if (!parts) throw new Error(`目前的版本號看不懂：${current}`)
+  const [major, minor, patch, rc] = parts
+  if (bump === 'patch') return rc === Infinity ? `${major}.${minor}.${patch + 1}` : `${major}.${minor}.${patch}`
   if (bump === 'minor') return `${major}.${minor + 1}.0`
   if (bump === 'major') return `${major + 1}.0.0`
-  if (/^\d+\.\d+\.\d+$/.test(bump ?? '')) {
-    const wanted = bump.split('.').map(Number)
+  const wanted = order(bump)
+  if (wanted) {
     const first = wanted.findIndex((n, i) => n !== parts[i])
     if (first < 0 || wanted[first] < parts[first]) throw new Error(`新版本 ${bump} 要比目前的 ${current} 新。`)
     return bump
   }
-  throw new Error('用法：npm run release -- patch｜minor｜major｜x.y.z')
+  throw new Error('用法：npm run release -- patch｜minor｜major｜x.y.z｜x.y.z-rc.N')
 }
 
 /** Writes `version` into every place; refuses if any place disagrees with the others first. */
@@ -77,7 +95,15 @@ function main() {
   run('前端測試', 'npm', ['test'], path.join(ROOT, 'apps/web'))
   run('套件測試', 'npm', ['test'])
   run('Python 測試', '.venv/bin/python', ['-m', 'unittest', 'discover', '-s', 'tests/python', '-q'])
-  run('發布試跑', 'npm', ['publish', '--dry-run'])
+  const tag = publishTag(version)
+  run('發布試跑', 'npm', ['publish', '--dry-run', '--tag', tag])
+  if (tag === 'next') {
+    console.log(`\n✓ 測試版 ${version} 準備好了。接下來：
+  1. 提交版本號：git commit -am "chore: test version ${version}"，不要合併進 main
+  2. 發布：npm publish --tag next（在瀏覽器批准；latest 不會變）
+  3. 測試安裝：npx ${PACKAGE}@next`)
+    return
+  }
   console.log(`\n✓ ${version} 準備好了。接下來：
   1. 提交版本號：git commit -am "chore: release ${version}"，合併進 main
   2. 發布：npm publish（在瀏覽器批准；若進入待審核，到 npmjs.com 的 Staged Packages 按 Approve）

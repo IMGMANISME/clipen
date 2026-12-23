@@ -19,6 +19,7 @@ import {
   type PackableSpan,
   type TrackCategory,
 } from './timelineTracks'
+import { WINDOWS } from './system'
 
 /** A clip label's real width, measured in the page's own font, so a label is shown wherever it truly fits. */
 let labelContext: CanvasRenderingContext2D | null | undefined
@@ -519,9 +520,9 @@ export function ReviewTimeline({ timeline, now, notes, video, onSeek, selected =
             <button type="button" className="button secondary" disabled={redo.disabled} onClick={redo.onRedo}>{redo.shots > 1 ? t(`請 AI 重做這 ${redo.shots} 段`, `Ask AI to redo these ${redo.shots}`) : t('請 AI 重做這段', 'Ask AI to redo this part')}</button></span>
         </span> : null}
       <span className="nle-zoom">
-        <IconButton tone="ghost" icon="minus" label={zoom <= 0 ? t('已顯示整支影片，無法再縮小', 'Already showing the whole film') : t('縮小（⌘／Ctrl＋滾輪，或觸控板捏合）', 'Zoom out (⌘/Ctrl + scroll, or pinch)')} onClick={() => setZoom(stepZoom(zoom, -1))} disabled={zoom <= 0} />
+        <IconButton tone="ghost" icon="minus" label={zoom <= 0 ? t('已顯示整支影片，無法再縮小', 'Already showing the whole film') : t(`縮小（${WINDOWS ? 'Ctrl' : '⌘'}＋滾輪，或觸控板捏合）`, `Zoom out (${WINDOWS ? 'Ctrl' : '⌘'} + scroll, or pinch)`)} onClick={() => setZoom(stepZoom(zoom, -1))} disabled={zoom <= 0} />
         <input type="range" min={0} max={ZOOM_MAX} step={0.25} value={zoom} onChange={(event) => setZoom(Number(event.target.value))} aria-label={t('時間軸縮放', 'Timeline zoom')} aria-valuetext={zoom <= 0 ? t('顯示整支', 'Whole film') : `${zoomFactor(zoom)}×`} />
-        <IconButton tone="ghost" icon="plus" label={zoom >= ZOOM_MAX ? t('已達最大縮放倍率', 'Maximum zoom reached') : t('放大（⌘／Ctrl＋滾輪，或觸控板捏合）', 'Zoom in (⌘/Ctrl + scroll, or pinch)')} onClick={() => setZoom(stepZoom(zoom, 1))} disabled={zoom >= ZOOM_MAX} />
+        <IconButton tone="ghost" icon="plus" label={zoom >= ZOOM_MAX ? t('已達最大縮放倍率', 'Maximum zoom reached') : t(`放大（${WINDOWS ? 'Ctrl' : '⌘'}＋滾輪，或觸控板捏合）`, `Zoom in (${WINDOWS ? 'Ctrl' : '⌘'} + scroll, or pinch)`)} onClick={() => setZoom(stepZoom(zoom, 1))} disabled={zoom >= ZOOM_MAX} />
         <span className="nle-zoom-hint">{zoom <= 0 ? t('顯示整支', 'Whole film') : zoom >= ZOOM_MAX ? t(`最大 ${zoomFactor(zoom)}×`, `Max ${zoomFactor(zoom)}×`) : t(`放大 ${zoomFactor(zoom)}×`, `${zoomFactor(zoom)}× zoom`)}</span>
         {/* Always pressable: at the whole-film scale it still brings the view back to the start. */}
         <IconButton tone="ghost" icon="fit" label={t('時間軸縮回整支影片', 'Fit the whole film in the timeline')} onClick={() => { setZoom(0); if (scroller.current) scroller.current.scrollLeft = 0 }} />

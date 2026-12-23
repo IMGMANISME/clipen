@@ -28,6 +28,8 @@ test('the launcher speaks English when asked', () => {
   const help = runIn('en', '--help')
   assert.match(help.stdout, /^Usage: clipen/m)
   assert.match(help.stdout, /^  language /m)
+  // Windows can choose its speech recognition: graphics card, processor or automatic.
+  assert.match(help.stdout, /^  speech .*gpu, cpu or auto/m)
   const unknown = runIn('en', 'edit')
   assert.match(unknown.stderr, /No such command: edit/)
 })
@@ -39,4 +41,15 @@ test('the launcher offers --yes, --detach and stop', () => {
   assert.match(help.stdout, /^  -y, --yes /m)
   assert.match(help.stdout, /^  stop /m)
   assert.match(help.stdout, /clipen claude --detach/)
+})
+
+// The spinner's library leaves a Windows console in raw mode, where the installer's question never sees
+// Enter; the launcher hands the terminal back in line mode before starting Clipen's own program.
+test('the terminal is back in line mode before Clipen\'s program reads from it', () => {
+  const source = readFileSync('bin/clipen.js', 'utf8')
+  const release = source.indexOf('releaseInput()\n  const run = spawnSync(python')
+  assert.ok(release > 0, 'releaseInput() runs right before the program starts')
+  const body = source.slice(source.indexOf('function releaseInput()'), source.indexOf('function releaseInput()') + 300)
+  assert.match(body, /setRawMode\(false\)/)
+  assert.match(body, /stdin\.pause\(\)/)
 })

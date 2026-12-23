@@ -1,4 +1,5 @@
-"""Offline subprocess for the separately installed cutout model (Apple's Core ML SAM 2.1 tiny)."""
+"""Offline subprocess for the separately installed cutout model: SAM 2.1 tiny, as Apple converted it for
+Core ML on a Mac, or as exported for ONNX Runtime on Windows."""
 
 import json
 import sys
@@ -6,6 +7,9 @@ from collections import deque
 from pathlib import Path
 
 SIZE = 1024
+# How the ONNX export wants a picture's colours: ImageNet's mean and spread.
+MEAN = (0.485, 0.456, 0.406)
+STD = (0.229, 0.224, 0.225)
 
 
 def kept(mask, exclude=()):
@@ -281,12 +285,88 @@ class Sam:
         return scores, masks.reshape(1, 1, *masks.shape[1:])
 
 
+class OnnxSam:
+    """SAM 2.1 tiny on ONNX Runtime, for Windows: on the graphics card through DirectML where it runs,
+    otherwise on the processor. Clipen ran this export on the Mac before Core ML, at about 0.83 s a frame
+    on an M2 Pro's processor."""
+
+    def __init__(self, folder):
+        self.folder = Path(folder)
+        self.device = None
+        self._open("dml")
+
+    def _open(self, device):
+        import onnxruntime
+
+        options = onnxruntime.SessionOptions()
+        providers = ["CPUExecutionProvider"]
+        if device == "dml" and "DmlExecutionProvider" in onnxruntime.get_available_providers():
+            # DirectML wants one operation at a time and no reused memory plans.
+            options.enable_mem_pattern = False
+            options.execution_mode = onnxruntime.ExecutionMode.ORT_SEQUENTIAL
+            providers = ["DmlExecutionProvider", "CPUExecutionProvider"]
+        else:
+            device = "cpu"
+        try:
+            self.encoder = onnxruntime.InferenceSession(
+                str(self.folder / "vision_encoder.onnx"), options, providers=providers
+            )
+            self.decoder = onnxruntime.InferenceSession(
+                str(self.folder / "prompt_encoder_mask_decoder.onnx"), options, providers=providers
+            )
+        except Exception as error:  # noqa: BLE001 - any graphics-card failure falls back to the processor.
+            if device == "cpu":
+                raise
+            print(f"cutout: the graphics card could not load the model ({error}); using the processor", file=sys.stderr)
+            return self._open("cpu")
+        self.device = device
+        print(f"cutout: running on {'the graphics card' if device == 'dml' else 'the processor'}", file=sys.stderr)
+
+    def masks(self, picture, box, points, labels):
+        """Each candidate's score and 256x256 mask logits, as Sam.masks gives them."""
+        try:
+            return self._masks(picture, box, points, labels)
+        except Exception as error:  # noqa: BLE001 - a graphics card that loads the model can still fail to run it.
+            if self.device == "cpu":
+                raise
+            print(f"cutout: the graphics card failed ({error}); using the processor", file=sys.stderr)
+            self._open("cpu")
+            return self._masks(picture, box, points, labels)
+
+    def _masks(self, picture, box, points, labels):
+        import numpy as np
+        from PIL import Image
+
+        pixels = np.asarray(picture.resize((SIZE, SIZE), Image.BILINEAR), dtype=np.float32) / 255
+        pixels = ((pixels - MEAN) / STD).transpose(2, 0, 1)[None].astype(np.float32)
+        embeddings = self.encoder.run(None, {"pixel_values": pixels})
+        x0, y0, x1, y1 = box
+        count = len(points)
+        scores, masks, _ = self.decoder.run(
+            None,
+            {
+                "input_points": np.array([[x * SIZE, y * SIZE] for x, y in points], np.float32).reshape(1, 1, count, 2),
+                "input_labels": np.array(labels, np.int64).reshape(1, 1, count),
+                "input_boxes": np.array([[[x0 * SIZE, y0 * SIZE, x1 * SIZE, y1 * SIZE]]], np.float32),
+                "image_embeddings.0": embeddings[0],
+                "image_embeddings.1": embeddings[1],
+                "image_embeddings.2": embeddings[2],
+            },
+        )
+        return np.asarray(scores, np.float32), np.asarray(masks, np.float32)
+
+
 def main():
     import numpy as np
     from PIL import Image
 
-    request = json.loads(Path(sys.argv[1]).read_text())
-    sam = Sam(request["model"])
+    import time
+
+    started = time.perf_counter()
+    request = json.loads(Path(sys.argv[1]).read_text(encoding="utf-8"))
+    sam = (OnnxSam if request.get("backend") == "onnx" else Sam)(request["model"])
+    loaded = time.perf_counter()
+    inference = 0.0
     # One picture, or a run of consecutive frames where each frame is prompted with where the object
     # was in the frame before, so the cutout follows it as it moves.
     pictures = request.get("pictures") or [request["picture"]]
@@ -308,7 +388,9 @@ def main():
         # Frame 0 uses any caller-supplied include/exclude points; later frames use points on the object
         # and safely buffered background points inside the box.
         labels = [1] * len(pos_points) + [0] * len(neg_points)
+        asked = time.perf_counter()
         scores, masks = sam.masks(picture, box, pos_points + neg_points, labels)
+        inference += time.perf_counter() - asked
         if previous is None:
             best = choose_first(scores, masks, pos_points, neg_points)
         else:
@@ -353,7 +435,10 @@ def main():
     from concurrent.futures import ThreadPoolExecutor
 
     writer = ThreadPoolExecutor(max_workers=6)
-    written = []
+    # Each waiting write holds a whole frame with its alpha (about 33 MB at 4K). Frames are worked out
+    # faster than they are encoded, so without a bound a 150-frame follow would hold them all at once.
+    written = deque()
+    most_waiting = 12
     for n, (source, output) in enumerate(zip(pictures, outputs)):
         picture = Image.open(source).convert("RGB")
         width, height = picture.size
@@ -377,6 +462,8 @@ def main():
         bbox = alpha.point(lambda value: 255 if value > 127 else 0).getbbox()
         picture.putalpha(alpha)
         written.append(writer.submit(save, picture, output, not follow))
+        while len(written) > most_waiting:
+            written.popleft().result()
         reports.append(
             {
                 "score": frame["score"],
@@ -395,7 +482,14 @@ def main():
     for job in written:
         job.result()
     writer.shutdown()
-    Path(request["report"]).write_text(json.dumps(reports if follow else reports[0]))
+    # Where the time went, to compare computers fairly: loading the model happens once per run.
+    found_frames = sum(1 for frame in found if frame is not None)
+    print(
+        f"cutout timing: load {loaded - started:.2f} s; model {inference:.2f} s for {found_frames} frames"
+        f" ({inference / max(1, found_frames):.3f} s each); everything else {time.perf_counter() - loaded - inference:.2f} s",
+        file=sys.stderr,
+    )
+    Path(request["report"]).write_text(json.dumps(reports if follow else reports[0]), encoding="utf-8")
 
 
 if __name__ == "__main__":

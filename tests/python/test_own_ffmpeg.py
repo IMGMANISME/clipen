@@ -36,6 +36,10 @@ class OwnFfmpegTests(unittest.TestCase):
         patch = mock.patch.multiple(own_ffmpeg, TOOLS=tools, DOWNLOAD_BYTES=sum(size for size, _ in tools.values()))
         patch.start()
         self.addCleanup(patch.stop)
+        # The Mac's build, one archive per tool, whatever computer runs the tests.
+        mac = mock.patch.object(own_ffmpeg.places, "WINDOWS", False)
+        mac.start()
+        self.addCleanup(mac.stop)
 
     def serve(self, request, timeout):
         return Response(self.archives[request.full_url.rsplit("/", 1)[1].removesuffix(".zip")])
@@ -82,10 +86,23 @@ class OwnFfmpegTests(unittest.TestCase):
         for needed in (False, True):
             with (
                 mock.patch.object(own_ffmpeg, "needed", return_value=needed),
+                mock.patch.object(own_ffmpeg, "downloadable", return_value=True),
                 mock.patch.object(own_ffmpeg, "install") as install,
             ):
                 bootstrap._ensure_ffmpeg(self.data, {"PATH": ""}, io.StringIO())
             self.assertEqual(install.called, needed)
+
+    def test_windows_without_ffmpeg_is_told_how_to_get_it(self):
+        from clipen import bootstrap
+
+        with (
+            mock.patch.object(own_ffmpeg, "needed", return_value=True),
+            mock.patch.object(own_ffmpeg, "downloadable", return_value=False),
+            mock.patch.object(own_ffmpeg, "install") as install,
+            self.assertRaisesRegex(bootstrap.BootstrapError, "winget install Gyan.FFmpeg"),
+        ):
+            bootstrap._ensure_ffmpeg(self.data, {"PATH": ""}, io.StringIO())
+        install.assert_not_called()
 
 
 if __name__ == "__main__":

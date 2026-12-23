@@ -27,6 +27,7 @@ from clipen.providers import drafting, liveness
 from clipen.providers.attempt_cleanup import sweep_now_and_then
 from clipen.providers.model_selection import model_lock
 from clipen.providers.recovery import ProviderUsage
+from clipen.providers.windows import terminate_tree
 
 from .errors import (
     ProviderAuthenticationError,
@@ -335,6 +336,10 @@ def mcp_server_arguments(
 ) -> list[str]:
     """Arguments that start the Clipen MCP server bound to one edit run, speaking the run's language."""
     args = [
+        # The AI CLIs start this server with their own environment; on Windows its text would
+        # otherwise follow the system code page (cp950 on Traditional Chinese Windows), not UTF-8.
+        "-X",
+        "utf8",
         "-m",
         "clipen.mcp_editing",
         "--projects-root",
@@ -423,7 +428,7 @@ class BoundedEditingAgent:
         selected = str(binary) if binary is not None else shutil.which(self.executable)
         if not selected:
             raise ProviderUnavailable(f"{self.display_name} CLI is not installed or not on PATH")
-        self.binary = Path(selected).resolve(strict=True)
+        self.binary = self.native_binary(Path(selected).resolve(strict=True))
         # Keep the virtual-environment entrypoint intact. Resolving this symlink
         # to the base interpreter bypasses pyvenv.cfg, so the MCP child can no
         # longer import the Clipen package installed in that environment.
@@ -438,6 +443,10 @@ class BoundedEditingAgent:
         self._count_lock = threading.Lock()
 
     # Provider-specific hooks ------------------------------------------------
+
+    def native_binary(self, selected: Path) -> Path:
+        """The program to start for the CLI found on PATH."""
+        return selected
 
     def provider_environment(self, source: Mapping[str, str] | None) -> dict[str, str]:
         raise NotImplementedError
@@ -766,20 +775,21 @@ class BoundedEditingAgent:
                         time.sleep(0.05)
                     return process.returncode
 
-    @staticmethod
-    def _terminate(process: subprocess.Popen[bytes]) -> None:
+    def _terminate(self, process: subprocess.Popen[bytes]) -> None:
+        if os.name != "posix":
+            # No process groups on Windows: stop the CLI with its sandbox and MCP server.
+            terminate_tree(process.pid, self.environment)
+            try:
+                process.wait(timeout=5)
+            except subprocess.TimeoutExpired:
+                process.kill()
+            return
         try:
-            if os.name == "posix":
-                os.killpg(process.pid, signal.SIGTERM)
-            else:
-                process.terminate()
+            os.killpg(process.pid, signal.SIGTERM)
             process.wait(timeout=3)
         except (OSError, subprocess.TimeoutExpired):
             try:
-                if os.name == "posix":
-                    os.killpg(process.pid, signal.SIGKILL)
-                else:
-                    process.kill()
+                os.killpg(process.pid, signal.SIGKILL)
             except OSError:
                 pass
 

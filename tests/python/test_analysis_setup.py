@@ -12,10 +12,22 @@ from unittest import mock
 from clipen.analysis import ASRSetupError, ASRSetupManager, ASRSetupState, setup_cli
 from clipen.analysis.setup import ASRSetupStatus
 from clipen.asr_release import NOTICE_VERSION
+from clipen.places import venv_python
 
 
 def _sha256(value: bytes) -> str:
     return hashlib.sha256(value).hexdigest()
+
+
+def symlink_or_skip(test: unittest.TestCase, link: Path, target: Path, *, directory: bool = False) -> None:
+    """Make a symbolic link, or skip the test where this account may not (Windows without Developer Mode or
+    administrator rights refuses with WinError 1314)."""
+    try:
+        link.symlink_to(target, target_is_directory=directory)
+    except OSError as error:
+        if getattr(error, "winerror", None) == 1314 or isinstance(error, PermissionError):
+            test.skipTest("this account cannot create symbolic links")
+        raise
 
 
 class ASRSetupManagerTests(unittest.TestCase):
@@ -52,7 +64,7 @@ class ASRSetupManagerTests(unittest.TestCase):
     def _install_runtime(self, destination: Path, _requirements: Path, cancel: threading.Event) -> None:
         if cancel.is_set():
             raise ASRSetupError("cancelled")
-        executable = destination / "bin" / "python"
+        executable = venv_python(destination)
         executable.parent.mkdir(parents=True)
         executable.write_text("#!/bin/sh\nexit 0\n", encoding="utf-8")
         executable.chmod(0o700)
@@ -218,7 +230,7 @@ class ASRSetupManagerTests(unittest.TestCase):
         runtime = manager.release / "runtime"
         outside = self.root / "outside-runtime"
         runtime.rename(outside)
-        runtime.symlink_to(outside, target_is_directory=True)
+        symlink_or_skip(self, runtime, outside, directory=True)
 
         restarted = self.manager()
         self.assertEqual(restarted.status().state, ASRSetupState.FAILED)
@@ -231,7 +243,7 @@ class ASRSetupManagerTests(unittest.TestCase):
         destination = self.root / "runtime"
 
         def create_runtime(path: Path) -> None:
-            executable = path / "bin" / "python"
+            executable = venv_python(path)
             executable.parent.mkdir(parents=True)
             executable.write_bytes(b"python")
 
@@ -282,7 +294,7 @@ class ASRSetupManagerTests(unittest.TestCase):
         observed = []
 
         def create_runtime(path: Path) -> None:
-            executable = path / "bin" / "python"
+            executable = venv_python(path)
             executable.parent.mkdir(parents=True)
             executable.write_bytes(b"python")
 
@@ -316,7 +328,7 @@ class ASRSetupManagerTests(unittest.TestCase):
         destination = self.root / "runtime-old-pip"
 
         def create_runtime(path: Path) -> None:
-            executable = path / "bin" / "python"
+            executable = venv_python(path)
             executable.parent.mkdir(parents=True)
             executable.write_bytes(b"python")
 

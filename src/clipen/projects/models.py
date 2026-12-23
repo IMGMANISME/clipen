@@ -7,6 +7,8 @@ from dataclasses import dataclass, field
 from enum import Enum
 from typing import Any, Mapping
 
+from clipen import places
+
 _PROJECT_ID = re.compile(r"prj_[0-9a-f]{32}\Z")
 _REQUEST_ID = re.compile(r"[A-Za-z0-9][A-Za-z0-9._:-]{7,127}\Z")
 
@@ -94,8 +96,8 @@ class DirectoryReference:
     availability: DirectoryAvailability = DirectoryAvailability.AVAILABLE
 
     def __post_init__(self) -> None:
-        if not self.canonical_path.startswith("/") or "\x00" in self.canonical_path:
-            raise ValueError("directory canonical path must be an absolute POSIX path")
+        if not places.absolute(self.canonical_path) or "\x00" in self.canonical_path:
+            raise ValueError("directory canonical path must be an absolute path")
         if not self.display_path or len(self.display_path) > 4096:
             raise ValueError("directory display path must be non-empty and bounded")
         if not self.display_name or len(self.display_name) > 255:

@@ -8,6 +8,7 @@ import os
 import platform
 import re
 import shlex
+import secrets
 import shutil
 import stat
 import subprocess
@@ -17,27 +18,21 @@ import venv
 from contextlib import contextmanager
 from datetime import datetime, timezone
 from pathlib import Path
-from types import ModuleType
 from typing import Iterator, Mapping, Sequence, TextIO
 
-from clipen import __version__, own_ffmpeg
+from clipen import __version__, file_lock, own_ffmpeg, places
 from clipen.asr_release import (
-    ASR_SOFTWARE_LICENSE,
-    DOWNLOAD_BYTES,
-    MODEL_NAME,
     PROGRESS_RECORD_PREFIX,
+    AsrRelease,
+    choose_release,
+    device_choice,
+    gpu_trial_failed,
     quick_release_is_ready,
     release_root,
 )
 from clipen.i18n import current, normalize, save_language, saved_language, speaking, system_language, tr
 from clipen.own_python import sealed_environment
-from clipen.terminal import FRAME_OPEN, Terminal, display_width
-
-try:
-    import fcntl as _fcntl
-except ImportError:  # Windows does not provide POSIX advisory file locks.
-    _fcntl = None
-
+from clipen.terminal import FRAME_OPEN, Terminal, display_width, interactive
 
 _RUNTIME_SCHEMA = 1
 # Rough download sizes, so the person knows what setup costs before agreeing to it.
@@ -46,6 +41,7 @@ _RUNTIME_DOWNLOAD_BYTES = 80_000_000
 _CHROMIUM_DOWNLOAD_BYTES = 86_000_000
 # Free space setup needs on the disk that holds the home folder: the downloads, unpacked, with room to spare.
 _MIN_FREE_BYTES = 4_000_000_000
+_SETUP_MARGIN_BYTES = 1_000_000_000
 # Set by `--yes`: the person (or the AI acting for them) agreed to the whole setup up front, so no question
 # is asked. Only an explicit --yes sets it; having no terminal never counts as agreeing.
 ASSUME_YES = "CLIPEN_ASSUME_YES"
@@ -67,6 +63,9 @@ _REMOVABLE_DIRECTORIES = (
     "logs",
     "fonts",  # Open fonts the AI fetched by name.
     "ffmpeg",
+    "cutout",  # The cutout model, set up the first time something is cut out.
+    "provider-attempts",  # The AI's working copies for each run; finished work is already in the project.
+    "workspace-instances",  # Which folders Clipen was started in, for `clipen stop`.
     # What `npx @clipen/clipen-cli` set up: Clipen's own Python and its copies of the program. They go
     # last, since the uninstaller itself runs from them.
     "app",
@@ -84,22 +83,123 @@ class BootstrapError(RuntimeError):
     """The managed source runtime could not be prepared safely."""
 
 
-def _require_posix_file_locking() -> ModuleType:
-    if _fcntl is None:
-        raise BootstrapError(
-            tr(
-                "這個開發版本尚不支援 Windows；第一次設定需要 POSIX 檔案鎖",
-                "This version does not support Windows yet; first-time setup needs POSIX file locks",
-            )
-        )
-    return _fcntl
-
-
 def clipen_data_root() -> Path:
-    if sys.platform == "darwin":
-        return Path.home() / "Library" / "Application Support" / "Clipen"
-    xdg_data = os.environ.get("XDG_DATA_HOME")
-    return Path(xdg_data) / "clipen" if xdg_data else Path.home() / ".local" / "share" / "clipen"
+    return places.data_root()
+
+
+def _speech_release(data_root: Path | None = None) -> AsrRelease | None:
+    """The speech recognition this computer sets up: MLX on a Mac, PyTorch on Windows (on the NVIDIA graphics
+    card when it passes its check, or as `clipen speech` chose); None when Clipen has none pinned for it."""
+    release = choose_release(data_root or clipen_data_root())
+    return release if release is not None and release.pinned else None
+
+
+def _speech_device_line(speech: AsrRelease, data_root: Path) -> str | None:
+    """On Windows, which recognizer this is and why, so a wrong guess can be corrected with `clipen speech`."""
+    if speech.backend != "torch":
+        return None
+    from clipen.asr_release import check_nvidia_gpu
+
+    choice = device_choice(data_root)
+    if choice != "auto":
+        why = tr("你用 clipen speech 選的", "chosen with clipen speech")
+    elif (failed := gpu_trial_failed(data_root)) is not None:
+        why = tr(f"上次顯示卡試跑沒成功：{failed}", f"the graphics card failed its last trial: {failed}")
+    else:
+        check = check_nvidia_gpu()
+        why = {
+            "ok": tr(f"偵測到 {check.detail}", f"found {check.detail}"),
+            "no_gpu": tr("沒有偵測到 NVIDIA 顯示卡", "no NVIDIA graphics card found"),
+            "driver_too_old": tr(
+                f"顯示卡驅動太舊（{check.detail}，需要 580 以上）",
+                f"the graphics driver is too old ({check.detail}; 580 or newer is needed)",
+            ),
+            "gpu_too_old": tr(f"顯示卡太舊（{check.detail}）", f"the graphics card is too old ({check.detail})"),
+            "not_enough_memory": tr(
+                f"顯示卡記憶體不足 6 GB（{check.detail}）",
+                f"the graphics card has under 6 GB of memory ({check.detail})",
+            ),
+        }[check.reason]
+    where = tr("顯示卡", "the graphics card") if speech.device == "cuda" else tr("處理器", "the processor")
+    return tr(
+        f"語音辨識用{where}執行（{why}）；要換的話輸入 clipen speech gpu 或 cpu",
+        f"Speech recognition runs on {where} ({why}); to change it, type clipen speech gpu or cpu",
+    )
+
+
+def _speech_supported() -> bool:
+    return _speech_release() is not None
+
+
+def _command_supported() -> bool:
+    """The clipen command: a shell script on a Mac, clipen.exe on Windows (where pip's launcher is needed)."""
+    if places.WINDOWS:
+        from clipen import windows_command
+
+        return windows_command.available()
+    return True
+
+
+def _command_file(data_root: Path) -> Path:
+    if places.WINDOWS:
+        from clipen import windows_command
+
+        return windows_command.command_path(data_root)
+    return data_root / "bin" / "clipen"
+
+
+def _windows_command_bytes(repo_root: Path) -> bytes:
+    from clipen import windows_command
+
+    launcher = repo_root.resolve(strict=True) / "clipen"
+    if launcher.is_symlink() or not launcher.is_file():
+        raise BootstrapError(
+            tr("Repo 內的 clipen launcher 不存在", "The clipen launcher in the repository is missing")
+        )
+    try:
+        return windows_command.command_bytes(Path(sys.executable).resolve(), launcher)
+    except OSError as error:
+        raise BootstrapError(
+            tr("無法建立 clipen 指令（找不到 pip 的啟動程式）", "Could not make the clipen command (pip's launcher is missing)")
+        ) from error
+
+
+def _install_windows_command(repo_root: Path, data_root: Path) -> Path:
+    """clipen.exe in Clipen's bin folder, and that folder on the person's own PATH."""
+    from clipen import windows_command
+
+    bin_root = data_root / "bin"
+    if bin_root.exists() and (bin_root.is_symlink() or not bin_root.is_dir()):
+        raise BootstrapError(tr("Clipen bin 目錄不是安全的實體目錄", "Clipen's bin folder is not a safe, real folder"))
+    bin_root.mkdir(mode=0o700, parents=True, exist_ok=True)
+    command_path = windows_command.command_path(data_root)
+    if command_path.exists() or command_path.is_symlink():
+        if command_path.is_symlink() or not command_path.is_file():
+            raise BootstrapError(
+                tr("Clipen 指令位置已被不安全的檔案占用", "An unsafe file is in the way of the clipen command")
+            )
+        if not windows_command.is_managed(command_path):
+            raise BootstrapError(
+                tr(
+                    "Clipen 指令位置已有其他程式，未進行覆寫",
+                    "Another program already uses the clipen command, so it was not overwritten",
+                )
+            )
+    contents = _windows_command_bytes(repo_root)
+    staging = bin_root / f".clipen-{os.getpid()}.exe"
+    try:
+        staging.write_bytes(contents)
+        os.replace(staging, command_path)
+    finally:
+        if staging.exists():
+            staging.unlink()
+    try:
+        windows_command.add_to_user_path(bin_root)
+    except OSError as error:
+        raise BootstrapError(
+            tr("無法把 Clipen 加進你的 PATH", "Could not add Clipen to your PATH")
+        ) from error
+    return command_path
 
 
 def _toml_multiline_string(line: bytes, quote: bytes | None) -> bytes | None:
@@ -179,7 +279,7 @@ def _runtime_fingerprint(repo_root: Path, *, project_version: bytes | None) -> s
 
 
 def runtime_python(runtime: Path) -> Path:
-    return runtime / ("Scripts/python.exe" if os.name == "nt" else "bin/python")
+    return places.venv_python(runtime)
 
 
 def _receipt_path(runtime: Path) -> Path:
@@ -241,19 +341,19 @@ def _assume_yes() -> bool:
     return os.environ.get(ASSUME_YES) == "1"
 
 
-def _check_free_space(folder: Path) -> None:
+def _check_free_space(folder: Path, need: int = _MIN_FREE_BYTES) -> None:
     """Stop before anything is downloaded when the disk cannot hold the setup."""
     try:
         free = shutil.disk_usage(folder).free
     except OSError:
         return
-    if free < _MIN_FREE_BYTES:
+    if free < need:
         raise BootstrapError(
             tr(
-                f"硬碟空間不夠：Clipen 需要至少 {_size(_MIN_FREE_BYTES)} 可用空間，目前剩 {_size(free)}，"
-                f"還差 {_size(_MIN_FREE_BYTES - free)}。清出空間後再安裝一次。",
-                f"Not enough disk space: Clipen needs at least {_size(_MIN_FREE_BYTES)} free and "
-                f"{_size(free)} is left, {_size(_MIN_FREE_BYTES - free)} short. Free some space and install again.",
+                f"硬碟空間不夠：Clipen 需要至少 {_size(need)} 可用空間，目前剩 {_size(free)}，"
+                f"還差 {_size(need - free)}。清出空間後再安裝一次。",
+                f"Not enough disk space: Clipen needs at least {_size(need)} free and "
+                f"{_size(free)} is left, {_size(need - free)} short. Free some space and install again.",
             )
         )
 
@@ -267,20 +367,39 @@ def _confirm_setup(
     asr_root: Path | None = None,
     include_runtime: bool = True,
     include_ffmpeg: bool = False,
+    data_root: Path | None = None,
 ) -> bool:
     """One short screen: how much is downloaded, how long it takes, and what changes on the Mac."""
-    _check_free_space(Path.home())
+    speech = _speech_release(data_root)
+    need = _MIN_FREE_BYTES
+    if asr_root is not None and speech is not None:
+        # Windows with an NVIDIA card sets up about 8.7 GB of speech recognition, more than the 4 GB that covers
+        # a Mac or the processor-only setup; about 1 GB more holds the runtime, browser and download staging.
+        need = max(need, speech.installed_bytes + _SETUP_MARGIN_BYTES)
+    _check_free_space(Path.home(), need)
     terminal = Terminal(stdout)
-    download = (_RUNTIME_DOWNLOAD_BYTES if include_runtime else 0) + (DOWNLOAD_BYTES if asr_root is not None else 0)
+    download = (_RUNTIME_DOWNLOAD_BYTES if include_runtime else 0) + (
+        speech.download_bytes if asr_root is not None and speech is not None else 0
+    )
     if include_ffmpeg:
-        download += own_ffmpeg.DOWNLOAD_BYTES
+        download += own_ffmpeg.download_bytes()
     if not any(_browser_cache(Path.home()).glob("chromium_headless_shell-*/INSTALLATION_COMPLETE")):
         download += _CHROMIUM_DOWNLOAD_BYTES
     lines = [tr(f"需要下載約 {terminal.bold(_size(download))}", f"Downloads about {terminal.bold(_size(download))}")]
     if asr_root is not None:
         lines[0] += tr("（大部分是語音辨識模型）", " (mostly the speech recognition model)")
         lines.append(tr("依網路速度大約 5–15 分鐘", "About 5–15 minutes, depending on your connection"))
-    if command_path is not None and profile_path is not None:
+        device_line = None if speech is None else _speech_device_line(speech, data_root or places.data_root())
+        if device_line:
+            lines.append(device_line)
+    if command_path is not None and places.WINDOWS:
+        lines.append(
+            tr(
+                f"會新增 {terminal.bold('clipen')} 指令（把 Clipen 的資料夾加進你的使用者 PATH），之後開新的終端機視窗輸入 clipen codex 就能開始",
+                f"Adds the {terminal.bold('clipen')} command (Clipen's folder joins your user PATH); afterwards open a new terminal and type clipen codex to start",
+            )
+        )
+    elif command_path is not None and profile_path is not None:
         lines.append(
             tr(
                 f"會新增 {terminal.bold('clipen')} 指令（在 {profile_path.name} 加一行 PATH），之後直接輸入 clipen codex 就能開始",
@@ -289,20 +408,22 @@ def _confirm_setup(
         )
     fine_print = [
         tr(
-            "全部放在 ~/Library/Application Support/Clipen，不會安裝或修改你電腦上的其他程式，也不需要 sudo",
-            "Everything goes in ~/Library/Application Support/Clipen; nothing else on your Mac is installed or changed, and no sudo",
+            f"全部放在 {_shown(data_root or places.data_root())}，不會安裝或修改你電腦上的其他程式，也不需要系統管理員權限",
+            f"Everything goes in {_shown(data_root or places.data_root())}; nothing else on your computer is installed or changed, "
+            "and no administrator rights are needed",
         ),
         tr(
             "想移除時輸入 clipen uninstall，作品與毛片會保留",
             "To remove it, type clipen uninstall; your projects and footage stay",
         ),
     ]
-    if asr_root is not None:
+    if asr_root is not None and speech is not None:
+        runtime = "MLX Speech" if speech.backend == "mlx" else "PyTorch"
         fine_print.insert(
             0,
             tr(
-                f"語音辨識模型 {MODEL_NAME} 採 Apache-2.0，執行程式 MLX Speech 採 {ASR_SOFTWARE_LICENSE}",
-                f"Speech model {MODEL_NAME} is Apache-2.0; the MLX Speech runtime is {ASR_SOFTWARE_LICENSE}",
+                f"語音辨識模型 {speech.model_name} 採 Apache-2.0，執行程式 {runtime} 採 {speech.software_license}",
+                f"Speech model {speech.model_name} is Apache-2.0; the {runtime} runtime is {speech.software_license}",
             ),
         )
     terminal.note(
@@ -315,14 +436,24 @@ def _confirm_setup(
     if _assume_yes():
         terminal.step(tr("已用 --yes 同意安裝", "Agreed to the install with --yes"))
         return True
-    if not stdin.isatty():
+    if not interactive(stdin):
         raise BootstrapError(
             tr(
-                "第一次設定需要在互動式 Terminal 中確認，或加上 --yes 一次同意。",
-                "First-time setup needs confirming in an interactive Terminal, or agreeing up front with --yes.",
+                "第一次設定需要在互動式終端機中確認，或加上 --yes 一次同意。",
+                "First-time setup needs confirming in an interactive terminal, or agreeing up front with --yes.",
             )
         )
     return terminal.confirm(tr("開始安裝？", "Start the install?"), stdin)
+
+
+def _shown(path: Path) -> str:
+    """A path as the person reads it, with their home folder as ~ on a Mac."""
+    if places.WINDOWS:
+        return str(path)
+    try:
+        return "~/" + str(path.relative_to(Path.home()))
+    except ValueError:
+        return str(path)
 
 
 def _size(count: int) -> str:
@@ -371,18 +502,18 @@ def ensure_web_build(repo_root: Path, stream: TextIO = sys.stdout) -> None:
 
 def _install_hint(repo_root: Path) -> str:
     """How this copy of Clipen is set up again: from npm (npx) or from a source checkout."""
-    return "npx @clipen/clipen-cli install" if (repo_root / ".clipen-npm").is_file() else "./clipen install"
+    return f"{places.npx()} @clipen/clipen-cli install" if (repo_root / ".clipen-npm").is_file() else "./clipen install"
 
 
 def _browser_cache(home: Path) -> Path:
     """Where Playwright keeps the browsers it downloads."""
-    selected = os.environ.get("PLAYWRIGHT_BROWSERS_PATH")
-    return Path(selected) if selected and selected != "0" else home / "Library" / "Caches" / "ms-playwright"
+    return places.browser_cache(home)
 
 
 def _headless_shell(runtime: Path, home: Path) -> Path | None:
     """The headless Chromium this runtime's Playwright launches, from the build it names in browsers.json."""
-    for listing in sorted(runtime.glob("lib/python*/site-packages/playwright/driver/package/browsers.json")):
+    listings = [packages / "playwright/driver/package/browsers.json" for packages in places.venv_site_packages(runtime)]
+    for listing in listings:
         try:
             browsers = json.loads(listing.read_text(encoding="utf-8"))["browsers"]
             revision = next(entry["revision"] for entry in browsers if entry["name"] == "chromium-headless-shell")
@@ -404,6 +535,12 @@ def _chrome_ready(runtime: Path, home: Path) -> bool:
 
 def _has_google_chrome(home: Path) -> bool:
     apps = [Path("/Applications/Google Chrome.app"), home / "Applications" / "Google Chrome.app"]
+    if places.WINDOWS:
+        apps = [
+            Path(os.environ.get(name, "")) / "Google" / "Chrome" / "Application" / "chrome.exe"
+            for name in ("PROGRAMFILES", "PROGRAMFILES(X86)", "LOCALAPPDATA")
+            if os.environ.get(name)
+        ]
     return any(app.exists() for app in apps)
 
 
@@ -439,6 +576,8 @@ def _ensure_ffmpeg(data_root: Path, environment: Mapping[str, str], stdout: Text
     """Films are cut with ffmpeg; a Mac without it gets Clipen's own, kept in Clipen's folder."""
     if not own_ffmpeg.needed(data_root, environment):
         return
+    if not own_ffmpeg.downloadable():
+        raise BootstrapError(own_ffmpeg.missing_message())
     terminal = Terminal(stdout)
     label = tr("正在下載影片處理工具（ffmpeg）", "Downloading the video tools (ffmpeg)")
     with terminal.spinner(label) as spinner:
@@ -558,7 +697,9 @@ def _install_command(
     data_root: Path,
     home: Path,
     environment: Mapping[str, str],
-) -> tuple[Path, Path]:
+) -> tuple[Path, Path | None]:
+    if places.WINDOWS:
+        return _install_windows_command(repo_root, data_root), None
     bin_root = data_root / "bin"
     if bin_root.exists() and (bin_root.is_symlink() or not bin_root.is_dir()):
         raise BootstrapError(tr("Clipen bin 目錄不是安全的實體目錄", "Clipen's bin folder is not a safe, real folder"))
@@ -618,6 +759,16 @@ def _command_is_ready(
     environment: Mapping[str, str],
 ) -> bool:
     try:
+        if places.WINDOWS:
+            from clipen import windows_command
+
+            command_path = windows_command.command_path(data_root)
+            return (
+                not command_path.is_symlink()
+                and command_path.is_file()
+                and command_path.read_bytes() == _windows_command_bytes(repo_root)
+                and windows_command.on_user_path(data_root / "bin")
+            )
         command_path = data_root / "bin" / "clipen"
         profile_path = _shell_profile(home, environment)
         return (
@@ -634,14 +785,13 @@ def _command_is_ready(
 
 @contextmanager
 def _bootstrap_lock(runtime_root: Path) -> Iterator[None]:
-    locking = _require_posix_file_locking()
     lock_path = runtime_root / ".bootstrap.lock"
     with lock_path.open("a+b") as lock:
-        locking.flock(lock.fileno(), locking.LOCK_EX)
+        file_lock.lock(lock.fileno())
         try:
             yield
         finally:
-            locking.flock(lock.fileno(), locking.LOCK_UN)
+            file_lock.unlock(lock.fileno())
 
 
 def _run_logged(command: Sequence[str], *, cwd: Path, log: TextIO) -> None:
@@ -867,7 +1017,7 @@ def ensure_runtime(
                     f"Clipen's runtime is incomplete; keep this folder and report the problem: {runtime}",
                 )
             )
-        if not confirmed and not _confirm_setup(stdin, stdout):
+        if not confirmed and not _confirm_setup(stdin, stdout, data_root=data_root):
             Terminal(stdout).outro(tr("已取消，沒有建立 Clipen runtime。", "Cancelled; no Clipen runtime was created."))
             return None
 
@@ -901,27 +1051,36 @@ def ensure_installation(
     selected_data_root = data_root or clipen_data_root()
     selected_home = home or Path.home()
     selected_environment = environment if environment is not None else os.environ
-    if platform.system() != "Darwin" or platform.machine() != "arm64":
-        raise BootstrapError(tr("目前完整設定只支援 Apple 晶片的 macOS", "Full setup supports only Apple silicon Macs"))
+    if not places.supported():
+        raise BootstrapError(
+            tr(
+                "目前只支援 Apple 晶片的 Mac 和 64 位元 Windows",
+                "Clipen supports Apple silicon Macs and 64-bit Windows",
+            )
+        )
     fingerprint = runtime_fingerprint(repo_root)
     ready = _ready_runtime(selected_data_root / "runtimes", fingerprint, repo_root)
     runtime = ready or selected_data_root / "runtimes" / fingerprint
     asr_requirements = repo_root / "requirements" / "asr-runtime.txt"
     runtime_ready = ready is not None
-    asr_ready = quick_release_is_ready(selected_data_root, asr_requirements)
-    command_ready = _command_is_ready(repo_root, selected_data_root, selected_home, selected_environment)
+    speech = _speech_release(selected_data_root)
+    asr_ready = speech is None or quick_release_is_ready(selected_data_root, asr_requirements, speech)
+    command_ready = not _command_supported() or _command_is_ready(
+        repo_root, selected_data_root, selected_home, selected_environment
+    )
 
     if not runtime_ready or not asr_ready:
-        command_path = selected_data_root / "bin" / "clipen"
-        profile_path = _shell_profile(selected_home, selected_environment)
+        command_path = _command_file(selected_data_root)
+        profile_path = None if command_ready or places.WINDOWS else _shell_profile(selected_home, selected_environment)
         if not _confirm_setup(
             stdin,
             stdout,
             command_path=None if command_ready else command_path,
             profile_path=None if command_ready else profile_path,
-            asr_root=None if asr_ready else release_root(selected_data_root),
+            asr_root=None if asr_ready or speech is None else release_root(selected_data_root, speech),
             include_runtime=not runtime_ready,
-            include_ffmpeg=own_ffmpeg.needed(selected_data_root, selected_environment),
+            include_ffmpeg=own_ffmpeg.needed(selected_data_root, selected_environment) and own_ffmpeg.downloadable(),
+            data_root=selected_data_root,
         ):
             Terminal(stdout).outro(
                 tr("已取消，既有 Clipen 資料沒有變動。", "Cancelled; your Clipen data is unchanged.")
@@ -939,7 +1098,7 @@ def ensure_installation(
                 return None
             runtime = installed_runtime
         # A rebuilt runtime may be on a different Python from the one speech recognition was set up on.
-        if not asr_ready or not runtime_ready:
+        if speech is not None and (not asr_ready or not runtime_ready):
             log_root = selected_data_root / "logs"
             log_root.mkdir(mode=0o700, parents=True, exist_ok=True)
             if log_root.is_symlink():
@@ -955,7 +1114,9 @@ def ensure_installation(
                 asr_log,
                 stdout,
             )
-            if not quick_release_is_ready(selected_data_root, asr_requirements):
+            # A graphics card that failed its trial leaves the processor's recognizer installed instead.
+            speech = _speech_release(selected_data_root) or speech
+            if not quick_release_is_ready(selected_data_root, asr_requirements, speech):
                 raise BootstrapError(
                     tr(
                         f"語音辨識安裝未通過啟動檢查；診斷紀錄：{asr_log}",
@@ -970,23 +1131,28 @@ def ensure_installation(
         return runtime
 
     agreed = _assume_yes()
-    if stdin.isatty() or agreed:
+    if interactive(stdin) or agreed:
         _ensure_chrome(runtime, selected_data_root, selected_home, stdout)
         _ensure_ffmpeg(selected_data_root, selected_environment, stdout)
 
     if not command_ready:
-        if not stdin.isatty() and not agreed:
+        if not interactive(stdin) and not agreed:
             return runtime
         terminal = Terminal(stdout)
-        profile_path = _shell_profile(selected_home, selected_environment)
+        command_path = _command_file(selected_data_root)
         terminal.note(
             tr("Clipen 需要完成一次指令設定", "Clipen needs to set up its command once"),
             [
+                tr(f"將建立：{command_path}", f"Creates: {command_path}"),
                 tr(
-                    f"將建立：{selected_data_root / 'bin' / 'clipen'}",
-                    f"Creates: {selected_data_root / 'bin' / 'clipen'}",
+                    f"將把 {command_path.parent} 加進你的使用者 PATH",
+                    f"Adds {command_path.parent} to your user PATH",
+                )
+                if places.WINDOWS
+                else tr(
+                    f"將更新 PATH：{_shell_profile(selected_home, selected_environment)}",
+                    f"Updates PATH in: {_shell_profile(selected_home, selected_environment)}",
                 ),
-                tr(f"將更新 PATH：{profile_path}", f"Updates PATH in: {profile_path}"),
             ],
         )
         if not agreed and not terminal.confirm(tr("完成設定？", "Finish setting up?"), stdin):
@@ -1007,12 +1173,19 @@ def completed_runtime(repo_root: Path, *, data_root: Path | None = None) -> Path
 
     repo_root = repo_root.resolve(strict=True)
     selected_data_root = data_root or clipen_data_root()
-    if platform.system() != "Darwin" or platform.machine() != "arm64":
-        raise BootstrapError(tr("目前只支援 Apple 晶片的 macOS", "Supports only Apple silicon Macs"))
+    if not places.supported():
+        raise BootstrapError(
+            tr(
+                "目前只支援 Apple 晶片的 Mac 和 64 位元 Windows",
+                "Clipen supports Apple silicon Macs and 64-bit Windows",
+            )
+        )
     fingerprint = runtime_fingerprint(repo_root)
     runtime = _ready_runtime(selected_data_root / "runtimes", fingerprint, repo_root)
     requirements = repo_root / "requirements" / "asr-runtime.txt"
-    if runtime is None or not quick_release_is_ready(selected_data_root, requirements):
+    speech = _speech_release(selected_data_root)
+    speech_ready = speech is None or quick_release_is_ready(selected_data_root, requirements, speech)
+    if runtime is None or not speech_ready:
         raise BootstrapError(
             tr(
                 f"Clipen 尚未完成安裝；第一次請執行 {_install_hint(repo_root)}，已有 clipen 指令時可執行 clipen install 修復",
@@ -1023,9 +1196,8 @@ def completed_runtime(repo_root: Path, *, data_root: Path | None = None) -> Path
     return runtime
 
 
-def _controller_is_running(data_root: Path) -> bool:
-    locking = _require_posix_file_locking()
-    lock_path = data_root / ".controller.lock"
+def _lock_is_held(lock_path: Path) -> bool:
+    """Whether a running Clipen holds this lock. Each controller holds its workspace's lock while it runs."""
     if not lock_path.exists() and not lock_path.is_symlink():
         return False
     flags = os.O_RDWR | getattr(os, "O_NOFOLLOW", 0)
@@ -1039,14 +1211,35 @@ def _controller_is_running(data_root: Path) -> bool:
         info = os.fstat(descriptor)
         if not stat.S_ISREG(info.st_mode):
             raise BootstrapError(tr("Clipen 執行鎖不是安全的實體檔案", "Clipen's run lock is not a safe, real file"))
-        try:
-            locking.flock(descriptor, locking.LOCK_EX | locking.LOCK_NB)
-        except BlockingIOError:
+        if not file_lock.lock(descriptor, blocking=False):
             return True
-        locking.flock(descriptor, locking.LOCK_UN)
+        file_lock.unlock(descriptor)
         return False
     finally:
         os.close(descriptor)
+
+
+def _running_folders(data_root: Path) -> list[str]:
+    """The folders a Clipen is running in, found by the lock each one holds in its workspace record (and the
+    lock an older Clipen kept in the data folder itself); "" for one whose folder is not recorded."""
+    found = [""] if _lock_is_held(data_root / ".controller.lock") else []
+    try:
+        roots = sorted((data_root / "workspace-instances").glob("wsp_*"))
+    except OSError:
+        roots = []
+    for root in roots:
+        if root.is_symlink() or not root.is_dir() or not _lock_is_held(root / ".controller.lock"):
+            continue
+        try:
+            folder = json.loads((root / "workspace.json").read_text(encoding="utf-8")).get("path")
+        except (OSError, UnicodeError, ValueError, AttributeError):
+            folder = None
+        found.append(folder if isinstance(folder, str) else "")
+    return found
+
+
+def _controller_is_running(data_root: Path) -> bool:
+    return bool(_running_folders(data_root))
 
 
 def _validate_removable_path(path: Path, data_root: Path, *, directory: bool) -> None:
@@ -1090,9 +1283,11 @@ def uninstall_installation(
     selected_data_root = data_root or clipen_data_root()
     selected_home = home or Path.home()
     selected_environment = environment if environment is not None else os.environ
-    profile_path = _shell_profile(selected_home, selected_environment)
+    profile_path = (
+        _shell_profile(selected_home, selected_environment) if _command_supported() and not places.WINDOWS else None
+    )
     bin_root = selected_data_root / "bin"
-    command_path = bin_root / "clipen"
+    command_path = _command_file(selected_data_root)
 
     terminal = Terminal(stdout)
     terminal.intro("Clipen")
@@ -1100,22 +1295,26 @@ def uninstall_installation(
         tr("移除 Clipen", "Remove Clipen"),
         [
             tr(
-                f"會移除 Clipen 程式、語音辨識模型和 {terminal.bold('clipen')} 指令",
-                f"Removes the Clipen program, the speech model and the {terminal.bold('clipen')} command",
+                f"會移除 Clipen 程式、語音辨識和去背等模型、AI 的工作暫存和 {terminal.bold('clipen')} 指令",
+                f"Removes the Clipen program, the speech, cutout and other models, the AI's working copies and the {terminal.bold('clipen')} command",
             )
         ],
         [
             tr(
                 "你的作品、毛片、參考作品和匯出檔都會保留",
                 "Your projects, footage, reference work and exports are all kept",
-            )
+            ),
+            tr(
+                f"畫面截圖用的瀏覽器元件放在共用的 {_browser_cache(selected_home)}，別的程式也可能在用，所以不會刪",
+                f"The browser Clipen draws pictures with is in the shared {_browser_cache(selected_home)}, which other programs may use, so it stays",
+            ),
         ],
     )
-    if not stdin.isatty():
+    if not interactive(stdin):
         raise BootstrapError(
             tr(
-                "移除 Clipen 需要在互動式 Terminal 中確認",
-                "Removing Clipen needs confirming in an interactive Terminal",
+                "移除 Clipen 需要在互動式終端機中確認",
+                "Removing Clipen needs confirming in an interactive terminal",
             )
         )
     if not terminal.confirm(tr("確定移除？", "Remove it?"), stdin, default=False):
@@ -1128,11 +1327,14 @@ def uninstall_installation(
                 tr("Clipen 資料根目錄不安全，未進行移除", "Clipen's data folder is not safe, so nothing was removed")
             )
         resolved_data_root = selected_data_root.resolve(strict=True)
-        if _controller_is_running(resolved_data_root):
+        running = _running_folders(resolved_data_root)
+        if running:
+            where = "、".join(folder for folder in running if folder)
+            where_en = ", ".join(folder for folder in running if folder)
             raise BootstrapError(
                 tr(
-                    "Clipen 仍在執行；請先在啟動它的 Terminal 按 Ctrl+C",
-                    "Clipen is still running; press Ctrl+C in the Terminal that started it",
+                    f"Clipen 還在執行{f'（{where}）' if where else ''}，沒有移除任何東西。請先輸入 clipen stop 關閉它，再移除一次",
+                    f"Clipen is still running{f' ({where_en})' if where_en else ''}, so nothing was removed. Close it with clipen stop, then remove it again",
                 )
             )
     else:
@@ -1141,7 +1343,7 @@ def uninstall_installation(
     profile = ""
     updated_profile = ""
     profile_mode = 0o600
-    if profile_path.exists() or profile_path.is_symlink():
+    if profile_path is not None and (profile_path.exists() or profile_path.is_symlink()):
         if profile_path.is_symlink() or not profile_path.is_file():
             raise BootstrapError(
                 tr(
@@ -1166,8 +1368,14 @@ def uninstall_installation(
                     "The clipen command is not a safe, real file, so nothing was removed",
                 )
             )
-        command = command_path.read_text(encoding="utf-8")
-        if not any(line.startswith(_MANAGED_COMMAND_PREFIX) for line in command.splitlines()[:3]):
+        if places.WINDOWS:
+            from clipen import windows_command
+
+            managed = windows_command.is_managed(command_path)
+        else:
+            command = command_path.read_text(encoding="utf-8")
+            managed = any(line.startswith(_MANAGED_COMMAND_PREFIX) for line in command.splitlines()[:3])
+        if not managed:
             raise BootstrapError(
                 tr(
                     "clipen 指令不是由 Clipen 管理，未進行移除",
@@ -1183,21 +1391,51 @@ def uninstall_installation(
 
     program = ("app", "python")
     if selected_data_root.exists():
-        for name in _REMOVABLE_DIRECTORIES:
-            path = resolved_data_root / name
-            if name not in program and path.exists():
-                shutil.rmtree(path)
+        # Each folder is first moved aside, all of them before anything is deleted: on Windows a folder with
+        # a file in use cannot be moved, so a file some program still holds stops the removal while nothing
+        # is gone yet, and everything moved goes back.
+        moved = _move_aside(resolved_data_root, [name for name in _REMOVABLE_DIRECTORIES if name not in program])
         for name in _REMOVABLE_FILES:
             path = resolved_data_root / name
             if path.exists():
                 path.unlink()
+        _delete_moved([*moved, *(path for path in _leftovers(resolved_data_root) if path not in moved)])
         bin_root = resolved_data_root / "bin"
-        if command_path.exists():
+        # On Windows a running program's files cannot be deleted, and this one runs from Clipen's own Python
+        # (and often from clipen.exe); they go once it has exited.
+        if command_path.exists() and not places.WINDOWS:
             command_path.unlink()
         if bin_root.is_dir() and not bin_root.is_symlink() and not any(bin_root.iterdir()):
             bin_root.rmdir()
-    if updated_profile != profile:
+    if profile_path is not None and updated_profile != profile:
         _atomic_write(profile_path, updated_profile, profile_mode)
+    if places.WINDOWS:
+        from clipen import windows_command
+
+        try:
+            windows_command.remove_from_user_path(selected_data_root / "bin")
+        except OSError:
+            terminal.warn(
+                tr(
+                    f"無法從你的 PATH 拿掉 {selected_data_root / 'bin'}，可以在「編輯使用者的環境變數」自己移除",
+                    f"Could not take {selected_data_root / 'bin'} off your PATH; remove it in Edit environment variables for your account",
+                )
+            )
+    if places.WINDOWS:
+        left = [resolved_data_root / name for name in program] + [resolved_data_root / "bin" / command_path.name]
+        left = [path for path in left if selected_data_root.exists() and path.exists()]
+        if left:
+            _remove_after_exit(left, resolved_data_root / "bin")
+            terminal.step(
+                tr(
+                    "Clipen 已移除；它自己的程式檔會在這個指令結束後幾秒內刪掉",
+                    "Clipen removed; its own program files go a few seconds after this command ends",
+                )
+            )
+        else:
+            terminal.step(tr("Clipen 已移除", "Clipen removed"))
+        terminal.outro(tr("作品資料與所有毛片均已保留。", "Your projects and all your footage are kept."))
+        return True
     for name in program:
         path = resolved_data_root / name
         if selected_data_root.exists() and path.exists():
@@ -1205,6 +1443,102 @@ def uninstall_installation(
     terminal.step(tr("Clipen 已移除", "Clipen removed"))
     terminal.outro(tr("作品資料與所有毛片均已保留。", "Your projects and all your footage are kept."))
     return True
+
+
+_ASIDE_PREFIX = ".removing-"
+
+
+def _move_aside(data_root: Path, names: list[str]) -> list[Path]:
+    """Move each existing folder to a name uninstall alone uses; if one cannot move, put back the ones that
+    did and stop, so nothing has been removed."""
+    moved: list[tuple[Path, Path]] = []
+    for name in names:
+        path = data_root / name
+        if not path.exists():
+            continue
+        aside = data_root / f"{_ASIDE_PREFIX}{name}-{secrets.token_hex(4)}"
+        try:
+            path.rename(aside)
+        except OSError as error:
+            for original, moved_to in reversed(moved):
+                try:
+                    moved_to.rename(original)
+                except OSError:
+                    pass
+            raise BootstrapError(
+                tr(
+                    f"{path} 裡有檔案正在被其他程式使用，沒有移除任何東西。請先輸入 clipen stop，關掉 Clipen 開的視窗後再移除一次；還是不行就重新開機後再試",
+                    f"A file in {path} is in use by another program, so nothing was removed. Type clipen stop and close any window Clipen opened, then remove it again; if that fails, restart the computer and try again",
+                )
+            ) from error
+        moved.append((path, aside))
+    return [aside for _, aside in moved]
+
+
+def _leftovers(data_root: Path) -> list[Path]:
+    """Folders an earlier uninstall moved aside but could not finish deleting."""
+    try:
+        return [
+            path
+            for path in data_root.iterdir()
+            if path.name.startswith(_ASIDE_PREFIX) and path.is_dir() and not path.is_symlink()
+        ]
+    except OSError:
+        return []
+
+
+def _delete_moved(paths: list[Path]) -> None:
+    stuck = []
+    for path in paths:
+        try:
+            shutil.rmtree(path)
+        except FileNotFoundError:
+            continue
+        except OSError:
+            stuck.append(path)
+    if stuck:
+        raise BootstrapError(
+            tr(
+                f"大部分已經移除，但 {stuck[0]} 裡還有檔案在使用中。重新開機後再執行一次 clipen uninstall 就能刪完；也可以直接重新安裝",
+                f"Most of Clipen is removed, but a file in {stuck[0]} is still in use. Restart the computer and run clipen uninstall again to finish, or install again",
+            )
+        )
+
+
+def _remove_after_exit(paths: list[Path], bin_root: Path, wait_for: int | None = None) -> None:
+    """Windows: delete what this process runs from once it has exited. A hidden PowerShell, started outside
+    this terminal (as `--detach` starts Clipen), waits for this process, then removes each path, trying again
+    for a while as the clipen.exe that started it closes too; the bin folder goes when it is left empty."""
+
+    def quoted(path: Path) -> str:
+        return "'" + str(path).replace("'", "''") + "'"
+
+    script = "; ".join(
+        (
+            f"try {{ Wait-Process -Id {wait_for or os.getpid()} -Timeout 300 -ErrorAction Stop }} catch {{}}",
+            f"foreach ($p in @({', '.join(quoted(path) for path in paths)})) {{"
+            " for ($n = 0; $n -lt 60 -and (Test-Path -LiteralPath $p); $n++) {"
+            " Remove-Item -LiteralPath $p -Recurse -Force -ErrorAction SilentlyContinue;"
+            " if (Test-Path -LiteralPath $p) { Start-Sleep -Milliseconds 500 } } }",
+            f"$b = {quoted(bin_root)}",
+            "if ((Test-Path -LiteralPath $b) -and -not (Get-ChildItem -LiteralPath $b -Force))"
+            " { Remove-Item -LiteralPath $b -Force -ErrorAction SilentlyContinue }",
+        )
+    )
+    system_root = os.environ.get("SystemRoot") or r"C:\Windows"
+    powershell = str(Path(system_root) / "System32" / "WindowsPowerShell" / "v1.0" / "powershell.exe")
+    command = [powershell, "-NoProfile", "-NonInteractive", "-WindowStyle", "Hidden", "-Command", script]
+    options: dict = {
+        "cwd": Path.home(),
+        "stdin": subprocess.DEVNULL,
+        "stdout": subprocess.DEVNULL,
+        "stderr": subprocess.DEVNULL,
+    }
+    group, no_window, breakaway = 0x00000200, 0x08000000, 0x01000000
+    try:
+        subprocess.Popen(command, creationflags=group | no_window | breakaway, **options)
+    except PermissionError:
+        subprocess.Popen(command, creationflags=group | no_window, **options)
 
 
 def _print_usage(stream: TextIO, repo_root: Path | None = None) -> None:
@@ -1224,6 +1558,11 @@ def _print_usage(stream: TextIO, repo_root: Path | None = None) -> None:
         ("clipen update", tr("更新到最新版", "Update to the latest version")),
         ("clipen stop", tr("關閉正在執行的 Clipen", "Close the Clipen that is running")),
         ("clipen language", tr("介面語言：en、zh-TW 或 auto", "Language: en, zh-TW or auto")),
+        *(
+            [("clipen speech", tr("語音辨識用顯示卡或處理器：gpu、cpu 或 auto", "Speech on the graphics card or processor: gpu, cpu or auto"))]
+            if places.WINDOWS
+            else []
+        ),
         ("clipen uninstall", tr("移除 Clipen，作品資料保留", "Remove Clipen; projects are kept")),
     ]
     hint = tr(
@@ -1269,8 +1608,12 @@ def _latest_version() -> str:
         return str(json.load(response)["version"])
 
 
-def _version_key(version: str) -> tuple[int, ...]:
-    return tuple(int(part) for part in re.findall(r"\d+", version.split("-")[0]))
+def _version_key(version: str) -> tuple[float, ...]:
+    """Release order: a test version x.y.z-rc.N comes before x.y.z, so it is offered x.y.z."""
+    release, _, test = version.partition("-")
+    numbers = tuple(int(part) for part in re.findall(r"\d+", release))
+    rc = re.findall(r"\d+", test)
+    return (*numbers, (int(rc[0]) if rc else 0) if test else float("inf"))
 
 
 def _update(repo_root: Path) -> int:
@@ -1292,7 +1635,8 @@ def _update(repo_root: Path) -> int:
     if _version_key(latest) <= _version_key(__version__):
         terminal.outro(tr(f"已經是最新版 Clipen {__version__}", f"Clipen {__version__} is the latest version"))
         return 0
-    npx = shutil.which("npx")
+    # npx.cmd on Windows: a bare "npx" can find Node's shell script there, which Windows cannot start.
+    npx = shutil.which(places.npx())
     if npx is None:
         terminal.outro(tr("更新需要 Node.js：https://nodejs.org", "Updating needs Node.js: https://nodejs.org"))
         return 1
@@ -1379,9 +1723,41 @@ def _language(arguments: Sequence[str]) -> int:
     return 0
 
 
+def _speech(arguments: Sequence[str]) -> int:
+    """`clipen speech [gpu|cpu|auto]`: on Windows, which recognizer Clipen sets up, as the npm launcher's
+    command of the same name does; the next start sets up the chosen one."""
+    from clipen.i18n import save_setting
+
+    terminal = Terminal()
+    if not places.WINDOWS:
+        terminal.step(tr("Mac 只有一種語音辨識，這個設定只在 Windows 用得到", "A Mac has one kind of speech recognition; this setting is for Windows"))
+        return 0
+    data_root = clipen_data_root()
+    if len(arguments) == 2:
+        chosen = arguments[1].strip().lower()
+        if chosen not in ("gpu", "cpu", "auto"):
+            Terminal(sys.stderr).error(tr("請選 gpu、cpu 或 auto", "Choose gpu, cpu or auto"))
+            return 2
+        save_setting("speech_device", None if chosen == "auto" else chosen, data_root)
+        # A new choice tries the graphics card again, even if it failed before.
+        (data_root / "asr" / "gpu-unusable.json").unlink(missing_ok=True)
+    now = device_choice(data_root)
+    shown = {
+        "gpu": tr("顯示卡（你選的）", "the graphics card (your choice)"),
+        "cpu": tr("處理器（你選的）", "the processor (your choice)"),
+    }.get(now, tr("自動：顯示卡夠用就用顯示卡，否則用處理器", "automatic: the graphics card when it is up to it, otherwise the processor"))
+    terminal.step(tr("語音辨識：", "Speech recognition: ") + shown)
+    if len(arguments) == 2:
+        terminal.write(terminal.dim(tr("下次啟動 Clipen 時會照這個設定重新安裝語音辨識。", "Clipen sets up speech recognition this way the next time it starts.")))
+    return 0
+
+
 def main(repo_root: Path, arguments: Sequence[str]) -> int:
     if arguments and arguments[0] == "language" and len(arguments) <= 2:
         return _language(arguments)
+    if arguments and arguments[0] == "speech" and len(arguments) <= 2:
+        with speaking(system_language()):
+            return _speech(arguments)
     # The installer speaks the language of the Mac, or the one chosen with `clipen language`.
     with speaking(system_language()):
         return _main(repo_root, arguments)
@@ -1412,7 +1788,6 @@ def _main(repo_root: Path, arguments: Sequence[str]) -> int:
         terminal.write(terminal.dim(tr("執行 clipen 查看可用指令。", "Run clipen to see the commands.")))
         return 2
     try:
-        _require_posix_file_locking()
         if list(arguments) == ["install"]:
             terminal = Terminal()
             # Installed through npx, the launcher has already drawn the logo and opened the frame.
@@ -1421,13 +1796,29 @@ def _main(repo_root: Path, arguments: Sequence[str]) -> int:
                 terminal.intro(f"Clipen {__version__}")
             ensure_web_build(repo_root)
             runtime = ensure_installation(repo_root)
-            if runtime is not None:
+            if runtime is not None and not _command_supported():
+                start = f"{places.npx()} @clipen/clipen-cli claude"
                 terminal.note(
                     tr("安裝完成，接下來這樣開始", "Installed. Here is how to start"),
                     [
                         tr(
-                            f"{terminal.brand('1')}  開一個新的 Terminal 視窗",
-                            f"{terminal.brand('1')}  Open a new Terminal window",
+                            f"{terminal.brand('1')}  cd 到你想放作品的資料夾",
+                            f"{terminal.brand('1')}  cd to the folder for your projects",
+                        ),
+                        tr(
+                            f"{terminal.brand('2')}  輸入 {terminal.bold(start)}",
+                            f"{terminal.brand('2')}  Type {terminal.bold(start)}",
+                        ),
+                    ],
+                )
+                terminal.outro(_star(terminal))
+            elif runtime is not None:
+                terminal.note(
+                    tr("安裝完成，接下來這樣開始", "Installed. Here is how to start"),
+                    [
+                        tr(
+                            f"{terminal.brand('1')}  開一個新的終端機視窗",
+                            f"{terminal.brand('1')}  Open a new terminal window",
                         ),
                         tr(
                             f"{terminal.brand('2')}  cd 到你想放作品的資料夾",
@@ -1468,10 +1859,16 @@ def _main(repo_root: Path, arguments: Sequence[str]) -> int:
     environment = {
         **own_ffmpeg.on_path(clipen_data_root(), sealed_environment(os.environ)),
         "CLIPEN_REPO_ROOT": str(repo_root.resolve(strict=True)),
+        # Windows reads and writes text in the system code page (cp950 for Traditional Chinese) unless
+        # told otherwise; Clipen's files are UTF-8. Workers Clipen starts inherit this too.
+        "PYTHONUTF8": "1",
     }
-    os.execve(
-        python,
-        [str(python), "-m", "clipen.cli", *arguments],
-        environment,
-    )
+    command = [str(python), "-X", "utf8", "-m", "clipen.cli", *arguments]
+    if places.WINDOWS:
+        # Windows has no exec: a replaced process would leave the terminal at its prompt while Clipen runs.
+        try:
+            return subprocess.run(command, env=environment, check=False).returncode
+        except KeyboardInterrupt:
+            return 130
+    os.execve(python, command, environment)
     return 1

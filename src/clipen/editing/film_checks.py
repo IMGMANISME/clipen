@@ -23,6 +23,7 @@ from clipen.domain import MediaClip, TrackKind
 _ORDER = (
     "duration",
     "uncaptioned_speech",
+    "muted_speech",
     "caption_repeat",
     "caption_swapped",
     "opening",
@@ -420,6 +421,8 @@ def _merged(spans, slack=0.0):
 
 # Uncaptioned pieces of speech closer than this, with no caption between them, are one stretch to a viewer.
 _SPEECH_PAUSE_SECONDS = 1.5
+# Muted shots of the same footage this close in the footage hold one stretch of what was said.
+_SENTENCE_SLACK_SECONDS = 0.3
 
 
 def caption_findings(
@@ -508,6 +511,50 @@ def caption_findings(
     return found
 
 
+def muted_speech_findings(spans: list[tuple[float, float]], standard: dict | None) -> list[dict]:
+    """Whole sentences muted for longer than max_muted_speech_seconds in all.
+
+    spans: (start, end) film seconds of whole sentences in muted shots (muted_speech). A film may mute speech
+    on purpose (the person asked for music only): the story plan then declares muted_speech with its reason."""
+    limit = (standard or {}).get("max_muted_speech_seconds")
+    merged = _merged(spans)
+    total = sum(end - start for start, end in merged)
+    if limit is None or total <= float(limit):
+        return []
+    start, end = merged[0][0], merged[-1][1]
+    return [
+        {
+            "check": "muted_speech",
+            "range_seconds": [round(start, 2), round(end, 2)],
+            "seconds": round(total, 2),
+            "message": f"{start:.1f}–{end:.1f} 秒之間，有 {total:.1f} 秒是完整的一句句人話，鏡頭原音卻設成靜音。"
+            "講的內容和畫面相符就把原音打開、補字幕，配樂讓開；真的要靜音（使用者要只放配樂、背景歌、聽不清楚）"
+            "就在 deviations 寫 muted_speech 和理由。",
+        }
+    ]
+
+
+def muted_speech_notice(checks: dict) -> str | None:
+    """The line shown beside a delivered film whose cut still mutes whole sentences, open or declared."""
+    from clipen.i18n import tr
+
+    found = [f for f in (*checks.get("findings", ()), *checks.get("declared", ())) if f["check"] == "muted_speech"]
+    if not found:
+        return None
+    finding = found[0]
+    start, end = finding["range_seconds"]
+    reason = (finding.get("declared") or "").strip()
+    return tr(
+        f"這一版有 {finding['seconds']:.0f} 秒有人講話的原音被靜音，那裡只聽得到配樂（{start:.0f}–{end:.0f} 秒之間）。"
+        + (f"AI 的理由：{reason}。" if reason else "")
+        + "想聽到原聲，可以在那幾個鏡頭記一筆「要修改」的注記，寫「這裡保留原聲」，AI 下次修改時就會打開。",
+        f"In this version, {finding['seconds']:.0f} seconds of people speaking are muted, so only the music plays"
+        f" there (between {start:.0f} and {end:.0f} s). "
+        + (f"The AI's reason: {reason}. " if reason else "")
+        + "To hear what they say, leave a Change note on those shots saying \"keep the original sound here\", and the AI turns it back on in the next revision.",
+    )
+
+
 def _with_declared(found, plan):
     reasons = declared(plan)
     return [{**f, "declared": reasons[f["check"]]} if f["check"] in reasons else f for f in found]
@@ -561,7 +608,8 @@ def film_check_summary(tools) -> dict | None:
                 heard_speech(tools.repository.projects, tools.project_id, timeline),
                 standard,
                 required="captions" in required_deliveries(tools),
-            ),
+            )
+            + muted_speech_findings(muted_speech(tools.repository.projects, tools.project_id, timeline), standard),
             plan,
         )
     result = summary(findings, standard)
@@ -605,6 +653,42 @@ def heard_speech(projects, project_id, timeline) -> list[tuple[float, float]]:
                 if start < right and end > left:
                     spans.append((max(start, left) - left + at, min(end, right) - left + at))
     return [(a, b) for a, b in _merged(spans)]
+
+
+def muted_speech(projects, project_id, timeline) -> list[tuple[float, float]]:
+    """(start, end) film seconds of whole sentences the footage's screening heard in shots whose sound the cut
+    muted. A sentence counts only when the muted shots of that footage hold all of it, across shot boundaries
+    too: half a sentence in a fast montage is not something a viewer would have followed."""
+    from fractions import Fraction
+
+    from .source_cards import read_speech
+
+    fps = timeline.frame_rate.numerator / timeline.frame_rate.denominator
+    by_source: dict[tuple, list[tuple[float, float, float]]] = {}
+    for track in timeline.tracks:
+        if track.kind is not TrackKind.VIDEO:
+            continue
+        for item in track.items:
+            if not isinstance(item, MediaClip) or not any(
+                e.effect_id == "audio.source" and e.parameters.get("mode") == "mute" for e in item.effects
+            ):
+                continue
+            if any(e.effect_id == "video.speed_ramp" for e in item.effects):
+                continue
+            span = item.source.span
+            unit = Fraction(span.time_base.numerator, span.time_base.denominator)
+            left, right = float(int(span.start_pts) * unit), float(int(span.end_pts) * unit)
+            by_source.setdefault((span.version_id, span.stream_index), []).append((left, right, item.start_frame / fps))
+    spans = []
+    for (version_id, stream_index), shots in by_source.items():
+        covered = _merged([(left, right) for left, right, _ in shots], _SENTENCE_SLACK_SECONDS)
+        for start, end, _text, unsure in read_speech(projects, project_id, version_id, stream_index) or ():
+            if unsure or not any(a <= start and end <= b for a, b in covered):
+                continue
+            for left, right, at in shots:
+                if start < right and end > left:
+                    spans.append((max(start, left) - left + at, min(end, right) - left + at))
+    return spans
 
 
 def _captions_on_screen(tools, timeline) -> list[dict]:

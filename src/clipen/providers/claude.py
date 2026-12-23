@@ -27,6 +27,7 @@ from .codex import (
     _load_output_schema,
     _provider_environment,
     _workspace_file,
+    user_home,
 )
 from .errors import (
     ProviderAuthenticationError,
@@ -68,7 +69,8 @@ _CLAUDE_MODEL = re.compile(r"[A-Za-z0-9][A-Za-z0-9._:\[\]-]{0,79}")
 def claude_preferences(environment: Mapping[str, str] | None = None) -> tuple[str | None, str | None]:
     """The `model` and `effortLevel` from the user's Claude Code settings."""
     source = os.environ if environment is None else environment
-    home = source.get("CLAUDE_CONFIG_DIR") or (str(Path(source["HOME"]) / ".claude") if source.get("HOME") else None)
+    profile = user_home(source)
+    home = source.get("CLAUDE_CONFIG_DIR") or (str(profile / ".claude") if profile else None)
     if not home:
         return None, None
     path = Path(home) / "settings.json"

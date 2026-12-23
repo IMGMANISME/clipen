@@ -4,11 +4,12 @@ import re
 import subprocess
 import tempfile
 import unittest
+from dataclasses import replace
 from pathlib import Path
 from unittest import mock
 
 import clipen.bootstrap as bootstrap
-from clipen.asr_release import MODEL_NAME
+from clipen.asr_release import MAC_RELEASE, MODEL_NAME, WINDOWS_CPU_RELEASE, WINDOWS_GPU_RELEASE, GpuCheck
 
 
 class TTYInput(io.StringIO):
@@ -278,6 +279,33 @@ class BootstrapTests(unittest.TestCase):
         self.assertEqual(installs, [])
         self.assertEqual([p.name for p in (self.data / "runtimes").iterdir()], [".bootstrap.lock"])
 
+    def test_free_space_covers_the_speech_recognition_being_set_up(self) -> None:
+        from clipen import asr_release
+
+        cases = (
+            (asr_release.MAC_RELEASE, 4_000_000_000),
+            (asr_release.WINDOWS_CPU_RELEASE, 4_000_000_000),
+            (asr_release.WINDOWS_GPU_RELEASE, asr_release.WINDOWS_GPU_RELEASE.installed_bytes + 1_000_000_000),
+        )
+        for release, need in cases:
+            with (
+                self.subTest(device=release.device),
+                mock.patch("clipen.bootstrap._speech_release", return_value=release),
+                mock.patch("clipen.bootstrap._speech_device_line", return_value=None),
+                mock.patch("clipen.bootstrap.shutil.disk_usage", return_value=mock.Mock(free=need - 1)),
+                mock.patch.dict("os.environ", {bootstrap.ASSUME_YES: "1"}),
+            ):
+                with self.assertRaisesRegex(bootstrap.BootstrapError, "硬碟空間不夠"):
+                    bootstrap._confirm_setup(io.StringIO(), io.StringIO(), asr_root=self.data / "asr")
+            with (
+                self.subTest(device=release.device, enough=True),
+                mock.patch("clipen.bootstrap._speech_release", return_value=release),
+                mock.patch("clipen.bootstrap._speech_device_line", return_value=None),
+                mock.patch("clipen.bootstrap.shutil.disk_usage", return_value=mock.Mock(free=need)),
+                mock.patch.dict("os.environ", {bootstrap.ASSUME_YES: "1"}),
+            ):
+                self.assertTrue(bootstrap._confirm_setup(io.StringIO(), io.StringIO(), asr_root=self.data / "asr"))
+
     def test_yes_finishes_a_first_install_and_its_command_without_a_terminal(self) -> None:
         def fake_install(staging: Path, repo: Path, fingerprint: str, log_path: Path) -> None:
             python = bootstrap.runtime_python(staging)
@@ -357,18 +385,101 @@ class BootstrapTests(unittest.TestCase):
         runtime.assert_not_called()
         self.assertIn("Clipen 沒有在執行", output.getvalue())
 
-    def test_windows_fails_before_setup_creates_files_or_prompts(self) -> None:
-        errors = io.StringIO()
-        with (
-            mock.patch("clipen.bootstrap._fcntl", None),
-            mock.patch("clipen.bootstrap.ensure_installation") as install,
-            mock.patch("sys.stderr", errors),
-        ):
-            result = bootstrap.main(self.repo, ["install"])
+    def test_windows_setup_leaves_out_speech_until_its_model_is_pinned_and_adds_the_clipen_command(self) -> None:
+        def fake_install(staging: Path, repo: Path, fingerprint: str, log_path: Path) -> None:
+            python = bootstrap.runtime_python(staging)
+            python.parent.mkdir(parents=True, exist_ok=True)
+            python.write_text("", encoding="utf-8")
+            python.chmod(0o700)
+            receipt = {"schema": 1, "fingerprint": fingerprint, "repo_root": str(repo.resolve())}
+            (staging / "clipen-runtime.json").write_text(json.dumps(receipt), encoding="utf-8")
 
-        self.assertEqual(result, 1)
-        self.assertIn("尚不支援 Windows", errors.getvalue())
-        install.assert_not_called()
+        output = io.StringIO()
+        with (
+            mock.patch.object(bootstrap.places, "WINDOWS", True),
+            mock.patch("clipen.bootstrap.places.supported", return_value=True),
+            mock.patch("clipen.bootstrap.choose_release", return_value=replace(WINDOWS_CPU_RELEASE, files=())),
+            mock.patch("clipen.bootstrap._install_runtime", side_effect=fake_install),
+            mock.patch("clipen.bootstrap.quick_release_is_ready", return_value=False),
+            mock.patch("clipen.bootstrap._install_asr_bundle") as install_asr,
+            mock.patch("clipen.windows_command.available", return_value=True),
+            mock.patch("clipen.bootstrap._command_is_ready", return_value=False),
+            mock.patch("clipen.bootstrap._install_command") as install_command,
+        ):
+            runtime = bootstrap.ensure_installation(
+                self.repo,
+                data_root=self.data,
+                home=self.home,
+                environment={"PATH": ""},
+                stdin=TTYInput("y\n"),
+                stdout=output,
+            )
+            self.assertEqual(bootstrap.completed_runtime(self.repo, data_root=self.data), runtime)
+
+        self.assertIsNotNone(runtime)
+        install_asr.assert_not_called()
+        # Windows gets clipen.exe and Clipen's folder on the user PATH, with no shell profile.
+        install_command.assert_called_once()
+        self.assertIn("使用者 PATH", output.getvalue())
+        self.assertNotIn(MODEL_NAME, output.getvalue())
+        self.assertNotIn(".zshrc", output.getvalue())
+        self.assertIn(str(self.data), output.getvalue())
+
+    def test_windows_setup_installs_its_pinned_speech_recognition(self) -> None:
+        pinned = replace(WINDOWS_GPU_RELEASE, revision="rev", files=(("config.json", 2, "0" * 64),))
+
+        def fake_install(staging: Path, repo: Path, fingerprint: str, log_path: Path) -> None:
+            python = bootstrap.runtime_python(staging)
+            python.parent.mkdir(parents=True, exist_ok=True)
+            python.write_text("", encoding="utf-8")
+            python.chmod(0o700)
+            receipt = {"schema": 1, "fingerprint": fingerprint, "repo_root": str(repo.resolve())}
+            (staging / "clipen-runtime.json").write_text(json.dumps(receipt), encoding="utf-8")
+
+        output = io.StringIO()
+        with (
+            mock.patch.object(bootstrap.places, "WINDOWS", True),
+            mock.patch("clipen.bootstrap.places.supported", return_value=True),
+            mock.patch("clipen.bootstrap.choose_release", return_value=pinned),
+            mock.patch(
+                "clipen.asr_release.check_nvidia_gpu",
+                return_value=GpuCheck(True, "ok", "NVIDIA GeForce RTX 3070 Ti · driver 591.44 · 8192 MiB"),
+            ),
+            mock.patch("clipen.bootstrap._install_runtime", side_effect=fake_install),
+            mock.patch("clipen.bootstrap.quick_release_is_ready", side_effect=(False, True)),
+            mock.patch("clipen.bootstrap._install_asr_bundle") as install_asr,
+            # The command has its own test; this one is about speech recognition.
+            mock.patch("clipen.windows_command.available", return_value=False),
+        ):
+            runtime = bootstrap.ensure_installation(
+                self.repo,
+                data_root=self.data,
+                home=self.home,
+                environment={"PATH": ""},
+                stdin=TTYInput("y\n"),
+                stdout=output,
+            )
+
+        self.assertIsNotNone(runtime)
+        install_asr.assert_called_once()
+        self.assertIn("Qwen3-ASR 1.7B", output.getvalue())
+        self.assertIn("PyTorch", output.getvalue())
+        # The screen says which recognizer this is and why, and how to change it.
+        self.assertIn("RTX 3070 Ti", output.getvalue())
+        self.assertIn("speech gpu", output.getvalue())
+
+    def test_the_setup_screen_says_when_the_person_chose_the_processor(self) -> None:
+        self.data.mkdir(parents=True, exist_ok=True)
+        (self.data / "settings.json").write_text(json.dumps({"speech_device": "cpu"}), encoding="utf-8")
+        line = bootstrap._speech_device_line(WINDOWS_CPU_RELEASE, self.data)
+        self.assertIn("處理器", line)
+        self.assertIn("clipen speech", line)
+        self.assertIsNone(bootstrap._speech_device_line(MAC_RELEASE, self.data))
+        # A card that failed its trial says why, so the person knows what to fix.
+        (self.data / "settings.json").write_text("{}", encoding="utf-8")
+        (self.data / "asr").mkdir(parents=True, exist_ok=True)
+        (self.data / "asr" / "gpu-unusable.json").write_text(json.dumps({"reason": "WinError 126"}), encoding="utf-8")
+        self.assertIn("WinError 126", bootstrap._speech_device_line(WINDOWS_CPU_RELEASE, self.data))
 
     def test_unsupported_hardware_fails_before_creating_installation(self) -> None:
         with (
@@ -651,7 +762,7 @@ class BootstrapTests(unittest.TestCase):
         setup.assert_called_once_with(self.repo)
         execute.assert_not_called()
         self.assertIn("安裝完成", output.getvalue())
-        self.assertIn("開一個新的 Terminal", output.getvalue())
+        self.assertIn("開一個新的終端機視窗", output.getvalue())
         self.assertIn("放作品的資料夾", output.getvalue())
         self.assertIn("clipen codex", output.getvalue())
 
@@ -687,9 +798,26 @@ class BootstrapTests(unittest.TestCase):
         self.assertEqual(execute.call_args.args[0], python)
         self.assertEqual(
             execute.call_args.args[1],
-            [str(python), "-m", "clipen.cli", "codex"],
+            [str(python), "-X", "utf8", "-m", "clipen.cli", "codex"],
         )
+        self.assertEqual(execute.call_args.args[2]["PYTHONUTF8"], "1")
 
+    def test_on_windows_the_app_runs_as_a_child_and_its_exit_code_is_returned(self) -> None:
+        runtime = self.root / "runtime"
+        with (
+            mock.patch("clipen.bootstrap.completed_runtime", return_value=runtime),
+            mock.patch.object(bootstrap.places, "WINDOWS", True),
+            mock.patch("clipen.bootstrap.os.execve") as execute,
+            mock.patch("clipen.bootstrap.subprocess.run", return_value=mock.Mock(returncode=7)) as run,
+        ):
+            result = bootstrap.main(self.repo, ["claude"])
+
+        self.assertEqual(result, 7)
+        execute.assert_not_called()
+        self.assertEqual(run.call_args.args[0][1:], ["-X", "utf8", "-m", "clipen.cli", "claude"])
+
+    # The shell-script command and its .zshrc line, as a Mac has them, wherever the tests run.
+    @mock.patch.object(bootstrap.places, "WINDOWS", False)
     def test_command_setup_is_idempotent_and_preserves_shell_settings(self) -> None:
         profile = self.home / ".zshrc"
         profile.write_text("export EDITOR=vim\n", encoding="utf-8")
@@ -725,6 +853,8 @@ class BootstrapTests(unittest.TestCase):
         self.assertEqual(completed.returncode, 0, completed.stderr)
         self.assertEqual(completed.stdout.strip(), str(command))
 
+    # The shell-script command and its .zshrc line, as a Mac has them, wherever the tests run.
+    @mock.patch.object(bootstrap.places, "WINDOWS", False)
     def test_command_setup_refuses_a_symlinked_shell_profile(self) -> None:
         target = self.home / "real-profile"
         target.write_text("keep\n", encoding="utf-8")
@@ -736,6 +866,8 @@ class BootstrapTests(unittest.TestCase):
         self.assertEqual(target.read_text(encoding="utf-8"), "keep\n")
         self.assertFalse((self.data / "bin" / "clipen").exists())
 
+    # The shell-script command and its .zshrc line, as a Mac has them, wherever the tests run.
+    @mock.patch.object(bootstrap.places, "WINDOWS", False)
     def test_uninstall_removes_only_managed_installation_and_preserves_work(self) -> None:
         command, profile = bootstrap._install_command(self.repo, self.data, self.home, self.environment)
         for name in bootstrap._REMOVABLE_DIRECTORIES:
@@ -747,9 +879,6 @@ class BootstrapTests(unittest.TestCase):
         project = self.data / "projects" / "project-1" / "state.sqlite3"
         project.parent.mkdir(parents=True)
         project.write_text("keep project", encoding="utf-8")
-        attempts = self.data / "provider-attempts" / "attempt-1" / "result.json"
-        attempts.parent.mkdir(parents=True)
-        attempts.write_text("keep attempt", encoding="utf-8")
         raw = self.root / "external-drive" / "raw.mov"
         raw.parent.mkdir()
         raw.write_text("keep raw", encoding="utf-8")
@@ -771,10 +900,11 @@ class BootstrapTests(unittest.TestCase):
         for name in bootstrap._REMOVABLE_FILES:
             self.assertFalse((self.data / name).exists())
         self.assertEqual(project.read_text(encoding="utf-8"), "keep project")
-        self.assertEqual(attempts.read_text(encoding="utf-8"), "keep attempt")
         self.assertEqual(raw.read_text(encoding="utf-8"), "keep raw")
         self.assertIn("作品資料與所有毛片均已保留", output.getvalue())
 
+    # The shell-script command and its .zshrc line, as a Mac has them, wherever the tests run.
+    @mock.patch.object(bootstrap.places, "WINDOWS", False)
     def test_declining_uninstall_changes_nothing(self) -> None:
         command, profile = bootstrap._install_command(self.repo, self.data, self.home, self.environment)
         runtime = self.data / "runtimes" / "release"
@@ -793,6 +923,8 @@ class BootstrapTests(unittest.TestCase):
         self.assertTrue(runtime.is_dir())
         self.assertIn("Clipen managed PATH", profile.read_text(encoding="utf-8"))
 
+    # The shell-script command and its .zshrc line, as a Mac has them, wherever the tests run.
+    @mock.patch.object(bootstrap.places, "WINDOWS", False)
     def test_uninstall_refuses_symlinked_runtime_before_changing_command(self) -> None:
         command, profile = bootstrap._install_command(self.repo, self.data, self.home, self.environment)
         outside = self.root / "outside-runtime"
@@ -813,15 +945,49 @@ class BootstrapTests(unittest.TestCase):
         self.assertIn("Clipen managed PATH", profile.read_text(encoding="utf-8"))
         self.assertEqual((outside / "sentinel").read_text(encoding="utf-8"), "keep")
 
-    def test_uninstall_refuses_while_controller_is_running(self) -> None:
+    def test_uninstall_refuses_while_a_workspace_clipen_is_running(self) -> None:
+        # A real controller lock, held where a running Clipen holds it: in its workspace's record folder.
+        from clipen.controller.server import _InstanceLease
+
+        instance = self.data / "workspace-instances" / "wsp_0123456789abcdef"
+        instance.mkdir(parents=True)
+        (instance / "workspace.json").write_text(json.dumps({"path": str(self.home / "Movies")}), encoding="utf-8")
+        speech = self.data / "asr" / "model.bin"
+        speech.parent.mkdir(parents=True)
+        speech.write_text("keep while running", encoding="utf-8")
+        lease = _InstanceLease.acquire(instance)
+        self.assertIsNotNone(lease)
+        try:
+            with self.assertRaisesRegex(bootstrap.BootstrapError, "還在執行.*Movies.*clipen stop") as raised:
+                bootstrap.uninstall_installation(
+                    data_root=self.data,
+                    home=self.home,
+                    environment=self.environment,
+                    stdin=TTYInput("y\n"),
+                    stdout=io.StringIO(),
+                )
+            self.assertIn("沒有移除任何東西", str(raised.exception))
+            self.assertEqual(speech.read_text(encoding="utf-8"), "keep while running")
+            self.assertTrue(instance.is_dir())
+        finally:
+            lease.close()
+        # Once it has closed, the lock it leaves behind no longer counts as running.
+        self.assertEqual(bootstrap._running_folders(self.data), [])
+
+    def test_a_folder_that_cannot_move_stops_uninstall_before_anything_is_removed(self) -> None:
         self.data.mkdir()
-        project = self.data / "projects" / "project-1" / "state.sqlite3"
-        project.parent.mkdir(parents=True)
-        project.write_text("keep", encoding="utf-8")
-        with (
-            mock.patch("clipen.bootstrap._controller_is_running", return_value=True),
-            self.assertRaisesRegex(bootstrap.BootstrapError, "仍在執行"),
-        ):
+        for name in ("runtimes", "asr", "cutout"):
+            (self.data / name).mkdir()
+            (self.data / name / "file").write_text(name, encoding="utf-8")
+        real_rename = Path.rename
+
+        def rename(path, target):
+            # On Windows a folder with a file in use cannot be moved.
+            if path.name == "cutout":
+                raise PermissionError(5, "Access is denied")
+            return real_rename(path, target)
+
+        with mock.patch.object(Path, "rename", rename), self.assertRaisesRegex(bootstrap.BootstrapError, "沒有移除任何東西"):
             bootstrap.uninstall_installation(
                 data_root=self.data,
                 home=self.home,
@@ -829,8 +995,36 @@ class BootstrapTests(unittest.TestCase):
                 stdin=TTYInput("y\n"),
                 stdout=io.StringIO(),
             )
-        self.assertEqual(project.read_text(encoding="utf-8"), "keep")
+        for name in ("runtimes", "asr", "cutout"):
+            self.assertEqual((self.data / name / "file").read_text(encoding="utf-8"), name)
+        self.assertFalse(any(path.name.startswith(".removing-") for path in self.data.iterdir()))
 
+    @mock.patch.object(bootstrap.places, "WINDOWS", False)
+    def test_a_file_still_in_use_after_moving_leaves_a_way_to_finish(self) -> None:
+        self.data.mkdir()
+        (self.data / "runtimes").mkdir()
+        (self.data / "runtimes" / "lib.pyd").write_text("x", encoding="utf-8")
+        real_rmtree = bootstrap.shutil.rmtree
+
+        def rmtree(path, *args, **kwargs):
+            if Path(path).name.startswith(".removing-runtimes"):
+                raise PermissionError(5, "Access is denied")
+            return real_rmtree(path, *args, **kwargs)
+
+        with mock.patch.object(bootstrap.shutil, "rmtree", rmtree), self.assertRaisesRegex(
+            bootstrap.BootstrapError, "再執行一次 clipen uninstall"
+        ):
+            bootstrap.uninstall_installation(
+                data_root=self.data, home=self.home, environment=self.environment, stdin=TTYInput("y\n"), stdout=io.StringIO()
+            )
+        # The next uninstall finishes what the last one moved aside.
+        self.assertTrue(bootstrap.uninstall_installation(
+            data_root=self.data, home=self.home, environment=self.environment, stdin=TTYInput("y\n"), stdout=io.StringIO()
+        ))
+        self.assertEqual([path.name for path in self.data.iterdir() if path.name.startswith(".removing-")], [])
+
+    # The shell-script command and its .zshrc line, as a Mac has them, wherever the tests run.
+    @mock.patch.object(bootstrap.places, "WINDOWS", False)
     def test_uninstall_never_removes_an_unmanaged_command(self) -> None:
         command = self.data / "bin" / "clipen"
         command.parent.mkdir(parents=True)
@@ -868,7 +1062,11 @@ class NpmInstallTests(unittest.TestCase):
             self.assertIn(str(Path(sys.executable).resolve()), script)
             self.assertEqual(bootstrap._install_hint(root), "./clipen install")
             (root / ".clipen-npm").write_text("1.0.0\n")
-            self.assertEqual(bootstrap._install_hint(root), "npx @clipen/clipen-cli install")
+            with mock.patch.object(bootstrap.places, "WINDOWS", False):
+                self.assertEqual(bootstrap._install_hint(root), "npx @clipen/clipen-cli install")
+            # PowerShell refuses npx.ps1 under its default settings; npx.cmd runs.
+            with mock.patch.object(bootstrap.places, "WINDOWS", True):
+                self.assertEqual(bootstrap._install_hint(root), "npx.cmd @clipen/clipen-cli install")
 
 
 if __name__ == "__main__":
@@ -1079,7 +1277,9 @@ class ChromeSetupTests(unittest.TestCase):
             ),
             encoding="utf-8",
         )
-        self.shell = self.home / "Library/Caches/ms-playwright/chromium_headless_shell-1187"
+        # Where Playwright keeps browsers on the system running the tests (~/Library/Caches on a Mac).
+        self.cache = bootstrap._browser_cache(self.home)
+        self.shell = self.cache / "chromium_headless_shell-1187"
 
     def ensure(self, run_logged, *, chrome: bool = False) -> str:
         output = io.StringIO()
@@ -1093,8 +1293,8 @@ class ChromeSetupTests(unittest.TestCase):
     def test_ready_means_the_headless_chromium_this_runtime_launches_is_installed(self):
         self.assertFalse(bootstrap._chrome_ready(self.runtime, self.home))
         # Another Playwright's build does not count.
-        (self.home / "Library/Caches/ms-playwright/chromium_headless_shell-1255").mkdir(parents=True)
-        (self.home / "Library/Caches/ms-playwright/chromium_headless_shell-1255/INSTALLATION_COMPLETE").touch()
+        (self.cache / "chromium_headless_shell-1255").mkdir(parents=True)
+        (self.cache / "chromium_headless_shell-1255/INSTALLATION_COMPLETE").touch()
         self.assertFalse(bootstrap._chrome_ready(self.runtime, self.home))
         self.shell.mkdir(parents=True)
         self.assertFalse(bootstrap._chrome_ready(self.runtime, self.home))

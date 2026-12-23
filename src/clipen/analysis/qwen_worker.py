@@ -22,6 +22,11 @@ _MAX_NEW_TOKENS = 128
 _REVIEW_SCORE = 0.64
 _UNSURE_FLOOR = 0.6
 _MAX_ENHANCED_RETRIES = 4
+# MLX keeps freed buffers for reuse, and by default lets that cache grow to its whole memory limit
+# (most of the Mac's memory). Each window's prompt and cache are a different size, so the buffers
+# are rarely reused and the cache can keep growing. The model itself is about 2.6 GB; this bounds
+# what is kept beside it.
+_CACHE_LIMIT_BYTES = 512 * 1024 * 1024
 _MODEL_FILES = {
     "chat_template.json",
     "config.json",
@@ -38,7 +43,12 @@ def _arguments() -> argparse.Namespace:
     parser = argparse.ArgumentParser(add_help=False)
     parser.add_argument("--probe", action="store_true")
     parser.add_argument("--serve", action="store_true")
+    # After an install on Windows: load the model on its device and recognise one second, to prove the device works.
+    parser.add_argument("--trial", action="store_true")
     parser.add_argument("--model", required=True)
+    # The Mac runs MLX; Windows runs PyTorch on an NVIDIA graphics card or on the processor.
+    parser.add_argument("--backend", choices=("mlx", "torch"), default="mlx")
+    parser.add_argument("--device", choices=("metal", "cuda", "cpu"), default="metal")
     return parser.parse_args()
 
 
@@ -395,6 +405,10 @@ def _canonical_probability(value: float) -> str:
 
 
 def _transcribe(runtime, audio) -> tuple[str, list[float], bool]:
+    if _backend == "torch":
+        import qwen_torch
+
+        return qwen_torch.transcribe(runtime, audio, _SPOKEN[_language], _MAX_NEW_TOKENS)
     import mlx.core as mx
     import numpy as np
     from mlx_speech.generation.qwen3_asr import (
@@ -551,22 +565,49 @@ def _result(runtime, convert, audio: Path) -> dict[str, object]:
 # The language each request is recognised in; the worker serves one request at a time.
 _SPOKEN = {"zh": "Chinese", "en": "English"}
 _language = "zh"
+# Which runtime this worker was started with, set once in main.
+_backend = "mlx"
+_device = "metal"
 
 
 def _load_runtime(model: Path):
+    if _backend == "torch":
+        import qwen_torch
+
+        return qwen_torch.load(str(model), _device)
     import mlx_speech
 
     return mlx_speech.asr.load(str(model))._runtime
+
+
+def _bound_memory() -> None:
+    if _backend != "mlx":
+        return
+    import mlx.core as mx
+
+    mx.set_cache_limit(_CACHE_LIMIT_BYTES)
+
+
+def _release_memory() -> None:
+    """Give the buffers one request used back to the Mac before waiting for the next."""
+    if _backend != "mlx":
+        return
+    import mlx.core as mx
+
+    mx.clear_cache()
 
 
 def _serve(model: Path) -> int:
     global _language
     from opencc import OpenCC
 
+    _bound_memory()
     runtime = _load_runtime(model)
     # Chinese is written in Traditional characters; other languages stay as recognised.
     traditional = OpenCC("s2twp").convert
-    _response({"type": "ready", "qwen3_asr_runtime": "mlx-speech-0.5.2"})
+    _response(
+        {"type": "ready", "qwen3_asr_runtime": "mlx-speech-0.5.2" if _backend == "mlx" else f"qwen-asr-0.0.6-{_device}"}
+    )
     while line := sys.stdin.buffer.readline(_MAX_REQUEST_BYTES + 1):
         if len(line) > _MAX_REQUEST_BYTES or not line.endswith(b"\n"):
             return 2
@@ -593,12 +634,46 @@ def _serve(model: Path) -> int:
             _response({"type": "result", "ok": False, "code": "asr_request_invalid"})
         except Exception:
             _response({"type": "result", "ok": False, "code": "asr_failed"})
+        finally:
+            _release_memory()
     return 0
 
 
+def _trial(model: Path) -> int:
+    """Load the model where it will run and recognise one second of quiet; any failure exits non-zero."""
+    import numpy as np
+    import qwen_torch
+
+    runtime = _load_runtime(model)
+    qwen_torch.transcribe(runtime, np.zeros(16_000, dtype=np.float32), _SPOKEN["zh"], 8)
+    _response({"qwen3_asr_trial": qwen_torch.version(_device)})
+    return 0
+
+
+def _torch_model_files(model: Path) -> None:
+    """A PyTorch model folder holds only regular files; Clipen's setup has checked each by size and SHA-256."""
+    children = tuple(model.iterdir())
+    if not any(candidate.name == "config.json" for candidate in children):
+        raise ValueError("unsafe model")
+    for candidate in children:
+        _regular(str(candidate))
+
+
 def main() -> int:
+    global _backend, _device
     arguments = _arguments()
+    _backend, _device = arguments.backend, arguments.device
     model = _regular(arguments.model, directory=True)
+    if _backend == "torch":
+        _torch_model_files(model)
+        if arguments.probe:
+            import qwen_torch
+
+            _response({"qwen3_asr_runtime": qwen_torch.version(_device)})
+            return 0
+        if arguments.trial:
+            return _trial(model)
+        return _serve(model) if arguments.serve else 2
     _model_files(model)
     if arguments.probe:
         mlx_version = importlib.metadata.version("mlx")

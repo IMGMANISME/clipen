@@ -343,6 +343,21 @@ class ControllerAppTests(unittest.TestCase):
         self.assertEqual(reopened.status, 200)
         self.assertEqual(reopened.json(), {"running": True})
 
+    def test_clipen_stop_closes_only_the_controller_that_holds_the_secret(self) -> None:
+        stops = []
+        self.app = create_app(
+            ControllerConfig(self.static_root, instance_secret="i" * 32, request_stop=lambda: stops.append(True)),
+            self.provider,
+            self.authority,
+        )
+        self.assertEqual(self.request("POST", "/api/instance/stop").status, 404)
+        self.assertEqual(self.request("POST", "/api/instance/stop", {"x-clipen-instance": "x" * 32}).status, 404)
+        self.assertEqual(stops, [])
+        stopped = self.request("POST", "/api/instance/stop", {"x-clipen-instance": "i" * 32})
+        self.assertEqual(stopped.status, 200)
+        self.assertEqual(stopped.json(), {"stopping": True})
+        self.assertEqual(stops, [True])
+
     def test_a_live_design_frame_is_sealed_and_may_load_only_clipens_fonts(self) -> None:
         # A sealed frame has no origin of its own, so it asks for fonts as "null".
         font = self.request("GET", "/component-fonts/anton.ttf", {"origin": "null"})

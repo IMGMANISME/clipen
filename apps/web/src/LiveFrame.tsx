@@ -5,6 +5,7 @@ import { prepareLiveCut } from './api'
 import type { ComponentDraft, EditAgentTimeline } from './api'
 import { clamp } from './componentEdit'
 import { StillFrame } from './ComponentEditor'
+import { PAD_SECONDS, resumeAt } from './livePlayhead'
 
 type Box = { x: number; y: number; width: number; height: number }
 type Props = {
@@ -20,7 +21,6 @@ type Props = {
   | { caption: string; captionDraft?: { text: string; delivery: string; emphasis: string[] }; component?: undefined; onMove?: undefined; limits?: undefined }
 )
 
-const PAD_SECONDS = .5
 // How long a double-click on the picture waits for the graphics on screen to say where they draw.
 const AIM_WAIT_MS = 4000
 // The page is reloaded only once typing pauses this long; a move never reloads it.
@@ -63,6 +63,8 @@ export function LiveFrame(props: Props) {
   const surface = useRef<HTMLDivElement>(null)
   const frames = useRef<Record<string, HTMLIFrameElement | null>>({})
   const waiting = useRef(false)
+  // Where the film was: a save loads the film of the new version, which carries on from here.
+  const playhead = useRef<number | null>(null)
   const drag = useRef<{ x: number; y: number; clientX: number; clientY: number } | null>(null)
   const x = component?.x ?? 0, y = component?.y ?? 0
   // A design showing pieces of the film moves inside its page, so those pieces stay put; the page says so.
@@ -108,8 +110,10 @@ export function LiveFrame(props: Props) {
     const start = Math.max(0, at / fps - PAD_SECONDS), end = Math.min(timeline.duration_frames, at + duration) / fps + PAD_SECONDS
     function tick() {
       const video = cut.current, page = frames.current[pages.shown]
-      if (video) {
+      // While a saved change loads the film again, the page keeps what it shows instead of hiding.
+      if (video && video.readyState >= 1) {
         if (video.currentTime < start - .05 || video.currentTime >= end) video.currentTime = start
+        playhead.current = video.currentTime
         const relative = Math.round(video.currentTime * fps) - at
         const visible = relative >= 0 && relative < duration
         if (page) page.style.visibility = visible ? 'visible' : 'hidden'
@@ -174,11 +178,11 @@ export function LiveFrame(props: Props) {
   const ratio = width / height
   return <div className="rv-live" ref={surface} style={{ aspectRatio: `${width}/${height}`, width: `min(100%, calc(var(--review-frame-height, max(300px, 100vh - 350px)) * ${ratio}))` }}>
     <video key={attempt} ref={cut} src={`${base}/cut?revision=${encodeURIComponent(revisionId)}`} muted playsInline autoPlay={hold === undefined} preload="auto"
-      onLoadedMetadata={(e) => { e.currentTarget.currentTime = hold === undefined ? Math.max(0, at / fps - PAD_SECONDS) : hold / fps }} onPlay={() => setPlaying(true)} onPause={() => setPlaying(false)} onEnded={() => setPlaying(false)}
+      onLoadedMetadata={(e) => { e.currentTarget.currentTime = hold !== undefined ? hold / fps : resumeAt(playhead.current, at, duration, fps) }} onPlay={() => setPlaying(true)} onPause={() => setPlaying(false)} onEnded={() => setPlaying(false)}
       onError={() => setCutState({ revision: revisionId, state: attempt < 2 ? 'preparing' : 'failed', progress: 0 })} aria-label={t('畫面效果即時預覽', 'The graphic, live')} />
     <div className="rv-live-page" style={{ width, height, transform: `scale(${scale})` }}>
       {[pages.shown, pages.next].filter(Boolean).map((src) => <iframe key={src} ref={(element) => { frames.current[src] = element }} src={src} title={t('畫面效果設計', 'Graphic design')}
-        sandbox="allow-scripts" referrerPolicy="no-referrer" tabIndex={-1}
+        sandbox="allow-scripts" referrerPolicy="no-referrer" tabIndex={-1} scrolling="no"
         style={{ width, height, left: anchored ? 0 : x * width, top: anchored ? 0 : y * height, opacity: src === pages.shown ? 1 : 0 }} />)}
     </div>
     {box && onMove && <div className="rv-grab" role="slider" tabIndex={0} aria-label={t('畫面效果位置，拖曳或用方向鍵移動', 'Graphic position; drag or use the arrow keys')}

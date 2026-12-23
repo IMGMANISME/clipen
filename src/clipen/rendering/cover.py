@@ -11,6 +11,7 @@ from pathlib import Path, PurePosixPath
 from clipen.media import MediaPreviewRepository
 from clipen.media.discovery import open_file_beneath
 from clipen.media.models import InventoryRoot
+from clipen.places import read_id
 from clipen.projects import DirectoryRole, ProjectError, ProjectRepository
 from clipen.projects.models import validate_project_id
 
@@ -19,6 +20,25 @@ from .storage import PreviewRenderRepository
 # Far enough in to skip a black fade-in, then the very first frame for clips shorter than that.
 _STILL_OFFSETS = (3.0, 0.0)
 _SOURCE_CANDIDATES = 20
+
+
+def _remove_if_free(path: Path) -> None:
+    """Remove an old still. On Windows one a page is still loading cannot be removed (PermissionError); it is
+    left for the next new still to clear."""
+    try:
+        path.unlink(missing_ok=True)
+    except PermissionError:
+        pass
+
+
+def _publish(staging: Path, cached: Path) -> None:
+    """Move a finished still into place. On Windows the place is refused while another request is serving or
+    writing the same still (PermissionError); that still is the same picture, so it is kept."""
+    try:
+        os.replace(staging, cached)
+    except PermissionError:
+        if not cached.is_file():
+            raise
 
 
 class ProjectCoverRepository:
@@ -56,8 +76,8 @@ class ProjectCoverRepository:
             # A newer film or source replaces the old still rather than piling up beside it.
             for stale in directory.glob("*.jpg"):
                 if not stale.name.startswith("."):
-                    stale.unlink(missing_ok=True)
-            os.replace(staging, cached)
+                    _remove_if_free(stale)
+            _publish(staging, cached)
         finally:
             staging.unlink(missing_ok=True)
         return cached
@@ -101,7 +121,7 @@ class ProjectCoverRepository:
                     break
             else:
                 raise _unavailable()
-            os.replace(staging, cached)
+            _publish(staging, cached)
         finally:
             staging.unlink(missing_ok=True)
         return cached
@@ -122,8 +142,8 @@ class ProjectCoverRepository:
         root = InventoryRoot(
             DirectoryRole(row["role"]),
             row["canonical_path"],
-            row["device"],
-            row["inode"],
+            read_id(row["device"]),
+            read_id(row["inode"]),
             row["saved_at"],
         )
         if root.role is DirectoryRole.ADDED:

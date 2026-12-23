@@ -12,8 +12,10 @@ from typing import Callable
 
 from clipen.domain import EditTimeline, EffectRequest, MediaClip, Track, TrackKind
 from clipen.media import MediaPreviewRepository
+from clipen.media.handles import ffmpeg_input, passed
 from clipen.projects import ProjectError
 
+from .hardware import decode_flags, encode_flags
 from .titles import FfmpegTitleCompositor, TitleCardRenderer, TitleRenderError
 
 
@@ -268,8 +270,6 @@ class FfmpegPreviewRenderer:
         *,
         preserve_audio_gain: bool = False,
     ) -> None:
-        if os.name == "nt":
-            raise PreviewRenderError("preview_platform_unsupported")
         video = next((track for track in timeline.tracks if track.kind is TrackKind.VIDEO), None)
         audio = next((track for track in timeline.tracks if track.kind is TrackKind.AUDIO and track.items), None)
         if video is None or not video.items:
@@ -454,13 +454,13 @@ class FfmpegPreviewRenderer:
                 position = command.index("libx264") - 1
                 end = command.index("-crf") + 2
                 command[position:end] = self.video_codec(intermediate=self._intermediate)
-            elif self.hardware_acceleration:
-                position = command.index("libx264")
-                command[position] = "h264_videotoolbox"
+            elif self.hardware_acceleration and (hardware := encode_flags("8000k")):
+                # libx264 and its settings give way to the graphics hardware's encoder at a fixed bitrate.
+                position = command.index("libx264") - 1
                 for option in ("-preset", "-crf"):
                     index = command.index(option)
                     del command[index : index + 2]
-                command[-1:-1] = ["-b:v", "8000k"]
+                command[position : position + 2] = hardware
             with tempfile.TemporaryFile() as errors:
                 try:
                     process = self._popen(
@@ -468,7 +468,7 @@ class FfmpegPreviewRenderer:
                         stdout=subprocess.PIPE,
                         stderr=errors,
                         text=True,
-                        pass_fds=tuple(item.descriptor for item in opened),
+                        pass_fds=passed(tuple(item.descriptor for item in opened)),
                     )
                 except FileNotFoundError as error:
                     raise PreviewRenderError("ffmpeg_unavailable") from error
@@ -515,7 +515,7 @@ class FfmpegPreviewRenderer:
         start = self._seconds(item.source.span.start_pts, item.source.span.time_base)
         duration = self._seconds(str(item.source.span.duration_pts), item.source.span.time_base)
         if self.hardware_acceleration:
-            command.extend(["-hwaccel", "videotoolbox"])
+            command.extend(decode_flags())
         command.extend(
             [
                 "-seek_timestamp",
@@ -527,7 +527,7 @@ class FfmpegPreviewRenderer:
                 "-threads",
                 "1",
                 "-i",
-                f"/dev/fd/{source.descriptor}",
+                ffmpeg_input(source.descriptor),
             ]
         )
         return len(opened) - 1, duration, source

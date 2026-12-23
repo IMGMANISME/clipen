@@ -1,4 +1,7 @@
+import io
+import sys
 import tempfile
+import types
 import unittest
 from pathlib import Path
 from unittest.mock import patch
@@ -175,6 +178,33 @@ class QwenWorkerTests(unittest.TestCase):
 
             with self.assertRaisesRegex(ValueError, "model"):
                 qwen_worker._model_files(root)
+
+    def test_serving_bounds_mlx_cache_and_releases_it_after_each_request(self) -> None:
+        calls: list[object] = []
+        core = types.ModuleType("mlx.core")
+        core.set_cache_limit = lambda limit: calls.append(("limit", limit))
+        core.clear_cache = lambda: calls.append("clear")
+        mlx = types.ModuleType("mlx")
+        mlx.core = core
+        opencc = types.ModuleType("opencc")
+        opencc.OpenCC = lambda _config: types.SimpleNamespace(convert=str)
+        requests = io.BytesIO(b'{"bad": 1}\n{"bad": 2}\n')
+        stdin = types.SimpleNamespace(buffer=requests)
+
+        def load(_model):
+            calls.append("load")
+            return object()
+
+        with (
+            patch.dict(sys.modules, {"mlx": mlx, "mlx.core": core, "opencc": opencc}),
+            patch.object(qwen_worker, "_load_runtime", load),
+            patch.object(qwen_worker, "_response", lambda _value: None),
+            patch.object(sys, "stdin", stdin),
+        ):
+            self.assertEqual(qwen_worker._serve(Path("/model")), 0)
+
+        self.assertEqual(calls, [("limit", qwen_worker._CACHE_LIMIT_BYTES), "load", "clear", "clear"])
+        self.assertLessEqual(qwen_worker._CACHE_LIMIT_BYTES, 1024 * 1024 * 1024)
 
 
 if __name__ == "__main__":

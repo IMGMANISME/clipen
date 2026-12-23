@@ -138,7 +138,7 @@ export type TokenUsage = { input_tokens: number; cached_input_tokens: number; ou
 export type ReportNote = { reference_id: string; outcome: 'done' | 'partly' | 'not_done' | 'kept'; outcome_label: string; explanation: string; reason?: 'needs_you' | 'cannot'; reason_label?: string; kind?: string | null; note: string }
 export type ReportLeft = { what: string; reason: 'needs_you' | 'cannot' | null; reason_label: string; detail: string }
 /** What the AI said it did in one change. */
-export type ChangeReport = { summary: string; changes: Array<{ what: string; why: string }>; notes: ReportNote[]; not_done: ReportLeft[] }
+export type ChangeReport = { summary: string; changes: Array<{ what: string; why: string }>; notes: ReportNote[]; not_done: ReportLeft[]; notices?: string[] }
 export type FilmVersion = { report?: ChangeReport; revision_id: string; number: number; kind: 'ai_complete' | 'ai_partial' | 'manual' | 'restore'; label: string; detail: string | null; created_at: string; changes?: string | null; restored_from?: string; usage?: TokenUsage | null; work_seconds?: number | null; duration_seconds?: number; preview_url?: string | null }
 export type FilmPreview = PreviewRender & { stale: boolean; revision_id: string; media_url: string; version?: FilmVersion | null
   film_info?: {
@@ -274,7 +274,7 @@ export type EditAgentStatus = {
     last_successful_preview?: FilmPreview | null
     finished_preview?: FilmPreview | null
     draft_preview?: FilmPreview | null
-    validation: { revision_id: string; valid: boolean; issues: Array<{ code: string; message?: string; ranges?: Array<{ start_frame: number }> }> } | null
+    validation: { revision_id: string; valid: boolean; issues: Array<{ code: string; message?: string; ranges?: Array<{ start_frame: number }>; item_ids?: string[]; alignment_supported?: boolean }> } | null
     /** Texts and graphics of an AI's version that it never looked at in a rendered still. */
     ai_review?: { revision_id: string; total: number; unreviewed_item_ids: string[] } | null
     progress?: { updated_at: string | null; ai_output_at?: string | null; slept_seconds?: number; ai_message?: string | null; error_reason?: string | null; request?: string | null; started_at?: string | null; stages?: string[]; reached?: number; activity: Array<{ sequence: number; kind: string; label: string; tool: string | null; created_at: string; count?: number }> }
@@ -293,6 +293,13 @@ export type SkillBinding = { kind?: 'template' | 'editing'; delivery?: string[];
 
 export async function getProductionSkills(): Promise<ProductionSkill[]> {
   return (await request<{ skills: ProductionSkill[] }>('/api/production/skills')).skills
+}
+
+/** One of Clipen's own editing techniques, which stack on any template. */
+export type EditingTechnique = { skill_id: string; name: string; description: string; source: 'builtin' }
+
+export async function getEditingTechniques(): Promise<EditingTechnique[]> {
+  return (await request<{ techniques: EditingTechnique[] }>('/api/production/editing-techniques')).techniques
 }
 
 /** A film's shape, chosen when it is set up; a template suggests one. */

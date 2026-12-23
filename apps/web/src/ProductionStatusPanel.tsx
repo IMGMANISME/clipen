@@ -8,6 +8,8 @@ import { StudioIcon } from './StudioIcon'
 import { when } from './reviewModel'
 import { mainWindow, markRunStart, runSpent, useQuota } from './useQuota'
 import { UsageCountdown } from './UsageCountdown'
+import { elapsedLabel, STAGE_NAMES } from './productionStages'
+import { machine } from './system'
 
 type Props = { status: EditAgentStatus; busy: boolean; onResume: () => void; onCancel: () => void; onEdit: () => void
   /** Turns carrying on by itself, once the plan's usage is back, on or off for this draft. */
@@ -18,21 +20,6 @@ type Props = { status: EditAgentStatus; busy: boolean; onResume: () => void; onC
   expectedMinutes?: [number, number] | null
   /** What the setup page estimated this film would use of the plan's main limit, to set the spend so far against. */
   expectedPercent?: [number, number] | null }
-
-const STAGE_NAMES: Record<string, () => string> = {
-  understand: () => t('讀懂需求', 'reading the brief'), sources: () => t('看素材', 'viewing the footage'), edit: () => t('剪輯', 'cutting'),
-  graphics: () => t('畫面效果', 'effects'), music: () => t('配樂', 'music'), render: () => t('預覽', 'preview'), review: () => t('檢查', 'checks'),
-}
-
-function elapsedLabel(started: string | null | undefined, now: number): string | null {
-  const start = started ? new Date(started).getTime() : NaN
-  if (Number.isNaN(start)) return null
-  const seconds = Math.max(0, Math.floor((now - start) / 1000))
-  const minutes = Math.floor(seconds / 60)
-  if (minutes < 1) return t(`已進行 ${seconds} 秒`, `${seconds}s so far`)
-  return minutes < 60 ? t(`已進行 ${minutes} 分 ${String(seconds % 60).padStart(2, '0')} 秒`, `${minutes}m ${String(seconds % 60).padStart(2, '0')}s so far`)
-    : t(`已進行 ${Math.floor(minutes / 60)} 小時 ${minutes % 60} 分`, `${Math.floor(minutes / 60)}h ${minutes % 60}m so far`)
-}
 
 // How long the AI may stay quiet before the page says so. Thinking through a hard step takes minutes.
 const THINKING_SECONDS = 90
@@ -108,7 +95,7 @@ export function ProductionStatusPanel({ status, busy, onResume, onCancel, onEdit
   const blocked = run.state === 'failed' && run.error_code === 'delivery_blocked' ? deliveryHint(production.validation, production.draft.timeline.frame_rate) : null
   // Out of usage, the countdown says when it carries on, in place of the general line.
   const usagePlan = outOfUsage && status.auto_resume?.run_id === run.run_id ? status.auto_resume : null
-  const hint = failed ? usagePlan ? null : blocked ?? problem.next : beat?.hint ?? (slept >= 60 && active ? t('製作期間 Mac 睡著過，製作也暫停了；請接上電源或不要闔上螢幕。', 'The Mac slept during this production and the work paused; plug in or keep the lid open.') : null)
+  const hint = failed ? usagePlan ? null : blocked ?? problem.next : beat?.hint ?? (slept >= 60 && active ? t(`製作期間${machine()}睡著過，製作也暫停了；請接上電源或不要闔上螢幕。`, `The ${machine()} slept during this production and the work paused; plug in or keep the lid open.`) : null)
   // Time left, from what films like this usually take; never a countdown it cannot keep.
   const minutesSoFar = progress?.started_at ? (now - new Date(progress.started_at).getTime()) / 60000 : null
   const left = active && expectedMinutes && minutesSoFar !== null
@@ -151,7 +138,7 @@ export function ProductionStatusPanel({ status, busy, onResume, onCancel, onEdit
       {(detail || left || spentText || usagePlan) && <p className="production-status-detail">
         {detail && <span data-tip={detail}>{detail}</span>}
         {usagePlan && <UsageCountdown plan={usagePlan} providerName={provider.name} />}
-        {(left || spentText) && <span className="production-status-facts" data-tip={active ? t('只要 Clipen 開著且 Mac 不睡著，AI 會在背景繼續，完成會通知你。', 'As long as Clipen stays open and the Mac stays awake, the AI keeps going and tells you when it is done.') : undefined}>{[left, spentText].filter(Boolean).join(t('　·　', ' · '))}</span>}
+        {(left || spentText) && <span className="production-status-facts" data-tip={active ? t(`只要 Clipen 開著且${machine()}不睡著，AI 會在背景繼續，完成會通知你。`, `As long as Clipen stays open and the ${machine()} stays awake, the AI keeps going and tells you when it is done.`) : undefined}>{[left, spentText].filter(Boolean).join(t('　·　', ' · '))}</span>}
       </p>}
       <div className="production-status-actions">
         {active && csrf && <PowerNotice csrf={csrf} compact />}

@@ -3,6 +3,7 @@
 import os
 import subprocess
 import unittest
+from unittest import mock
 from pathlib import Path
 
 from PIL import Image
@@ -202,10 +203,20 @@ class SourceProxyTests(unittest.TestCase):
         self.assertEqual(describe_sound(levels, -35), "loud 1-4s; near silent 7-10s")
 
     def test_only_the_encoder_differs_between_systems(self):
-        mac, everywhere = _codecs("darwin"), _codecs("win32")
+        from clipen.rendering import hardware
+
+        with mock.patch.object(hardware, "encoder", return_value=None):
+            mac, everywhere = _codecs("darwin"), _codecs("linux")
+            plain_windows = _codecs("win32")
         self.assertEqual(mac[-1], everywhere[0])
         self.assertIn("h264_videotoolbox", mac[0][1])
         self.assertEqual(len(everywhere), 1)
+        self.assertEqual(plain_windows, everywhere)
+        # Windows with a graphics card that encodes uses it first, then the same software encode.
+        with mock.patch.object(hardware, "encoder", return_value="h264_qsv"):
+            windows = _codecs("win32")
+        self.assertEqual(windows[0], ([], ["-c:v", "h264_qsv", "-b:v", "1500k", "-pix_fmt", "yuv420p"]))
+        self.assertEqual(windows[-1], everywhere[0])
 
 
 if __name__ == "__main__":

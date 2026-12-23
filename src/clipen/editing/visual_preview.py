@@ -17,7 +17,9 @@ from PIL import Image, ImageDraw, ImageFont
 from clipen.domain import EffectRequest, TrackKind
 from clipen.finishing.audio import run_process
 from clipen.media import MediaPreviewRepository
+from clipen.media.handles import ffmpeg_input, passed
 from clipen.projects import ProjectError
+from clipen.rendering.hardware import encoder as hardware_encoder
 from clipen.rendering.production_effects import grade_filters
 from clipen.rendering.renderer import FfmpegPreviewRenderer
 from clipen.rendering.titles import TitleCardRenderer, TitleRenderError
@@ -138,7 +140,7 @@ def frame(repository, project_id, run_id, expected_revision_id, frame_number, co
                     "-ss",
                     f"{float(seconds):.9f}",
                     "-i",
-                    f"/dev/fd/{source.descriptor}",
+                    ffmpeg_input(source.descriptor),
                     "-map",
                     f"0:{span.stream_index}",
                     "-frames:v",
@@ -150,7 +152,7 @@ def frame(repository, project_id, run_id, expected_revision_id, frame_number, co
                     str(output),
                 ],
                 threading.Event(),
-                pass_fds=(source.descriptor,),
+                pass_fds=passed((source.descriptor,)),
                 timeout=30,
             )
             with Image.open(output) as pixels:
@@ -368,7 +370,9 @@ def drafting_page(repository, project_id, run_id, revision_id=None, element_id=N
     # A tag cut part way would show as text.
     if html.rfind("<") > html.rfind(">"):
         html = html[: html.rfind("<")]
-    item = SimpleNamespace(duration_frames=state["duration_frames"])
+    # Where the graphic starts places a followed cutout's frames in it; a graphic the AI has not placed on a
+    # shot yet has no followed cutout either.
+    item = SimpleNamespace(start_frame=state.get("start_frame") or 0, duration_frames=state["duration_frames"])
     return custom_components.live_page(timeline, item, {**profile, "html": html or " "})
 
 
@@ -486,7 +490,6 @@ def prepare_cut(repository, project_id, run_id, expected_revision_id):
 
 
 def _make_cut(repository, project_id, run_id, revision, job):
-    import sys
     import time
 
     cancel = job["cancel"]
@@ -503,7 +506,7 @@ def _make_cut(repository, project_id, run_id, revision, job):
                 cancel.set()
 
     renderer = FfmpegPreviewRenderer(
-        MediaPreviewRepository(repository.projects), hardware_acceleration=sys.platform == "darwin"
+        MediaPreviewRepository(repository.projects), hardware_acceleration=hardware_encoder() is not None
     )
     try:
         path = renderer.keep_cut(project_id, revision.timeline, cancel, progress)

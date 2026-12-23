@@ -366,7 +366,7 @@ class LivePageTests(unittest.TestCase):
         }
         page = custom_components.live_page(TIMELINE, item(), profile)
         # The clock and the page's own words come before the page's scripts, after its doctype.
-        self.assertTrue(page.startswith("<!DOCTYPE html><script>"))
+        self.assertTrue(page.startswith("<!DOCTYPE html><style>html,body{overflow:hidden!important}</style><script>"))
         self.assertLess(page.index("__clipenTime"), page.index('<p data-clipen-text="title">'))
         self.assertIn("clipenFrame", page)
         # Nothing typed can close the script it sits in.
@@ -377,6 +377,8 @@ class LivePageTests(unittest.TestCase):
         self.assertTrue(
             custom_components.live_page(TIMELINE, item(), {"html": "<p>x</p>"}).startswith("<!doctype html>")
         )
+        # A design that spills past the frame's edge gets no scroll bar (Windows draws it over the picture).
+        self.assertLess(page.index("overflow:hidden!important"), page.index('<p data-clipen-text="title">'))
 
 
     def test_stills_a_design_builds_the_address_of_in_code_still_load(self):
@@ -568,6 +570,42 @@ class CustomComponentToolTests(unittest.TestCase):
                 page = drafting_page(self.f.repository, project, run)
                 self.assertIn("<div class=card>晴", page)
                 self.assertIn("--look-accent", page)
+
+    def test_a_saved_graphic_with_a_followed_cutout_plays_as_it_is_written(self):
+        """The review page replays a saved step's page while the AI works; one that follows an object
+        places the object's frames from where the graphic starts in the film."""
+        import json
+
+        from clipen.editing import visual_preview
+
+        project, run = self.f.project.project_id, self.f.run.run_id
+        timeline = self.f.repository.current_revision(project, run).timeline
+        shot = next(i for t in timeline.tracks for i in t.items if i.item_id == "agent-video-0001")
+        bboxes = [[0.1, 0.2, 0.5, 0.9]] * 2
+        profile = {
+            "component_id": "custom",
+            "html": SLIDE,
+            "stills": {
+                "subject": {
+                    "file": "subject.png",
+                    "item_id": "agent-video-0001",
+                    "offset_frames": 9,
+                    "follow": {"files": ["subject-0.webp", "subject-1.webp"], "bboxes": bboxes},
+                }
+            },
+        }
+        # The graphic starts 6 frames into the shot and the object's first frame is 9 frames in: 3 frames later.
+        saved = {"source": "saved", "element_id": "free", "start_frame": shot.start_frame + 6, "duration_frames": 30}
+        with (
+            patch.object(visual_preview, "_drafted", return_value=(saved, timeline, profile)),
+            patch.object(custom_components, "_run", side_effect=AssertionError("Chrome started")),
+        ):
+            page = visual_preview.drafting_page(self.f.repository, project, run, "rev", "free", 40)
+        self.assertIn(json.dumps({"subject": {"first": 3, "count": 2, "bboxes": bboxes}}), page)
+        # A graphic the AI is writing before it names its shot has no place in the film yet, and no followed cutout.
+        live = {"source": "live", "start_frame": None, "duration_frames": 30}
+        with patch.object(visual_preview, "_drafted", return_value=(live, timeline, {**profile, "stills": {}})):
+            self.assertIn('"follow": {}', visual_preview.drafting_page(self.f.repository, project, run))
 
     def test_agent_designs_updates_and_people_move_a_free_graphic(self):
         from clipen.projects import ProjectError

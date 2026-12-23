@@ -14,6 +14,9 @@ import { useAiDrafting } from './aiLive'
 import type { AiLive } from './aiLive'
 import { AiDrawing } from './AiDrawing'
 import { AiStage } from './AiStage'
+import { AiWorking } from './AiWorking'
+import { latestMove } from './productionStages'
+import type { ProductionProgress } from './productionStages'
 import { SlipStage } from './SlipStage'
 import type { SlipFollowUp } from './slipFollowUp'
 import { LiveFrame, PickLayer } from './LiveFrame'
@@ -55,6 +58,8 @@ type Props = {
   composer?: ReactNode
   /** While the AI edits: the cut it is working on, what its latest step changed, and how to stop it. */
   ai?: AiLive | null
+  /** While the AI edits: its latest moves and the step it is on, for the time before it saves a change. */
+  aiProgress?: ProductionProgress | null
   /** User-adjusted panel, composer and timeline sizes per film orientation. */
   layout?: StoredReviewLayout
   onLayoutChange?: (patch: Partial<OrientationLayout>, commit: boolean) => void
@@ -68,7 +73,7 @@ const SLIP_HINT_SEEN = 'clipen.slip-hint-seen'
 function slipHintSeen() { try { return localStorage.getItem(SLIP_HINT_SEEN) === '1' } catch { return true } }
 function markSlipHintSeen() { try { localStorage.setItem(SLIP_HINT_SEEN, '1') } catch { /* The hint only shows again next time. */ } }
 
-export function ReviewNotes({ visible, projectId, csrf, runId, data, video, disabled, locked, onChanged, onDirty, onSaveComponent, onSaveCaption, onRemoveComponent, onSaveSlip, slipFollowUp = null, onRedoSlips, stage, loading, unreviewed = [], side = true, report, reportUnread = false, onReportOpen, composer, ai = null, layout, onLayoutChange, jumpTo = null }: Props) {
+export function ReviewNotes({ visible, projectId, csrf, runId, data, video, disabled, locked, onChanged, onDirty, onSaveComponent, onSaveCaption, onRemoveComponent, onSaveSlip, slipFollowUp = null, onRedoSlips, stage, loading, unreviewed = [], side = true, report, reportUnread = false, onReportOpen, composer, ai = null, aiProgress = null, layout, onLayoutChange, jumpTo = null }: Props) {
   const timeline = data.revision.timeline
   const fps = timeline.frame_rate.num / timeline.frame_rate.den
   const state = data.references ?? { version: 0, items: [] }
@@ -741,7 +746,7 @@ export function ReviewNotes({ visible, projectId, csrf, runId, data, video, disa
     {ai && <AiCursor studio={studio} target={ai.changed[0] ?? null} step={ai.step} drawing={ai.fresh.includes(ai.changed[0] ?? '')} />}
     <div ref={stageBox} className="rv-stage">
       {ai && live && <AiDrawing key={live.call_id} over projectId={projectId} csrf={csrf} runId={runId} timeline={ai.timeline ?? timeline} drafting={live} upto={live.length ?? 0} />}
-      {ai && ai.revisionId ? <AiStage projectId={projectId} csrf={csrf} runId={runId} ai={ai} drawn={drawn.current} onShown={setStageStep} />
+      {ai && ai.revisionId ? <AiStage projectId={projectId} csrf={csrf} runId={runId} ai={ai} drawn={drawn.current} onShown={setStageStep} idle={<AiWorking progress={aiProgress} />} />
         : stage ?? (slip && slipped && slipSource && slipRoom
         ? <SlipStage key={slip.id} src={slipSource} from={slipRoom.source_start_seconds + slip.frames / fps} length={slipped.duration_frames / fps} fps={fps}
           at={Math.max(0, now - slipped.start_frame / fps)} playing={slipPlaying} onStop={() => setSlipPlaying(false)}
@@ -797,6 +802,7 @@ export function ReviewNotes({ visible, projectId, csrf, runId, data, video, disa
       <span className="rv-ai-badge"><span className="rv-pulse" aria-hidden="true" />{t('AI 正在剪輯', 'AI is editing')}</span>
       {live ? <Typing key={live.call_id} text={live.name ? t(`正在畫「${live.name}」`, `Drawing “${live.name}”`) : t('正在製作畫面效果', 'Drawing a graphic')} />
         : ai.summary ? <Typing key={ai.step} text={ai.summary} />
+        : latestMove(aiProgress) ? <Typing key={latestMove(aiProgress)} text={latestMove(aiProgress)!} />
         : <p className="rv-ai-say">{t('暫不能手動修改', 'Manual edits wait until the AI is done')}</p>}
     </footer> : composer}
     {showTimelineSplitter && <div role="separator" tabIndex={0} aria-orientation="horizontal"

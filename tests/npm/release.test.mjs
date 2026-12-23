@@ -3,7 +3,8 @@ import { cpSync, mkdtempSync, readFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import test from 'node:test'
-import { PLACES, next, write } from '../../scripts/release.mjs'
+import { PLACES, next, publishTag, write } from '../../scripts/release.mjs'
+import { tagProblem } from '../../scripts/check-publish-tag.mjs'
 
 test('a release moves the version forward only', () => {
   assert.equal(next('1.2.3', 'patch'), '1.2.4')
@@ -12,6 +13,28 @@ test('a release moves the version forward only', () => {
   assert.equal(next('1.2.3', '1.10.0'), '1.10.0')
   for (const stale of ['1.2.3', '1.2.2', '0.9.9']) assert.throws(() => next('1.2.3', stale))
   assert.throws(() => next('1.2.3', undefined))
+})
+
+test('a test version comes before its release and after the one before', () => {
+  assert.equal(next('1.1.11', '1.1.12-rc.1'), '1.1.12-rc.1')
+  assert.equal(next('1.1.12-rc.1', '1.1.12-rc.2'), '1.1.12-rc.2')
+  assert.equal(next('1.1.12-rc.2', '1.1.12'), '1.1.12')
+  assert.equal(next('1.1.12-rc.2', 'patch'), '1.1.12')
+  assert.equal(next('1.1.12', 'patch'), '1.1.13')
+  for (const stale of ['1.1.12-rc.1', '1.1.11', '1.1.12-rc.0']) assert.throws(() => next('1.1.12-rc.1', stale))
+  assert.throws(() => next('1.1.12', '1.1.12-rc.3'))
+  for (const odd of ['1.1.12-beta.1', '1.1.12-rc', 'v1.1.12']) assert.throws(() => next('1.1.11', odd))
+})
+
+test('a test version goes out under next and never under latest', () => {
+  assert.equal(publishTag('1.1.12-rc.1'), 'next')
+  assert.equal(publishTag('1.1.12'), 'latest')
+  assert.match(tagProblem('1.1.12-rc.1', undefined), /--tag next/)
+  assert.match(tagProblem('1.1.12-rc.1', 'latest'), /--tag next/)
+  assert.equal(tagProblem('1.1.12-rc.1', 'next'), null)
+  assert.equal(tagProblem('1.1.12', undefined), null)
+  assert.equal(tagProblem('1.1.12', 'latest'), null)
+  assert.match(tagProblem('1.1.12', 'next'), /正式版/)
 })
 
 test('the version is written everywhere Clipen states it, and only when they agree', () => {

@@ -18,6 +18,7 @@ from jsonschema.exceptions import ValidationError
 from .codex import (
     _MAX_CAPTURE_BYTES,
     _MAX_RESULT_BYTES,
+    _WINDOWS,
     CodexAttempt,
     CodexAttemptResult,
     CodexExecAdapter,
@@ -27,6 +28,7 @@ from .codex import (
     _load_output_schema,
     _provider_environment,
     _workspace_file,
+    user_home,
 )
 from .errors import (
     ProviderAuthenticationError,
@@ -38,6 +40,7 @@ from .errors import (
 )
 from .model_selection import selected_model
 from .recovery import ProviderUsage
+from .windows import COMMAND_LINE_LIMIT, command_line_length
 
 # Flags the bounded editing and exec attempts depend on.
 REQUIRED_FLAGS = (
@@ -102,11 +105,10 @@ def _strip_ansi(text: str) -> str:
 
 def antigravity_preferences(environment: Mapping[str, str] | None = None) -> tuple[str | None, str | None]:
     """The `model` and `effort` from the user's Antigravity CLI settings, if any."""
-    source = os.environ if environment is None else environment
-    home = source.get("HOME")
-    if not home:
+    home = user_home(environment)
+    if home is None:
         return None, None
-    path = Path(home) / ".gemini" / "antigravity-cli" / "settings.json"
+    path = home / ".gemini" / "antigravity-cli" / "settings.json"
     try:
         if path.stat().st_size > 1024 * 1024:
             return None, None
@@ -127,6 +129,19 @@ def model_arguments(environment: Mapping[str, str] | None = None, *, model: str 
     configured, effort = antigravity_preferences(environment)
     model = model or configured
     return (*(("--model", model) if model else ()), *(("--effort", effort) if effort else ()))
+
+
+def print_argument(prompt: str, rest: tuple[str, ...], prompt_file: Path) -> str:
+    """`--print=<prompt>`, or on Windows, when the command line would pass its 32,767-character
+    limit, a short instruction to read the prompt from a file in the attempt workspace."""
+    argument = f"--print={prompt}"
+    if not _WINDOWS or command_line_length((*rest, argument)) <= COMMAND_LINE_LIMIT:
+        return argument
+    prompt_file.write_text(prompt, encoding="utf-8")
+    return (
+        f"--print=Your complete instructions are in the file {prompt_file}. "
+        "Read the whole file with view_file before anything else, then follow it exactly."
+    )
 
 
 def antigravity_environment(source: Mapping[str, str] | None = None) -> dict[str, str]:
@@ -516,9 +531,7 @@ class AntigravityExecAdapter(CodexExecAdapter):
                 + "\n".join(f"- {path}" for path in resolved_images)
             )
         settings = {"permissions": {"deny": list(_DENY_EXEC_TOOLS)}}
-        return (
-            str(self._binary),
-            f"--print={prompt}",
+        rest = (
             "--output-format",
             "stream-json",
             "--json-schema",
@@ -528,6 +541,8 @@ class AntigravityExecAdapter(CodexExecAdapter):
             json.dumps(settings, ensure_ascii=True),
             *model_arguments(self._environment, model=selected_model(self._attempt_root, "antigravity")),
         )
+        prompt_file = workspace / f"provider-prompt-{attempt.attempt_id}.md"
+        return (str(self._binary), print_argument(prompt, (str(self._binary), *rest), prompt_file), *rest)
 
     def _stdin_payload(self, attempt: CodexAttempt) -> bytes:
         del attempt

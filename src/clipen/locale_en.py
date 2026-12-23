@@ -241,6 +241,21 @@ MESSAGES = {
     # editing/alignment_setup.py
     "本機對齊目前支援 Apple Silicon Mac。": "Local alignment runs on Apple silicon Macs.",
     "本機對齊目錄尚未設定。": "The local alignment folder is not set up.",
+    "本機字詞對齊程式執行失敗，原因寫在對齊紀錄。": "The local word aligner failed; the cause is in its alignment log.",
+    "這個版本的 Windows 字詞對齊模型還沒有鎖定版本，暫時無法安裝。": (
+        "This version has no pinned word-alignment model for Windows yet, so it cannot be installed."
+    ),
+    "日文字詞對齊還缺斷詞套件，請再準備一次字詞對齊（prepare_local_speech alignment）。": (
+        "Japanese word alignment is missing its word splitter; prepare word alignment again (prepare_local_speech alignment)."
+    ),
+    "請先完成本機語音辨識設定；字詞對齊會用同一套程式。": (
+        "Finish setting up local speech recognition first; word alignment runs on the same software."
+    ),
+    # editing/production_tools.py
+    "這台電腦目前無法在本機核對字幕時間，再修改字幕也無法通過這項檢查；可以先看草稿。": (
+        "This computer cannot check caption timing locally yet, so editing the captions again cannot pass this"
+        " check; the draft can still be watched."
+    ),
     "模型安裝路徑不安全。": "The model install location is not safe.",
     "現有對齊環境未通過驗證，請修復該本機環境。": "The existing alignment environment failed its check. Repair it.",
     "準備對齊模型需要額外約 2.3 GB 可用空間。": "Preparing the alignment model needs about 2.3 GB more free space.",
@@ -254,7 +269,7 @@ MESSAGES = {
     "還沒有本機去背模型，先用 prepare_local_cutout 準備。": "The local cutout model is not ready yet; prepare it with prepare_local_cutout.",
     "無法讀取去背結果。": "The cutout result could not be read.",
     "框裡沒有找到可以取出的物件，請換一格或重新框選。": "Nothing could be lifted out of that box; try another frame or box.",
-    "本機去背目前支援 Mac。": "Local cutout runs on Macs.",
+    "本機去背目前支援 Mac 和 Windows。": "Local cutout runs on Macs and Windows.",
     "本機去背目錄尚未設定。": "The local cutout folder is not set up.",
     "現有去背環境未通過驗證，請修復該本機環境。": "The existing cutout environment failed its check. Repair it.",
     "準備去背模型需要額外約 600 MB 可用空間。": "Preparing the cutout model needs about 600 MB more free space.",
@@ -549,11 +564,18 @@ MESSAGES = {
     "資料夾選擇已失效，請重新選擇。": "The folder choice expired. Choose again.",
     "資料夾選擇已逾時，請再試一次。": "Choosing the folder timed out. Try again.",
     "無法開啟 macOS 資料夾選擇器。": "The macOS folder picker could not be opened.",
+    "無法開啟 Windows 資料夾選擇器。": "The Windows folder picker could not be opened.",
     "資料夾選擇器回傳無法辨識的路徑。": "The folder picker returned a path Clipen could not read.",
     # projects/service.py
     "毛片與參考作品請選擇不同且不重疊的資料夾。": "Choose separate, non-overlapping folders for footage and reference work.",
     # projects/storage.py
     "Clipen 作品儲存位置不安全。": "Clipen's project storage is not safe to use.",
+    "這個磁碟的資料夾編號超出 Clipen 能記錄的範圍，請把素材放到其他磁碟。": (
+        "This drive numbers its folders beyond what Clipen can record; move the footage to another drive."
+    ),
+    "Clipen 內部發生錯誤，原因已寫進 Clipen 資料夾的 logs/server-errors.log。": (
+        "Something went wrong inside Clipen; the cause is in logs/server-errors.log in Clipen's folder."
+    ),
     "Clipen 無法使用作品儲存位置。": "Clipen cannot use its project storage.",
     "Clipen 無法讀取作品資料。": "Clipen could not read the project.",
     "這次建立作品的操作與既有資料衝突。": "Creating this project conflicts with existing data.",
@@ -595,6 +617,8 @@ MESSAGES = {
     "本機語音辨識安裝不完整。": "Local speech recognition is not fully installed.",
     "正在下載固定版本的語音辨識模型…": "Downloading the pinned speech model…",
     "正在驗證安裝內容…": "Verifying the install…",
+    "正在用顯示卡試跑語音辨識…": "Trying speech recognition on the graphics card…",
+    "顯示卡無法執行語音辨識，改裝處理器版本…": "The graphics card can't run speech recognition; installing the processor version instead…",
     "本機語音辨識安裝完成。": "Local speech recognition is installed.",
     "安裝已取消。": "Install cancelled.",
     "本機語音辨識安裝失敗。": "Installing local speech recognition failed.",
@@ -614,6 +638,10 @@ MESSAGES = {
     "需要先完成 Codex 登入": "Sign in to Codex first",
     "Codex 版本需要更新": "Codex needs updating",
     "Codex 安全檢查未通過": "Codex failed the safety check",
+    "Codex 安全檢查未通過：Codex 在 Windows 上需要 Windows 11 24H2 以上並裝好最新更新，才能把 AI 限制在這次的工作資料夾裡": (
+        "Codex failed the safety check: on Windows, Codex needs Windows 11 24H2 or later with recent updates"
+        " to keep the AI inside this attempt's folder"
+    ),
     "AI 已連接，可以開始使用": "The AI is connected and ready",
     "找不到可用的 Claude Code CLI": "No usable Claude Code CLI was found",
     "Claude Code 檢查無法完成": "The Claude Code check could not finish",

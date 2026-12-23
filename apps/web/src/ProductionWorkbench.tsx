@@ -4,8 +4,8 @@ import { useEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import type { ReactNode } from 'react'
 import { addStyleSkill, exportToResolve, getProductionWorkbench, refineProduction, renderProduction, restoreProduction, editCaption, editComponent, editComponentLook, removeComponent, slipShot } from './api'
-import type { EditAgentRun, RevisionScope, FilmPreview, FilmVersion, ProductionSkill, ProductionWorkbenchState, ResolveExport } from './api'
-import { EditingSkills, isEditingSkill } from './EditingSkills'
+import type { EditAgentRun, EditingTechnique, RevisionScope, FilmPreview, FilmVersion, ProductionSkill, ProductionWorkbenchState, ResolveExport } from './api'
+import { EditingSkills, editingChoices, isEditingSkill } from './EditingSkills'
 import { ProductionMusicPicker } from './ProductionMusicPicker'
 import { useAiLive } from './aiLive'
 import { usePromptDraft } from './usePromptDraft'
@@ -28,11 +28,13 @@ import type { OrientationLayout, StoredReviewLayout } from './reviewLayout'
 import { overallInstruction } from './reviewDraft'
 import { captionsIn, redoInstruction, slipFollowUp, waitingSlips } from './slipFollowUp'
 import type { SlippedShot } from './slipFollowUp'
-import { deliveryFixRequest } from './productionMessages'
+import { aiCanFix, deliveryFixRequest } from './productionMessages'
 import type { DeliveryIssue } from './productionMessages'
 import { providerName, useProvider } from './providerContext'
 import { mainWindow, markRunStart, rememberRound, roundSpent, runSpent, useQuota } from './useQuota'
 import { rememberRevision, revisionEstimate, scopedEstimate } from './productionEstimate'
+import type { ProductionProgress } from './productionStages'
+import { fileBrowser, redoKey } from './system'
 
 type Props = { visible: boolean; projectName: string; sourceFolderName?: string | null; toolSlot?: Element | null; onAddFootage?: () => void; runProvider?: string; runState?: EditAgentRun['state']; runCompletedAt?: string | null; providerAttemptId?: string | null; projectId: string; csrf: string; runId: string; revisionId: string; active: boolean; onChanged: () => void; musicId: string; previews: Array<FilmPreview | null | undefined>; onMusicChange: (id: string) => void
   aiReview?: { revision_id: string; total: number; unreviewed_item_ids: string[] } | null
@@ -46,9 +48,11 @@ type Props = { visible: boolean; projectName: string; sourceFolderName?: string 
   /** Jump to a specific second when arriving from the transcript list. */
   jumpTo?: { seconds: number; nonce: number; versionId?: string } | null
   /** The editing Skills on this film, and every Skill the person has, to add or take one off with a revision. */
-  editingSkills?: Array<{ skill_id: string; name: string }>; skills?: ProductionSkill[]
+  editingSkills?: Array<{ skill_id: string; name: string }>; skills?: ProductionSkill[]; techniques?: EditingTechnique[]
   /** The film an earlier production finished, kept downloadable after a new one starts. */
-  previous?: { preview_url?: string | null; export_url?: string | null } | null }
+  previous?: { preview_url?: string | null; export_url?: string | null } | null
+  /** While the AI edits: its latest moves and the step it is on. */
+  aiProgress?: ProductionProgress | null }
 const MAX_INSTRUCTION = 8000
 // Shots saved with another part of their footage, per film, until an AI round has had the film after them.
 const slippedKey = (runId: string) => `clipen:slipped:${runId}`
@@ -65,7 +69,7 @@ function readSlipped(runId: string): SlippedShot[] {
 const RESOLVE_EXPORT = false
 
 /** Review the film: watch, note, reword graphics, and hand the notes to the AI. Everything else waits in menus. */
-export function ProductionWorkbench({ visible, projectName, sourceFolderName = null, toolSlot, onAddFootage, projectId, csrf, runId, revisionId, active, onChanged, musicId, onMusicChange, previews, runProvider, runState, runCompletedAt = null, providerAttemptId = null, aiReview = null, suggestion = null, delivery = null, onRemake, jumpTo = null, editingSkills = [], skills = [], previous = null }: Props) {
+export function ProductionWorkbench({ visible, projectName, sourceFolderName = null, toolSlot, onAddFootage, projectId, csrf, runId, revisionId, active, onChanged, musicId, onMusicChange, previews, runProvider, runState, runCompletedAt = null, providerAttemptId = null, aiReview = null, suggestion = null, delivery = null, onRemake, jumpTo = null, editingSkills = [], skills = [], techniques = [], previous = null, aiProgress = null }: Props) {
   const provider = useProvider()
   // A revision may hand the draft to the AI Clipen was started with.
   const switching = Boolean(runProvider && provider.id && runProvider !== provider.id)
@@ -79,7 +83,7 @@ export function ProductionWorkbench({ visible, projectName, sourceFolderName = n
   // Editing Skills to put on or take off with the next revision; null keeps the film's as they are.
   const [editing, setEditing] = useState<string[] | null>(null)
   const onFilm = editingSkills.map((each) => each.skill_id)
-  const skillChoices = [...editingSkills.filter((each) => !skills.some((s) => s.skill_id === each.skill_id)), ...skills.filter(isEditingSkill)]
+  const skillChoices = editingChoices(skills.filter(isEditingSkill), techniques, editingSkills)
   const skillsChanged = editing !== null && editing.join('|') !== onFilm.join('|')
   // Fill an empty box once per suggestion; a cleared box stays cleared.
   // A time picked in the delivery list moves the playhead; a newer jump from elsewhere takes over again.
@@ -308,7 +312,7 @@ export function ProductionWorkbench({ visible, projectName, sourceFolderName = n
   }
   function exportResolve() {
     setExporting(true)
-    void action(async () => { try { setResolved(await exportToResolve(csrf, projectId, runId)) } finally { setExporting(false) } }, t('已匯出，Finder 打開了匯出的資料夾。', 'Exported. Finder opened the export folder.'))
+    void action(async () => { try { setResolved(await exportToResolve(csrf, projectId, runId)) } finally { setExporting(false) } }, t(`已匯出，${fileBrowser()}打開了匯出的資料夾。`, `Exported. ${fileBrowser()} opened the export folder.`))
   }
 
   function returnTo(version: FilmVersion) {
@@ -316,18 +320,20 @@ export function ProductionWorkbench({ visible, projectName, sourceFolderName = n
     setReturning(null)
     void action(() => restoreProduction(csrf, projectId, runId, data.revision.revision_id, version.revision_id), t(`已回到${when(version.created_at)} 的樣子。`, `Back to ${when(version.created_at)}.`)).then((ok) => { if (ok) setCompare(null) })
   }
-  // ⌘Z steps back through the versions, ⇧⌘Z forward again; any other change starts a new trail.
+  // ⌘Z (Ctrl+Z) steps back through the versions, ⇧⌘Z (Ctrl+Shift+Z or Ctrl+Y) forward again; any other change starts a new trail.
   const trail = useRef<{ undone: string[]; landed: string | null }>({ undone: [], landed: null })
   useEffect(() => {
     if (!visible || !data) return
     function key(event: KeyboardEvent) {
-      if (!(event.metaKey || event.ctrlKey) || event.key.toLowerCase() !== 'z' || locked || !data) return
+      // Ctrl+Y is how Windows says redo; it does what ⇧⌘Z does.
+      const redo = event.ctrlKey && !event.metaKey && event.key.toLowerCase() === 'y'
+      if (!(event.metaKey || event.ctrlKey) || (event.key.toLowerCase() !== 'z' && !redo) || locked || !data) return
       const target = event.target as HTMLElement | null
       if (target && (target.closest('input, textarea, select, [contenteditable="true"]'))) return
       const current = data.revision.revision_id
       if (trail.current.landed !== current) trail.current = { undone: [], landed: null }
       event.preventDefault()
-      if (event.shiftKey) {
+      if (event.shiftKey || redo) {
         const next = trail.current.undone.pop()
         const version = next ? data.history.find((v) => v.revision_id === next) : undefined
         if (!version) { setMessage(t('沒有可以重做的版本。', 'Nothing to redo.')); return }
@@ -339,7 +345,7 @@ export function ProductionWorkbench({ visible, projectName, sourceFolderName = n
       const version = data.history.find((v) => !seen.has(v.revision_id))
       if (!version) { setMessage(t('已經是最早的版本了。', 'This is the earliest version.')); return }
       trail.current.undone.push(current); trail.current.landed = version.revision_id
-      void action(() => restoreProduction(csrf, projectId, runId, current, version.revision_id), t(`已復原到${when(version.created_at)} 的樣子（⇧⌘Z 重做）。`, `Back to ${when(version.created_at)} (⇧⌘Z to redo).`))
+      void action(() => restoreProduction(csrf, projectId, runId, current, version.revision_id), t(`已復原到${when(version.created_at)} 的樣子（${redoKey()} 重做）。`, `Back to ${when(version.created_at)} (${redoKey()} to redo).`))
     }
     window.addEventListener('keydown', key)
     return () => window.removeEventListener('keydown', key)
@@ -380,8 +386,10 @@ export function ProductionWorkbench({ visible, projectName, sourceFolderName = n
                 onClick={() => setSeek({ seconds: issue.seconds!, nonce: -Date.now() })}>{clock(issue.seconds)}</button>}
               <span>{issue.what}</span></li>)}</ul>
             : <p>{t('草稿已保留。交給 AI 時說明要怎麼處理沒通過的地方，其他部分會保留。', 'The draft is kept. Tell the AI how to handle what failed when you hand it over; everything else stays.')}</p>}
-          <button type="button" className="button secondary" disabled={active} onClick={() => { close(); askForFixes(delivery.issues) }}>
-            <StudioIcon name="sparkle" size={16} />{delivery.issues.length > 1 ? t('全部交給 AI 修', 'Have the AI fix them all') : t('讓 AI 補上', 'Have the AI fix it')}</button>
+          {delivery.issues.length > 0 && !delivery.issues.some(aiCanFix)
+            ? <p>{t('這一項 AI 再修改也無法通過，所以不提供交給 AI；草稿已保留，可以先看。', 'An AI edit cannot pass this, so it is not offered; the draft is kept to watch.')}</p>
+            : <button type="button" className="button secondary" disabled={active} onClick={() => { close(); askForFixes(delivery.issues.filter(aiCanFix)) }}>
+            <StudioIcon name="sparkle" size={16} />{delivery.issues.filter(aiCanFix).length > 1 ? t('全部交給 AI 修', 'Have the AI fix them all') : t('讓 AI 補上', 'Have the AI fix it')}</button>}
         </div>}</Menu>}
         {delivery && <span className="rv-tool-sep" aria-hidden="true" />}
         <IconButton className="rv-side-toggle" icon="sidebar" aria-pressed={side} onClick={() => showSide(!side)} badge={!side && notes.length ? notes.length : undefined}
@@ -444,7 +452,7 @@ export function ProductionWorkbench({ visible, projectName, sourceFolderName = n
   // AI notes: one line on what this version is, with the changes and the music credits folded underneath.
   const filmInfo = video?.film_info
   const lead = reported?.report?.summary || filmInfo?.summary
-  const changeCount = reported?.report ? reported.report.changes.length + reported.report.notes.length + reported.report.not_done.length : 0
+  const changeCount = reported?.report ? reported.report.changes.length + reported.report.notes.length + reported.report.not_done.length + (reported.report.notices?.length ?? 0) : 0
   const report = lead || changeCount > 0 || filmInfo?.music?.length ? <section className="rv-report" aria-label={t('AI 說明', 'AI notes')}>
     {reported && <div className="rv-report-head"><span>{when(reported.created_at)}</span></div>}
     {lead && <p className="rv-report-lead">{lead}</p>}
@@ -462,7 +470,7 @@ export function ProductionWorkbench({ visible, projectName, sourceFolderName = n
     {error && <p className="rv-alert" role="alert">{error}<button type="button" className="rv-icon" aria-label={t('關閉', 'Close')} onClick={() => setError('')}>×</button></p>}
     {message && <p className="rv-toast" role="status">{message}</p>}
     {starOpen && <StarCard onClose={closeStar} />}
-    {data && <ReviewNotes side={side} layout={layoutPrefs} onLayoutChange={updateOrientationLayout} report={report} reportUnread={Boolean(fresh)} onReportOpen={() => { if (fresh) markRead(fresh.revision_id) }} composer={<footer className="rv-composer">
+    {data && <ReviewNotes aiProgress={aiProgress} side={side} layout={layoutPrefs} onLayoutChange={updateOrientationLayout} report={report} reportUnread={Boolean(fresh)} onReportOpen={() => { if (fresh) markRead(fresh.revision_id) }} composer={<footer className="rv-composer">
       {active ? <p className="rv-working" data-tip={t('AI 正在剪輯，畫面和時間軸會跟著它動；這段時間不能手動修改，想自己改就按上方的「停止製作」。', 'The AI is editing; the film and timeline follow it. Manual edits wait until it is done; press “Stop production” above to take over.')}><span className="rv-pulse" />{t('AI 剪輯中 · 暫不能手動修改', 'AI is editing · manual edits wait')}</p>
         : <>
         <textarea ref={requestBox} aria-label={t('整支片的總體要求（選填）', 'Overall request for the film (optional)')} rows={1} value={instruction} maxLength={MAX_INSTRUCTION} onChange={(e) => setInstruction(e.target.value)}

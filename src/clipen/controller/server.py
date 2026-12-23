@@ -18,16 +18,9 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Callable
 
-from clipen.i18n import tr
-from clipen.running import read_record, ready_line
-
-try:
-    import fcntl as _fcntl
-except ImportError:  # Windows does not provide POSIX advisory file locks.
-    _fcntl = None
-
 import uvicorn
 
+from clipen import file_lock, places
 from clipen.analysis import (
     ArtifactStore,
     ASRSetupManager,
@@ -38,6 +31,7 @@ from clipen.analysis.evidence_service import EvidenceService
 from clipen.annotations import AnnotationRepository
 from clipen.editing import EditAgentCoordinator, EditAgentRepository
 from clipen.editing.source_proxies import SourceProxies
+from clipen.i18n import tr
 from clipen.media import InventoryCoordinator, InventoryRepository, MediaPreviewRepository
 from clipen.projects import ProjectWorkspace
 from clipen.provider_registry import exec_adapter_factory
@@ -45,7 +39,9 @@ from clipen.providers import CodexExecAdapter, ProviderUnavailable
 from clipen.providers.antigravity import AntigravityCliAdapter
 from clipen.providers.claude import ClaudeCliAdapter
 from clipen.rendering import PreviewRenderRepository
+from clipen.running import other_ai, read_record, ready_line
 from clipen.terminal import Terminal, display_width
+from clipen.terminal import interactive as terminal_interactive
 
 from .app import (
     ControllerConfig,
@@ -57,6 +53,8 @@ from .app import (
 
 HOST = "127.0.0.1"
 PRIMARY_PORT = 4200
+# How long closing Clipen waits for responses still being sent, such as a film the page is playing.
+GRACEFUL_SHUTDOWN_SECONDS = 5
 _INSTANCE_SCHEMA = 1
 # Set on a Clipen started with --detach, which runs on with no terminal and is closed with `clipen stop`.
 DETACHED = "CLIPEN_DETACHED"
@@ -81,23 +79,16 @@ class _InstanceLease:
 
     @classmethod
     def acquire(cls, root: Path) -> "_InstanceLease | None":
-        if _fcntl is None:
-            raise RuntimeError(
-                tr(
-                    "這個開發版本尚不支援 Windows；本機工作台需要 POSIX 檔案鎖",
-                    "This version does not support Windows yet; Clipen needs POSIX file locks",
-                )
-            )
         lock_path = root / ".controller.lock"
         flags = os.O_RDWR | os.O_CREAT | getattr(os, "O_NOFOLLOW", 0)
         descriptor = os.open(lock_path, flags, 0o600)
-        os.fchmod(descriptor, 0o600)
+        if hasattr(os, "fchmod"):
+            os.fchmod(descriptor, 0o600)
         lock_file = os.fdopen(descriptor, "r+b")
         try:
-            _fcntl.flock(lock_file.fileno(), _fcntl.LOCK_EX | _fcntl.LOCK_NB)
-        except BlockingIOError:
-            lock_file.close()
-            return None
+            if not file_lock.lock(lock_file.fileno(), blocking=False):
+                lock_file.close()
+                return None
         except BaseException:
             lock_file.close()
             raise
@@ -136,8 +127,7 @@ class _InstanceLease:
                 self.registry_path.unlink(missing_ok=True)
         finally:
             try:
-                assert _fcntl is not None
-                _fcntl.flock(self._lock_file.fileno(), _fcntl.LOCK_UN)
+                file_lock.unlock(self._lock_file.fileno())
             finally:
                 self._lock_file.close()
 
@@ -226,6 +216,13 @@ def provider_account(provider_id: str, attempt_root: Path, ttl: float = 60.0) ->
     return cached
 
 
+# Codex can keep Clipen's attempts away from other files on Windows only with its mxc sandbox,
+# which needs Windows 11 24H2/25H2 or later with recent updates.
+_WINDOWS_CODEX_SANDBOX_MESSAGE = (
+    "Codex 安全檢查未通過：Codex 在 Windows 上需要 Windows 11 24H2 以上並裝好最新更新，才能把 AI 限制在這次的工作資料夾裡"
+)
+
+
 def probe_codex(attempt_root: Path) -> ProviderStatus:
     try:
         adapter = CodexExecAdapter(attempt_root)
@@ -240,6 +237,8 @@ def probe_codex(attempt_root: Path) -> ProviderStatus:
     if not result.capabilities.supports_bounded_attempts:
         return ProviderStatus("Codex", ProviderState.UNSUPPORTED, "Codex 版本需要更新")
     if not result.confinement_verified:
+        if os.name == "nt":
+            return ProviderStatus("Codex", ProviderState.CONFINEMENT_FAILED, _WINDOWS_CODEX_SANDBOX_MESSAGE)
         return ProviderStatus("Codex", ProviderState.CONFINEMENT_FAILED, "Codex 安全檢查未通過")
     return ProviderStatus("Codex", ProviderState.READY, "AI 已連接，可以開始使用")
 
@@ -407,6 +406,23 @@ def _terminal_reopen_loop(
             _print_ui_url(public_url, first_connection=True)
 
 
+def _quiet_dropped_connections(loop: asyncio.AbstractEventLoop) -> None:
+    """On Windows, a browser that drops a connection (closing a tab, a video seeking) makes asyncio's Proactor
+    loop print "Exception in callback _ProactorBasePipeTransport._call_connection_lost" with ConnectionResetError
+    [WinError 10054] as it tidies up: harmless, but dozens of lines in the log. Only that one is left out; every
+    other error is reported as before."""
+
+    def handle(loop: asyncio.AbstractEventLoop, context: dict) -> None:
+        if isinstance(context.get("exception"), ConnectionResetError) and "_call_connection_lost" in repr(
+            context.get("handle") or context.get("message") or ""
+        ):
+            return
+        loop.default_exception_handler(context)
+
+    if places.WINDOWS:
+        loop.set_exception_handler(handle)
+
+
 async def _serve(
     paths: ServerPaths,
     provider: ProviderStatus,
@@ -415,6 +431,7 @@ async def _serve(
     browser_open: Callable[[str], bool],
     lease: _InstanceLease,
 ) -> None:
+    _quiet_dropped_connections(asyncio.get_running_loop())
     listener, port = _bind_socket()
     public_url = f"http://localhost:{port}"
     inventories = None
@@ -492,6 +509,9 @@ async def _serve(
                 origin=public_url,
                 allowed_hosts=(f"localhost:{port}", f"127.0.0.1:{port}"),
                 instance_secret=lease.secret,
+                request_stop=lambda: setattr(server, "should_exit", True),
+                # Clipen keeps its attempts and its logs side by side in its own folder.
+                error_log=paths.attempt_root.parent / "logs" / "server-errors.log",
             ),
             provider,
             authority,
@@ -516,6 +536,9 @@ async def _serve(
             server_header=False,
             date_header=False,
             lifespan="off",
+            # A page still playing a film holds its response open; without a limit, closing Clipen waits for
+            # it forever. Past this, the open responses are dropped and Clipen closes its work.
+            timeout_graceful_shutdown=GRACEFUL_SHUTDOWN_SECONDS,
         )
         server = uvicorn.Server(config)
 
@@ -523,7 +546,7 @@ async def _serve(
             while not server.started and not server.should_exit:
                 await asyncio.sleep(0.02)
             if server.started:
-                interactive = sys.stdin.isatty()
+                interactive = terminal_interactive(sys.stdin)
                 try:
                     opened = browser_open(public_url)
                 except Exception:
@@ -612,9 +635,14 @@ def run_server(
         Terminal().step(
             tr("Clipen 已在執行，已幫你重新開啟網頁", "Clipen is already running; reopened the page for you")
         )
+        note = other_ai(existing.provider, provider.provider_id)
+        if note:
+            Terminal().warn(note)
         _print_ui_url(existing.public_url)
         if not Terminal().live:
-            Terminal().write(ready_line(existing.public_url, existing.provider, existing.state))
+            Terminal().write(
+                ready_line(existing.public_url, existing.provider, existing.state, requested=provider.provider_id)
+            )
         try:
             opened = browser_open(existing.public_url)
         except Exception:

@@ -10,7 +10,7 @@ import time
 from pathlib import Path
 from typing import Sequence
 
-from clipen import __version__
+from clipen import __version__, places
 from clipen.controller import LocalSessionAuthority
 from clipen.controller.server import (
     DETACHED,
@@ -23,7 +23,7 @@ from clipen.controller.server import (
 from clipen.i18n import speaking, system_language, tr
 from clipen.provider_registry import PROVIDERS
 from clipen.providers.attempt_cleanup import sweep_now_and_then as sweep_attempts_now_and_then
-from clipen.running import READY_PREFIX, answers, read_record, ready_line, stop_all
+from clipen.running import READY_PREFIX, answers, other_ai, read_record, ready_line, stop_all
 from clipen.terminal import Terminal
 from clipen.updates import start_update_check, update_notice
 from clipen.workspace import (
@@ -42,18 +42,15 @@ def _repo_root() -> Path:
     if not (resolved / "apps" / "web" / "dist" / "index.html").is_file():
         raise RuntimeError(
             tr(
-                "找不到 Clipen 操作介面，請重新安裝（npx @clipen/clipen-cli 或 ./clipen install）。",
-                "The Clipen interface is missing. Install again (npx @clipen/clipen-cli or ./clipen install).",
+                f"找不到 Clipen 操作介面，請重新安裝（{places.npx()} @clipen/clipen-cli 或 ./clipen install）。",
+                f"The Clipen interface is missing. Install again ({places.npx()} @clipen/clipen-cli or ./clipen install).",
             )
         )
     return resolved
 
 
 def _data_root() -> Path:
-    if sys.platform == "darwin":
-        return Path.home() / "Library" / "Application Support" / "Clipen"
-    xdg_data = os.environ.get("XDG_DATA_HOME")
-    return Path(xdg_data) / "clipen" if xdg_data else Path.home() / ".local" / "share" / "clipen"
+    return places.data_root()
 
 
 def main(arguments: Sequence[str] | None = None) -> int:
@@ -158,21 +155,20 @@ def _detach(provider_id: str) -> int:
         if record is not None and answers(record["port"], record["secret"]):
             url = f"http://localhost:{record['port']}"
             terminal.step(tr("Clipen 已在執行", "Clipen is already running"))
-            terminal.write(ready_line(url, record["provider"], record["state"]))
+            note = other_ai(record["provider"], provider_id)
+            if note:
+                terminal.warn(note)
+            terminal.write(ready_line(url, record["provider"], record["state"], requested=provider_id))
             return 0
         logs = data_root / "logs"
         logs.mkdir(mode=0o700, parents=True, exist_ok=True)
         log_path = logs / f"clipen-{workspace.workspace_id}.log"
         descriptor = os.open(log_path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC | getattr(os, "O_NOFOLLOW", 0), 0o600)
         try:
-            process = subprocess.Popen(
-                [sys.executable, "-m", "clipen.cli", provider_id],
-                cwd=Path.cwd(),
-                stdin=subprocess.DEVNULL,
-                stdout=descriptor,
-                stderr=subprocess.STDOUT,
-                start_new_session=True,
-                env={**os.environ, "CLIPEN_REPO_ROOT": str(repo_root), DETACHED: "1"},
+            process = _start_detached(
+                [sys.executable, *(["-X", "utf8"] if places.WINDOWS else []), "-m", "clipen.cli", provider_id],
+                descriptor,
+                {**os.environ, "CLIPEN_REPO_ROOT": str(repo_root), DETACHED: "1"},
             )
         finally:
             os.close(descriptor)
@@ -186,7 +182,7 @@ def _detach(provider_id: str) -> int:
             if ready is not None:
                 spinner.done(
                     tr(
-                        "Clipen 已在背景執行，關掉 Terminal 也會繼續；輸入 clipen stop 關閉",
+                        "Clipen 已在背景執行，關掉終端機也會繼續；輸入 clipen stop 關閉",
                         "Clipen is running in the background and keeps going after the terminal closes; type clipen stop to quit",
                     )
                 )
@@ -212,6 +208,29 @@ def _detach(provider_id: str) -> int:
     terminal.write(terminal.dim(tr(f"   紀錄：{log_path}", f"   Log: {log_path}")))
     terminal.write(ready)
     return 0
+
+
+def _start_detached(command: list[str], log: int, environment: dict[str, str]) -> subprocess.Popen:
+    """The same command with no terminal of its own, so it outlives the one that started it.
+
+    On a Mac, a new session. On Windows, a new process group (Ctrl+C in this terminal does not reach it)
+    with a hidden console of its own (closing this terminal does not close it, and the programs it starts
+    open no windows). It also leaves the job this terminal or an AI's shell may run in, which would otherwise
+    end it once that shell's command returns; where the job does not allow that, it stays in it."""
+    options: dict = {
+        "cwd": Path.cwd(),
+        "stdin": subprocess.DEVNULL,
+        "stdout": log,
+        "stderr": subprocess.STDOUT,
+        "env": environment,
+    }
+    if not places.WINDOWS:
+        return subprocess.Popen(command, start_new_session=True, **options)
+    group, no_window, breakaway = 0x00000200, 0x08000000, 0x01000000
+    try:
+        return subprocess.Popen(command, creationflags=group | no_window | breakaway, **options)
+    except PermissionError:
+        return subprocess.Popen(command, creationflags=group | no_window, **options)
 
 
 def _ready_in(log_path: Path) -> str | None:

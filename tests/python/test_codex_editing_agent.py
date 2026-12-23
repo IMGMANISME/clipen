@@ -500,6 +500,30 @@ class CodexEditingAgentTests(unittest.TestCase):
         self.assertLess(len(_NEW_FILM_PROMPT), 2000)
         self.assertIn('read_production_skill(resource="SKILL.md")', _NEW_FILM_PROMPT)
 
+    def test_the_final_turn_has_every_tool_its_instructions_name(self):
+        """references/delivery.md tells a new film's final turn how to fix what film_checks find, and the
+        finish turn's tools describe how they are used together: every tool either names is in that turn."""
+        import re
+
+        from clipen.editing.production_catalog import AGENT_TOOLS
+        from clipen.editing.turn_tools import PHASE_TOOLS
+        from clipen.mcp_editing.server import _TOOL_NAMES
+
+        finish = PHASE_TOOLS["finish"]
+
+        def named(text):
+            return set(re.findall(r"\b[a-z]+(?:_[a-z]+)+\b", text)) & set(_TOOL_NAMES)
+
+        delivery = Path(__file__).parents[2] / "src/clipen/skills/builtin/references/delivery.md"
+        self.assertEqual(named(delivery.read_text(encoding="utf-8")) - finish, set())
+        for tool in AGENT_TOOLS:
+            if tool["name"] in finish:
+                self.assertEqual(named(tool.get("description", "")) - finish, set(), tool["name"])
+        # The speech fixes in particular: bring a voice back, caption it, or record why it stays muted.
+        self.assertEqual(
+            {"set_source_audio", "list_transcripts", "replace_subtitles", "record_story_plan"} - finish, set()
+        )
+
     def test_command_is_ephemeral_and_registers_only_project_scoped_mcp(self):
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)

@@ -3,9 +3,11 @@ import { HelpPopover } from './HelpPopover'
 import { PowerNotice } from './PowerNotice'
 import { useEffect, useEffectEvent, useRef, useState } from 'react'
 import type { CSSProperties } from 'react'
-import { ApiError, cancelEditAgent, getEditAgent, getProductionSkills, resumeProduction, setAutoResume, startProduction } from './api'
-import type { AspectRatio, EditAgentStatus, ProductionSkill } from './api'
+import { ApiError, cancelEditAgent, getEditAgent, getEditingTechniques, getProductionSkills, resumeProduction, setAutoResume, startProduction } from './api'
+import type { AspectRatio, EditAgentStatus, EditingTechnique, ProductionSkill } from './api'
+import { EditingSkills, editingChoices, isEditingSkill } from './EditingSkills'
 import { AspectPicker } from './AspectPicker'
+import { shapeAfterTemplateChange } from './templateShape'
 import { ProductionStatusPanel } from './ProductionStatusPanel'
 import { ProductionMusicPicker } from './ProductionMusicPicker'
 import { ProductionWorkbench } from './ProductionWorkbench'
@@ -35,10 +37,14 @@ const SHAPE_SIZES: Record<AspectRatio, [number, number]> = { '16:9': [16, 9], '9
 // and refreshes it in place, instead of an empty loading panel each time.
 const lastStatus = new Map<string, { locale: string; value: EditAgentStatus }>()
 let lastSkills: { locale: string; value: ProductionSkill[] } | null = null
+let lastTechniques: { locale: string; value: EditingTechnique[] } | null = null
 
 export function ProductionSection({ projectId, projectName, requestedView, csrf, brief, sourceReady, sourceFolderName = null, usableClips = null, onShown, toolSlot, onAddFootage }: Props) {
   const provider = useProvider()
   const [skills, setSkills] = useState<ProductionSkill[]>(() => lastSkills?.locale === locale ? lastSkills.value : [])
+  const [techniques, setTechniques] = useState<EditingTechnique[]>(() => lastTechniques?.locale === locale ? lastTechniques.value : [])
+  // Editing techniques for the new film, on top of its template; none leaves them to the AI.
+  const [chosenTechniques, setChosenTechniques] = useState<string[]>([])
   const [musicId, setMusicId] = useState('')
   const [homeChoice] = useState(() => storedTemplateChoice(projectId))
   const [skillId, setSkillId] = useState(homeChoice?.skillId ?? 'clipen-basic')
@@ -50,6 +56,10 @@ export function ProductionSection({ projectId, projectName, requestedView, csrf,
   const [customLength, setCustomLength] = useState(false)
   // The film's shape: the template suggests it, the person decides, and it stays for every revision.
   const [aspect, setAspect] = useState<AspectRatio>(homeChoice?.aspectRatio ?? '16:9')
+  // A shape the person picks for this film outranks the one each template brings; the home page's start and
+  // a reopened film set the shape without it.
+  const [shapeByHand, setShapeByHand] = useState(false)
+  const techniqueChoices = editingChoices(skills.filter(isEditingSkill), techniques)
   const targetDuration = Math.round(Number(targetSeconds))
   const autoDuration = targetSeconds.trim() === ''
   const durationValid = autoDuration || (Number.isFinite(targetDuration) && targetDuration >= 30 && targetDuration <= 1200)
@@ -123,6 +133,12 @@ export function ProductionSection({ projectId, projectName, requestedView, csrf,
       followHomeTemplate(value)
     })
       .catch((caught) => { if (!disposed) setError(String(caught)) })
+    // Without the list the film is still made; the techniques just can't be ticked.
+    void getEditingTechniques().then((value) => {
+      if (disposed) return
+      lastTechniques = { locale, value }
+      setTechniques(value)
+    }).catch(() => undefined)
     return () => { disposed = true }
   }, [projectId, lang])
   useEffect(() => {
@@ -165,7 +181,7 @@ export function ProductionSection({ projectId, projectName, requestedView, csrf,
     setConsent(true)
     const before = mainWindow(quota)
     try {
-      const started = await startProduction(csrf, projectId, skillId, intent, visualStyleId, fontStyleId, autoDuration ? undefined : targetDuration, musicId || undefined, templateId || undefined, aspect)
+      const started = await startProduction(csrf, projectId, skillId, intent, visualStyleId, fontStyleId, autoDuration ? undefined : targetDuration, musicId || undefined, templateId || undefined, aspect, chosenTechniques)
       markRunStart(started.run_id, before)
       forgetTemplateChoice(projectId)
       setStatus(await getEditAgent(projectId)); setBriefOpen(false); setView('edit')
@@ -334,7 +350,7 @@ export function ProductionSection({ projectId, projectName, requestedView, csrf,
         </span>)}
       </div>
     </section>}
-    {production && run && timeline && timeline.duration_frames > 0 && <div hidden={view !== 'edit'}><ProductionWorkbench key={run.run_id} projectName={projectName} sourceFolderName={sourceFolderName} visible={view === 'edit'} previous={status?.result && status.result.run_id !== status.latest_run?.run_id ? status.result : null} toolSlot={toolSlot} onAddFootage={onAddFootage} runProvider={run.provider} runState={run.state} runCompletedAt={run.completed_at} providerAttemptId={run.provider_attempt_id} projectId={projectId} csrf={csrf} runId={run.run_id} revisionId={production.draft.revision_id} previews={[production.preview, production.draft_preview, production.finished_preview, production.last_successful_preview]} editingSkills={production.skill.editing_skills ?? []} skills={skills} aiReview={production.ai_review ?? null} suggestion={blockedRequest} delivery={delivery} onRemake={delivery ? remake : undefined} jumpTo={requestedView?.view === 'edit' && requestedView.seekSeconds !== undefined ? { seconds: requestedView.seekSeconds, nonce: requestedView.nonce, versionId: requestedView.seekVersionId } : null} active={active} onChanged={() => setRefreshKey((value) => value + 1)} musicId={musicId} onMusicChange={setMusicId} /></div>}
+    {production && run && timeline && timeline.duration_frames > 0 && <div hidden={view !== 'edit'}><ProductionWorkbench key={run.run_id} projectName={projectName} sourceFolderName={sourceFolderName} visible={view === 'edit'} aiProgress={active ? production.progress ?? null : null} previous={status?.result && status.result.run_id !== status.latest_run?.run_id ? status.result : null} toolSlot={toolSlot} onAddFootage={onAddFootage} runProvider={run.provider} runState={run.state} runCompletedAt={run.completed_at} providerAttemptId={run.provider_attempt_id} projectId={projectId} csrf={csrf} runId={run.run_id} revisionId={production.draft.revision_id} previews={[production.preview, production.draft_preview, production.finished_preview, production.last_successful_preview]} editingSkills={production.skill.editing_skills ?? []} skills={skills} techniques={techniques} aiReview={production.ai_review ?? null} suggestion={blockedRequest} delivery={delivery} onRemake={delivery ? remake : undefined} jumpTo={requestedView?.view === 'edit' && requestedView.seekSeconds !== undefined ? { seconds: requestedView.seekSeconds, nonce: requestedView.nonce, versionId: requestedView.seekVersionId } : null} active={active} onChanged={() => setRefreshKey((value) => value + 1)} musicId={musicId} onMusicChange={setMusicId} /></div>}
     {!loading && <details className="production-editor" hidden={Boolean(production) && view !== 'new'} open={!production || briefOpen}
       onToggle={(event) => setBriefOpen(event.currentTarget.open)}>
       <summary className="sr-only">{production ? active ? t('本次製作需求', 'This production') : t('製作下一支影片', 'Make another film') : t('設定你的影片', 'Set up your film')}</summary>
@@ -369,6 +385,12 @@ export function ProductionSection({ projectId, projectName, requestedView, csrf,
             <ProductionMusicPicker projectId={projectId} csrf={csrf} value={musicId} onChange={setMusicId} disabled={busy} onInUse={setMusicLabel} />
           </div>
         </details>}
+        {!active && techniqueChoices.length > 0 && <details className="setup-fold">
+          <summary><span>{t('剪輯技巧', 'Editing Skills')}</span><small>{chosenTechniques.length ? t(`已選 ${chosenTechniques.length} 個`, `${chosenTechniques.length} chosen`) : t('讓 AI 決定', 'Let the AI decide')}</small></summary>
+          <div className="setup-fold-body">
+            <EditingSkills skills={techniqueChoices} value={chosenTechniques} disabled={busy} onChange={setChosenTechniques} />
+          </div>
+        </details>}
         {!active && <details className="setup-fold">
           <summary><span>{t('進階選項', 'Advanced')}</span><small>{t('螢幕不休眠等', 'Screen awake, etc.')}</small></summary>
           <div className="setup-fold-body">
@@ -398,6 +420,7 @@ export function ProductionSection({ projectId, projectName, requestedView, csrf,
         {active && production ? <p className="setup-readonly">{production.skill.name === '不使用樣板' ? t('不使用樣板', 'No template') : production.skill.name}</p>
           : skills.length > 0 && <SkillPicker skills={skills} skillId={skillId} templateId={templateId} disabled={busy} onChoose={(choice) => {
             setSkillId(choice.skillId); setTemplateId(choice.templateId); setVisualStyleId(choice.visualStyleId); setFontStyleId(choice.fontStyleId)
+            setAspect(shapeAfterTemplateChange(aspect, shapeByHand, choice.aspectRatio))
             followTemplateBrief(choice.templateId, skills)
             if (choice.defaultDurationSeconds) { setTargetSeconds(String(choice.defaultDurationSeconds)); setCustomLength(!LENGTH_CHOICES.includes(choice.defaultDurationSeconds)) }
           }} />}
@@ -417,9 +440,9 @@ export function ProductionSection({ projectId, projectName, requestedView, csrf,
       <section className="setup-block" aria-labelledby="setup-step-shape">
         <h3 className="production-step" id="setup-step-shape">{t('畫面比例與片長', 'Shape & length')}</h3>
         {active && production ? <p className="setup-readonly">{(() => { const ratio = production.intent.aspect_ratio ?? '16:9'; return `${ratio} ${SHAPE_NAMES[ratio]()}` })()} · {production.intent.target_duration_seconds ? lengthText(production.intent.target_duration_seconds) : t('片長依樣板自動', 'Length set by the template')}</p> : <>
-        <AspectPicker value={aspect} disabled={busy} projectId={projectId} onChange={setAspect}>
+        <AspectPicker value={aspect} disabled={busy} projectId={projectId} onChange={(value) => { setShapeByHand(true); setAspect(value) }}>
           {suggestedAspect && suggestedAspect !== aspect && <p className="production-brief-note" role="status">{t(`「${templateName}」預設為 ${suggestedAspect}，用 ${aspect} 也沒問題，AI 會自動重新構圖。`, `${templateName} defaults to ${suggestedAspect}; ${aspect} works too and AI will reframe.`)}
-            <button type="button" className="link-button" onClick={() => setAspect(suggestedAspect)}>{t(`改回 ${suggestedAspect}`, `Use ${suggestedAspect}`)}</button></p>}
+            <button type="button" className="link-button" onClick={() => { setShapeByHand(false); setAspect(suggestedAspect) }}>{t(`改回 ${suggestedAspect}`, `Use ${suggestedAspect}`)}</button></p>}
         </AspectPicker>
         <div className="setup-length-block">
           <span className="setup-sub-label" id="setup-length-label">{t('片長', 'Length')}</span>

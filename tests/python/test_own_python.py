@@ -33,8 +33,15 @@ class OwnPythonTests(unittest.TestCase):
                 "PIP_CONFIG_FILE": os.devnull,
                 "PIP_NO_CACHE_DIR": "1",
                 "PIP_DISABLE_PIP_VERSION_CHECK": "1",
+                "PYTHONUTF8": "1",
+                "PYTHONIOENCODING": "utf-8",
             },
         )
+
+    def test_clipens_python_always_speaks_utf8_whatever_the_person_set(self):
+        sealed = sealed_environment({"PYTHONUTF8": "0", "PYTHONIOENCODING": "cp950"})
+        self.assertEqual(sealed["PYTHONUTF8"], "1")
+        self.assertEqual(sealed["PYTHONIOENCODING"], "utf-8")
 
     def test_an_environment_is_known_by_the_python_it_was_built_on(self):
         with tempfile.TemporaryDirectory() as folder:

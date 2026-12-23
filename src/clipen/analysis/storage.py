@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import hashlib
 import json
-import os
 import re
 import sqlite3
 from dataclasses import dataclass
@@ -13,6 +12,7 @@ from typing import Any, Mapping
 
 from clipen.annotations.suggestions import annotation_suggestions
 from clipen.media import InventoryRoot
+from clipen.media.handles import directory_identity
 from clipen.projects.models import (
     DirectoryRole,
     ProjectError,
@@ -1832,16 +1832,12 @@ def _source_span(version_id: str, stream_index: int, details: Mapping[str, Any])
 
 
 def _verify_inventory_root(root: InventoryRoot) -> None:
-    flags = os.O_RDONLY | getattr(os, "O_DIRECTORY", 0) | getattr(os, "O_NOFOLLOW", 0)
     try:
-        descriptor = os.open(root.canonical_path, flags)
+        inode = directory_identity(root.canonical_path)
     except OSError as error:
         raise ProjectError("root_unavailable", "素材磁碟目前無法使用。", status_code=409) from error
-    try:
-        if os.fstat(descriptor).st_ino != root.inode:
-            raise ProjectError("root_changed", "素材位置已改變，請重新檢查素材。", status_code=409)
-    finally:
-        os.close(descriptor)
+    if inode != root.inode:
+        raise ProjectError("root_changed", "素材位置已改變，請重新檢查素材。", status_code=409)
 
 
 def _derived_id(prefix: str, *values: str) -> str:

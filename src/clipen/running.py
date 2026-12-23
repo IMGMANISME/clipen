@@ -16,6 +16,7 @@ import stat
 import time
 from pathlib import Path
 
+from clipen import places
 from clipen.i18n import tr
 from clipen.terminal import Terminal
 
@@ -25,8 +26,30 @@ RECORD_SCHEMA = 1
 READY_PREFIX = "CLIPEN_READY"
 
 
-def ready_line(url: str, provider: str | None, state: str | None) -> str:
-    return f"{READY_PREFIX} url={url} provider={provider or 'unknown'} state={state or 'unknown'}"
+_NAMES = {"claude": "Claude Code", "codex": "Codex", "antigravity": "Antigravity"}
+
+
+def ready_line(url: str, provider: str | None, state: str | None, requested: str | None = None) -> str:
+    """The line an AI reads. When a Clipen already running here uses another AI than the one asked for, it
+    also says which was asked for, so the AI can tell that its choice did not take."""
+    line = f"{READY_PREFIX} url={url} provider={provider or 'unknown'} state={state or 'unknown'}"
+    if requested is not None and provider is not None and requested != provider:
+        line += f" requested={requested}"
+    return line
+
+
+def other_ai(running: str | None, requested: str) -> str | None:
+    """What to tell someone who asked for one AI where Clipen already runs with another; None when it is the
+    same AI, or the running one is not known. Switching is theirs to do: a running edit would stop."""
+    if running is None or running == requested:
+        return None
+    now, wanted = _NAMES.get(running, running), _NAMES.get(requested, requested)
+    return tr(
+        f"這個資料夾的 Clipen 已經在用 {now} 執行，不是你要的 {wanted}。要換成 {wanted}：先輸入 clipen stop 關閉"
+        f"（正在剪的會停下來，請等它剪完），再執行 clipen {requested}",
+        f"Clipen is already running in this folder with {now}, not {wanted}. To switch to {wanted}, type clipen stop"
+        f" (an edit in progress would stop, so let it finish first), then run clipen {requested}",
+    )
 
 
 def read_record(path: Path) -> dict | None:
@@ -35,7 +58,7 @@ def read_record(path: Path) -> dict | None:
     try:
         descriptor = os.open(path, os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0))
         info = os.fstat(descriptor)
-        if not stat.S_ISREG(info.st_mode) or info.st_size > 4096 or info.st_mode & 0o077:
+        if not stat.S_ISREG(info.st_mode) or info.st_size > 4096 or places.open_to_others(info.st_mode):
             return None
         raw = os.read(descriptor, 4097)
         if len(raw) > 4096:
@@ -84,6 +107,25 @@ def answers(port: int, secret: str, timeout: float = 0.5) -> bool:
         connection.close()
 
 
+def _request_stop(port: int, secret: str, timeout: float = 5.0) -> bool:
+    """Ask the controller that wrote the record to close itself."""
+    connection = http.client.HTTPConnection(HOST, port, timeout=timeout)
+    try:
+        connection.request(
+            "POST",
+            "/api/instance/stop",
+            body=b"",
+            headers={"Host": f"localhost:{port}", "X-Clipen-Instance": secret, "Content-Length": "0"},
+        )
+        response = connection.getresponse()
+        response.read(4097)
+        return response.status == 200
+    except (OSError, http.client.HTTPException):
+        return False
+    finally:
+        connection.close()
+
+
 def running_instances(data_root: Path) -> list[dict]:
     """Every controller that answers for its record, with the folder it was started from."""
     found = []
@@ -111,21 +153,26 @@ def stop(instance: dict, *, wait: float = 20.0) -> bool:
     pid = instance.get("pid")
     if pid is None:
         return False
-    try:
-        os.kill(pid, signal.SIGINT)
-    except ProcessLookupError:
-        return True
-    except PermissionError:
-        return False
-    deadline = time.monotonic() + wait
-    while time.monotonic() < deadline:
+    if places.WINDOWS:
+        # Windows has no Ctrl+C signal to send another console's process, and os.kill would end it at
+        # once, without closing its work; so Clipen is asked to close itself, as Ctrl+C would.
+        if not _request_stop(instance["port"], instance["secret"]):
+            return False
+    else:
         try:
-            os.kill(pid, 0)
+            os.kill(pid, signal.SIGINT)
         except ProcessLookupError:
             return True
         except PermissionError:
-            break
+            return False
+    deadline = time.monotonic() + wait
+    while time.monotonic() < deadline:
+        if not places.alive(pid):
+            return True
         time.sleep(0.2)
+    if places.WINDOWS:
+        # Asked over its endpoint, it stops serving at once; it is closed only once its process has ended.
+        return False
     return not answers(instance["port"], instance["secret"], timeout=0.3)
 
 

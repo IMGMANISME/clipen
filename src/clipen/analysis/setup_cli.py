@@ -121,6 +121,22 @@ def _main(arguments: list[str] | None) -> int:
                     ),
                     flush=True,
                 )
+                if manager.gpu_fallback_reason:
+                    print(
+                        tr(
+                            f"  顯示卡無法執行語音辨識，已改用處理器：{manager.gpu_fallback_reason}",
+                            f"  The graphics card could not run speech recognition, so it uses the processor: "
+                            f"{manager.gpu_fallback_reason}",
+                        ),
+                        flush=True,
+                    )
+                    print(
+                        tr(
+                            "  更新顯示卡驅動後，輸入 clipen speech auto 可以再試一次顯示卡",
+                            "  After updating the graphics driver, type clipen speech auto to try the card again",
+                        ),
+                        flush=True,
+                    )
                 return 0
             if status.state is not ASRSetupState.INSTALLING:
                 diagnostics = manager.diagnostic_lines()
