@@ -52,6 +52,15 @@ class UpdateTests(unittest.TestCase):
     def test_the_same_version_is_not_an_update(self):
         self.assertFalse(self.check(lambda: __version__)["update_available"])
 
+    def test_a_test_version_is_offered_the_release_it_was_testing(self):
+        with mock.patch.object(updates, "__version__", "1.1.12-rc.3"):
+            self.assertTrue(self.check(lambda: "1.1.12")["update_available"])
+            updates._cached = None
+            self.assertFalse(self.check(lambda: "1.1.11")["update_available"])
+        self.assertLess(updates._key("1.1.12-rc.3"), updates._key("1.1.12"))
+        self.assertLess(updates._key("1.1.12-rc.2"), updates._key("1.1.12-rc.10"))
+        self.assertLess(updates._key("1.1.12"), updates._key("1.1.13-rc.1"))
+
     def test_offline_says_nothing_and_asks_again_soon(self):
         def offline():
             raise OSError("offline")

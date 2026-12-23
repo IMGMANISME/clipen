@@ -402,6 +402,7 @@ class MutedSpeechTests(unittest.TestCase):
         self.assertIn("7 秒有人講話的原音被靜音", notice)
         self.assertIn("AI 的理由：使用者要只放配樂", notice)
         self.assertIn("保留原聲", notice)
+        self.assertIn("「要修改」", notice)
         self.assertIsNone(muted_speech_notice({"findings": [], "declared": []}))
 
     def test_finish_puts_the_notice_in_the_report_without_blocking_or_asking_again(self):
