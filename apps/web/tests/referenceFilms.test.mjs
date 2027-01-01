@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 import { createSourceLoader } from './sourceLoader.mjs'
 
-const { askingText, clock, shortName } = createSourceLoader()('referenceFilms')
+const { askingText, clock, shortName } = createSourceLoader()('referenceFilmData')
 
 test('a long file name keeps how it begins, how it ends and its kind', () => {
   assert.equal(shortName('旅行.mp4'), '旅行.mp4')

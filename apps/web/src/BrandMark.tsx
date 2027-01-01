@@ -1,5 +1,5 @@
-import { ACTIVE_THEME, MARK, tileBackground } from './brand'
-import type { BrandTheme } from './brand'
+import { ACTIVE_THEME, MARK, tileBackground } from './brandTheme'
+import type { BrandTheme } from './brandTheme'
 
 export function BrandMark({ size = 26, theme = ACTIVE_THEME }: { size?: number; theme?: BrandTheme }) {
   return (

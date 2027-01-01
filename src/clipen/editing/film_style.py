@@ -299,7 +299,7 @@ class FilmStyles:
         for name, content in files.items():
             target = folder / "skill" / name
             on_disk.folder(target.parent)
-            target.write_text(content, encoding="utf-8")
+            target.write_text(content, encoding="utf-8", newline="\n")
         beside.note("editing style", f"written by {getattr(adapter, 'provider_id', None) or type(adapter).__name__} in {took:.0f} s of its time; {'; '.join(told)}; {len(film.shots)} shots, {len(files[DESIGNS].split('```html')) - 1 if DESIGNS in files else 0} designs, {len(found)} lines may still hold something of the film")
         head = files["SKILL.md"].split("---")[1]
         said = dict(line.split(": ", 1) for line in head.strip().splitlines())
@@ -365,7 +365,7 @@ class FilmStyles:
         own, title = _skill_id(project_id), self.state(project_id, run_id).get("name")
         try:
             there, theirs = library.load(own), library.card(own)
-            if there.resources.get("SKILL.md") != (self._written(project_id, run_id) / "SKILL.md").read_text(encoding="utf-8"):
+            if there.resources.get("SKILL.md") != (self._written(project_id, run_id) / "SKILL.md").read_bytes().decode("utf-8"):
                 return card | {"title": title}
             if not theirs.there:
                 return card | {"title": library.title(there)}

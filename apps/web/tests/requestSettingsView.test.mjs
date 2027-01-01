@@ -6,7 +6,7 @@ import { createSourceLoader } from './sourceLoader.mjs'
 
 const load = createSourceLoader()
 const { readRequest } = load('requestReading')
-const { settle } = load('requestSettings')
+const { settle } = load('chosenSettings')
 const { RequestSays, SettingQuestions } = load('RequestSettings')
 const untouched = { length: { seconds: '', custom: false, by: 'default' }, shape: { value: '16:9', by: 'default' }, captions: null, music: { touched: false, none: false }, kept: {} }
 const says = (text, change = {}) => {

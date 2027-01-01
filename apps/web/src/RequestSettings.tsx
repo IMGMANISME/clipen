@@ -4,7 +4,7 @@ import type { AspectRatio } from './api'
 import { lengthText } from './filmLength'
 import { LONGEST } from './requestReading'
 import type { RequestReading } from './requestReading'
-import type { Captions, Difference, Settled } from './requestSettings'
+import type { Captions, Difference, Settled } from './chosenSettings'
 
 /** Says that a setting was filled in from the person's own words. Nothing shows when they wrote nothing of it. */
 export function FromRequest() {

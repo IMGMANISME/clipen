@@ -3,7 +3,6 @@ the same when somebody wants to see it."""
 
 import os
 import shutil
-import subprocess
 import tempfile
 import time
 import unittest
@@ -22,7 +21,9 @@ TWO = '<film size="1920x1080" fps="30"><shot name="a" clip="c1" seconds=".4">{bo
 
 
 def used(folder):
-    return int(subprocess.run(["du", "-s", "--block-size=1", folder], capture_output=True, text=True, check=True).stdout.split()[0])
+    """What the disk holds of it: a file under two names once. Not by du, which a Mac has another one of."""
+    there = {(i.st_dev, i.st_ino): i.st_blocks * 512 for path in (folder, *Path(folder).rglob("*")) for i in [path.lstat()]}
+    return sum(there.values())
 
 
 class DiskTests(unittest.TestCase):

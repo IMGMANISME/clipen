@@ -5,7 +5,7 @@ import './motion.css'
 import App from './App.tsx'
 import { noteUncaught, PageBroke } from './PageBroke'
 import { Silence } from './Silence'
-import { applyFavicon } from './brand'
+import { applyFavicon } from './brandTheme'
 import { TipLayer } from './Tip'
 import { startMotion } from './motion'
 

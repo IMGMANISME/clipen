@@ -669,7 +669,7 @@ class StyleStudies:
             for name, text in skill_files(study_id, state["told"], learned, follow).items():
                 target = Path(scratch) / name
                 target.parent.mkdir(exist_ok=True)
-                target.write_text(text, encoding="utf-8")
+                target.write_text(text, encoding="utf-8", newline="\n")
             library, own = self.library(), Card(self._folder(study_id))
             # Saved again, it goes by the name it has just been given, and shows what the person had it show.
             before = library.card(skill_id(study_id))

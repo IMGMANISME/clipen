@@ -37,6 +37,11 @@ def over(says="先紅再藍。", **said):
     return "hand_over", {"says": says, "missing": [], **said}
 
 
+def opened(path):
+    # By its data: on Windows OpenCV opens no file with Chinese in its name.
+    return cv2.imdecode(np.fromfile(path, np.uint8), cv2.IMREAD_COLOR)
+
+
 class DocumentTests(unittest.TestCase):
     TEXT = film(shot("a"), shot("b", "c2", 1, 2))
 
@@ -160,7 +165,7 @@ class CoverTests(unittest.TestCase):
         job = self.export(run)
         path = Path(job["cover"]["path"])
         self.assertEqual((path.name, job["cover"]["lacks"]), (f"{Path(job['path']).stem} 封面.jpg", None))
-        saved = cv2.imread(str(path))
+        saved = opened(str(path))
         self.assertEqual(saved.shape, (1080, 1920, 3))
         self.near(self.second(saved), 0, 1.0)
 
@@ -179,8 +184,8 @@ class CoverTests(unittest.TestCase):
         # Saved twice, the first is still there; at another size it is as large as that film.
         again, small = self.export(run), self.export(run, 720)
         self.assertNotEqual(again["cover"]["path"], job["cover"]["path"])
-        self.assertEqual((path.is_file(), cv2.imread(small["cover"]["path"]).shape), (True, (720, 1280, 3)))
-        self.near(self.second(cv2.imread(again["cover"]["path"])), 1, 1.5)
+        self.assertEqual((path.is_file(), opened(small["cover"]["path"]).shape), (True, (720, 1280, 3)))
+        self.near(self.second(opened(again["cover"]["path"])), 1, 1.5)
 
         # Its shot goes: another picture, and it is said.
         run = self.refine(run, "後面換掉", change(shot("b", "c2", 1, 2), shot("b", "c2", 2.5, 1)), over())
@@ -206,7 +211,7 @@ class CoverTests(unittest.TestCase):
         self.assertEqual(noted(), before)
         told = self.look(run)
         self.assertEqual((told["by"], self.look(run)["frame"]), ("auto", told["frame"]))
-        clip, second = self.second(cv2.imread(job["cover"]["path"]))
+        clip, second = self.second(opened(job["cover"]["path"]))
         self.near(self.shown(run), clip, second)
         self.assertTrue(job["cover"]["path"].endswith(" cover.jpg"))
         with mock.patch("clipen.editing.cover._still", side_effect=RuntimeError("no")):
@@ -249,7 +254,7 @@ class CoverTests(unittest.TestCase):
             self.near(self.shown(run), 1, 1.5)
             job = self.export(run)
         self.assertEqual(job["cover"]["lacks"], None)
-        self.assertEqual(cv2.imread(job["cover"]["path"]).shape, (1080, 1920, 3))
+        self.assertEqual(opened(job["cover"]["path"]).shape, (1080, 1920, 3))
 
     def test_what_the_page_sends_is_checked(self):
         run = self.start(("write_film", {"film": film(shot("a", "c1", 0, 1))}), over())
@@ -265,13 +270,13 @@ class CoverTests(unittest.TestCase):
         told = self.look(run)["title"]
         self.assertEqual((told["on"], told["there"], told["texts"]), (False, True, ["週末小店"]))
         green = lambda picture: float(((picture[..., 1] > 200) & (picture[..., 0] < 80)).mean())
-        self.assertEqual(green(cv2.imread(self.export(run)["cover"]["path"])), 0)
+        self.assertEqual(green(opened(self.export(run)["cover"]["path"])), 0)
         self.choose(run, title_on=True)
         self.choose(run, words={"週末小店": "平日也開"})
         told = self.look(run)["title"]
         self.assertEqual((told["on"], told["texts"], told["wrong"]), (True, ["平日也開"], False))
         job = self.export(run)
-        self.assertGreater(green(cv2.imread(job["cover"]["path"])), 0.4)
+        self.assertGreater(green(opened(job["cover"]["path"])), 0.4)
         # An AI that changes the film leaves the title the person made of it.
         run = self.refine(run, "後面短一點", ("change_film", {"changes": [{"find": 'from="1" seconds="1"', "replace": 'from="1" seconds="0.5"'}]}), over(cover={"shot": "b", "at": 0.2, "title": TITLE}))
         told = self.look(run)
@@ -299,7 +304,7 @@ class CoverTests(unittest.TestCase):
             self.assertFalse(told["title"].get("failed") or told["title"].get("words_stay"), told["title"])
             return cv2.imdecode(np.frombuffer(base64.b64decode(told["picture"].partition(",")[2]), np.uint8), cv2.IMREAD_COLOR)
 
-        saved = lambda side=1080: cv2.imread(self.export(run, side)["cover"]["path"])
+        saved = lambda side=1080: opened(self.export(run, side)["cover"]["path"])
         for picture in (shown(), saved()):
             self.assertGreater(min(share(picture, *red), share(picture, *blue)), 0.01)
         self.choose(run, title_on=True)
@@ -325,7 +330,7 @@ class CoverTests(unittest.TestCase):
 
         def write(table):
             answer = table.call("write_film", {"film": with_cover})
-            seen.append((answer.payload.get("cover"), len(answer.images), cv2.imread(str(answer.images[-1]))))
+            seen.append((answer.payload.get("cover"), len(answer.images), opened(str(answer.images[-1]))))
             answer = table.call("change_film", {"changes": [{"find": 'seconds="1"', "replace": 'seconds="0.8"'}]})
             seen.append(answer.payload.get("cover"))
 
@@ -348,7 +353,7 @@ class CoverTests(unittest.TestCase):
                 return SimpleNamespace(available=True)
 
             def execute(self, attempt, cancel):
-                asked.append((attempt.prompt, cv2.imread(str(attempt.images[0])), attempt.light))
+                asked.append((attempt.prompt, opened(str(attempt.images[0])), attempt.light))
                 return SimpleNamespace(payload={"html": self.answers.pop(0)}, usage=None)
 
         def wrote(adapter):

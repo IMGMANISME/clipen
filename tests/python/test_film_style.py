@@ -253,7 +253,7 @@ class FilmStyleTests(Films):
         folder = self.attempts.parent / "learnt"
         for name, text in files.items():
             (folder / name).parent.mkdir(parents=True, exist_ok=True)
-            (folder / name).write_text(text, encoding="utf-8")
+            (folder / name).write_text(text, encoding="utf-8", newline="\n")
         package, _ = self.library.take_in(folder)
         self.assertEqual((package.name, package.binding), ("慢慢看", {"default_duration_seconds": 40}))
         run = self.start(("write_film", {"film": TWO}), DONE, skill_id=package.skill_id)

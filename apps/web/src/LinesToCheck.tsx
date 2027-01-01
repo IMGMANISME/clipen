@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import type { RefObject } from 'react'
 import type { LineToCheck } from './api'
 import { t } from './i18n'
-import { rememberSkipped, settledLines, skippedLines, whyLeftOut } from './linesToCheck'
+import { rememberSkipped, settledLines, skippedLines, whyLeftOut } from './linesLeftOut'
 import { clock } from './reviewModel'
 import { StudioIcon } from './StudioIcon'
 

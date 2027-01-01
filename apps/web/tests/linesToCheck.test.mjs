@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 import { createSourceLoader } from './sourceLoader.mjs'
 
-const { settledLines, whyLeftOut } = createSourceLoader()('linesToCheck')
+const { settledLines, whyLeftOut } = createSourceLoader()('linesLeftOut')
 const line = (cue_id, why = 'unclear') => ({ cue_id, start_frame: 0, duration_frames: 30, text: '連聽到了', why })
 
 test('only lines the person settled go into the film, each as one line', () => {

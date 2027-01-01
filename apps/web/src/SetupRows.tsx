@@ -5,7 +5,7 @@ import { LENGTH_CHOICES, lengthText, rangeText } from './filmLength'
 import { t } from './i18n'
 import { listKeys, Pop } from './Pop'
 import { captionsText, FromRequest } from './RequestSettings'
-import type { Settled } from './requestSettings'
+import type { Settled } from './chosenSettings'
 import { StudioIcon } from './StudioIcon'
 import './setup.css'
 

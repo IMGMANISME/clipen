@@ -24,8 +24,8 @@ import { BrandRow } from './Brand'
 import { CaptionsRow, LengthRow, Row, ShapeRow, WindowRow } from './SetupRows'
 import { EffortButton, ModelButton, SignInWindow, usedUpText } from './AI'
 import { readRequest } from './requestReading'
-import { chosenFromFilm, forgetSetup, settle, storeSetup, storedSetup, withStored } from './requestSettings'
-import type { Chosen, Difference } from './requestSettings'
+import { chosenFromFilm, forgetSetup, settle, storeSetup, storedSetup, withStored } from './chosenSettings'
+import type { Chosen, Difference } from './chosenSettings'
 import { usePromptDraft } from './usePromptDraft'
 import { useConsent } from './useConsent'
 import { WaitingCard } from './WaitingCard'
@@ -73,7 +73,7 @@ export function ProductionSection({ projectId, projectName, requestedView, csrf,
   const [fontStyleId, setFontStyleId] = useState(homeChoice?.fontStyleId ?? 'default')
   // The film's length and shape, and who each is from. An empty length leaves it to the template's default for this
   // shape. The template suggests a shape, the person decides, and it stays for every revision; one they picked by
-  // hand outranks the one each template brings. What nobody picked follows the request (requestSettings.ts).
+  // hand outranks the one each template brings. What nobody picked follows the request (chosenSettings.ts).
   const [chosen, setChosenNow] = useState<Omit<Chosen, 'music'>>(() => withStored({
     length: { seconds: '', custom: false, by: 'default' }, shape: shapeAfterTemplateChange({ value: '16:9', by: 'default' }, homeChoice?.aspectRatio), captions: null, music: { touched: false, none: false }, kept: {},
   }, storedSetup(projectId)))

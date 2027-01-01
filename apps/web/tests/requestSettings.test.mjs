@@ -4,7 +4,7 @@ import { createSourceLoader } from './sourceLoader.mjs'
 
 const load = createSourceLoader()
 const { readRequest } = load('requestReading')
-const { chosenFromFilm, forgetSetup, settle, storeSetup, storedSetup, withStored } = load('requestSettings')
+const { chosenFromFilm, forgetSetup, settle, storeSetup, storedSetup, withStored } = load('chosenSettings')
 const { keepMusicChoice, keptMusicChoice } = load('musicWay')
 
 const QUICK = [20, 30, 45, 60, 90, 120, 180]

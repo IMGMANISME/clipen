@@ -185,7 +185,7 @@ class OneFilmTests(unittest.TestCase):
 
         def slowly(job, target, cancel, progress):
             maker, made = turn.last(job, cancel)
-            maker.one_by_one(made.film, lambda: any(path.is_file() for path, _ in maker._places(made)))
+            maker.one_by_one(made.film, lambda: False, only=[0])  # Drawn side by side, either could be there first.
             run = self.repository.latest(self.project)
             until = time.monotonic() + 40
             while time.monotonic() < until and "file" not in seen:

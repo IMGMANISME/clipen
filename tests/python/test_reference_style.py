@@ -445,5 +445,6 @@ def test_the_page_hands_a_film_over_and_the_ai_making_a_film_is_given_the_style(
     skill = compose_custom_skill(library.load(skills[-1]["skill_id"]))
     assert style_match.reference_of(skill)["study_id"] == study["study_id"]
     assert ask("POST", f"{root}/{study['study_id']}/commands/remove", b"{}", signed)[0] == 200
-    # The film is forgotten; the template made from it stays.
-    assert library.has(skills[-1]["skill_id"]) and not list((tmp_path / "data" / "reference-films").glob("*"))
+    # The film is forgotten; the template made from it stays. So does how long the AI took, which says nothing of the film.
+    left = {path.name: path.read_text(encoding="utf-8") for path in (tmp_path / "data" / "reference-films").glob("*")}
+    assert library.has(skills[-1]["skill_id"]) and set(left) <= {"asked.json"} and "旅行" not in "".join(left.values())

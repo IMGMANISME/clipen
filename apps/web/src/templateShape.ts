@@ -1,5 +1,5 @@
 import type { AspectRatio } from './api'
-import type { Chosen } from './requestSettings'
+import type { Chosen } from './chosenSettings'
 
 /** The shape a new film takes when a template is chosen.
  *

@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import { t } from './i18n'
-import { getLikeness } from './referenceFilms'
-import type { Likeness } from './referenceFilms'
+import { getLikeness } from './referenceFilmData'
+import type { Likeness } from './referenceFilmData'
 
 /** A film made with a style learnt from another: both read the same way, side by side. Whether it feels alike is the person's to say. */
 export function LikeReference({ projectId, runId, version }: { projectId: string; runId: string; version: string | null }) {
