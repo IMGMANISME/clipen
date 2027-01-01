@@ -1,3 +1,4 @@
+import { px } from './size'
 import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from 'react'
 import type { ReactNode } from 'react'
 import { createPortal } from 'react-dom'
@@ -8,6 +9,11 @@ type Place = { left: number; top?: number; bottom?: number; maxHeight: number; w
 
 const WIDTH = 320
 const EDGE = 16
+
+/** Where a note over `node` belongs: in the open window it stands in, which covers the page and all that hangs on it. */
+export const layerOf = (node: Element | null | undefined) => node?.closest('dialog[open]') ?? document.body
+/** Lifts it over everything, so that the window it belongs to neither cuts it off nor moves it. */
+export const lifted = (node: HTMLElement | null) => { if (node && typeof node.showPopover === 'function' && !node.matches(':popover-open')) node.showPopover() }
 
 /**
  * The one place explanations live: a small "?" that opens a darkroom note.
@@ -23,7 +29,7 @@ export function HelpPopover({ label, icon = 'help', children, className = '' }: 
   const measure = useCallback(() => {
     const anchor = trigger.current?.getBoundingClientRect()
     if (!anchor) return
-    const width = Math.min(WIDTH, window.innerWidth - EDGE * 2)
+    const width = Math.min(px(WIDTH), window.innerWidth - EDGE * 2)
     const left = Math.min(Math.max(anchor.right - width, EDGE), window.innerWidth - width - EDGE)
     const below = window.innerHeight - anchor.bottom - EDGE - 8
     const above = anchor.top - EDGE - 8
@@ -32,7 +38,7 @@ export function HelpPopover({ label, icon = 'help', children, className = '' }: 
       : { left, bottom: window.innerHeight - anchor.top + 8, maxHeight: Math.max(120, above), width })
   }, [])
 
-  useLayoutEffect(() => { if (open) measure(); else setPlace(null) }, [open, measure])
+  useLayoutEffect(() => { if (open) { lifted(panel.current); measure() } else setPlace(null) }, [open, measure])
 
   useEffect(() => {
     if (!open) return
@@ -67,9 +73,9 @@ export function HelpPopover({ label, icon = 'help', children, className = '' }: 
       <StudioIcon name={icon} size={16} />
     </button>
     {open && createPortal(
-      <div ref={panel} id={id} className="help-panel" role="dialog" aria-label={label}
+      <div ref={panel} id={id} popover="manual" className="help-panel" role="dialog" aria-label={label}
         style={{ left: place?.left ?? 0, top: place?.top, bottom: place?.bottom, maxHeight: place?.maxHeight, width: place?.width ?? WIDTH, visibility: place ? 'visible' : 'hidden' }}>
         {children}
-      </div>, document.body)}
+      </div>, layerOf(trigger.current))}
   </span>
 }

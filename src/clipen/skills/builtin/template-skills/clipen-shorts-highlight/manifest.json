@@ -1,21 +1,9 @@
 {
   "skill_id": "clipen-shorts-highlight",
-  "version": "1.8.0",
+  "version": "3.0.0",
   "name": "短影音精華",
   "template_id": "shorts-highlight",
-  "visual_style_id": "tpl-shorts-highlight",
-  "font_style_id": "variety-tw",
-  "editing_skills": [
-    "freeze-pop",
-    "out-of-frame",
-    "kinetic-type-card",
-    "shape-wipe",
-    "beat-punch-ramp",
-    "whip-pan-blur",
-    "glitch-rgb-cut",
-    "marquee-ribbon-tape",
-    "echo-trail-clone",
-    "clone-multiply-entry",
-    "peel-subject-sticker"
-  ]
+  "visual_style_id": "open",
+  "font_style_id": "default",
+  "speech": "under_music"
 }

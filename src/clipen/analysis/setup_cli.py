@@ -9,8 +9,12 @@ from pathlib import Path
 
 from clipen.asr_release import NOTICE_VERSION, PROGRESS_RECORD_PREFIX
 from clipen.i18n import speaking, system_language, tr
+from clipen.places import desktop_app
 
 from .setup import ASRSetupError, ASRSetupManager, ASRSetupState, ASRSetupStatus
+
+# What the installer can tell the person apart: no internet, and no room on the disk.
+EXIT_CODES = {"asr_offline": 75, "asr_disk_full": 74, "asr_disk_space_insufficient": 74}
 
 
 def _format_bytes(value: int) -> str:
@@ -81,18 +85,7 @@ def _main(arguments: list[str] | None) -> int:
                 )
             print(tr("✓ 本機語音辨識已準備完成", "✓ Local speech recognition is ready"), flush=True)
             return 0
-        if state is ASRSetupState.FAILED:
-            removed = manager.remove()
-            if removed.state is not ASRSetupState.SETUP_REQUIRED:
-                print(
-                    tr(
-                        "無法安全清除不完整的語音辨識安裝",
-                        "Cannot safely clear the incomplete speech recognition install",
-                    ),
-                    file=sys.stderr,
-                    flush=True,
-                )
-                return 1
+        # An install that is no longer whole is taken up from what is still good in it.
         manager.start_install(NOTICE_VERSION)
         last_phase = None
         last_percent = -1
@@ -130,13 +123,14 @@ def _main(arguments: list[str] | None) -> int:
                         ),
                         flush=True,
                     )
-                    print(
-                        tr(
-                            "  更新顯示卡驅動後，輸入 clipen speech auto 可以再試一次顯示卡",
-                            "  After updating the graphics driver, type clipen speech auto to try the card again",
-                        ),
-                        flush=True,
-                    )
+                    if not desktop_app():
+                        print(
+                            tr(
+                                "  更新顯示卡驅動後，輸入 clipen speech auto 可以再試一次顯示卡",
+                                "  After updating the graphics driver, type clipen speech auto to try the card again",
+                            ),
+                            flush=True,
+                        )
                 return 0
             if status.state is not ASRSetupState.INSTALLING:
                 diagnostics = manager.diagnostic_lines()
@@ -144,15 +138,13 @@ def _main(arguments: list[str] | None) -> int:
                     print(tr("安裝器最後訊息：", "Last installer output:"), file=sys.stderr, flush=True)
                     for line in diagnostics:
                         print(f"  {line}", file=sys.stderr, flush=True)
+                reason = tr(status.message) if status.error_code in EXIT_CODES else status.error_code or status.phase
                 print(
-                    tr(
-                        f"本機語音辨識設定失敗：{status.error_code or status.phase}",
-                        f"Setting up local speech recognition failed: {status.error_code or status.phase}",
-                    ),
+                    tr(f"本機語音辨識設定失敗：{reason}", f"Setting up local speech recognition failed: {reason}"),
                     file=sys.stderr,
                     flush=True,
                 )
-                return 1
+                return EXIT_CODES.get(status.error_code or "", 1)
             time.sleep(0.1)
     except KeyboardInterrupt:
         print(tr("正在取消本機語音辨識設定…", "Cancelling the speech recognition setup…"), flush=True)
@@ -163,7 +155,7 @@ def _main(arguments: list[str] | None) -> int:
             file=sys.stderr,
             flush=True,
         )
-        return 1
+        return EXIT_CODES.get(error.code, 1)
     finally:
         manager.close(timeout=10)
 

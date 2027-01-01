@@ -4,13 +4,15 @@ import json
 import subprocess
 import threading
 import unittest
+from contextlib import contextmanager
 from pathlib import Path
 from unittest.mock import patch
 
 import test_skill_production as fixtures
-from free_designs import place
+from free_designs import place, retired
 
-from clipen.editing.workbench import edit, import_music, replay, state
+from clipen.editing import one_film
+from clipen.editing.workbench import earlier, edit, import_music, replay, state
 from clipen.projects import ProjectError
 
 
@@ -24,6 +26,9 @@ class ProductionWorkbenchTests(unittest.TestCase):
         self.run = self.f.run.run_id
 
     def tearDown(self):
+        from clipen.editing import film_export
+
+        film_export.stop_beside()
         self.f.tearDown()
 
     def stop(self):
@@ -134,7 +139,6 @@ class ProductionWorkbenchTests(unittest.TestCase):
             self.f.tools,
             element_id="header",
             item_id="agent-video-0001",
-            component_id="headline",
             start_offset_frames=0,
             duration_frames=60,
             text="原來的標題",
@@ -195,7 +199,7 @@ class ProductionWorkbenchTests(unittest.TestCase):
         self.assertFalse({"tools", "styles", "visual_styles"} & set(info))
         from clipen.editing.workbench import tools_for
 
-        exported = tools_for(self.repository, self.project, self.run).production_call("export_edit", {}).payload
+        exported = tools_for(self.repository, self.project, self.run).export_edit().payload
         path = (
             self.f.root
             / "projects"
@@ -246,7 +250,9 @@ class ProductionWorkbenchTests(unittest.TestCase):
         self.assertEqual(profile()["edits"], {"texts": {"title": "我改好的標題"}})
         self.assertEqual((item("header").start_frame, item("header").duration_frames), (0, 60))
         self.assertEqual(self.repository.get(self.project, self.run).tool_calls, budget)
-        self.assertEqual(state(self.repository, self.project, self.run)["history"][0]["label"], "手動修改：修改畫面效果")
+        self.assertEqual(
+            state(self.repository, self.project, self.run)["history"][0]["label"], "手動修改：修改畫面效果"
+        )
         # Changing it back gives the same picture as before, yet it is a new step at the top of the history.
         change({"texts": {"title": "原來的標題"}}, "reword-back")
         history = state(self.repository, self.project, self.run)["history"]
@@ -273,10 +279,6 @@ class ProductionWorkbenchTests(unittest.TestCase):
         # A stale version is refused rather than overwriting what changed since.
         with self.assertRaises(ProjectError):
             change({"x": 0.5}, "stale", before.revision_id)
-        # The AI never sees this tool; it revises graphics through its own component tools.
-        with self.assertRaises(ProjectError) as hidden:
-            self.f.call("edit_component", element_id="header", x=0.5)
-        self.assertEqual(hidden.exception.code, "tool_not_allowed")
         edit(
             self.repository,
             self.project,
@@ -290,6 +292,17 @@ class ProductionWorkbenchTests(unittest.TestCase):
         self.assertEqual(
             state(self.repository, self.project, self.run)["history"][0]["label"], "手動修改：移除畫面效果"
         )
+        # An earlier version is looked at with its own timeline, and the film there is now stays the way it is.
+        removed = current()
+        seen = earlier(self.repository, self.project, self.run, before.revision_id)
+        self.assertEqual(seen["revision"]["revision_id"], before.revision_id)
+        self.assertEqual(seen["revision"]["timeline"], before.to_public(include_timeline=True)["timeline"])
+        self.assertIn("header", seen["components"])
+        self.assertEqual(current(), removed)
+        for other in ("editrev_" + "0" * 32, "../else"):
+            with self.assertRaises(ProjectError) as missing:
+                earlier(self.repository, self.project, self.run, other)
+            self.assertEqual(missing.exception.status_code, 404)
 
     def test_a_person_corrects_a_caption_and_sees_it_live_first(self):
         from clipen.editing.production_media import load_text_styles
@@ -358,116 +371,12 @@ class ProductionWorkbenchTests(unittest.TestCase):
         )
         self.assertEqual(profile["design"], styles[caption.style_id]["design"])
         self.assertEqual(state(self.repository, self.project, self.run)["history"][0]["label"], "手動修改：修改字幕")
-        # The AI never sees this tool.
-        with self.assertRaises(ProjectError) as hidden:
-            self.f.call("edit_caption", element_id=caption.item_id, text="AI 改的")
-        self.assertEqual(hidden.exception.code, "tool_not_allowed")
-
-    def test_refine_keeps_timeline_and_frozen_style_and_is_idempotent(self):
-        before = self.repository.current_revision(self.project, self.run)
-        frozen = self.repository.production_session(self.project, self.run)["skill"]
-        self.stop()
-        run, created = self.repository.request_refinement(
-            self.project, self.run, "refine-one", before.revision_id, "保留鏡頭，只修改字幕。"
-        )
-        self.assertTrue(created)
-        self.assertEqual(run.current_revision_id, before.revision_id)
-        self.assertEqual(run.tool_calls, 0)
-        self.assertEqual(self.repository.current_revision(self.project, self.run).timeline, before.timeline)
-        session = self.repository.production_session(self.project, self.run)
-        self.assertEqual(session["skill"], frozen)
-        self.assertEqual(session["intent"]["latest_revision_request"]["instruction"], "保留鏡頭，只修改字幕。")
-        from clipen.editing import EditAgentTools
-
-        fresh = EditAgentTools(self.repository, self.project, self.run)
-        fresh.activate()
-        try:
-            with self.assertRaises(ProjectError) as rejected:
-                fresh.call(
-                    "replace_sequence",
-                    {
-                        "clips": [],
-                        "summary": "不應重新生成",
-                        "expected_revision_id": before.revision_id,
-                        "mutation_id": "blocked-rebuild",
-                    },
-                )
-            self.assertEqual(rejected.exception.code, "incremental_revision_required")
-        finally:
-            fresh.close_production()
-
-        same, created = self.repository.request_refinement(
-            self.project, self.run, "refine-one", before.revision_id, "保留鏡頭，只修改字幕。"
-        )
-        self.assertFalse(created)
-        self.assertEqual(same.run_id, run.run_id)
+        remove = lambda item, name: edit(self.repository, self.project, self.run, "remove_caption", {"element_id": item, "summary": "使用者刪除字幕"}, current().revision_id, name)
         with self.assertRaises(ProjectError):
-            self.repository.request_refinement(self.project, self.run, "refine-two", before.revision_id, "不同修改")
-
-    def test_a_revision_renders_the_film_twice_at_most_then_can_only_deliver(self):
-        from clipen.editing import EditAgentTools
-
-        before = self.repository.current_revision(self.project, self.run)
-        self.stop()
-        run, _ = self.repository.request_refinement(self.project, self.run, "refine-renders", before.revision_id, "字小一點")
-        self.assertEqual(run.max_preview_renders, 2)
-        with self.repository.projects.connect(self.project) as db:
-            db.execute("UPDATE edit_agent_runs SET preview_renders=2 WHERE run_id=?", (self.run,))
-            db.commit()
-        tools = EditAgentTools(self.repository, self.project, self.run)
-        tools.activate()
-        try:
-            with self.assertRaises(ProjectError) as refused:
-                tools.call(
-                    "set_fade",
-                    {
-                        "item_id": "agent-video-0001",
-                        "fade_in_frames": 6,
-                        "fade_out_frames": 0,
-                        "summary": "再微調",
-                        "expected_revision_id": before.revision_id,
-                        "mutation_id": "one-more-touch",
-                    },
-                )
-            self.assertEqual(refused.exception.code, "revision_renders_spent")
-            # Reading and delivering stay open: the film is handed over as last rendered.
-            tools.call("inspect_sequence", {})
-            tools._guard_budget("finish_edit")
-        finally:
-            tools.close_production()
-
-    def test_the_next_ai_round_is_told_which_graphics_the_person_moved_by_hand(self):
-        place(
-            self.f.tools,
-            element_id="header",
-            item_id="agent-video-0001",
-            start_offset_frames=0,
-            duration_frames=60,
-            text="原來的標題",
-            x=0.08,
-            y=0.25,
-        )
-        self.stop()
-        current = lambda: self.repository.current_revision(self.project, self.run)
-        edit(
-            self.repository,
-            self.project,
-            self.run,
-            "edit_component",
-            {"element_id": "header", "x": 0.3, "y": -0.1},
-            current().revision_id,
-            "drag",
-        )
-        run, _ = self.repository.request_refinement(
-            self.project, self.run, "refine-hand", current().revision_id, "再精緻一點"
-        )
-        hand = self.repository.production_session(self.project, self.run)["intent"]["latest_revision_request"][
-            "hand_edits"
-        ]
-        self.assertEqual([entry["element_id"] for entry in hand], ["header"])
-        self.assertEqual(hand[0]["changed"], ["position"])
-        self.assertEqual((hand[0]["before"]["x"], hand[0]["after"]["x"], hand[0]["after"]["y"]), (0.08, 0.3, -0.1))
-        self.assertEqual(hand[0]["moved"], "right up")
+            remove("header", "not-one")
+        remove(edited.item_id, "gone")
+        self.assertNotIn(edited.item_id, [i.item_id for t in current().timeline.tracks for i in t.items])
+        self.assertEqual(state(self.repository, self.project, self.run)["history"][0]["label"], "手動修改：刪除字幕")
 
     def test_local_music_is_frozen_as_user_choice_not_claimed_public_license(self):
         self.stop()
@@ -549,22 +458,17 @@ class ProductionWorkbenchTests(unittest.TestCase):
 
         cases = (
             ([{"code": "finishing_library_offline"}], "sequence_audio_missing", "重新選一首配樂"),
-            ([{"code": "audio_out_of_bounds"}], "sequence_invalid", "交給 AI 修改"),
+            ([{"code": "audio_out_of_bounds"}], "sequence_invalid", "回到上一個版本"),
         )
         for issues, code, advice in cases:
             tools = tools_for(self.repository, self.project, self.run)
             with (
-                patch.object(
-                    tools,
-                    "_production_validate_sequence",
-                    return_value=type("Result", (), {"payload": {"render_issues": issues}})(),
-                ),
+                patch.object(tools, "render_issues", return_value=issues),
                 self.assertRaises(ProjectError) as raised,
             ):
-                tools.production_call("render_preview", {})
+                tools.render_preview()
             self.assertEqual(raised.exception.code, code)
             self.assertIn(advice, str(raised.exception))
-            self.assertNotIn("validate_sequence", str(raised.exception))
 
     def test_authenticated_upload_edit_export_and_refinement_api(self):
         import asyncio
@@ -580,7 +484,6 @@ class ProductionWorkbenchTests(unittest.TestCase):
             self.f.tools,
             element_id="editable-header",
             item_id="agent-video-0001",
-            component_id="headline",
             start_offset_frames=0,
             duration_frames=60,
             text="原標題",
@@ -594,11 +497,8 @@ class ProductionWorkbenchTests(unittest.TestCase):
         started = threading.Event()
 
         class LocalAgent:
-            def __init__(self, projects_root, attempt_root, repository):
-                self.repository = repository
-
             def execute(self, project_id, run_id, *, cancel):
-                self.repository.activate(project_id, run_id)
+                repository.activate(project_id, run_id)
                 started.set()
                 cancel.wait(3)
                 raise ProviderCancelled("test")
@@ -606,7 +506,10 @@ class ProductionWorkbenchTests(unittest.TestCase):
         static = self.f.root / "api-dist"
         static.mkdir()
         (static / "index.html").write_text("Clipen")
-        coordinator = EditAgentCoordinator(self.repository, self.f.root, adapter_factory=LocalAgent)
+        coordinator = EditAgentCoordinator(self.repository, self.f.root, films=lambda provider: LocalAgent())
+        # A film one conversation made: only that is given back to an AI.
+        self.repository.record_run_event(self.project, self.run, one_film.EVENT, {"version": 1})
+        repository = self.repository
         app = create_app(
             ControllerConfig(static),
             ProviderStatus("Codex", ProviderState.READY, "ready"),
@@ -703,12 +606,6 @@ class ProductionWorkbenchTests(unittest.TestCase):
             self.assertEqual(code, 200, body)
             self.assertTrue(started.wait(2))
             self.assertEqual(self.repository.current_revision(self.project, self.run).revision_id, current.revision_id)
-            from clipen.editing import EditAgentTools
-
-            tools = EditAgentTools(self.repository, self.project, self.run)
-            with self.assertRaises(ProjectError):
-                tools.production_call("search_music", {"tags": ["calm"]})
-            tools.close_production()
         finally:
             coordinator.close()
 
@@ -722,16 +619,13 @@ class ProductionWorkbenchTests(unittest.TestCase):
                 progress(1)
 
         self.f.tools.preview_renderer = Renderer()
+        retired(self.f.tools, element_id="old", item_id="agent-video-0001", start_offset_frames=30, duration_frames=20)
         renders = PreviewRenderRepository(self.f.projects)
         with (
-            patch("clipen.editing.production_preview.verify_output"),
-            patch.object(
-                self.f.tools,
-                "_production_validate_sequence",
-                return_value=type("Result", (), {"payload": {"render_issues": []}})(),
-            ),
+            patch("clipen.finishing.renderer.verify_output"),
+            patch.object(self.f.tools, "render_issues", return_value=[]),
         ):
-            first = self.f.tools.production_call("render_preview", {}).payload["render"]["render_id"]
+            first = self.f.tools.render_preview().payload["render"]["render_id"]
             for cancel, thread in self.f.tools._preview_jobs.values():
                 thread.join(3)
             # A later version's film is the latest, then the person comes back to this version.
@@ -739,7 +633,7 @@ class ProductionWorkbenchTests(unittest.TestCase):
             _event(
                 self.f.tools, "production_preview", {"render_id": later["render_id"], "revision_id": "a-later-version"}
             )
-            again = self.f.tools.production_call("render_preview", {}).payload
+            again = self.f.tools.render_preview().payload
 
         self.assertTrue(again["reused"])
         with self.f.projects.connect(self.project) as db:
@@ -748,7 +642,10 @@ class ProductionWorkbenchTests(unittest.TestCase):
                 "ORDER BY sequence DESC LIMIT 1",
                 (self.run,),
             ).fetchone()
-        self.assertEqual(json.loads(latest["payload_json"])["render_id"], first)
+        latest = json.loads(latest["payload_json"])
+        self.assertEqual(latest["render_id"], first)
+        # What this file is without goes with it.
+        self.assertEqual(latest["not_drawn"], [{"item_id": "old", "seconds": 1.0}])
 
     def test_the_film_exports_at_the_chosen_size_and_quality_beside_the_footage(self):
         from clipen.editing import film_export
@@ -756,6 +653,9 @@ class ProductionWorkbenchTests(unittest.TestCase):
         seen = {}
 
         class Renderer:
+            def made_file(self, project_id, timeline):
+                return None  # nothing of this film was made as one file
+
             def __init__(self, media, **options):
                 seen["options"] = options
 
@@ -764,15 +664,22 @@ class ProductionWorkbenchTests(unittest.TestCase):
                 output.write_bytes(b"film")
                 progress(1)
 
+        retired(self.f.tools, element_id="old", item_id="agent-video-0001", start_offset_frames=30, duration_frames=20)
         offered = film_export.options(self.repository, self.project, self.run)
         # The footage is 640x360: 4K would only enlarge it, so it is not offered.
-        self.assertEqual([r["label"] for r in offered["resolutions"]], ["720p", "1080p"])
+        self.assertEqual([r["label"] for r in offered["resolutions"]], ["720p", "1080p", "4K"])
+        self.assertEqual([bool(r["off"]) for r in offered["resolutions"]], [False, False, True])
+        # Every size of this film is made anew, so how it is compressed is a choice at each.
+        self.assertEqual([r["as_made"] for r in offered["resolutions"]], [False, False, False])
+        self.assertEqual((offered["qualities"], offered["default_quality"]), (["best", "high"], "best"))
         # 1080p is offered and chosen first even for smaller footage: it is what most platforms show.
         self.assertEqual(offered["default_resolution"], 1080)
         # Each choice says about how large the file comes out, larger with size and quality.
-        sizes = offered["estimated_bytes"]
-        self.assertLess(sizes["720"]["high"], sizes["1080"]["high"])
-        self.assertLess(sizes["1080"]["standard"], sizes["1080"]["high"])
+        sizes = {
+            side: {q: v["likely"] for q, v in e.items() if q != "measured"}
+            for side, e in offered["estimated_sizes"].items()
+        }
+        self.assertLess(sizes["720"]["best"], sizes["1080"]["best"])
         self.assertLess(sizes["1080"]["high"], sizes["1080"]["best"])
         with self.assertRaises(ProjectError):
             film_export.start(self.repository, self.project, self.run, 2160, "high")
@@ -782,21 +689,184 @@ class ProductionWorkbenchTests(unittest.TestCase):
             patch("clipen.finishing.renderer.verify_output"),
             patch("clipen.editing.resolve_export.reveal") as reveal,
         ):
-            film_export.start(self.repository, self.project, self.run, 1080, "best")
+            film_export.start(self.repository, self.project, self.run, 1080, "high")
             for _ in range(100):
                 job = film_export.status(self.project, self.run)
                 if job["state"] != "running":
                     break
                 threading.Event().wait(0.05)
         self.assertEqual(job["state"], "succeeded", job)
+        self.assertIn("0:01 的圖形是舊版做的", job["not_drawn"]["said"])
         self.assertEqual(seen["size"], (1920, 1080))
-        self.assertEqual(seen["options"]["quality"], "best")
+        self.assertEqual(seen["options"]["quality"], "high")
         path = Path(job["path"])
         self.assertEqual(path.parent.name, "Clipen 匯出")
         self.assertTrue(path.name.endswith("1080p.mp4"))
         self.assertEqual(path.read_bytes(), b"film")
         reveal.assert_called_once_with(path)
-        self.assertEqual(list((self.f.projects.root / self.project / "exports").iterdir()), [])
+        # The note of what is under way goes a moment after the export is said to be done.
+        left = lambda: list((self.f.projects.root / self.project / "exports").iterdir())  # noqa: E731
+        for _ in range(100):
+            if not left():
+                break
+            threading.Event().wait(0.05)
+        self.assertEqual(left(), [])
+
+    @contextmanager
+    def exporting(self, render=None):
+        """Exports with a stand-in for ffmpeg that writes the film at once, or does what `render` does."""
+        from clipen.editing import film_export
+
+        class Renderer:
+            def made_file(self, project_id, timeline):
+                return None  # nothing of this film was made as one file
+
+            def __init__(self, media, **options):
+                pass
+
+            def render(self, project, timeline, output, cancel, progress):
+                (render or (lambda output, cancel: output.write_bytes(b"film")))(output, cancel)
+
+        with (
+            patch("clipen.rendering.FfmpegPreviewRenderer", Renderer),
+            patch("clipen.editing.production_preview.check_renderable"),
+            patch("clipen.finishing.renderer.verify_output"),
+            patch("clipen.editing.resolve_export.reveal"),
+        ):
+            try:
+                yield film_export
+            finally:
+                film_export._closing = False
+
+    def export(self, film_export, quality="high"):
+        film_export.start(self.repository, self.project, self.run, 1080, quality)
+        film_export._jobs[(self.project, self.run)]["_thread"].join(10)
+        return film_export.status(self.project, self.run)
+
+    def test_the_film_is_saved_where_the_person_chooses(self):
+        import tempfile
+
+        exports = self.f.projects.root / self.project / "exports"
+        with tempfile.TemporaryDirectory() as directory, self.exporting() as film_export:
+            elsewhere = Path(directory).resolve()
+            self.assertFalse(film_export.place(self.repository, self.project)["chosen"])
+            self.assertEqual(
+                film_export.choose_place(self.repository, self.project, elsewhere),
+                {"path": str(elsewhere), "chosen": True},
+            )
+            film = Path(self.export(film_export)["path"])
+            self.assertEqual(film.parent, elsewhere)
+            projects = self.repository.projects
+            self.assertEqual(film_export.newest(projects), {"path": str(film), "folder": str(elsewhere)})
+            film.rename(elsewhere / "mine.mp4")
+            self.assertEqual(film_export.newest(projects), {"path": None, "folder": str(elsewhere)})
+            # Beside the footage a film would be read as footage, so it goes to 「Clipen 匯出」 there.
+            beside = Path(film_export.choose_place(self.repository, self.project, None)["path"])
+            film_export.choose_place(self.repository, self.project, elsewhere)
+            self.assertEqual(
+                film_export.choose_place(self.repository, self.project, beside.parent),
+                {"path": str(beside), "chosen": False},
+            )
+            film_export.choose_place(self.repository, self.project, elsewhere)
+        # The disk it was on is gone: said before anything is made.
+        with self.exporting() as film_export, self.assertRaises(ProjectError) as raised:
+            self.export(film_export)
+        self.assertEqual(raised.exception.code, "export_place_missing")
+        self.assertEqual(list(exports.iterdir()), [])
+
+    def test_a_disk_without_room_or_that_cannot_be_written_is_said_before_exporting(self):
+        import errno
+        import shutil
+
+        made = []
+        with self.exporting(lambda output, cancel: made.append(output)) as film_export:
+            usage = shutil.disk_usage(self.f.projects.root)
+            with (
+                patch("clipen.editing.film_export.shutil.disk_usage", return_value=usage._replace(free=1_000_000)),
+                self.assertRaises(ProjectError) as raised,
+            ):
+                self.export(film_export)
+            self.assertEqual(raised.exception.code, "export_no_space")
+            self.assertIn("1 MB", raised.exception.message)
+            with (
+                patch.object(Path, "write_bytes", side_effect=OSError(errno.EROFS, "Read-only file system")),
+                self.assertRaises(ProjectError) as raised,
+            ):
+                self.export(film_export)
+            self.assertEqual(raised.exception.code, "export_place_read_only")
+        self.assertEqual(made, [])
+
+    def test_a_film_that_could_not_be_put_in_place_is_kept_and_not_made_again(self):
+        import errno
+
+        made = []
+
+        def render(output, cancel):
+            made.append(output)
+            output.write_bytes(b"film")
+
+        exports = self.f.projects.root / self.project / "exports"
+        with self.exporting(render) as film_export:
+
+            def full(source, target, cancel):
+                target.write_bytes(b"fi")
+                raise OSError(errno.ENOSPC, "No space left on device")
+
+            with patch("clipen.editing.film_export._copy", full):
+                job = self.export(film_export)
+            self.assertEqual((job["state"], job["error_code"], job["kept"]), ("failed", "export_no_space", True))
+            self.assertEqual([path.suffix for path in exports.iterdir()], [".mp4"])
+            place = Path(film_export.place(self.repository, self.project)["path"])
+            self.assertEqual([path.name for path in place.iterdir() if path.name.startswith(".")], [])
+            job = self.export(film_export)
+            self.assertEqual((job["state"], len(made)), ("succeeded", 1))
+            self.assertEqual(Path(job["path"]).read_bytes(), b"film")
+        self.assertEqual(list(exports.iterdir()), [])
+
+    def test_a_failed_export_says_the_disk_or_the_footage_is_to_blame(self):
+        from clipen.rendering.renderer import PreviewRenderError
+
+        for details, code in (
+            ("av_interleaved_write_frame(): No space left on device", "export_no_space"),
+            ("clip.mov: Input/output error", "ffmpeg_render_failed"),
+        ):
+
+            def render(output, cancel, details=details):
+                output.write_bytes(b"half")
+                raise PreviewRenderError("ffmpeg_render_failed", details)
+
+            with self.subTest(code), self.exporting(render) as film_export, patch("clipen.errorlog.note") as noted:
+                job = self.export(film_export)
+                self.assertEqual((job["state"], job["error_code"], job["kept"]), ("failed", code, False))
+                self.assertIn(details, noted.call_args.args)
+                self.assertEqual(list((self.f.projects.root / self.project / "exports").iterdir()), [])
+
+    def test_an_export_cut_short_by_closing_clipen_is_told_next_time(self):
+        begun = threading.Event()
+
+        def render(output, cancel):
+            output.write_bytes(b"half")
+            begun.set()
+            cancel.wait(10)
+
+        with self.exporting(render) as film_export:
+            film_export.start(self.repository, self.project, self.run, 720, "best")
+            self.assertTrue(begun.wait(5))
+            self.assertTrue(film_export.exporting())
+            film_export.close()
+            self.assertFalse(film_export.exporting())
+            film_export._jobs.pop((self.project, self.run))  # Another process next time.
+            job = film_export.options(self.repository, self.project, self.run)["job"]
+            self.assertEqual((job["state"], job["short_side"], job["quality"]), ("interrupted", 720, "best"))
+            exports = self.f.projects.root / self.project / "exports"
+            # One an earlier Clipen left, asked for at a quality there is no more: it goes on as the smaller file.
+            note = film_export._note(self.repository, self.project, self.run)
+            note.write_text(note.read_text(encoding="utf-8").replace('"best"', '"standard"'), encoding="utf-8")
+            job = film_export.options(self.repository, self.project, self.run)["job"]
+            self.assertEqual((job["short_side"], job["quality"]), (720, "high"))
+            self.assertEqual([path.suffix for path in exports.iterdir()], [".json"])
+            film_export.forget_cut_short(self.repository, self.project, self.run)
+            self.assertIsNone(film_export.options(self.repository, self.project, self.run)["job"])
 
     def test_each_finished_version_writes_the_films_style_as_a_template(self):
         import tempfile
@@ -855,6 +925,58 @@ class ProductionWorkbenchTests(unittest.TestCase):
             finally:
                 configure_library(Path(tempfile.mkdtemp()))
 
+    def test_the_style_keeps_what_the_person_likes_refuses_and_changed(self):
+        from clipen.editing import style_skill
+        from clipen.i18n import speaking
+
+        def event(kind, payload):
+            self.repository.record_run_event(self.project, self.run, kind, payload)
+
+        event("sample_change_requested", {"change": "開場慢一點"})
+        event(
+            "refinement_requested",
+            {
+                "instruction": "字不要一直跳出來",
+                "references": {
+                    "items": [
+                        {"reference_id": "a", "kind": "remove", "note": "太像限時動態", "element_text": "東京"},
+                        {"reference_id": "b", "kind": "keep", "note": "這段的留白很好"},
+                        {"reference_id": "c", "kind": "change", "note": "這裡接得太硬"},
+                        {"reference_id": "d", "kind": "location", "note": "這是鎌倉"},
+                    ]
+                },
+            },
+        )
+        self.stop()
+        style_skill.save_notes(
+            self.repository, self.project, {"likes": "是枝裕和的電影\n- 安靜的長鏡頭", "avoid": "閃一下就不見的字"}
+        )
+        style_skill.refresh(self.repository, self.project, self.run)
+        written = (style_skill.folder(self.repository, self.project) / "SKILL.md").read_text(encoding="utf-8")
+        taste = written[written.index("## 這個人的口味") : written.index("## 節奏與畫面")]
+        likes, rest = taste.split("### 不要")
+        avoid, changed = rest.split("### 改過的地方")
+        self.assertIn("- 是枝裕和的電影\n", likes)
+        self.assertIn("- 安靜的長鏡頭\n", likes)
+        self.assertIn("- 這段的留白很好\n", likes)
+        self.assertIn("- 閃一下就不見的字\n", avoid)
+        self.assertIn("- 太像限時動態（「東京」）\n", avoid)
+        for line in ("開場慢一點", "字不要一直跳出來", "這裡接得太硬"):
+            self.assertIn(f"- {line}\n", changed)
+        self.assertNotIn("鎌倉", taste)
+        # Changing the notes rewrites the style although the film is the same version.
+        style_skill.save_notes(self.repository, self.project, {"likes": "", "avoid": "會晃的字"})
+        summary = style_skill.refresh(self.repository, self.project, self.run)
+        self.assertEqual(summary["notes"], {"likes": "", "avoid": "會晃的字"})
+        # A film made with this style passes what it taught on to the next, in either language.
+        skill = {"resources": {"custom/style-x/SKILL.md": written}}
+        with speaking("en"):
+            taught = style_skill._taste(self.repository, self.project, self.run, skill, {})
+        self.assertIn("會晃的字", taught["avoid"])
+        self.assertIn("閃一下就不見的字", taught["avoid"])
+        self.assertIn("是枝裕和的電影", taught["likes"])
+        self.assertEqual(taught["changed"].count("字不要一直跳出來"), 1)
+
     def test_an_exported_design_lists_what_a_new_film_fills_in(self):
         from clipen.editing import style_skill
 
@@ -866,7 +988,7 @@ class ProductionWorkbenchTests(unittest.TestCase):
         self.assertIn("- 原片中出現約 2.5 秒。", text)
         self.assertIn("- 要換的文字：`title`（主標）、`sub`。", text)
         self.assertIn("`--clipen-主色: #ff6a3d`", text)
-        self.assertIn("add_custom_component", text)
+        self.assertIn("重新畫一個符合新鏡頭的", text)
 
     def test_a_film_made_in_english_writes_its_style_in_english(self):
         from unittest import mock
@@ -892,152 +1014,3 @@ class ProductionWorkbenchTests(unittest.TestCase):
         self.assertEqual(current(), "zh-TW")
         _, chinese = style_skill.build(self.repository, self.project, self.run)
         self.assertIn("## 節奏與畫面", chinese["SKILL.md"])
-
-    def test_second_ai_round_can_render_after_preview_budget_is_renewed(self):
-        from clipen.rendering import PreviewRenderRepository
-
-        class Renderer:
-            def render(self, project, timeline, output, cancel, progress):
-                output.write_bytes(b"preview")
-                progress(1)
-
-        self.f.tools.preview_renderer = Renderer()
-
-        def render():
-            result = self.f.tools.production_call("render_preview", {}).payload
-            for cancel, thread in self.f.tools._preview_jobs.values():
-                thread.join(3)
-            self.assertEqual(
-                PreviewRenderRepository(self.f.projects).get(self.project, result["render"]["render_id"])["state"],
-                "succeeded",
-            )
-            return result["render"]["render_id"]
-
-        with (
-            patch("clipen.editing.production_preview.verify_output"),
-            patch.object(
-                self.f.tools,
-                "_production_validate_sequence",
-                return_value=type("Result", (), {"payload": {"render_issues": []}})(),
-            ),
-        ):
-            first = render()
-            self.stop()
-            revision = self.repository.current_revision(self.project, self.run)
-            self.repository.request_refinement(
-                self.project, self.run, "second-render-round", revision.revision_id, "只降低原音"
-            )
-            self.repository.activate(self.project, self.run)
-            self.f.call("set_source_audio", item_id="agent-video-0001", mode="mute", gain_db=0, summary="第二輪修改")
-            second = render()
-            self.assertNotEqual(first, second)
-            self.assertEqual(self.repository.get(self.project, self.run).preview_renders, 1)
-
-    def test_the_first_cut_is_rendered_for_the_person_without_using_the_ais_previews(self):
-        from clipen.editing.agent_tools import EditAgentTools
-        from clipen.editing.coordinator import EditAgentCoordinator
-        from clipen.editing.production_preview import first_cut_preview
-        from clipen.rendering import PreviewRenderRepository
-
-        class Renderer:
-            def __init__(self, *args, **kwargs):
-                pass
-
-            def render(self, project, timeline, output, cancel, progress):
-                output.write_bytes(b"preview")
-                progress(1)
-
-        clean = type("Result", (), {"payload": {"render_issues": []}})()
-        before = self.repository.get(self.project, self.run)
-        with (
-            patch("clipen.editing.production_preview.verify_output"),
-            patch("clipen.editing.production_preview.FfmpegPreviewRenderer", Renderer),
-            patch.object(EditAgentTools, "_production_validate_sequence", return_value=clean),
-        ):
-            result = first_cut_preview(self.repository, self.project, self.run)
-            render_id = result.payload["render"]["render_id"]
-            deadline = threading.Event()
-            store = PreviewRenderRepository(self.f.projects)
-            for _ in range(60):
-                if store.get(self.project, render_id)["state"] == "succeeded":
-                    break
-                deadline.wait(0.05)
-            self.assertEqual(store.get(self.project, render_id)["state"], "succeeded")
-        # The AI keeps every one of its own previews, and the run carries on.
-        after = self.repository.get(self.project, self.run)
-        self.assertEqual(after.preview_renders, before.preview_renders)
-        self.assertEqual(after.state, "running")
-        draft = EditAgentCoordinator(self.repository, self.f.root).status(self.project)["production"]["draft_preview"]
-        self.assertEqual(draft["render_id"], render_id)
-        self.assertTrue(draft["first_cut"])
-
-    def test_films_the_person_watches_are_rendered_sharp_and_the_ais_working_previews_are_not(self):
-        from dataclasses import replace
-
-        from clipen.editing.production_preview import person_size
-        from clipen.editing.workbench import tools_for
-
-        portrait = replace(self.repository.current_revision(self.project, self.run).timeline, width=720, height=1280)
-        person = tools_for(self.repository, self.project, self.run)
-        with patch("clipen.editing.film_export._footage_short_side", return_value=2160):
-            self.assertEqual(person_size(person, portrait), [1080, 1920])
-            # The AI checks its own work at the edit's size, which is quicker to render.
-            self.assertIsNone(person_size(self.f.tools, portrait))
-            # Already that sharp: nothing to change.
-            self.assertIsNone(person_size(person, replace(portrait, width=1080, height=1920)))
-        # Footage smaller than 1080 gains nothing from it.
-        with patch("clipen.editing.film_export._footage_short_side", return_value=720):
-            self.assertIsNone(person_size(person, portrait))
-
-    def test_a_first_cut_that_cannot_render_is_left_to_the_ai(self):
-        from clipen.editing.agent_tools import EditAgentTools
-        from clipen.editing.production_preview import first_cut_preview
-
-        broken = type("Result", (), {"payload": {"render_issues": [{"code": "gap"}]}})()
-        with patch.object(EditAgentTools, "_production_validate_sequence", return_value=broken):
-            self.assertIsNone(first_cut_preview(self.repository, self.project, self.run))
-
-    def test_manual_preview_does_not_consume_ai_budget_or_cancel_terminal_run(self):
-        self.stop()
-        from clipen.editing.coordinator import EditAgentCoordinator
-
-        before = self.repository.get(self.project, self.run)
-
-        class Renderer:
-            def render(self, project, timeline, output, cancel, progress):
-                progress(0.5)
-                self.cancelled = cancel.is_set()
-                output.write_bytes(b"preview")
-                progress(1)
-
-        renderer = Renderer()
-        coordinator = EditAgentCoordinator(self.repository, self.f.root)
-        from clipen.editing.workbench import tools_for
-
-        tools = tools_for(self.repository, self.project, self.run)
-        tools.preview_renderer = renderer
-        coordinator._user_previews[(self.project, self.run)] = tools
-        try:
-            with (
-                patch("clipen.editing.production_preview.verify_output"),
-                patch.object(
-                    tools,
-                    "_production_validate_sequence",
-                    return_value=type("Result", (), {"payload": {"render_issues": []}})(),
-                ),
-            ):
-                result = coordinator.workbench_render(self.project, self.run, before.current_revision_id)
-                for cancel, thread in tools._preview_jobs.values():
-                    thread.join(3)
-            from clipen.rendering import PreviewRenderRepository
-
-            self.assertEqual(
-                PreviewRenderRepository(self.f.projects).get(self.project, result["render"]["render_id"])["state"],
-                "succeeded",
-            )
-            after = self.repository.get(self.project, self.run)
-            self.assertEqual(after.preview_renders, before.preview_renders)
-            self.assertEqual(after.state, before.state)
-            self.assertFalse(renderer.cancelled)
-        finally:
-            coordinator.close()

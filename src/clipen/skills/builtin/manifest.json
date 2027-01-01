@@ -1,6 +1,6 @@
 {
   "skill_id": "clipen-core",
-  "version": "3.1.0",
+  "version": "5.8.0",
   "name": "Clipen 製作核心",
   "description": "所有影片製作 Skill 共用的取證、剪輯、字幕、聲音、畫面效果與交付流程，以及內建的畫面設計素材。",
   "renderer": "clipen.program-components.v1",
@@ -12,7 +12,7 @@
     "preview"
   ],
   "limitations": [
-    "畫面指示使用固定目標位置，沒有自動物件追蹤。",
+    "跟著畫面的追蹤需要看得見的紋理或邊緣；全白的牆、天空和水面跟不住。",
     "音訊量測不代表 AI 已聆聽；ASR 與對齊結果各自標示驗證狀態。"
   ],
   "provenance": "Clipen original instructions and procedural graphics. No third-party footage or music bundled. Original OFL-1.1 Chenyuluoyan and Iansui fonts are bundled with their licenses and pinned source hashes.",
@@ -36,16 +36,12 @@
       "1:1": [45, 60],
       "16:9": [60, 120]
     },
-    "max_gap_seconds": 8,
-    "opening_seconds": 3,
-    "ending_seconds": 3,
-    "max_shot_seconds": 6,
     "black_min_seconds": 0.3,
-    "dark_ending_ratio": 0.5,
     "max_uncaptioned_speech_seconds": 6,
     "max_muted_speech_seconds": 6,
     "loudness": {"min_lufs": -16, "target_lufs": -15, "peak_dbfs": -1.5},
-    "visible": {"min_seconds": 0.8, "min_changed_ratio": 0.004, "min_effect_changed_ratio": 0.02,
-      "invisible_ratio": 0.001, "min_transition_seconds": 0.4, "min_punch_scale": 1.15, "min_ramp_change": 0.3}
+    "visible": {"invisible_ratio": 0.001, "read_characters_per_second": 9},
+    "voice": {"min_over_music_db": 5},
+    "cuts": {"brightness": 25, "colour": 18, "change_window_seconds": 0.5, "section_step_db": 3}
   }
 }

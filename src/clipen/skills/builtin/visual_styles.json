@@ -114,7 +114,6 @@
     "visual_style_id": "tpl-travel-vlog",
     "name": "旅遊 vlog",
     "description": "手札體描邊標題、膠帶地點小標、黃色貼圖反應字，旅行手帳感。",
-    "preview_resource": "assets/style-tpl-travel-vlog.png",
     "overrides": {
       "palette": {
         "ink": [
@@ -221,7 +220,6 @@
     "visual_style_id": "tpl-product-unboxing",
     "name": "產品開箱",
     "description": "斜切色塊標題、黑底規格標籤、爆炸星形反應字，進場帶震動。",
-    "preview_resource": "assets/style-tpl-product-unboxing.png",
     "overrides": {
       "palette": {
         "ink": [
@@ -328,7 +326,6 @@
     "visual_style_id": "tpl-travel-highlight",
     "name": "旅遊精華",
     "description": "寬字距宋體標題、細線地點、沒有貼圖，全部緩慢淡入，畫面留給風景。",
-    "preview_resource": "assets/style-tpl-travel-highlight.png",
     "overrides": {
       "palette": {
         "ink": [
@@ -436,7 +433,6 @@
     "visual_style_id": "tpl-food-review",
     "name": "美食探店",
     "description": "圓體膠囊店名、價格吊牌、白色對話框反應，彈跳進場。",
-    "preview_resource": "assets/style-tpl-food-review.png",
     "overrides": {
       "palette": {
         "ink": [
@@ -543,7 +539,6 @@
     "visual_style_id": "tpl-daily-vlog",
     "name": "日常 vlog",
     "description": "翩翩體手寫字、波浪底線與小閃光，像在寫字一樣逐步出現。",
-    "preview_resource": "assets/style-tpl-daily-vlog.png",
     "overrides": {
       "palette": {
         "ink": [
@@ -650,7 +645,6 @@
     "visual_style_id": "tpl-product-demo",
     "name": "產品 demo",
     "description": "深色介面面板、STEP 鍵帽小標、俐落直線指示，從左滑入。",
-    "preview_resource": "assets/style-tpl-product-demo.png",
     "overrides": {
       "palette": {
         "ink": [
@@ -758,7 +752,6 @@
     "visual_style_id": "tpl-product-review",
     "name": "產品評測",
     "description": "螢光筆劃重點標題、優缺點打勾打叉、魏碑印章結論，蓋章式進場。",
-    "preview_resource": "assets/style-tpl-product-review.png",
     "overrides": {
       "palette": {
         "ink": [
@@ -865,7 +858,6 @@
     "visual_style_id": "tpl-event-recap",
     "name": "活動紀錄",
     "description": "凌慧體金色標題配細線、名字加細底線、柔光重點字，典雅淡入。",
-    "preview_resource": "assets/style-tpl-event-recap.png",
     "overrides": {
       "palette": {
         "ink": [
@@ -972,8 +964,7 @@
   {
     "visual_style_id": "tpl-shorts-highlight",
     "name": "短影音精華",
-    "description": "紅黑雙描邊大字、螢光色塊小標、帶陰影的爆字，快速震動進場。",
-    "preview_resource": "assets/style-tpl-shorts-highlight.png",
+    "description": "紅底白字開場大字、黃底小標、黃字黑描邊的重點字，快速彈出進場。",
     "overrides": {
       "palette": {
         "ink": [
@@ -1081,7 +1072,6 @@
     "visual_style_id": "tpl-travel-program",
     "name": "人物與體驗旅遊節目",
     "description": "深青與暖杏色、人物引言、地點與體驗資訊。",
-    "preview_resource": "assets/style-tpl-travel-program.png",
     "overrides": {
       "palette": {
         "ink": [
@@ -1189,7 +1179,6 @@
     "visual_style_id": "tpl-travel-vfx-reels",
     "name": "旅遊實景特效",
     "description": "黑體地名藏進實景，換景跟著前景與門窗，顏色取自畫面裡的光。",
-    "preview_resource": "assets/style-tpl-travel-vfx-reels.png",
     "overrides": {
       "palette": {
         "ink": [

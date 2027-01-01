@@ -497,6 +497,23 @@ class ProjectStorageTests(unittest.TestCase):
         self.assertEqual(busy.exception.code, "project_busy")
         self.assertTrue((self.projects / created.project_id).is_dir())
 
+    def test_what_is_written_after_a_project_was_deleted_does_not_hide_the_others(self) -> None:
+        gone = self.repository.create_project("request-create-delete-5", "刪掉的")
+        other = self.repository.create_project("request-create-delete-6", "留著的")
+        self.repository.delete_project(gone.project_id, "request-delete-project-6", gone.revision, gone.name)
+        late = self.projects / gone.project_id / "agent-production" / "in-4k"
+        late.mkdir(parents=True)
+        (late / "0001.png").write_bytes(b"late")
+        self.assertEqual([p.project_id for p in self.repository.list_projects()], [other.project_id])
+        ProjectRepository(self.projects)  # Clipen is opened again.
+        self.assertFalse((self.projects / gone.project_id).exists())
+
+        # A project that lost its data was not deleted by anyone: it is told, and left as it is.
+        (self.projects / other.project_id / "project.sqlite3").unlink()
+        there, damaged = ProjectRepository(self.projects).read_projects()
+        self.assertEqual((there, [(one["project_id"], one["code"]) for one in damaged]), ((), [(other.project_id, "storage_corrupt")]))
+        self.assertTrue((self.projects / other.project_id).is_dir())
+
     def test_delete_project_rejects_symlink_and_preserves_external_file(self) -> None:
         created = self.repository.create_project("request-create-delete-3", "安全刪除")
         external = self.root / "external-original.mov"

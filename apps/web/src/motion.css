@@ -1,0 +1,220 @@
+/* How the app moves (DESIGN.md §2): one curve, one direction (onward is to the left, as a timeline runs), and only
+   transform and opacity. The script half is motion.ts. */
+:root {
+  --motion-travel: 420ms;
+}
+
+/* 1. What can be touched answers the pointer. */
+.work, .media-tile { transition: transform 260ms var(--ease-standard), border-color 260ms var(--ease-standard); }
+.work-cover { overflow: hidden; }
+.work-cover img { transition: transform 700ms var(--ease-standard); }
+@media (hover: hover) {
+  .work:hover, .media-tile:hover { transform: translateY(-4px); }
+  .media-tile:hover { border-color: var(--line-strong); }
+  .work:hover .work-cover img { transform: scale(1.05); }
+}
+.hover-film { position: absolute; inset: 0; pointer-events: none; }
+.hover-film video { width: 100%; height: 100%; object-fit: cover; opacity: 0; transition: opacity 200ms linear; }
+.hover-film video.is-on { opacity: 1; }
+.work-length { z-index: 1; }
+.motion-glide { position: fixed; z-index: 40; pointer-events: none; border: 1px solid var(--accent-line); border-radius: var(--radius-tag, 6px); background: var(--accent-soft); transform-origin: 0 0; }
+.motion-ghost { position: fixed !important; margin: 0 !important; pointer-events: none; z-index: 60; }
+
+/* 2. Pages. The bar stays still; what is under it is pushed along the steps, and a project's card grows into its page. */
+@media (prefers-reduced-motion: no-preference) {
+  .workspace-bar { view-transition-name: bar; }
+  .workspace-steps button.is-active { view-transition-name: step; }
+  .workspace-layout, .work.is-turning { view-transition-name: page; }
+}
+::view-transition-group(*) { animation-duration: var(--motion-travel); animation-timing-function: var(--ease-standard); }
+::view-transition-old(root), ::view-transition-new(root) { animation-duration: 200ms; }
+::view-transition-old(bar), ::view-transition-old(foot) { display: none; }
+::view-transition-new(bar), ::view-transition-new(foot) { animation: none; }
+::view-transition-group(step) { z-index: 3; animation-duration: 320ms; }
+::view-transition-old(step), ::view-transition-new(step) { height: 100%; width: auto; animation-duration: 160ms; }
+[data-turn='next']::view-transition-old(page) { animation: turn-out 180ms var(--ease-standard) both; --turn: -36px; }
+[data-turn='next']::view-transition-new(page) { animation: turn-in var(--motion-travel) 40ms var(--ease-standard) both; --turn: 56px; }
+[data-turn='back']::view-transition-old(page) { animation: turn-out 180ms var(--ease-standard) both; --turn: 36px; }
+[data-turn='back']::view-transition-new(page) { animation: turn-in var(--motion-travel) 40ms var(--ease-standard) both; --turn: -56px; }
+:is([data-turn='open'], [data-turn='close'])::view-transition-image-pair(page) { overflow: clip; border-radius: 8px; }
+:is([data-turn='open'], [data-turn='close'])::view-transition-old(page),
+:is([data-turn='open'], [data-turn='close'])::view-transition-new(page) { width: 100%; height: auto; animation-duration: 260ms; }
+@keyframes turn-out { to { opacity: 0; transform: translateX(var(--turn)); } }
+@keyframes turn-in { from { opacity: 0; transform: translateX(var(--turn)); } }
+
+/* 3. The AI at work: the picture it has its hands on is lifted off the page with a green light behind it. The green
+   means only this, and it is there from the first moment to the last: data-ai is on the page as long as an AI is at work and the page
+   hears of it. It follows its signs of life: bright while it works, lower while it thinks, still and plain to see once nothing new has
+   come for minutes. */
+.ai-float { position: relative; isolation: isolate; }
+.ai-glow { position: absolute; inset: 0; z-index: -1; border-radius: 8px; pointer-events: none; opacity: 0; transition: opacity 900ms var(--ease-standard); }
+.ai-glow::before { content: ''; position: absolute; inset: 0; border-radius: inherit; animation: ai-breathe 3.2s ease-in-out infinite alternate;
+  box-shadow: 0 0 0 1px rgb(var(--ai-light) / .55), 0 0 26px 3px rgb(var(--ai-light) / .5), 0 0 80px 16px rgb(var(--ai-light) / .34); }
+.ai-lift { position: absolute; inset: 0; overflow: hidden; border-radius: 8px; background: var(--surface-0); animation: ai-drift 6.4s ease-in-out infinite; }
+[data-ai] .ai-glow { opacity: 1; }
+[data-ai='thinking'] .ai-glow { opacity: .8; }
+[data-ai='quiet'] .ai-glow { opacity: .6; }
+[data-ai='quiet'] .ai-lift { animation-play-state: paused; }
+[data-ai='quiet'] .ai-glow::before { animation: none; }
+@keyframes ai-breathe { from { opacity: .7; } to { opacity: 1; } }
+@keyframes ai-drift { 0%, 100% { translate: 0 4px; } 50% { translate: 0 0; } }
+
+/* The stage: the picture fills it to its edges, while the AI works and after, and the light falls on the panels round it.
+   It lies over them but can be clicked through. */
+@media (min-width: 1001px) and (min-height: 640px) { html.is-reviewing .rv-studio.rv-studio.rv-studio.rv-studio.rv-studio > .rv-stage { padding: 0; } }
+html.is-reviewing .rv-studio.rv-studio.rv-studio.rv-studio.rv-studio.is-ai-live, html .rv-studio.is-ai-live > .rv-stage:has(> .ai-float) { overflow: visible; }
+.rv-stage:has(> .ai-float) { z-index: 2; pointer-events: none; }
+.rv-stage > :is(.ai-float, .ai-glow) { width: min(100%, calc(var(--review-frame-height, max(300px, 100vh - 350px)) * var(--film-ratio, 1.7778))); aspect-ratio: var(--film-aspect, 16 / 9); }
+.ai-lift > :is(.rv-ai-stage, .rv-ai-stage.is-over, .rv-ai-sketch) { position: absolute; inset: 0; width: 100%; height: 100%; max-height: none; min-height: 0; aspect-ratio: auto; }
+.rv-studio.is-ai-live .nle-clip { transition: left var(--motion-travel) var(--ease-standard), width var(--motion-travel) var(--ease-standard); }
+/* The picture keeps one size from the AI's first cut to the finished film. The timeline has one height while the AI works,
+   up to four lanes: what those take in the finished film (`data-held`: a little lower than usual), less the status line above. Its own
+   bars and lanes are lower meanwhile. With more lanes it gets as tall as they need (`--rv-every-track`, ReviewNotes.tsx), so that the
+   main picture, the lowest of them, is never cut off. */
+@media (min-width: 1001px) and (min-height: 640px) {
+  .rv-studio:is(.is-ai-live, [data-held]):not([data-side-timeline]) { --lane: 18px; --lane-shot: 32px; --lane-music: 14px; }
+  .rv-studio.is-ai-live:not([data-side-timeline]) { --rv-timeline-h: max(134px, var(--rv-every-track, 0px)); }
+  .rv-studio[data-held]:not(.is-ai-live, [data-side-timeline]) { --lane: 24px; --lane-shot: 42px; --lane-music: 20px; }
+  .rv-studio:is(.is-ai-live, [data-held]):not([data-side-timeline]) > .nle .nle-canvas > .nle-track { height: var(--lane); }
+  .rv-studio:is(.is-ai-live, [data-held]):not([data-side-timeline]) > .nle .nle-canvas > .nle-track.is-shot { height: var(--lane-shot); }
+  .rv-studio:is(.is-ai-live, [data-held]):not([data-side-timeline]) > .nle .nle-canvas > .nle-track.is-music { height: var(--lane-music); }
+  .rv-studio.is-ai-live:not([data-side-timeline]) > .nle .nle-canvas > .nle-ruler { height: 20px; }
+  html.is-reviewing .rv-studio.is-ai-live:not([data-side-timeline]) > .nle .nle-toolbar { height: 28px; }
+}
+@media (min-width: 1920px) and (min-height: 1050px) {
+  .rv-studio.is-ai-live:not([data-side-timeline]) { --rv-timeline-h: max(162px, var(--rv-every-track, 0px)); --lane: 24px; --lane-shot: 42px; --lane-music: 18px; }
+  .rv-studio[data-held]:not(.is-ai-live, [data-side-timeline]) { --lane: 30px; --lane-shot: 52px; --lane-music: 26px; }
+}
+@media (min-width: 2300px) and (min-height: 1250px) {
+  .rv-studio.is-ai-live:not([data-side-timeline]) { --rv-timeline-h: max(210px, var(--rv-every-track, 0px)); --lane: 34px; --lane-shot: 62px; --lane-music: 26px; }
+  .rv-studio[data-held]:not(.is-ai-live, [data-side-timeline]) { --lane: 40px; --lane-shot: 72px; --lane-music: 34px; }
+}
+.rv-studio.is-ai-live .is-shot .nle-clip { background-size: auto 100%; background-repeat: repeat-x; }
+
+/* Shots not seen yet, each played once, pushed on to the next like film through a gate. */
+.ai-pass { position: absolute; inset: 0; }
+/* A new picture takes over from the last one directly, not up from black. */
+.rv-studio.is-ai-live .rv-ai-frame.is-cut { animation: none; }
+.ai-pass-shot { position: absolute; inset: 0; }
+.ai-pass-shot > * { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+.ai-pass-shot.is-coming { opacity: 0; }
+.ai-pass-shot.is-in { animation: pass-in 560ms cubic-bezier(.6, 0, .2, 1) backwards; }
+.ai-pass-shot.is-in.is-first { animation: pass-first var(--motion-travel) var(--ease-standard) backwards; }
+.ai-pass-shot.is-out { animation: pass-out 560ms cubic-bezier(.6, 0, .2, 1) forwards; }
+.ai-pass p { position: absolute; left: 12px; bottom: 12px; margin: 0; padding: 6px 12px; border-radius: 8px; background: rgb(12 12 14 / .78); color: #f4f4f5; font-size: var(--fs-aux); }
+@keyframes pass-in { from { transform: translateX(100%); } }
+@keyframes pass-out { to { transform: translateX(-100%); } }
+@keyframes pass-first { from { opacity: 0; } }
+
+/* Before the first cut: the person's own footage, one picture at a time and never the same one twice. */
+.rv-pending-message:has(.ai-footage) { overflow: clip; padding-inline: 0; container-type: size; }
+.rv-pending-message:has(.ai-footage) > h3 { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+.ai-footage { --w: min(50cqw, calc((100cqh - 96px) * 16 / 9)); width: 100%; }
+.ai-footage-strip { position: relative; height: calc(var(--w) * 9 / 16); }
+.ai-footage-strip figure { position: absolute; top: 0; left: calc(50% - var(--w) / 2); width: var(--w); height: 100%; margin: 0; opacity: .3;
+  transform: translateX(calc(var(--place) * (100% + 16px))); transition: transform 760ms cubic-bezier(.6, 0, .2, 1), opacity 760ms var(--ease-standard); }
+.ai-footage-strip figure.is-now { opacity: 1; }
+.ai-footage-strip .ai-float { height: 100%; }
+.ai-footage-strip figure:not(.is-now) .ai-glow { opacity: 0; }
+.ai-footage-strip figure:not(.is-now) :is(.ai-lift, .ai-glow::before) { animation: none; }
+.ai-footage-strip img { display: block; width: 100%; height: 100%; object-fit: cover; }
+.rv-pending-message .ai-footage-name { display: flex; justify-content: center; gap: 12px; margin: 20px 0 0; max-width: none; color: var(--text-2); }
+.ai-footage-name strong { max-width: 60%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; color: var(--text); animation: name-in var(--motion-travel) var(--ease-standard); }
+@keyframes name-in { from { opacity: 0; transform: translateX(16px); } }
+
+.ai-done { display: grid; gap: 6px; }
+.ai-done-row { display: grid; grid-template-columns: 72px minmax(0, 1fr); align-items: center; }
+.ai-done-row b { font-size: var(--fs-aux); font-weight: 500; color: var(--text-2); }
+.ai-done-row > div { position: relative; height: 28px; border-radius: 6px; background: var(--surface-0); overflow: hidden; }
+.ai-done-row i { position: absolute; inset-block: 0; padding-inline: 8px; overflow: hidden; border: 1px solid var(--line-strong); border-radius: 6px; background: var(--surface-3); color: var(--text-2);
+  font: 500 var(--fs-aux)/26px inherit; font-style: normal; white-space: nowrap; animation: block-in var(--motion-travel) var(--ease-standard) backwards; }
+.ai-done-row i.is-now { border-color: var(--text-2); color: var(--text); }
+@keyframes block-in { from { opacity: 0; transform: translateY(100%); } }
+
+/* The step the AI is at runs on while it works, slower while it thinks, and stands still when it does. */
+.production-steps li.is-now { position: relative; overflow: hidden; background: var(--surface-3); }
+.production-steps li.is-now::after { content: ''; position: absolute; inset: 0; background: var(--text); transform: translateX(-100%); animation: step-run 2.2s var(--ease-standard) infinite; }
+.is-thinking .production-steps li.is-now::after { animation-duration: 5s; }
+.is-quiet .production-steps li.is-now::after { animation: none; transform: none; opacity: .4; }
+@keyframes step-run { 70%, 100% { transform: translateX(100%); } }
+
+/* Asked for less movement: everything above is still there to see, and nothing of it moves. */
+@media (prefers-reduced-motion: reduce) {
+  .work, .media-tile, .work-cover img, .ai-glow, .ai-footage-strip figure, .rv-studio.is-ai-live .nle-clip { transition: none; }
+  .work:hover, .media-tile:hover, .work:hover .work-cover img { transform: none; }
+  .ai-lift, .ai-glow::before, .ai-pass-shot, .ai-pass-shot.is-in, .ai-pass-shot.is-in.is-first, .ai-footage-name strong, .ai-done-row i { animation: none; }
+  .ai-pass-shot.is-out { display: none; }
+  .production-steps li.is-now::after { animation: none; transform: none; }
+}
+
+/* While it changes a film that is there, the film stays the person's to play, a little smaller, with the same light behind it. The light
+   is brighter while the playhead is in what the AI changed, and those clips are lit on the timeline. */
+.rv-stage:has(> .ai-glow) > video, .rv-stage > .ai-glow { grid-area: 1 / 1 / 2 / 2; }
+.rv-stage > video.rv-piece { opacity: 0; background: none; pointer-events: none; }
+.rv-stage > video.rv-piece.is-on { opacity: 1; }
+.rv-stage > :is(video, .rv-still) { transition: transform 520ms var(--ease-standard); }
+[data-ai] .rv-stage:has(> .ai-glow) { overflow: clip; }
+[data-ai] .rv-stage:has(> .ai-glow) > :is(video, .rv-still, .ai-glow) { transform: scale(.95); }
+/* What is taken up of the film by hand meanwhile stands in the same light. */
+[data-ai] .rv-element-over .rv-element-frame { transform: scale(.95); box-shadow: 0 0 0 1px rgb(var(--ai-light) / .55), 0 0 26px 3px rgb(var(--ai-light) / .5), 0 0 80px 16px rgb(var(--ai-light) / .34); }
+/* Beside a film of another shape than the stage its own dark sides would cover the light. */
+[data-ai] .rv-stage:has(> .ai-glow) > video { background: none; }
+/* It lies in the film's own place and takes none: whatever stands there while a person changes something keeps it. */
+.rv-stage > .ai-glow { inset: 0; margin: auto; z-index: auto; max-height: 100%; }
+[data-ai] .rv-stage:is([data-at='edit'], [data-at='made']) > .ai-glow { opacity: 1; }
+[data-ai] .rv-stage:is([data-at='edit'], [data-at='made']) > .ai-glow::before { animation: none;
+  box-shadow: 0 0 0 2px rgb(var(--ai-light) / .95), 0 0 30px 7px rgb(var(--ai-light) / .75), 0 0 90px 22px rgb(var(--ai-light) / .45); }
+.rv-at-say { position: absolute; z-index: 3; top: 14px; left: 50%; width: max-content; margin: 0; max-width: calc(100% - 28px); padding: 6px 12px; border: 1px solid rgb(var(--ai-light) / .55); border-radius: 14px; background: rgb(12 16 13 / .86); color: #fff;
+  font-size: var(--fs-aux); line-height: 1.5; text-align: center; text-wrap: balance; pointer-events: none; transform: translateX(-50%); animation: at-say 260ms var(--ease-standard); }
+.rv-at-say[data-kind='look'] { border-color: rgb(255 255 255 / .22); }
+.rv-at-say em { display: block; font-style: normal; opacity: .72; }
+@keyframes at-say { from { opacity: 0; transform: translate(-50%, -8px); } }
+
+.nle-track .nle-clip { transition: box-shadow 260ms linear; }
+.nle-track .nle-clip.is-at-look { outline: 1.5px dashed var(--look-line); outline-offset: 0; }
+.nle-track .nle-clip.is-at-edit { z-index: 2; box-shadow: 0 0 0 1.5px rgb(var(--ai-light) / .95), 0 0 12px 2px rgb(var(--ai-light) / .5); }
+.nle-track .nle-clip.is-at-ready { box-shadow: 0 0 0 1.5px rgb(var(--ai-light) / .95), 0 0 18px 4px rgb(var(--ai-light) / .8); }
+/* The light of a shot is inside it: its row lies over the others, and a light around it would fall on their names. */
+.nle-track.is-shot .nle-clip:is(.is-at-edit, .is-at-ready) { box-shadow: none; }
+.nle-track.is-shot .nle-clip:is(.is-at-edit, .is-at-ready)::after { content: ''; position: absolute; inset: 0; z-index: 1; border-radius: inherit; pointer-events: none; box-shadow: inset 0 0 0 2px rgb(var(--ai-light) / .95), inset 0 0 14px 2px rgb(var(--ai-light) / .5); }
+.nle-track .nle-heads { box-shadow: 0 1px var(--line); }
+.nle-track .nle-clip.is-at-gone { opacity: .4; text-decoration: line-through; }
+
+.rv-at-desk { display: flex; align-items: center; gap: 10px; min-width: 0; margin: 0; padding: 4px; font-size: var(--fs-aux); }
+.rv-at-desk > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.rv-at-desk > b { flex: none; font-weight: 600; font-variant-numeric: tabular-nums; }
+.rv-at-desk > span { color: var(--text-2); }
+
+@media (prefers-reduced-motion: reduce) {
+  .rv-stage > :is(video, .rv-still), .nle-track .nle-clip { transition: none; }
+  .rv-at-say { animation: none; }
+}
+
+/* The AIs' own pointers, one for each that is at work: a filled arrow with the AI's name and what it does, so that none is taken for
+   the person's. It stands where that AI last was. While it thinks it breathes there; it never drifts. */
+:is(.rv-studio, .rv-pending):has(> .ai-cursors) { position: relative; }
+.ai-cursors { position: absolute; inset: 0; z-index: 6; pointer-events: none; }
+.ai-cursor { --own: 82 214 118; position: absolute; left: 0; top: 0; color: rgb(var(--own)); transition: transform 520ms cubic-bezier(.4, 0, .2, 1), opacity 260ms linear; animation: at-cursor 320ms linear; }
+.ai-cursor[data-who='second'] { --own: 118 178 255; }
+.ai-cursor[data-who='songs'] { --own: 226 150 255; }
+.ai-cursor.is-carried { transition: opacity 260ms linear; }
+.ai-cursor.is-nowhere { opacity: 0; }
+.ai-cursor > svg { display: block; overflow: visible; filter: drop-shadow(0 1px 2px rgb(0 0 0 / .6)); }
+.ai-cursor > svg path { fill: currentColor; stroke: #0b0d0b; stroke-width: 1.4; stroke-linejoin: round; paint-order: stroke; }
+.ai-cursor[data-edge='right'] > svg { transform: rotate(180deg); }
+.ai-cursor[data-edge='up'] > svg { transform: rotate(90deg); }
+.ai-cursor[data-edge='down'] > svg { transform: rotate(-90deg); }
+.ai-cursor-name { position: absolute; left: 15px; top: 13px; display: inline-flex; align-items: center; gap: 5px; height: 24px; padding: 0 9px 0 7px; border-radius: 4px 12px 12px 12px; background: rgb(var(--own)); color: #0b0d0b; white-space: nowrap; transition: left 260ms var(--ease-standard), top 260ms var(--ease-standard); }
+.ai-cursor-name b { font-size: 12px; font-weight: 600; line-height: 1; }
+.ai-cursor-name .ai-mark { width: 13px; height: 13px; }
+.ai-cursor-name img.ai-mark { filter: brightness(0); }
+.ai-cursor.is-small .ai-cursor-name { gap: 0; padding: 0 5.5px; border-radius: 12px; }
+.ai-cursor.is-small .ai-cursor-name b { position: absolute; visibility: hidden; }
+/* Only how strongly it shows changes, and in small steps: with something else moving elsewhere on the page every frame of both would have
+   all of the page between them put together anew, while a film is being made on the same computer. */
+.ai-cursor-name::before { content: ''; position: absolute; inset: 0; z-index: -1; border-radius: inherit; opacity: 0; box-shadow: 0 0 16px 5px rgb(var(--own) / .6); transition: opacity 260ms linear; }
+.ai-cursor[data-state='thinking'] .ai-cursor-name::before { animation: ai-think 2.6s steps(16) infinite alternate; }
+.ai-cursor[data-state='quiet'] { opacity: .5; }
+@keyframes ai-think { from { opacity: .1; } to { opacity: 1; } }
+@keyframes at-cursor { from { opacity: 0; } }
+@media (prefers-reduced-motion: reduce) { .ai-cursor, .ai-cursor-name, .ai-cursor-name::before { transition: none; animation: none !important; } }

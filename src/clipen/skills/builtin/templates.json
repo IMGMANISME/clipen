@@ -3,33 +3,28 @@
     "template_id": "travel-vfx-reels",
     "name": "旅遊實景特效",
     "category": "旅遊",
-    "description": "把旅程剪成直式短片，特效、動畫與文字都長在實拍畫面裡。",
-    "default_brief": "用素材剪出一支跟著音樂走的旅遊短片：保留最美的瞬間，字融進實景裡，加上配樂和轉場。",
-    "visual_style_id": "tpl-travel-vfx-reels",
+    "description": "把旅程剪成直式短片，場景和場景在畫面裡接起來。",
+    "default_brief": "用素材剪出一支跟著音樂走的旅遊短片：讓每個地方在畫面裡接起來，字和效果都從實景長出來。",
+    "visual_style_id": "open",
     "font_style_id": "default",
     "aspect_ratio": "9:16",
-    "editorial_direction": "頭兩秒就用實景換景抓住人；設計放在素材給出機會的那一刻，高潮前後拉出速度差。",
-    "design_direction": "地名藏在實景後面、被經過的車或行人擋住；用門窗、車窗或前景換景，去背的實拍物件參與合成。",
+    "editorial_direction": "先找素材裡的接縫，再決定順序；開頭就讓人看懂玩法，歌打開時是最大的一次。",
+    "design_direction": "每一處後製都從拍到的東西長出來；接不起來就用切的。",
     "music_direction": "配樂主導節奏，原始現場聲做聲畫重音，剪點跟著拍子。",
-    "sample_title": "鎌倉",
-    "sample_detail": "江之電",
-    "preview_resource": "assets/style-tpl-travel-vfx-reels.png",
-    "sample_resource": "assets/sample-travel-vfx-reels.mp4",
     "tags": [
       "直式 9:16",
-      "特效融入實景",
-      "第一版到位"
+      "實景接實景",
+      "後製做滿"
     ],
-    "references": [
-      {
-        "creator": "Clipen",
-        "title": "實拍合成短片的審片紀錄",
-        "takeaway": "字被實景遮擋、實拍物件去背、用車身與窗柱換景；整理成 Clipen 原創做法。"
-      }
-    ],
-    "sample_duration_seconds": 8,
     "skill_resource": "template-skills/clipen-travel-vfx-reels/SKILL.md",
-    "verified": true
+    "verified": true,
+    "beats": [
+      "找出接縫",
+      "讓人看懂玩法",
+      "越接越順",
+      "最大的一次",
+      "乾淨收尾"
+    ]
   },
   {
     "template_id": "travel-vlog",
@@ -37,38 +32,25 @@
     "category": "旅遊",
     "description": "第一人稱帶觀眾走一趟：出發、路上、到了、感想。",
     "default_brief": "用素材剪出一支旅遊 vlog：保留路上最值得看的對話和發現，加上字幕和配樂。",
-    "visual_style_id": "tpl-travel-vlog",
-    "font_style_id": "handnote-tw",
+    "visual_style_id": "open",
+    "font_style_id": "default",
     "aspect_ratio": "16:9",
     "editorial_direction": "大致跟著行程走，只留最值得看的事與真實的對話與反應；地點、交通與花費在需要時才標出來。",
-    "design_direction": "手札體描邊標題、膠帶風格的「地點｜英文」小標，好笑或驚訝的瞬間才用黃色貼圖字。",
+    "design_direction": "樣子從這趟的光、地方和你的語氣長出來。",
     "music_direction": "輕快的木吉他或 lo-fi 節拍，說話時退到背景。",
-    "sample_title": "東京三天兩夜",
-    "sample_detail": "第一天・淺草",
-    "preview_resource": "assets/style-tpl-travel-vlog.png",
-    "sample_resource": "assets/sample-travel-vlog.mp4",
     "tags": [
       "第一人稱",
       "行程順序",
-      "地點標示"
+      "真實反應"
     ],
-    "references": [
-      {
-        "creator": "The DoDo Men",
-        "title": "YouTube 頻道",
-        "url": "https://www.youtube.com/@TheDoDoMen",
-        "takeaway": "旅遊行程的地名標示、激動句子放大、資訊寫進字幕；轉成 Clipen 原創版面。"
-      },
-      {
-        "creator": "壹加壹",
-        "title": "YouTube 頻道",
-        "url": "https://www.youtube.com/@illyandsean",
-        "takeaway": "左上角地點小標、店名與評價的小字標示、收斂的畫面質感；轉成 Clipen 原創版面。"
-      }
-    ],
-    "sample_duration_seconds": 8,
     "skill_resource": "template-skills/clipen-travel-vlog/SKILL.md",
-    "verified": true
+    "verified": true,
+    "beats": [
+      "今天去哪裡",
+      "路上發生的事",
+      "到了做什麼",
+      "你的感想"
+    ]
   },
   {
     "template_id": "food-review",
@@ -76,38 +58,25 @@
     "category": "生活",
     "description": "帶觀眾吃一家店：為什麼來、點了什麼、第一口的感想。",
     "default_brief": "用素材剪出一支探店影片：交代這家店在哪、點了什麼、第一口的真實反應，加上字幕和配樂。",
-    "visual_style_id": "tpl-food-review",
-    "font_style_id": "rounded-tw",
+    "visual_style_id": "open",
+    "font_style_id": "default",
     "aspect_ratio": "16:9",
     "editorial_direction": "交代來的理由與點了什麼，第一口和真實反應完整保留；價格與店名要有依據。",
-    "design_direction": "圓體膠囊店名、價格吊牌貼在食物旁邊，真心好吃或驚訝時才用對話框反應。",
+    "design_direction": "食物看得清楚、顏色好吃；樣子從這家店長出來。",
     "music_direction": "輕快節拍，吃東西與說感想時降低。",
-    "sample_title": "台南牛肉湯",
-    "sample_detail": "清晨五點的第一碗",
-    "preview_resource": "assets/style-tpl-food-review.png",
-    "sample_resource": "assets/sample-food-review.mp4",
     "tags": [
       "第一口",
       "店名與價格",
       "真實反應"
     ],
-    "references": [
-      {
-        "creator": "Joeman",
-        "title": "YouTube 頻道",
-        "url": "https://www.youtube.com/@joeman",
-        "takeaway": "描邊字幕與黃色重點、貼在人物旁的反應字；轉成 Clipen 原創版面。"
-      },
-      {
-        "creator": "壹加壹",
-        "title": "YouTube 頻道",
-        "url": "https://www.youtube.com/@illyandsean",
-        "takeaway": "左上角地點小標、店名與評價的小字標示、收斂的畫面質感；轉成 Clipen 原創版面。"
-      }
-    ],
-    "sample_duration_seconds": 8,
     "skill_resource": "template-skills/clipen-food-review/SKILL.md",
-    "verified": true
+    "verified": true,
+    "beats": [
+      "為什麼來",
+      "端上來",
+      "第一口",
+      "怎麼說"
+    ]
   },
   {
     "template_id": "product-unboxing",
@@ -115,32 +84,25 @@
     "category": "產品",
     "description": "從包裝、內容物到第一印象，讓觀眾知道買到什麼。",
     "default_brief": "用素材剪出一支開箱影片：依開箱順序介紹外盒、內容物和本體，資訊清楚，加上字幕和配樂。",
-    "visual_style_id": "tpl-product-unboxing",
-    "font_style_id": "variety-tw",
+    "visual_style_id": "open",
+    "font_style_id": "default",
     "aspect_ratio": "16:9",
     "editorial_direction": "依開箱順序：外盒、配件、本體、第一次使用；規格與價格只用素材或使用者提供的資訊。",
-    "design_direction": "斜切色塊大標開場，規格用黑底標籤貼在產品旁邊，真心驚訝時才用爆炸星形反應字。",
+    "design_direction": "說明乾淨清楚，放在它說的東西旁邊，不搶產品。",
     "music_direction": "乾淨的電子節拍，開箱與說明時降低音量。",
-    "sample_title": "新耳機開箱",
-    "sample_detail": "盒子裡有什麼？",
-    "preview_resource": "assets/style-tpl-product-unboxing.png",
-    "sample_resource": "assets/sample-product-unboxing.mp4",
     "tags": [
       "開箱順序",
-      "規格標示",
+      "看得清楚",
       "第一印象"
     ],
-    "references": [
-      {
-        "creator": "Joeman",
-        "title": "YouTube 頻道",
-        "url": "https://www.youtube.com/@joeman",
-        "takeaway": "描邊字幕與黃色重點、貼在人物旁的反應字；轉成 Clipen 原創版面。"
-      }
-    ],
-    "sample_duration_seconds": 8,
     "skill_resource": "template-skills/clipen-product-unboxing/SKILL.md",
-    "verified": true
+    "verified": true,
+    "beats": [
+      "外盒",
+      "裡面有什麼",
+      "本體",
+      "第一次用"
+    ]
   },
   {
     "template_id": "daily-vlog",
@@ -148,98 +110,77 @@
     "category": "生活",
     "description": "記錄一天裡發生的小事，像跟朋友聊天。",
     "default_brief": "用素材剪出一支日常 vlog：挑一天裡最有趣的幾件事，像跟朋友聊天一樣，加上字幕和配樂。",
-    "visual_style_id": "tpl-daily-vlog",
-    "font_style_id": "pen-tw",
+    "visual_style_id": "open",
+    "font_style_id": "default",
     "aspect_ratio": "16:9",
     "editorial_direction": "依一天的時間順序，留下有趣的對話與小事；空景和移動短短帶過。",
-    "design_direction": "翩翩體手寫標題配波浪底線，像寫字一樣出現；反應字可愛但不要太多。",
+    "design_direction": "樣子從這一天的地方、光和你的語氣長出來。",
     "music_direction": "溫暖的 lo-fi 或木吉他，說話時退到背景。",
-    "sample_title": "週末在家做蛋糕",
-    "sample_detail": "第一次就成功？",
-    "preview_resource": "assets/style-tpl-daily-vlog.png",
-    "sample_resource": "assets/sample-daily-vlog.mp4",
     "tags": [
       "生活感",
       "時間順序",
       "輕鬆對話"
     ],
-    "references": [
-      {
-        "creator": "壹加壹",
-        "title": "YouTube 頻道",
-        "url": "https://www.youtube.com/@illyandsean",
-        "takeaway": "左上角地點小標、店名與評價的小字標示、收斂的畫面質感；轉成 Clipen 原創版面。"
-      }
-    ],
-    "sample_duration_seconds": 8,
     "skill_resource": "template-skills/clipen-daily-vlog/SKILL.md",
-    "verified": true
+    "verified": true,
+    "beats": [
+      "今天哪裡不一樣",
+      "幾件小事",
+      "最意外的那件",
+      "收尾"
+    ]
   },
   {
     "template_id": "travel-highlight",
     "name": "旅遊精華",
     "category": "旅遊",
-    "description": "把整趟旅程剪成精華，畫面與音樂為主。",
+    "description": "整趟旅程最有記憶點的瞬間，跟著一首歌走。",
     "default_brief": "用素材剪出一支旅遊精華：把整趟旅程最有記憶點的畫面跟著音樂串起來，加上配樂和轉場。",
-    "visual_style_id": "tpl-travel-highlight",
-    "font_style_id": "cinematic-tw",
+    "visual_style_id": "open",
+    "font_style_id": "default",
     "aspect_ratio": "16:9",
     "editorial_direction": "挑整趟最好看、最有代表性的瞬間，跟著音樂節奏剪；說話只留最有感的一兩句。",
-    "design_direction": "寬字距宋體標題與細線地點小標，不用貼圖，全部緩慢淡入，畫面盡量留給風景。",
+    "design_direction": "樣子從歌和風景長出來；做多做少照你的要求。",
     "music_direction": "有起伏的配樂主導節奏，剪點跟著拍子。",
-    "sample_title": "冰島・十日",
-    "sample_detail": "Iceland 2026",
-    "preview_resource": "assets/style-tpl-travel-highlight.png",
-    "sample_resource": "assets/sample-travel-highlight.mp4",
     "tags": [
       "音樂主導",
       "精選畫面",
-      "收斂字卡"
+      "一首歌的起伏"
     ],
-    "references": [
-      {
-        "creator": "壹加壹",
-        "title": "YouTube 頻道",
-        "url": "https://www.youtube.com/@illyandsean",
-        "takeaway": "左上角地點小標、店名與評價的小字標示、收斂的畫面質感；轉成 Clipen 原創版面。"
-      }
-    ],
-    "sample_duration_seconds": 8,
     "skill_resource": "template-skills/clipen-travel-highlight/SKILL.md",
-    "verified": false
+    "verified": false,
+    "beats": [
+      "跟著歌進來",
+      "一段一段走",
+      "歌打開的地方",
+      "慢慢落下"
+    ]
   },
   {
     "template_id": "shorts-highlight",
     "name": "短影音精華",
     "category": "短影音",
-    "description": "直式精華短片，第一秒就要抓住目光。",
+    "description": "直式短片，第一秒就讓人停下來，一次只講一件事。",
     "default_brief": "用素材剪出一支直式短影音：第一秒就抓住目光，節奏明快，加上字幕和配樂。",
-    "visual_style_id": "tpl-shorts-highlight",
-    "font_style_id": "variety-tw",
+    "visual_style_id": "open",
+    "font_style_id": "default",
     "aspect_ratio": "9:16",
-    "editorial_direction": "開頭直接放最好笑或最驚人的瞬間，接著快速交代來龍去脈；每 2–3 秒要有新畫面或新資訊。",
-    "design_direction": "直式紅黑雙描邊大字、螢光色塊小標，重點字跟著台詞跳出，字幕放大。",
+    "editorial_direction": "從事情裡面開始，很快補上來龍去脈，高潮演完就停。",
+    "design_direction": "手機上一眼看得懂；樣子從這件事長出來。",
     "music_direction": "節奏明快的配樂，剪點跟著拍子。",
-    "sample_title": "這也太扯了吧",
-    "sample_detail": "一分鐘看完",
-    "preview_resource": "assets/style-tpl-shorts-highlight.png",
-    "sample_resource": "assets/sample-shorts-highlight.mp4",
     "tags": [
       "直式 9:16",
-      "前 1 秒抓人",
-      "快節奏"
+      "第一秒",
+      "只講一件事"
     ],
-    "references": [
-      {
-        "creator": "Joeman",
-        "title": "YouTube 頻道",
-        "url": "https://www.youtube.com/@joeman",
-        "takeaway": "描邊字幕與黃色重點、貼在人物旁的反應字；轉成 Clipen 原創版面。"
-      }
-    ],
-    "sample_duration_seconds": 8,
     "skill_resource": "template-skills/clipen-shorts-highlight/SKILL.md",
-    "verified": false
+    "verified": false,
+    "beats": [
+      "第一秒",
+      "怎麼會這樣",
+      "高潮",
+      "說完就停"
+    ]
   },
   {
     "template_id": "event-recap",
@@ -247,32 +188,25 @@
     "category": "紀錄",
     "description": "婚禮、聚會、展覽的重點回顧，保留現場的氣氛。",
     "default_brief": "用素材剪出一支活動紀錄：保留重要的時刻、大家的表情和現場氣氛，加上字幕和配樂。",
-    "visual_style_id": "tpl-event-recap",
-    "font_style_id": "ceremony-tw",
+    "visual_style_id": "open",
+    "font_style_id": "default",
     "aspect_ratio": "16:9",
     "editorial_direction": "依活動流程挑重點時刻：開場、主要時刻、大家的反應與收尾；致詞或誓詞保留完整的關鍵句。",
-    "design_direction": "楷書金色標題配細線、時間地點小標，人物名字加細底線，全部典雅淡入。",
+    "design_direction": "樣子從當天的場地、光和氣氛長出來。",
     "music_direction": "溫暖的鋼琴或弦樂，致詞時停或大幅降低。",
-    "sample_title": "小安＆阿哲",
-    "sample_detail": "2026.05.20 婚禮",
-    "preview_resource": "assets/style-tpl-event-recap.png",
-    "sample_resource": "assets/sample-event-recap.mp4",
     "tags": [
       "活動流程",
       "重點時刻",
       "現場氣氛"
     ],
-    "references": [
-      {
-        "creator": "壹加壹",
-        "title": "YouTube 頻道",
-        "url": "https://www.youtube.com/@illyandsean",
-        "takeaway": "左上角地點小標、店名與評價的小字標示、收斂的畫面質感；轉成 Clipen 原創版面。"
-      }
-    ],
-    "sample_duration_seconds": 8,
     "skill_resource": "template-skills/clipen-event-recap/SKILL.md",
-    "verified": false
+    "verified": false,
+    "beats": [
+      "誰的日子",
+      "到場",
+      "主要的時刻",
+      "散場前"
+    ]
   },
   {
     "template_id": "product-review",
@@ -280,32 +214,25 @@
     "category": "產品",
     "description": "實際用過之後的心得：優點、缺點、適合誰。",
     "default_brief": "用素材剪出一支產品評測：實際用過的心得分優點、缺點和適合誰，加上字幕和配樂。",
-    "visual_style_id": "tpl-product-review",
-    "font_style_id": "verdict-tw",
+    "visual_style_id": "open",
+    "font_style_id": "default",
     "aspect_ratio": "16:9",
     "editorial_direction": "先說測了什麼、怎麼測，再分優點與缺點，最後給適合誰的結論；評價只來自素材裡講者實際的使用經驗。",
-    "design_direction": "螢光筆劃重點標題，優點打勾、缺點打叉逐項標示，結論用印章字。",
+    "design_direction": "每個看法旁邊看得到依據；說明清楚、不搶戲。",
     "music_direction": "穩定的節拍，說明與比較時降低。",
-    "sample_title": "用了一個月",
-    "sample_detail": "真的值得買嗎？",
-    "preview_resource": "assets/style-tpl-product-review.png",
-    "sample_resource": "assets/sample-product-review.mp4",
     "tags": [
       "優缺點",
       "實測",
       "結論"
     ],
-    "references": [
-      {
-        "creator": "Joeman",
-        "title": "YouTube 頻道",
-        "url": "https://www.youtube.com/@joeman",
-        "takeaway": "描邊字幕與黃色重點、貼在人物旁的反應字；轉成 Clipen 原創版面。"
-      }
-    ],
-    "sample_duration_seconds": 8,
     "skill_resource": "template-skills/clipen-product-review/SKILL.md",
-    "verified": false
+    "verified": false,
+    "beats": [
+      "觀眾的疑問",
+      "怎麼用的",
+      "說法和證據",
+      "適合誰"
+    ]
   },
   {
     "template_id": "product-demo",
@@ -313,32 +240,25 @@
     "category": "產品",
     "description": "一步一步示範產品怎麼用，讓觀眾看得懂、學得會。",
     "default_brief": "用素材剪出一支產品示範：一步一步示範怎麼用，讓觀眾看得懂、照著做得到，加上字幕和配樂。",
-    "visual_style_id": "tpl-product-demo",
-    "font_style_id": "interface-tw",
+    "visual_style_id": "open",
+    "font_style_id": "default",
     "aspect_ratio": "16:9",
     "editorial_direction": "依操作順序分步驟，每一步先說要做什麼，再給清楚的特寫。",
-    "design_direction": "深色介面面板標題、「STEP｜步驟」鍵帽小標，直線箭頭指出按鍵與畫面。",
+    "design_direction": "觀眾隨時知道在第幾步、在看哪裡；指的地方要準。",
     "music_direction": "低調的電子節拍，講解時明顯降低。",
-    "sample_title": "三分鐘學會剪輯",
-    "sample_detail": "STEP 1 匯入素材",
-    "preview_resource": "assets/style-tpl-product-demo.png",
-    "sample_resource": "assets/sample-product-demo.mp4",
     "tags": [
       "步驟教學",
-      "特寫指示",
+      "看得清楚",
       "操作順序"
     ],
-    "references": [
-      {
-        "creator": "Joeman",
-        "title": "YouTube 頻道",
-        "url": "https://www.youtube.com/@joeman",
-        "takeaway": "描邊字幕與黃色重點、貼在人物旁的反應字；轉成 Clipen 原創版面。"
-      }
-    ],
-    "sample_duration_seconds": 8,
     "skill_resource": "template-skills/clipen-product-demo/SKILL.md",
-    "verified": false
+    "verified": false,
+    "beats": [
+      "做完的樣子",
+      "一步一步",
+      "看到結果",
+      "容易做錯的地方"
+    ]
   },
   {
     "template_id": "travel-program",
@@ -346,31 +266,24 @@
     "category": "旅遊",
     "description": "跟著人物從期待走到體驗與反應，讓觀眾看見一段旅程裡真正發生的事。",
     "default_brief": "用素材剪出一支旅遊節目：跟著人物從期待走到體驗與反應，加上字幕和配樂。",
-    "visual_style_id": "tpl-travel-program",
-    "font_style_id": "cinematic-tw",
+    "visual_style_id": "open",
+    "font_style_id": "default",
     "aspect_ratio": "16:9",
     "editorial_direction": "以人物的期待或問題開場，保留體驗的過程、現場對話、反應與發現。",
-    "design_direction": "用節目片頭、章節標記、地點或人物小標、資訊卡與引言呈現故事的關鍵時刻。",
+    "design_direction": "樣子從這集的題目和現場長出來，整集一致。",
     "music_direction": "移動與換場可用輕快配樂，體驗和反應時保留人聲與現場聲。",
-    "sample_title": "市場裡的一碗湯",
-    "sample_detail": "跟著店主看清晨的市場",
-    "preview_resource": "assets/style-tpl-travel-program.png",
-    "sample_resource": "assets/sample-travel-program.mp4",
     "tags": [
       "人物觀點",
       "現場體驗",
       "真實反應"
     ],
-    "references": [
-      {
-        "creator": "壹加壹",
-        "title": "YouTube 頻道",
-        "url": "https://www.youtube.com/@illyandsean",
-        "takeaway": "左上角地點小標、店名與評價的小字標示、收斂的畫面質感；轉成 Clipen 原創版面。"
-      }
-    ],
-    "sample_duration_seconds": 8,
     "skill_resource": "template-skills/clipen-travel-program/SKILL.md",
-    "verified": false
+    "verified": false,
+    "beats": [
+      "這集的題目",
+      "一章一章",
+      "體驗與反應",
+      "回答題目"
+    ]
   }
 ]

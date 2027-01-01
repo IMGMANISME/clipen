@@ -1,18 +1,15 @@
 {
   "skill_id": "clipen-product-review",
-  "version": "1.5.0",
+  "version": "3.0.0",
   "name": "產品評測",
   "template_id": "product-review",
-  "visual_style_id": "tpl-product-review",
-  "font_style_id": "verdict-tw",
-  "editing_skills": [
-    "split-collage",
-    "pin-callout",
-    "counter-verdict-card",
-    "chapter-timeline-bar",
-    "color-splash-focus"
-  ],
+  "visual_style_id": "open",
+  "font_style_id": "default",
+  "speech": "heard",
   "duration_seconds": {
-    "16:9": [90, 180]
+    "16:9": [
+      90,
+      180
+    ]
   }
 }

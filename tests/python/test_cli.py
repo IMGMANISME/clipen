@@ -219,7 +219,9 @@ class DetachTests(unittest.TestCase):
         )
         record.chmod(0o600)
         with mock.patch("clipen.cli.answers", return_value=True):
-            status, output, _, popen = self.detach(lambda *a, **k: self.fail("started a second Clipen"), provider="codex")
+            status, output, _, popen = self.detach(
+                lambda *a, **k: self.fail("started a second Clipen"), provider="codex"
+            )
         self.assertEqual(status, 0)
         popen.assert_not_called()
         self.assertIn("不是你要的 Codex", output)

@@ -1,23 +1,15 @@
 {
   "skill_id": "clipen-travel-vlog",
-  "version": "1.9.0",
+  "version": "3.0.0",
   "name": "旅遊 vlog",
   "template_id": "travel-vlog",
-  "visual_style_id": "tpl-travel-vlog",
-  "font_style_id": "handnote-tw",
-  "editing_skills": [
-    "behind-the-subject",
-    "subject-across-cut",
-    "photo-shutter",
-    "paper-tear-wipe",
-    "route-map-trace",
-    "magazine-page-flip",
-    "handwritten-scribble",
-    "wipe-behind-passer",
-    "portal-zoom-through",
-    "sky-backdrop-replace"
-  ],
+  "visual_style_id": "open",
+  "font_style_id": "default",
+  "speech": "heard",
   "duration_seconds": {
-    "16:9": [120, 240]
+    "16:9": [
+      120,
+      240
+    ]
   }
 }

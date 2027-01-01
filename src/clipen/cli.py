@@ -21,6 +21,7 @@ from clipen.controller.server import (
     run_server,
 )
 from clipen.i18n import speaking, system_language, tr
+from clipen.local_models import upgrade as local_models
 from clipen.provider_registry import PROVIDERS
 from clipen.providers.attempt_cleanup import sweep_now_and_then as sweep_attempts_now_and_then
 from clipen.running import READY_PREFIX, answers, other_ai, read_record, ready_line, stop_all
@@ -41,10 +42,7 @@ def _repo_root() -> Path:
     resolved = root.resolve(strict=True)
     if not (resolved / "apps" / "web" / "dist" / "index.html").is_file():
         raise RuntimeError(
-            tr(
-                f"找不到 Clipen 操作介面，請重新安裝（{places.npx()} @clipen/clipen-cli 或 ./clipen install）。",
-                f"The Clipen interface is missing. Install again ({places.npx()} @clipen/clipen-cli or ./clipen install).",
-            )
+            tr("找不到 Clipen 的操作介面，", "The Clipen interface is missing. ") + places.again()
         )
     return resolved
 
@@ -65,8 +63,19 @@ DETACH_WAIT_SECONDS = 180
 
 def _main(arguments: Sequence[str] | None) -> int:
     selected = list(sys.argv[1:] if arguments is None else arguments)
+    if selected in (["--version"], ["-v"]):
+        print(__version__)
+        return 0
     if selected == ["stop"]:
         return _stop()
+    if places.desktop_app() and len(selected) == 3 and selected[0] in ("desktop-move", "desktop-forget"):
+        from clipen.projects.moving import main as move
+
+        return move(selected)
+    if selected[:1] == ["models"]:
+        from clipen.local_models.upgrade import main as models
+
+        return models(selected[1:], _data_root(), _repo_root() / "requirements" / "asr-runtime.txt")
     detach = selected[1:] == ["--detach"]
     if len(selected) not in (1, 2) or selected[0] not in PROVIDERS or (len(selected) == 2 and not detach):
         Terminal(sys.stderr).error(tr("用法：clipen ", "Usage: clipen ") + tr("｜", " | ").join([*PROVIDERS, "stop"]))
@@ -84,7 +93,7 @@ def _main(arguments: Sequence[str] | None) -> int:
         repo_root = _repo_root()
         data_root = _data_root()
         workspace = prepare_workspace(Path.cwd())
-        newer = start_update_check()
+        newer = None if places.desktop_app() else start_update_check()
         terminal.logo(tr(f"v{__version__} · AI 剪輯工作台", f"v{__version__} · AI video editing studio"))
         terminal.intro(f"Clipen {__version__}")
         with terminal.spinner(tr("正在啟動 Clipen", "Starting Clipen")) as spinner:
@@ -94,6 +103,10 @@ def _main(arguments: Sequence[str] | None) -> int:
             attempt_root = data_root / "provider-attempts"
             attempt_root.mkdir(mode=0o700, parents=True, exist_ok=True)
             sweep_attempts_now_and_then(attempt_root)
+            local_models.tidy(data_root)
+            if not places.desktop_app():
+                # The app has looked there itself.
+                os.environ["PATH"] = places.with_usual_program_folders(os.environ.get("PATH", ""))
             spinner.update(tr(f"正在連接 {descriptor.display_name}", f"Connecting to {descriptor.display_name}"))
             provider = probe(attempt_root)
             folder = str(workspace.root).replace(str(Path.home()), "~", 1)
@@ -107,6 +120,9 @@ def _main(arguments: Sequence[str] | None) -> int:
             )
             spinner.done(f"{folder} {terminal.dim(f'· {count}')}")
         # Projects belong to the folder Clipen starts from; say so when other folders hold some.
+        if inspection.left_alone:
+            n = len(inspection.left_alone)
+            terminal.warn(tr(f"{n} 個作品無法讀取。檔案未更動，其他作品可正常使用", f"{n} {'project' if n == 1 else 'projects'} cannot be read. No files were changed, and the others work as usual"))
         for other in other_workspaces(data_root, workspace.root)[:3]:
             place = other["path"].replace(str(Path.home()), "~", 1)
             terminal.write(
@@ -117,7 +133,10 @@ def _main(arguments: Sequence[str] | None) -> int:
                     )
                 )
             )
-        update_notice(terminal, newer)
+        if not places.desktop_app():
+            update_notice(terminal, newer)
+            if newer_models := local_models.notice(data_root):
+                terminal.write(terminal.dim(f"   {newer_models}"))
         return run_server(
             ServerPaths(
                 static_root=repo_root / "apps" / "web" / "dist",
@@ -128,6 +147,8 @@ def _main(arguments: Sequence[str] | None) -> int:
             ),
             provider,
             LocalSessionAuthority(),
+            # The desktop app shows Clipen in its own window; everywhere else the browser opens.
+            **({"browser_open": lambda _: True} if places.desktop_app() else {}),
         )
     except KeyboardInterrupt:
         terminal.write()

@@ -7,20 +7,22 @@ import mimetypes
 import os
 import re
 import sqlite3
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path, PurePosixPath
 from typing import Iterator
 
 from clipen.media.handles import read_at
-from clipen.places import read_id
 from clipen.projects import DirectoryRole, ProjectError, ProjectRepository
 from clipen.projects.models import validate_project_id
 
+from . import whence
 from .discovery import DiscoveryError, open_file_beneath
 from .models import InventoryRoot
+from .waiting import opened
 
 _VERSION_ID = re.compile(r"av_[0-9a-f]{32}\Z")
 _VIDEO_TYPES = {".mp4": "video/mp4", ".m4v": "video/mp4", ".mov": "video/quicktime"}
+_PICTURE_TYPES = {".heic": "image/heic", ".heif": "image/heif", ".webp": "image/webp"}
 _AUDIO_TYPES = {".m4a": "audio/mp4", ".mp3": "audio/mpeg", ".wav": "audio/wav", ".aac": "audio/aac"}
 
 
@@ -31,6 +33,8 @@ class MediaPreview:
     media_type: str
     audio_stream_indices: tuple[int, ...] = ()
     video_stream_indices: tuple[int, ...] = ()
+    # What was probed of each picture's colours, by its stream.
+    colors: dict[int, dict] = field(default_factory=dict)
 
     def chunks(self, start: int, end: int, chunk_size: int = 1024 * 1024) -> Iterator[bytes]:
         position = start
@@ -54,36 +58,30 @@ class MediaPreviewRepository:
 
     def locate(self, project_id: str, version_id: str) -> tuple[Path, dict[int, dict]]:
         """The unchanged source file on disk and its probed streams, for handing to another editor."""
-        self.open(project_id, version_id).close()
+        opened_, path = self._opened(project_id, version_id, stills=True)
+        opened_.close()
         with self.projects.connect(project_id) as database:
-            row = database.execute(
-                "SELECT assets.relative_path,directories.canonical_path FROM asset_versions AS versions "
-                "JOIN assets ON assets.asset_id=versions.asset_id "
-                "JOIN project_directories AS directories ON directories.role=assets.role "
-                "WHERE versions.version_id=? AND assets.project_id=?",
-                (version_id, project_id),
-            ).fetchone()
             streams = database.execute(
                 "SELECT stream_index,kind,details_json FROM media_streams WHERE version_id=?",
                 (version_id,),
             ).fetchall()
-        path = Path(row["canonical_path"]).joinpath(*PurePosixPath(row["relative_path"]).parts)
         return path, {
             stream["stream_index"]: {**json.loads(stream["details_json"]), "kind": stream["kind"]} for stream in streams
         }
 
-    def open(self, project_id: str, version_id: str) -> MediaPreview:
+    def open(self, project_id: str, version_id: str, *, stills: bool = False, **wait) -> MediaPreview:
+        """stills: a photo does as well, for whoever does not mean to play it. wait: cancel and longest, for whoever can wait for the person to let the disk be read."""
+        return self._opened(project_id, version_id, stills=stills, **wait)[0]
+
+    def _opened(self, project_id: str, version_id: str, *, stills: bool = False, **wait) -> tuple[MediaPreview, Path]:
         validate_project_id(project_id)
         if not isinstance(version_id, str) or _VERSION_ID.fullmatch(version_id) is None:
             raise ProjectError("media_not_found", "找不到這個素材。", status_code=404)
         try:
             with self.projects.connect(project_id) as database:
                 row = database.execute(
-                    "SELECT assets.role,assets.relative_path,versions.size_bytes,versions.mtime_ns,"
-                    "directories.canonical_path,directories.device,directories.inode,directories.saved_at "
-                    "FROM asset_versions AS versions "
+                    "SELECT assets.role,assets.relative_path,versions.size_bytes,versions.mtime_ns FROM asset_versions AS versions "
                     "JOIN assets ON assets.asset_id=versions.asset_id "
-                    "JOIN project_directories AS directories ON directories.role=assets.role "
                     "WHERE versions.version_id=? AND assets.project_id=?",
                     (version_id, project_id),
                 ).fetchone()
@@ -91,7 +89,8 @@ class MediaPreviewRepository:
                     "SELECT stream_index,kind,details_json FROM media_streams WHERE version_id=? ORDER BY stream_index",
                     (version_id,),
                 ).fetchall()
-            if row is None:
+                roots = whence.folders(database, version_id, row["role"]) if row is not None else ()
+            if not roots:
                 raise ProjectError("media_not_found", "找不到這個素材。", status_code=404)
             audio_stream_indices = tuple(stream["stream_index"] for stream in streams if stream["kind"] == "audio")
             video_streams = [stream for stream in streams if stream["kind"] == "video"]
@@ -101,28 +100,42 @@ class MediaPreviewRepository:
                 if not json.loads(stream["details_json"]).get("attached_pic", False)
             )
             video_stream_indices = primary_video_streams or tuple(stream["stream_index"] for stream in video_streams)
-            root = InventoryRoot(
-                DirectoryRole(row["role"]),
-                row["canonical_path"],
-                read_id(row["device"]),
-                read_id(row["inode"]),
-                row["saved_at"],
-            )
-            if root.role is DirectoryRole.ADDED:
+            colors = {stream["stream_index"]: json.loads(stream["details_json"]) for stream in video_streams}
+            added = row["role"] == DirectoryRole.ADDED.value
+            if added:
                 # The project's own folder: wherever the project is now, not where it was checked.
                 folder = self.projects.added_footage_folder(project_id)
                 info = folder.stat()
-                root = InventoryRoot(DirectoryRole.ADDED, str(folder), info.st_dev, info.st_ino, row["saved_at"])
-            descriptor = open_file_beneath(root, row["relative_path"])
+                roots = [InventoryRoot(DirectoryRole.ADDED, str(folder), info.st_dev, info.st_ino, roots[0].saved_at)]
+            # A film Clipen made (editing/one_film.py) is nobody's footage: one that was put back or made again is still that film,
+            # and one whose sound was put together again is that file.
+            own = added and row["relative_path"].startswith(".films/")
+            relative = row["relative_path"]
+            if own:
+                from clipen.editing.one_film import sounding
+
+                relative = f".films/{sounding(Path(roots[0].canonical_path) / relative).name}"
+
+            def open_in(root, relative):
+                return opened(
+                    lambda: open_file_beneath(root, relative),
+                    project_id=project_id,
+                    project_folder=self.projects.root / project_id,
+                    footage_folder=root.canonical_path,
+                    **wait,
+                )
+
+            if own:
+                root = roots[0]
+                descriptor = open_in(root, relative)
+            else:
+                descriptor, root = whence.opened_beneath(roots, relative, row["size_bytes"], row["mtime_ns"], open_in)
             details = os.fstat(descriptor)
-            if details.st_size != row["size_bytes"] or details.st_mtime_ns != row["mtime_ns"]:
-                os.close(descriptor)
-                raise ProjectError("media_changed", "素材已變更，請重新檢查素材。", status_code=409)
             suffix = PurePosixPath(row["relative_path"]).suffix.lower()
-            media_type = _VIDEO_TYPES.get(suffix) or _AUDIO_TYPES.get(suffix)
+            media_type = _VIDEO_TYPES.get(suffix) or _AUDIO_TYPES.get(suffix) or _PICTURE_TYPES.get(suffix)
             if media_type is None:
                 media_type = mimetypes.guess_type(row["relative_path"])[0]
-            if media_type is None or not media_type.startswith(("video/", "audio/")):
+            if media_type is None or not media_type.startswith(("video/", "audio/", *(("image/",) if stills else ()))):
                 os.close(descriptor)
                 raise ProjectError(
                     "media_preview_unsupported",
@@ -135,7 +148,8 @@ class MediaPreviewRepository:
                 media_type,
                 audio_stream_indices,
                 video_stream_indices,
-            )
+                colors,
+            ), whence.path_in(root, relative)
         except ProjectError:
             raise
         except DiscoveryError as error:

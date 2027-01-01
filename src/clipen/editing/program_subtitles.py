@@ -1,14 +1,12 @@
 """Source-linked programme captions; draft ASR never becomes human approval."""
 
-import math
-import re
 import unicodedata
 
 from clipen.domain import TextClip
 from clipen.finishing.models import digest
 from clipen.projects import ProjectError
 
-from .production_media import atomic_json, load_text_styles, text_style_path
+from .production_media import keep_text_styles, load_text_styles
 
 # A translated line may go by no faster than this many characters a second.
 _READ_CHARS_PER_SECOND = 8
@@ -60,29 +58,20 @@ def make_subtitle_items(tools, cue, row, part=None):
         )
     # Page boundaries are an explicit estimate inside the original ASR segment,
     # not invented word-level alignment. The original audio remains untouched.
-    spans = []
-    cursor = 0
-    for match in re.finditer(r"[^，,。！？!?；;]+[，,。！？!?；;]*", text):
-        end = match.end()
-        phrase = text[cursor:end]
-        count = max(1, math.ceil(len(phrase) / 18))
-        spans.extend((cursor + len(phrase) * n // count, cursor + len(phrase) * (n + 1) // count) for n in range(count))
-        cursor = end
-    if cursor < len(text):
-        spans.append((cursor, len(text)))
-    pages = []
-    for left, right in spans:
-        if pages and pages[-1][1] - pages[-1][0] < 6 and right - pages[-1][0] <= 18:
-            pages[-1] = (pages[-1][0], right)
-        else:
-            pages.append((left, right))
-    if cue["duration_frames"] < len(pages):
-        raise ProjectError("subtitle_too_short", "口語時間不足以顯示分句字幕。", status_code=422)
+    from .caption_lines import join_until, line_limit, shown_line
+    from .caption_lines import pages as lines_of
+
+    film = tools._timeline()
+    fps = film.frame_rate.numerator / film.frame_rate.denominator
+    pages = lines_of(text, line_limit(film.width, film.height))
     aligned = None
     if original.get("words"):
-        frame_rate = tools._timeline().frame_rate
-        aligned = aligned_pages(original, text, excerpt, pages, frame_rate.numerator / frame_rate.denominator)
+        aligned = aligned_pages(original, text, excerpt, pages, fps)
         pages = [(left, right) for left, right, _, _ in aligned]
+    else:
+        # A quick reply has no time for two lines: fewer, fuller pages instead of refusing its caption.
+        share = cue["duration_frames"] / len(text)
+        pages = join_until(pages, [(right - left) * share for left, right in pages], fps / 2)
     from .caption_design import chosen_id
 
     design = chosen_id(tools, row)
@@ -93,12 +82,13 @@ def make_subtitle_items(tools, cue, row, part=None):
         end = cue["start_frame"] + cue["duration_frames"] * right // len(text)
         if aligned:
             start, end = aligned[n][2:]
+        shown = shown_line(text[left:right])
         delivery = row.get("delivery", "dialogue")
         profile = {
             "kind": "program_subtitle",
             "design": design,
             "delivery": delivery,
-            "emphasis": [s for s in row.get("emphasis", []) if s in text[left:right]],
+            "emphasis": [s for s in row.get("emphasis", []) if s in shown],
             "verification": cue.get("verification", "reviewed_source"),
             "source_revision_id": cue.get("source_revision_id"),
             "segment_id": cue.get("segment_id"),
@@ -125,8 +115,8 @@ def make_subtitle_items(tools, cue, row, part=None):
         identifier = "agent.text." + digest(profile)[:24]
         styles[identifier] = profile
         prefix = "subtitle-" + cue["cue_id"] + ("" if part is None else f"-x{part}")
-        items.append(TextClip(prefix + "-" + str(n), start, end - start, text[left:right], identifier))
-    translation = (row.get("translation") or "").strip()
+        items.append(TextClip(prefix + "-" + str(n), start, max(1, end - start), shown, identifier))
+    translation = shown_line((row.get("translation") or "").strip())
     if translation:
         items = [_translated(tools, items, styles, translation, text, row)]
     from .production_limits import limits_for
@@ -135,7 +125,7 @@ def make_subtitle_items(tools, cue, row, part=None):
     subtitles = sum(1 for style in styles.values() if style.get("kind") == "program_subtitle")
     if subtitles > max(256, limits_for(tools).titles * 2):
         raise ProjectError("agent_input_invalid", "自訂字幕樣式索引超過上限。", status_code=422)
-    atomic_json(text_style_path(tools.repository.projects, tools.project_id), styles)
+    keep_text_styles(tools.repository.projects, tools.project_id, styles)
     return items
 
 
@@ -163,7 +153,7 @@ def _translated(tools, pages, styles, translation, text, row):
     }
     identifier = "agent.text." + digest(profile)[:24]
     styles[identifier] = profile
-    atomic_json(text_style_path(tools.repository.projects, tools.project_id), styles)
+    keep_text_styles(tools.repository.projects, tools.project_id, styles)
     return replace(
         first,
         item_id=first.item_id.rsplit("-", 1)[0] + "-t",
@@ -179,35 +169,6 @@ def _reading_load(text):
         1.0 if unicodedata.east_asian_width(c) in "WF" else 0.4 if c.isalnum() else 0.0
         for c in unicodedata.normalize("NFC", text)
     )
-
-
-def writing_language(text):
-    """The writing a line is mostly in, told from its letters: "ja", "ko", "zh", "latin", or None when it has none.
-
-    Japanese and Korean lines often carry Chinese characters, and any line can carry a name in another writing,
-    so the larger share decides; one Chinese character weighs about as much as two Latin letters.
-    """
-    kana = hangul = han = latin = 0
-    for c in text:
-        code = ord(c)
-        if 0x3041 <= code <= 0x309F or 0x30A1 <= code <= 0x30FA:
-            kana += 1
-        elif 0xAC00 <= code <= 0xD7AF or 0x1100 <= code <= 0x11FF:
-            hangul += 1
-        elif 0x4E00 <= code <= 0x9FFF or 0x3400 <= code <= 0x4DBF or 0xF900 <= code <= 0xFAFF:
-            han += 1
-        elif c.isalpha() and code < 0x0250:
-            latin += 1
-    if not kana + hangul + han + latin:
-        return None
-    if latin > 2 * (kana + hangul + han):
-        return "latin"
-    return "ja" if kana else "ko" if hangul else "zh" if han else "latin"
-
-
-def spoken_text(item, profile):
-    """The words a caption stands for: the original of a translated line, else its own text."""
-    return profile.get("original_text", item.text) if profile.get("translation") is not None else item.text
 
 
 def aligned_pages(cue, text, excerpt, pages, fps=30):
@@ -252,10 +213,9 @@ def aligned_pages(cue, text, excerpt, pages, fps=30):
         included = [word for a, b, word in counts if a >= previous_count and b <= count]
         if not included:
             raise ProjectError("subtitle_alignment_incomplete", "分頁沒有完整對齊字詞。", status_code=422)
-        first, last = included[0]["start_frame"], included[-1]["end_frame"]
-        if last <= first:
-            raise ProjectError("subtitle_too_short", "對齊字詞不足一格，請調整分句。", status_code=422)
-        result.append((previous, end, first, last))
+        # A word the aligner heard as an instant (a quick 我) has no length of its own: it joins the line
+        # beside it below, rather than being refused and left out of the captions.
+        result.append((previous, end, included[0]["start_frame"], included[-1]["end_frame"]))
         previous = end
         previous_count = count
     # Word evidence can put pauses inside a short phrase (我 / 們, 伴手 / 禮).
@@ -265,14 +225,17 @@ def aligned_pages(cue, text, excerpt, pages, fps=30):
     for current in result:
         if merged:
             before = merged[-1]
+            instant = min(before[3] - before[2], current[3] - current[2]) <= fps * 0.1
             short = (
-                min(len(significant(text[before[0] : before[1]])), len(significant(text[current[0] : current[1]]))) <= 5
+                instant
+                or min(len(significant(text[before[0] : before[1]])), len(significant(text[current[0] : current[1]])))
+                <= 5
             )
             sentence_end = text[before[0] : before[1]].rstrip().endswith(("。", "！", "？", "!", "?", "."))
             tiny_reply = len(significant(text[current[0] : current[1]])) <= 1
             if (
                 short
-                and (not sentence_end or tiny_reply)
+                and (not sentence_end or tiny_reply or instant)
                 and current[2] - before[3] < 1.5 * fps
                 and len(significant(text[before[0] : current[1]])) <= 18
             ):

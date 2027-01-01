@@ -1,3 +1,5 @@
+import { px } from './size'
+
 type ReviewOrientation = 'landscape' | 'portrait'
 
 export type OrientationLayout = {
@@ -46,10 +48,10 @@ function sanitizeOrientation(raw: unknown): OrientationLayout {
   if (!raw || typeof raw !== 'object') return {}
   const record = raw as Record<string, unknown>
   const out: OrientationLayout = {}
-  const panelWidth = finitePositive(record.panelWidth, 200, 1600)
-  const stageWidth = finitePositive(record.stageWidth, 200, 1800)
-  const composerHeight = finitePositive(record.composerHeight, 48, 520)
-  const timelineHeight = finitePositive(record.timelineHeight, 100, 900)
+  const panelWidth = finitePositive(record.panelWidth, 200, 3000)
+  const stageWidth = finitePositive(record.stageWidth, 200, 3000)
+  const composerHeight = finitePositive(record.composerHeight, 48, 1200)
+  const timelineHeight = finitePositive(record.timelineHeight, 100, 2400)
   if (panelWidth !== undefined) out.panelWidth = panelWidth
   if (stageWidth !== undefined) out.stageWidth = stageWidth
   if (composerHeight !== undefined) out.composerHeight = composerHeight
@@ -141,6 +143,16 @@ export function clampTimelineHeight(value: number, studioHeight: number, compose
   return Math.round(Math.max(min, Math.min(max, value)))
 }
 
+/** The timeline's height that leaves the picture as tall as it was when the studio had `held`'s sizes. */
+export function heldTimelineHeight(held: { studio: number; timeline: number }, studioHeight: number): number {
+  return Math.round(Math.max(110, Math.min(studioHeight * 0.58, held.timeline + studioHeight - held.studio)))
+}
+
+/** The height that shows every track, up to the share of the studio a timeline may take; more tracks than that scroll. */
+export function timelineFor(need: number, studioHeight: number): number {
+  return Math.min(need, Math.round(studioHeight * 0.44))
+}
+
 /** The film's shape as a short key, so a dragged stage width applies only to films of that shape. */
 export function aspectKey(width: number, height: number): string {
   return (width / height).toFixed(3)
@@ -188,13 +200,29 @@ export function besideTimeline(width: number, height: number): boolean {
  * beside it keeps room to work. */
 export function uprightStageWidth(studioWidth: number, studioHeight: number, filmWidth: number, filmHeight: number): number {
   const fit = Math.round((studioHeight * filmWidth) / Math.max(1, filmHeight))
-  const max = Math.max(240, studioWidth - SPLITTER_SIZE - BESIDE_MIN_WIDTH)
+  const max = Math.max(240, studioWidth - SPLITTER_SIZE - px(BESIDE_MIN_WIDTH))
   return Math.max(240, Math.min(fit, max))
 }
 
 /** Beside an upright film the timeline shares its column with the notes and the request, so the notes keep a share. */
 export function clampBesideTimelineHeight(value: number, studioHeight: number, composerHeight: number): number {
   const min = 132
-  const max = Math.max(min, Math.round(studioHeight - composerHeight - SPLITTER_SIZE - NOTES_MIN_HEIGHT))
+  const max = Math.max(min, Math.round(studioHeight - composerHeight - SPLITTER_SIZE - px(NOTES_MIN_HEIGHT)))
   return Math.round(Math.max(min, Math.min(max, value)))
+}
+
+/** Room a time label on the timeline's ruler takes. */
+const LABEL_ROOM = 48
+const LABEL_STEPS = [1, 2, 5, 10, 15, 30, 60, 120, 300]
+
+/** The marks on the timeline's ruler, at the smallest step that leaves room for a label. A label too near the film's end
+ * reads leftwards from its mark, so it never spills past the timeline; where that would run into the label before it, only
+ * the mark stands, since the film's length is already written beside the playhead's time. */
+export function rulerTicks(seconds: number, perSecond: number, width: number): { at: number; end: boolean; labelled: boolean }[] {
+  const step = LABEL_STEPS.find((value) => value * perSecond >= 64) ?? 600
+  return Array.from({ length: Math.floor(seconds / step) + 1 }, (_, index) => {
+    const at = index * step
+    const end = at > 0 && width - at * perSecond < LABEL_ROOM
+    return { at, end, labelled: !end || step * perSecond >= 2 * LABEL_ROOM + 8 }
+  })
 }

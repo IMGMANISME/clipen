@@ -1,8 +1,6 @@
 """The AI providers Clipen can be launched with, and what each one supports.
 
-Adding a provider means implementing an editing agent with the same
-constructor and ``execute(project_id, run_id, *, cancel)`` contract as
-``CodexEditingAgent``, an exec adapter with ``CodexExecAdapter``'s
+Adding a provider means implementing an exec adapter with ``CodexExecAdapter``'s
 ``probe``/``execute``/``reconcile`` contract, a model-free probe in the
 Controller, and an entry here.
 
@@ -21,10 +19,7 @@ class ProviderDescriptor:
     provider_id: str
     display_name: str
     # "module:attribute" so selecting a provider never imports the others.
-    # The editing agent drives AI production over the Clipen MCP tools.
-    editing_agent: str
-    # The exec adapter runs one schema-bound attempt (plan generation,
-    # thumbnail observation, two-pass finishing).
+    # The exec adapter runs one attempt: a film's conversation, or one question with an answer of a given shape.
     exec_adapter: str
 
 
@@ -32,19 +27,16 @@ PROVIDERS: dict[str, ProviderDescriptor] = {
     "codex": ProviderDescriptor(
         "codex",
         "Codex",
-        "clipen.providers.codex_editing:CodexEditingAgent",
         "clipen.providers.codex:CodexExecAdapter",
     ),
     "claude": ProviderDescriptor(
         "claude",
         "Claude",
-        "clipen.providers.claude_editing:ClaudeEditingAgent",
         "clipen.providers.claude:ClaudeExecAdapter",
     ),
     "antigravity": ProviderDescriptor(
         "antigravity",
         "Antigravity",
-        "clipen.providers.antigravity_editing:AntigravityEditingAgent",
         "clipen.providers.antigravity:AntigravityExecAdapter",
     ),
 }
@@ -60,10 +52,6 @@ def get_provider(provider_id: str) -> ProviderDescriptor:
 def _load(reference: str):
     module, attribute = reference.split(":")
     return getattr(import_module(module), attribute)
-
-
-def editing_agent_factory(provider_id: str):
-    return _load(get_provider(provider_id).editing_agent)
 
 
 def exec_adapter_factory(provider_id: str):

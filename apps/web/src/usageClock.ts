@@ -1,4 +1,5 @@
 import type { AutoResumePlan } from './api'
+import { english, intl } from './i18n'
 
 /** What the usage banner counts down to: the reset the AI's account named, or the next look at the usage. */
 export type Countdown = {
@@ -13,12 +14,24 @@ export type Countdown = {
   target: number
 }
 
-export function clockText(seconds: number): string {
+/** 3:31:08; under an hour 05:09, or 0:05:09 where it stands among times of day and would be taken for one. */
+export function clockText(seconds: number, whole = false): string {
   const total = Math.max(0, Math.ceil(seconds))
   const hours = Math.floor(total / 3600)
   const minutes = Math.floor((total % 3600) / 60)
   const rest = String(total % 60).padStart(2, '0')
-  return hours > 0 ? `${hours}:${String(minutes).padStart(2, '0')}:${rest}` : `${String(minutes).padStart(2, '0')}:${rest}`
+  return hours > 0 || whole ? `${hours}:${String(minutes).padStart(2, '0')}:${rest}` : `${String(minutes).padStart(2, '0')}:${rest}`
+}
+
+const DAY = 86400
+/** A moment further off than a day is told by its date; one within it is counted down to. */
+export const isFar = (seconds: number, now = Date.now()) => seconds - now / 1000 > DAY
+
+/** The moment itself, on this computer's clock: 01:38 within a day, 1/4 14:30 (Jan 4 14:30) after that. */
+export function moment(seconds: number, now = Date.now()): string {
+  const at = new Date(seconds * 1000), time = at.toLocaleTimeString(intl, { hour12: false, hour: '2-digit', minute: '2-digit' })
+  if (!isFar(seconds, now)) return time
+  return `${english ? at.toLocaleDateString(intl, { month: 'short', day: 'numeric' }) : `${at.getMonth() + 1}/${at.getDate()}`} ${time}`
 }
 
 export function countdown(plan: AutoResumePlan, now: number): Countdown | null {

@@ -7,7 +7,7 @@ import { StudioIcon } from './StudioIcon'
 type Upload = { name: string; progress: number; error?: string }
 
 /** Footage added later, from any folder or dropped here: copied into the project, then checked with the rest. */
-export function AddFootage({ csrf, projectId, disabled, hasFilm = false, onAdded }: { csrf: string; projectId: string; disabled: boolean; hasFilm?: boolean; onAdded: () => void }) {
+export function AddFootage({ csrf, projectId, disabled, onAdded }: { csrf: string; projectId: string; disabled: boolean; onAdded: () => void }) {
   const picker = useRef<HTMLInputElement>(null)
   const [uploads, setUploads] = useState<Upload[]>([])
   const [over, setOver] = useState(false)
@@ -34,20 +34,13 @@ export function AddFootage({ csrf, projectId, disabled, hasFilm = false, onAdded
     void add([...event.dataTransfer.files])
   }
 
-  return <div className={`add-footage${over ? ' is-over' : ''}`} onDragOver={(event) => { event.preventDefault(); setOver(true) }} onDragLeave={() => setOver(false)} onDrop={drop}>
-    <div className="add-footage-body">
-      <div className="add-footage-icon" aria-hidden="true"><StudioIcon name="plus" size={22} /></div>
-      <div className="add-footage-copy">
-        <strong>{t('拖放加入更多影片或音樂', 'Drop more videos or music here')}</strong>
-        <p>{hasFilm
-          ? t('把影片、照片或配樂拖到這裡，或點按鈕挑選。檔案會複製進作品並自動檢查，之後請 AI 修改時會一併納入。', 'Drop clips, photos or music here, or pick files from any folder. They are copied into this project and checked automatically for later AI revisions.')
-          : t('把其他影片、照片或配樂拖到這裡，或點按鈕挑選。檔案會複製進作品並自動檢查，製作影片時會一併納入。', 'Drop extra clips, photos or music here, or pick files from any folder. They are copied into this project and checked automatically for your cut.')}</p>
-      </div>
-      <button type="button" className="button secondary" disabled={disabled || busy} onClick={() => picker.current?.click()}>{t('選擇檔案', 'Choose files')}</button>
-      <input ref={picker} type="file" multiple hidden accept="video/*,audio/*,.mov,.mp4,.m4v,.mts,.m2ts,.mkv,.avi,.webm,.mxf,.braw,.r3d,.wav,.mp3,.m4a,.aac,.aif,.aiff,.flac,.ogg,.opus"
-        onChange={(event) => { void add([...(event.target.files ?? [])]); event.target.value = '' }} />
-    </div>
-    {uploads.length > 0 && <ul className="add-footage-list" aria-live="polite">{uploads.map((upload) => <li key={upload.name} className={upload.error ? 'has-error' : ''}>
+  return <div className={`foot-add${over ? ' is-over' : ''}`} onDragOver={(event) => { event.preventDefault(); setOver(true) }} onDragLeave={() => setOver(false)} onDrop={drop}>
+    <button type="button" disabled={disabled || busy} onClick={() => picker.current?.click()}>
+      <StudioIcon name="plus" size={22} /><strong>{t('加素材', 'Add media')}</strong><span>{t('拖進來，或按一下選', 'Drop or choose files')}</span>
+    </button>
+    <input ref={picker} type="file" multiple hidden accept="video/*,audio/*,image/jpeg,image/png,image/webp,image/tiff,image/bmp,image/gif,image/svg+xml,.apng,.heic,.heif,.mov,.mp4,.m4v,.mts,.m2ts,.mkv,.avi,.webm,.mxf,.braw,.r3d,.wav,.mp3,.m4a,.aac,.aif,.aiff,.flac,.ogg,.opus"
+      onChange={(event) => { void add([...(event.target.files ?? [])]); event.target.value = '' }} />
+    {uploads.length > 0 && <ul aria-live="polite">{uploads.map((upload) => <li key={upload.name} className={upload.error ? 'is-wrong' : ''}>
       <span>{upload.name}</span>
       {upload.error ? <small>{upload.error}</small>
         : upload.progress >= 1 ? <small>{t('已加入', 'Added')}</small>

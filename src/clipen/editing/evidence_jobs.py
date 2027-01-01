@@ -1,104 +1,27 @@
 """On-demand local source speech jobs, independent of the legacy preparation stage."""
 
-import hashlib
 import json
 import math
 import threading
-import time
-import wave
 from fractions import Fraction
-from pathlib import Path
 
 from clipen.domain import TrackKind
-from clipen.i18n import english
-from clipen.media.handles import ffmpeg_input, passed
 from clipen.projects import ProjectError
 from clipen.projects.storage import utc_now
+from clipen.rendering.pace import is_retimed
 
 from .agent_models import ToolResult, encoded, make_id
 from .revision_scope import in_scope
 
-# How long read_evidence_job waits for a local speech job; tool calls may block for ten minutes.
-EVIDENCE_WAIT_SECONDS = 240
-
 
 class EvidenceTools:
-    def _production_prepare_local_speech(self, args):
-        session = self._session_value()
-        if not session["intent"].get("allow_local_model_downloads"):
-            raise ProjectError("local_model_grant_required", "這次製作尚未授權準備本機模型。", status_code=409)
-        return self._start_evidence("setup", {"target": args["target"], "release": "clipen-local-speech-v1"}, None)
+    """Setting up the models that run on this computer, as a job a film waits for or goes on beside."""
 
-    def _production_prepare_local_cutout(self, args):
-        session = self._session_value()
-        if not session["intent"].get("allow_local_model_downloads"):
-            raise ProjectError("local_model_grant_required", "這次製作尚未授權準備本機模型。", status_code=409)
-        return self._start_evidence("setup", {"target": "cutout", "release": "clipen-local-cutout-v1"}, None)
+    def prepare_local_speech(self):
+        return self._start_setup({"target": "transcription", "release": "clipen-local-speech-v1"})
 
-    def _production_transcribe_source_range(self, args):
-        candidate = self._candidate(args["candidate_id"])
-        span = candidate.source
-        duration = float(span.duration_pts * Fraction(span.time_base.numerator, span.time_base.denominator))
-        if duration > 60:
-            raise ProjectError(
-                "speech_range_too_large", "單次按需語音分析最多 60 秒，請縮小來源範圍。", status_code=422
-            )
-        binding = getattr(self, "transcriber_binding", None)
-        if binding is None or (runtime := binding()) is None:
-            raise ProjectError("asr_unavailable", "本機語音辨識尚未就緒，請先安裝或修復本機語音環境。", status_code=409)
-        request = {
-            "source": span.to_storage(),
-            # Speech is recognised in the language the person works in unless the AI names another.
-            "language": args.get("language", "en" if english() else "zh"),
-            "align_words": args.get("align_words", True),
-            "model": runtime[1],
-        }
-        if request["align_words"]:
-            from .alignment import alignment_revision
-
-            request["alignment_revision"] = alignment_revision()
-        return self._start_evidence("transcribe", request, runtime[0])
-
-    def _production_align_source_speech(self, args):
-        job = self._evidence_job(args["transcript_job_id"])
-        if job["state"] != "succeeded" or job["kind"] != "transcribe":
-            raise ProjectError("transcript_job_required", "請指定已完成的來源轉寫工作。", status_code=422)
-        from .alignment import alignment_revision
-
-        request = {**job["request"], "transcript_job_id": job["job_id"], "alignment_revision": alignment_revision()}
-        return self._start_evidence("align", request, None)
-
-    def _production_retry_evidence_job(self, args):
-        job = self._evidence_job(args["job_id"])
-        if job["state"] not in {"failed", "cancelled", "interrupted"}:
-            raise ProjectError("evidence_retry_invalid", "只能重試已失敗、取消或中斷的本機工作。", status_code=409)
-        request = {**job["request"], "retry_request_id": args["request_id"]}
-        factory = None
-        if job["kind"] == "transcribe":
-            binding = getattr(self, "transcriber_binding", None)
-            runtime = binding() if binding else None
-            if runtime is None:
-                raise ProjectError("asr_unavailable", "請先準備本機語音環境。", status_code=409)
-            factory = runtime[0]
-            request["model"] = runtime[1]
-        return self._start_evidence(job["kind"], request, factory)
-
-    def _production_revise_source_speech(self, args):
-        job = self._evidence_job(args["transcript_job_id"])
-        if job["state"] != "succeeded" or job["kind"] not in {"transcribe", "align"}:
-            raise ProjectError("transcript_job_required", "請指定已完成的來源口語工作。", status_code=422)
-        index = args["segment_ordinal"]
-        if index >= len(job["result"]["segments"]):
-            raise ProjectError("speech_segment_missing", "指定口語段落不存在。", status_code=422)
-        from .alignment import alignment_revision
-
-        request = {
-            **job["request"],
-            "transcript_job_id": job["job_id"],
-            "alignment_revision": alignment_revision(),
-            "correction": {key: args[key] for key in ("segment_ordinal", "text", "evidence")},
-        }
-        return self._start_evidence("align", request, None)
+    def prepare_local_cutout(self):
+        return self._start_setup({"target": "cutout", "release": "clipen-local-cutout-v1"})
 
     def _evidence_job(self, job_id):
         with self.repository.projects.connect(self.project_id) as db:
@@ -116,20 +39,10 @@ class EvidenceTools:
             "error_code": row["error_code"],
         }
 
-    def _start_evidence(self, kind, request, factory):
-        from clipen.analysis import transcription
-
-        recipe = hashlib.sha256()
-        for path in (
-            Path(__file__),
-            Path(__file__).with_name("alignment.py"),
-            Path(__file__).with_name("alignment_worker.py"),
-            Path(transcription.__file__).with_name("qwen_align_worker.py"),
-            Path(transcription.__file__),
-            Path(transcription.__file__).with_name("qwen_worker.py"),
-        ):
-            recipe.update(path.read_bytes())
-        key = make_id("evidence_", [kind, request, recipe.hexdigest()])
+    def _start_setup(self, request):
+        if not self._session_value()["intent"].get("allow_local_model_downloads"):
+            raise ProjectError("local_model_grant_required", "這次製作尚未授權準備本機模型。", status_code=409)
+        key = make_id("evidence_", ["setup", request])
         identifier = make_id("speech_", [self.run_id, key])
         with self.repository.projects.connect(self.project_id) as db:
             db.execute("BEGIN IMMEDIATE")
@@ -139,254 +52,56 @@ class EvidenceTools:
             if existing:
                 db.rollback()
                 return ToolResult({"job": self._evidence_job(existing["job_id"]), "reused": True})
-            cached = db.execute(
-                "SELECT job_id,run_id,result_json FROM production_evidence_jobs WHERE cache_key=? AND state='succeeded' AND kind!='setup' ORDER BY rowid DESC LIMIT 1",
-                (key,),
-            ).fetchone()
-            if cached is not None:
-                result = {
-                    **json.loads(cached["result_json"]),
-                    "cache_provenance": {"job_id": cached["job_id"], "run_id": cached["run_id"]},
-                }
-                db.execute(
-                    "INSERT INTO production_evidence_jobs VALUES(?,?,?,?,?,?,?,?,?)",
-                    (
-                        identifier,
-                        self.run_id,
-                        key,
-                        kind,
-                        "succeeded",
-                        encoded(request),
-                        encoded(result),
-                        None,
-                        utc_now(),
-                    ),
-                )
-                db.commit()
-                return ToolResult({"job": self._evidence_job(identifier), "reused": True})
             if db.execute(
                 "SELECT 1 FROM production_evidence_jobs WHERE run_id=? AND state='running'", (self.run_id,)
             ).fetchone():
                 raise ProjectError("evidence_busy", "已有本機語音工作執行中，請先讀取或取消。", status_code=409)
             db.execute(
                 "INSERT INTO production_evidence_jobs VALUES(?,?,?,?,?,?,?,?,?)",
-                (identifier, self.run_id, key, kind, "running", encoded(request), None, None, utc_now()),
+                (identifier, self.run_id, key, "setup", "running", encoded(request), None, None, utc_now()),
             )
             db.commit()
         cancel = threading.Event()
         if not hasattr(self, "_evidence_jobs"):
             self._evidence_jobs = {}
         worker = threading.Thread(
-            target=self._run_evidence, args=(identifier, factory, cancel), daemon=True, name="clipen-source-speech"
+            target=self._run_setup, args=(identifier, request["target"], cancel), daemon=True, name="clipen-model-setup"
         )
         self._evidence_jobs[identifier] = (cancel, worker)
         worker.start()
         return ToolResult({"job": self._evidence_job(identifier), "reused": False})
 
-    def _run_evidence(self, identifier, factory, cancel):
-        transcriber = None
+    def _run_setup(self, identifier, target, cancel):
+        def progress(value):
+            with self.repository.projects.connect(self.project_id) as db:
+                db.execute(
+                    "UPDATE production_evidence_jobs SET result_json=? WHERE job_id=? AND state='running'",
+                    (encoded(value), identifier),
+                )
+
         try:
-            from clipen.analysis.audio import PreparedAudio
-            from clipen.finishing.audio import run_process
-            from clipen.media import MediaPreviewRepository
+            if target == "cutout":
+                from .cutout_setup import install_runtime
 
-            from .alignment import alignment_revision, run_alignment, validate_alignment
-
-            job = self._evidence_job(identifier)
-            if job["kind"] == "setup":
-
-                def progress(value):
-                    with self.repository.projects.connect(self.project_id) as db:
-                        db.execute(
-                            "UPDATE production_evidence_jobs SET result_json=? WHERE job_id=? AND state='running'",
-                            (encoded(value), identifier),
-                        )
-
-                if job["request"]["target"] == "alignment":
-                    from .alignment_setup import install_runtime
-
-                    result = install_runtime(getattr(self, "local_data_root", None), cancel, progress)
-                elif job["request"]["target"] == "cutout":
-                    from .cutout_setup import install_runtime
-
-                    result = install_runtime(getattr(self, "local_data_root", None), cancel, progress)
-                else:
-                    setup = getattr(self, "asr_setup_manager", None)
-                    if setup is None:
-                        raise ProjectError("asr_unavailable", "語音環境尚未設定。", status_code=409)
-                    from clipen.asr_release import NOTICE_VERSION
-
-                    setup.start_install(NOTICE_VERSION)
-                    while setup.status().state.value == "installing":
-                        if cancel.wait(0.5):
-                            setup.cancel_install()
-                            raise ProjectError("user_cancelled", "已取消本機語音環境準備。", status_code=409)
-                    if setup.status().state.value != "ready":
-                        raise ProjectError("asr_setup_failed", "本機語音環境準備失敗。", status_code=409)
-                    result = {"ready": True, "target": "transcription"}
-                with self.repository.projects.connect(self.project_id) as db:
-                    db.execute(
-                        "UPDATE production_evidence_jobs SET state='succeeded',result_json=? WHERE job_id=? AND state='running'",
-                        (encoded(result), identifier),
-                    )
-                return
-            request = job["request"]
-            span = request["source"]
-            unit = Fraction(span["time_base"]["num"], span["time_base"]["den"])
-            start = float(int(span["start_pts"]) * unit)
-            duration = float((int(span["end_pts"]) - int(span["start_pts"])) * unit)
-            directory = self._workdir("evidence") / identifier
-            directory.mkdir(mode=0o700, exist_ok=True)
-            audio = directory / "source.wav"
-            media = (getattr(self, "media", None) or MediaPreviewRepository(self.repository.projects)).open(
-                self.project_id, span["version_id"]
-            )
-            try:
-                if not media.audio_stream_indices:
-                    raise ProjectError("source_audio_missing", "指定素材沒有音訊。", status_code=422)
-                stream = (
-                    span["stream_index"]
-                    if span["stream_index"] in media.audio_stream_indices
-                    else media.audio_stream_indices[0]
-                )
-                run_process(
-                    [
-                        "ffmpeg",
-                        "-v",
-                        "error",
-                        "-nostdin",
-                        "-y",
-                        "-seek_timestamp",
-                        "1",
-                        "-ss",
-                        str(start),
-                        "-i",
-                        ffmpeg_input(media.descriptor),
-                        "-map",
-                        f"0:{stream}",
-                        "-t",
-                        str(duration),
-                        "-ac",
-                        "1",
-                        "-ar",
-                        "16000",
-                        "-c:a",
-                        "pcm_s16le",
-                        str(audio),
-                    ],
-                    cancel,
-                    pass_fds=passed((media.descriptor,)),
-                    timeout=90,
-                )
-            finally:
-                media.close()
-            with wave.open(str(audio), "rb") as wav:
-                prepared = PreparedAudio(
-                    audio, wav.getframerate(), wav.getnchannels(), wav.getsampwidth(), wav.getnframes()
-                )
-            if job["kind"] == "transcribe":
-                transcriber = factory()
-                transcript_output = directory / "transcript.json"
-                transcript_output.touch(mode=0o600, exist_ok=False)
-                result = transcriber.transcribe(
-                    prepared, transcript_output, language=request["language"], cancel=cancel
-                )
-                segments = [
-                    {"text": seg.text, "start_seconds": seg.start_sample / 16000, "end_seconds": seg.end_sample / 16000}
-                    for seg in result.segments
-                ]
+                result = install_runtime(getattr(self, "local_data_root", None), cancel, progress)
             else:
-                segments = self._evidence_job(request["transcript_job_id"])["result"]["segments"]
-                correction = request.get("correction")
-                if correction:
-                    segment = segments[correction["segment_ordinal"]]
-                    segment.update(
-                        {
-                            "source_asr_text": segment.get("source_asr_text", segment["text"]),
-                            "text": correction["text"],
-                            "wording_authority": "model_proposed_correction",
-                            "correction_evidence": correction["evidence"],
-                        }
-                    )
-                    segment.pop("words", None)
-            alignment_error = None
-            if job["kind"] == "align" or request.get("align_words"):
-                for index, segment in enumerate(segments):
-                    if (
-                        job["kind"] == "align"
-                        and request.get("correction")
-                        and index != request["correction"]["segment_ordinal"]
-                    ):
-                        continue
-                    if not segment["text"].strip():
-                        continue
-                    chunk = directory / f"align-{index}.wav"
-                    length = segment["end_seconds"] - segment["start_seconds"]
-                    run_process(
-                        [
-                            "ffmpeg",
-                            "-v",
-                            "error",
-                            "-nostdin",
-                            "-y",
-                            "-ss",
-                            str(segment["start_seconds"]),
-                            "-i",
-                            str(audio),
-                            "-t",
-                            str(length),
-                            "-ac",
-                            "1",
-                            "-ar",
-                            "16000",
-                            "-c:a",
-                            "pcm_s16le",
-                            str(chunk),
-                        ],
-                        cancel,
-                        timeout=30,
-                    )
-                    try:
-                        raw = run_alignment(
-                            getattr(self, "local_data_root", None),
-                            chunk,
-                            segment["text"],
-                            request["language"],
-                            directory / f"words-{index}.json",
-                            cancel,
-                        )
-                        words = validate_alignment(raw, segment["text"], length)
-                        segment["words"] = [
-                            {
-                                **word,
-                                "start_seconds": segment["start_seconds"] + word["start_seconds"],
-                                "end_seconds": segment["start_seconds"] + word["end_seconds"],
-                            }
-                            for word in words
-                        ]
-                    except ProjectError as error:
-                        if job["kind"] == "align":
-                            raise
-                        alignment_error = error.code
-            payload = {
-                "source": span,
-                "segments": segments,
-                "verification": "asr_draft",
-                "timing_basis": "forced_alignment"
-                if segments and all(s.get("words") for s in segments)
-                else "asr_segment",
-                "alignment_revision": alignment_revision() if any(s.get("words") for s in segments) else None,
-                "alignment_error": alignment_error,
-                "audio_listened": False,
-                "source_start_seconds": start,
-                "coverage_seconds": float(prepared.duration_seconds),
-            }
-            if cancel.is_set() or self._cancel_event().is_set():
-                raise ProjectError("user_cancelled", "已取消來源證據工作。", status_code=409)
+                setup = getattr(self, "asr_setup_manager", None)
+                if setup is None:
+                    raise ProjectError("asr_unavailable", "語音環境尚未設定。", status_code=409)
+                from clipen.asr_release import NOTICE_VERSION
+
+                setup.start_install(NOTICE_VERSION)
+                while setup.status().state.value == "installing":
+                    if cancel.wait(0.5):
+                        setup.cancel_install()
+                        raise ProjectError("user_cancelled", "已取消本機語音環境準備。", status_code=409)
+                if setup.status().state.value != "ready":
+                    raise ProjectError("asr_setup_failed", "本機語音環境準備失敗。", status_code=409)
+                result = {"ready": True, "target": "transcription"}
             with self.repository.projects.connect(self.project_id) as db:
                 db.execute(
                     "UPDATE production_evidence_jobs SET state='succeeded',result_json=? WHERE job_id=? AND state='running'",
-                    (encoded(payload), identifier),
+                    (encoded(result), identifier),
                 )
         except Exception as error:
             with self.repository.projects.connect(self.project_id) as db:
@@ -398,29 +113,6 @@ class EvidenceTools:
                         identifier,
                     ),
                 )
-        finally:
-            if transcriber is not None:
-                transcriber.close()
-
-    def _production_read_evidence_job(self, args):
-        # Wait here until the job is done: each time the AI asks again it re-sends its whole conversation.
-        deadline = time.monotonic() + args.get("wait_seconds", EVIDENCE_WAIT_SECONDS)
-        while (job := self._evidence_job(args["job_id"]))["state"] == "running" and time.monotonic() < deadline:
-            if self._cancel_event().wait(min(0.1, max(0, deadline - time.monotonic()))):
-                break
-        return ToolResult({"job": job})
-
-    def _production_cancel_evidence_job(self, args):
-        job = self._evidence_job(args["job_id"])
-        token = getattr(self, "_evidence_jobs", {}).get(args["job_id"])
-        if token:
-            token[0].set()
-        with self.repository.projects.connect(self.project_id) as db:
-            db.execute(
-                "UPDATE production_evidence_jobs SET state='cancelled' WHERE job_id=? AND run_id=? AND state='running'",
-                (args["job_id"], self.run_id),
-            )
-        return ToolResult({"job": self._evidence_job(job["job_id"])})
 
 
 def _round_scope(tools, timeline):
@@ -452,6 +144,14 @@ def _captioned_cues(tools, timeline):
     return captioned
 
 
+def _heard(word, origin, cut_left, cut_right, fps):
+    """Whether a shot keeps enough of a word to hear it. A cut that shaves a few hundredths off the first 我 has
+    not removed it, and its caption must not lose it."""
+    start, end = origin + word["start_seconds"], origin + word["end_seconds"]
+    slack = max(0.5 / float(fps), min(0.15, (end - start) / 2))
+    return start >= cut_left - slack and end <= cut_right + slack
+
+
 def local_cues(tools, timeline, *, include_drafts):
     """Map exact source word evidence into the selected cut, not ASR window fractions."""
     from .production_media import digest
@@ -473,7 +173,7 @@ def local_cues(tools, timeline, *, include_drafts):
         for item in track.items:
             if any(e.effect_id == "audio.source" and e.parameters["mode"] == "mute" for e in item.effects):
                 continue
-            if any(e.effect_id == "video.speed_ramp" for e in item.effects):
+            if is_retimed(item):
                 limitations.append({"item_id": item.item_id, "reason": "retimed_speech_mapping_unavailable"})
                 continue
             rows = every_row
@@ -537,12 +237,7 @@ def local_cues(tools, timeline, *, include_drafts):
                     partial = left < cut_left - 0.5 / float(fps) or right > cut_right + 0.5 / float(fps)
                     original_text = segment["text"]
                     if partial:
-                        selected = [
-                            w
-                            for w in segment.get("words", [])
-                            if origin + w["start_seconds"] >= cut_left - 0.5 / float(fps)
-                            and origin + w["end_seconds"] <= cut_right + 0.5 / float(fps)
-                        ]
+                        selected = [w for w in segment.get("words", []) if _heard(w, origin, cut_left, cut_right, fps)]
                         if not selected:
                             limitations.append(
                                 {
@@ -602,7 +297,14 @@ def local_cues(tools, timeline, *, include_drafts):
                             "source_utterance_text": original_text,
                             **{
                                 key: segment[key]
-                                for key in ("wording_authority", "source_asr_text", "correction_evidence")
+                                for key in (
+                                    "language",
+                                    "confidence",
+                                    "hesitated_at",
+                                    "wording_authority",
+                                    "source_asr_text",
+                                    "correction_evidence",
+                                )
                                 if key in segment
                             },
                             "timing_basis": "forced_alignment" if words else "asr_segment",

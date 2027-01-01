@@ -6,149 +6,227 @@
       "description": "Clipen's production core only: the AI decides the kind of video and its style from the request and footage."
     }
   },
-  "references": {
-    "旅遊行程的地名標示、激動句子放大、資訊寫進字幕；轉成 Clipen 原創版面。": "Place names along the route, excited lines made big, facts written into captions; turned into Clipen's own layouts.",
-    "左上角地點小標、店名與評價的小字標示、收斂的畫面質感；轉成 Clipen 原創版面。": "A small place label top left, small shop-name and rating tags, a restrained look; turned into Clipen's own layouts.",
-    "描邊字幕與黃色重點、貼在人物旁的反應字；轉成 Clipen 原創版面。": "Outlined captions with yellow highlights and reaction words beside people; turned into Clipen's own layouts.",
-    "YouTube 頻道": "YouTube channel",
-    "實拍合成短片的審片紀錄": "Review notes from composited footage shorts",
-    "字被實景遮擋、實拍物件去背、用車身與窗柱換景；整理成 Clipen 原創做法。": "Text hidden by the real scene, cut-out objects from the footage, scene changes through train bodies and window pillars; turned into Clipen's own techniques."
-  },
   "templates": {
     "travel-program": {
-      "name": "People-and-experience travel show", "category": "Travel",
+      "name": "People-and-experience travel show",
+      "category": "Travel",
       "description": "Follow people from anticipation through the experience to their real reactions and discoveries.",
       "default_brief": "Cut the footage into a travel programme: follow the people from what they hoped for to what they experienced and how they reacted, with captions and music.",
       "editorial_direction": "Open with a person's expectation or question. Keep the experience, real conversations, reactions and discoveries.",
-      "design_direction": "Use an opening title, chapter markers, place or speaker labels, info cards and quotes at key story moments.",
+      "design_direction": "The look comes from the episode's question and the places, the same all through.",
       "music_direction": "Use light music during travel and transitions. Give dialogue and natural sound room during experiences and reactions.",
-      "tags": ["Personal perspective", "On-location experience", "Real reactions"]
+      "tags": [
+        "Personal perspective",
+        "On-location experience",
+        "Real reactions"
+      ],
+      "beats": [
+        "The question of this episode",
+        "Chapter by chapter",
+        "Experience and reaction",
+        "The answer"
+      ]
     },
     "travel-vlog": {
-      "name": "Travel vlog", "category": "Travel",
+      "name": "Travel vlog",
+      "category": "Travel",
       "description": "Take viewers along in first person: setting off, on the way, arriving, and how it felt.",
       "default_brief": "Cut the footage into a travel vlog: keep the conversations and discoveries most worth watching along the way, with captions and music.",
       "editorial_direction": "Roughly follow your itinerary, keeping only what is most worth watching and the real conversations and reactions; label places, transport and costs only when they help.",
-      "design_direction": "Outlined handwritten titles, tape-style “place | English” labels, yellow sticker words only for funny or surprising moments.",
+      "design_direction": "The look comes from this trip's light, its places and your voice.",
       "music_direction": "Light acoustic guitar or lo-fi beats that step back when people talk.",
-      "tags": ["First person", "Itinerary order", "Place labels"]
+      "tags": [
+        "First person",
+        "Itinerary order",
+        "Real reactions"
+      ],
+      "beats": [
+        "Where to today",
+        "What happens on the way",
+        "What you do there",
+        "How it felt"
+      ]
     },
     "product-unboxing": {
-      "name": "Unboxing", "category": "Products",
+      "name": "Unboxing",
+      "category": "Products",
       "description": "From the box and what is inside to first impressions, so viewers know what they would get.",
       "default_brief": "Cut the footage into an unboxing video: the box, what is inside and the product itself in the order they were opened, clearly explained, with captions and music.",
       "editorial_direction": "In unboxing order: box, accessories, the product, first use. Specs and prices only from the footage or from you.",
-      "design_direction": "A slanted colour-block title to open, specs as black tags beside the product, a starburst reaction only for real surprise.",
+      "design_direction": "Explanations are clean, next to what they are about, and never compete with the product.",
       "music_direction": "Clean electronic beats, turned down while unboxing and explaining.",
-      "tags": ["Unboxing order", "Spec labels", "First impressions"]
+      "tags": [
+        "Unboxing order",
+        "Clear to see",
+        "First impressions"
+      ],
+      "beats": [
+        "The box",
+        "What is inside",
+        "The product",
+        "First use"
+      ]
     },
     "travel-highlight": {
-      "name": "Travel highlights", "category": "Travel",
-      "description": "Highlights from the whole trip, carried by picture and music.",
+      "name": "Travel highlights",
+      "category": "Travel",
+      "description": "The most memorable moments of a whole trip, carried by one song.",
       "default_brief": "Cut the footage into travel highlights: string the most memorable moments of the whole trip along the music, with music and transitions.",
       "editorial_direction": "Pick the trip's best and most telling moments and cut to the music; keep only the one or two lines that land.",
-      "design_direction": "A widely spaced serif title and thin-line place labels, no stickers, everything fading in slowly so the scenery has the frame.",
+      "design_direction": "The look comes from the song and the scenery; how much is made on top is up to your request.",
       "music_direction": "Music with rises and falls sets the pace; cuts fall on the beat.",
-      "tags": ["Music first", "Best shots", "Restrained titles"]
+      "tags": [
+        "Led by the music",
+        "Chosen moments",
+        "The arc of one song"
+      ],
+      "beats": [
+        "In with the song",
+        "Place by place",
+        "Where the song opens",
+        "Settling down"
+      ]
     },
     "food-review": {
-      "name": "Food spot", "category": "Life",
+      "name": "Food spot",
+      "category": "Life",
       "description": "Take viewers to one place to eat: why you came, what you ordered, the first bite.",
       "default_brief": "Cut the footage into a food spot video: where the place is, what was ordered and the real reaction to the first bite, with captions and music.",
       "editorial_direction": "Say why you came and what you ordered; keep the first bite and the real reaction whole. Prices and names need a source.",
-      "design_direction": "A rounded capsule shop name, price tags beside the food, speech bubbles only when it is really good or surprising.",
+      "design_direction": "The food is clear and its colour looks good to eat; the look comes from this place.",
       "music_direction": "Light beats, lower while eating and talking.",
-      "tags": ["First bite", "Shop and price", "Real reactions"]
+      "tags": [
+        "First bite",
+        "Name and price",
+        "Real reactions"
+      ],
+      "beats": [
+        "Why this place",
+        "It arrives",
+        "First bite",
+        "The verdict"
+      ]
     },
     "daily-vlog": {
-      "name": "Daily vlog", "category": "Life",
+      "name": "Daily vlog",
+      "category": "Life",
       "description": "The little things in a day, like chatting with a friend.",
       "default_brief": "Cut the footage into a daily vlog: pick the most fun few things of the day, like chatting with a friend, with captions and music.",
       "editorial_direction": "In the order of the day, keep the fun conversations and small moments; pass quickly over empty shots and travel.",
-      "design_direction": "A handwritten title with a wavy underline that appears as if written; cute reaction words, but not too many.",
+      "design_direction": "The look comes from the day's places, its light and your voice.",
       "music_direction": "Warm lo-fi or acoustic guitar that steps back when people talk.",
-      "tags": ["Everyday feel", "Time order", "Easy conversation"]
+      "tags": [
+        "Everyday feel",
+        "Time order",
+        "Easy conversation"
+      ],
+      "beats": [
+        "What is different today",
+        "A few small things",
+        "The most unexpected one",
+        "The close"
+      ]
     },
     "product-demo": {
-      "name": "Product demo", "category": "Products",
+      "name": "Product demo",
+      "category": "Products",
       "description": "Show step by step how to use a product so viewers can follow and learn.",
       "default_brief": "Cut the footage into a product demo: show step by step how to use it so viewers understand and can follow along, with captions and music.",
       "editorial_direction": "One step at a time in the order you use it; each step says what to do, then shows a clear close-up.",
-      "design_direction": "Dark interface-panel titles, keycap “STEP” labels, straight arrows pointing at buttons and screens.",
+      "design_direction": "Viewers always know which step they are on and where to look; pointing is exact.",
       "music_direction": "Quiet electronic beats, clearly lower while explaining.",
-      "tags": ["Step by step", "Close-ups", "Order of use"]
+      "tags": [
+        "Step by step",
+        "Clear to see",
+        "In working order"
+      ],
+      "beats": [
+        "The result first",
+        "Step by step",
+        "See it work",
+        "Easy mistakes"
+      ]
     },
     "product-review": {
-      "name": "Product review", "category": "Products",
+      "name": "Product review",
+      "category": "Products",
       "description": "What it is like after real use: pros, cons, and who it suits.",
       "default_brief": "Cut the footage into a product review: what using it was really like, split into pros, cons and who it suits, with captions and music.",
       "editorial_direction": "Say what was tested and how, then the pros and the cons, then who it suits. Judgements come only from what the speaker actually experienced in the footage.",
-      "design_direction": "Highlighter titles, a tick for each pro and a cross for each con, the verdict as a stamp.",
+      "design_direction": "Proof sits next to every claim; explanations are clear and stay out of the way.",
       "music_direction": "Steady beats, lower while explaining and comparing.",
-      "tags": ["Pros and cons", "Real testing", "Verdict"]
+      "tags": [
+        "Pros and cons",
+        "Tested",
+        "Verdict"
+      ],
+      "beats": [
+        "The question",
+        "How it was used",
+        "Claims and proof",
+        "Who it is for"
+      ]
     },
     "event-recap": {
-      "name": "Event recap", "category": "Events",
+      "name": "Event recap",
+      "category": "Events",
       "description": "The highlights of a wedding, party or exhibition, keeping the feel of being there.",
       "default_brief": "Cut the footage into an event recap: keep the important moments, people's faces and the feel of the day, with captions and music.",
       "editorial_direction": "Follow the event: the opening, the main moments, people's reactions and the close. Keep the key lines of speeches or vows whole.",
-      "design_direction": "A gold calligraphic title with fine lines, small time and place labels, names with a thin underline, all fading in elegantly.",
+      "design_direction": "The look comes from the venue, the light and the mood of the day.",
       "music_direction": "Warm piano or strings that stop or drop well down during speeches.",
-      "tags": ["Event order", "Key moments", "Atmosphere"]
+      "tags": [
+        "Event order",
+        "Key moments",
+        "Atmosphere"
+      ],
+      "beats": [
+        "Whose day",
+        "Arriving",
+        "The main moments",
+        "Before it ends"
+      ]
     },
     "shorts-highlight": {
-      "name": "Shorts highlight", "category": "Shorts",
-      "description": "A vertical highlight that grabs attention in the first second.",
+      "name": "Shorts highlight",
+      "category": "Shorts",
+      "description": "A vertical short that stops people in the first second and tells one thing.",
       "default_brief": "Cut the footage into a vertical short: grab attention in the first second and keep the pace quick, with captions and music.",
-      "editorial_direction": "Open on the funniest or most striking moment, then quickly give the context; something new every two or three seconds.",
-      "design_direction": "Big vertical text with a red and black double outline, neon block labels, key words popping with the lines, large captions.",
+      "editorial_direction": "Start inside the event, fill in how it came about quickly, and stop once the peak has played.",
+      "design_direction": "Readable at a glance on a phone; the look comes from the event itself.",
       "music_direction": "Brisk music; cuts fall on the beat.",
-      "tags": ["Vertical 9:16", "Hook in 1 second", "Fast pace"]
+      "tags": [
+        "Vertical 9:16",
+        "The first second",
+        "One thing only"
+      ],
+      "beats": [
+        "The first second",
+        "How it came to this",
+        "The peak",
+        "Stop when it is said"
+      ]
     },
     "travel-vfx-reels": {
-      "name": "Travel effects reel", "category": "Travel",
-      "description": "A trip cut into a vertical short where effects, animation and text live inside the footage.",
-      "default_brief": "Cut the footage into a travel short that moves with the music: keep the most beautiful moments, set the words into the real scenes, with music and transitions.",
-      "editorial_direction": "Hook the first two seconds with a scene change carried by the footage; place each design where the footage offers the moment for it, with a change of pace around each high point.",
-      "design_direction": "Place names tucked behind the real scene and covered by passing vehicles or people; scene changes through doors, windows or passing foregrounds; cut-out objects from the footage take part in the composite.",
+      "name": "Travel effects reel",
+      "category": "Travel",
+      "description": "A vertical short of the trip where one place joins the next inside the picture.",
+      "default_brief": "Cut the footage into a travel short that follows the music: let each place join the next inside the picture, with words and effects that grow out of the real scenes.",
+      "editorial_direction": "Find the seams in the footage first, then decide the order; the opening shows how it plays, and the biggest one lands where the song opens.",
+      "design_direction": "Every effect grows out of what was filmed; where nothing joins, a plain cut does.",
       "music_direction": "Music drives the pace, original sound marks the hits, cuts fall on the beat.",
-      "tags": ["Vertical 9:16", "Effects inside the scene", "Right on the first cut"]
+      "tags": [
+        "Vertical 9:16",
+        "Scene into scene",
+        "Fully worked"
+      ],
+      "beats": [
+        "Find the seams",
+        "Show how it plays",
+        "Flow from place to place",
+        "The biggest one",
+        "A clean close"
+      ]
     }
-  },
-  "editing_skills": {
-    "beat-punch-ramp": { "name": "Beat punch and speed ramp", "description": "Cut a short beat on the music's accent, punch in or ramp the speed, with a quick flash or speed lines, for a hard rhythmic hit in shorts and highlights." },
-    "behind-the-subject": { "name": "Text behind the subject", "description": "Tuck words or graphics behind a person, car, landmark, dish or anything in front, so they look part of the scene rather than floating on top." },
-    "chapter-timeline-bar": { "name": "Chapter progress bar", "description": "At each section change, slide in a slim bar at the top (DAY 1 — DAY 2 — DAY 3, or STEP 1 — 2 — 3) that lights the current chapter." },
-    "chat-bubble-pop": { "name": "Chat bubble or inner voice", "description": "At a funny line or a twist, pop a message bubble or comic speech balloon beside the person to add what they are thinking, without repeating the captions." },
-    "clone-multiply-entry": { "name": "Clone trail freeze", "description": "On a locked-off shot of something moving, leave a cut-out still every moment so 3–4 clones line up behind it, then fade them away." },
-    "color-splash-focus": { "name": "Colour splash", "description": "Keep the main subject (food, a train, a landmark, a product, a person) in full colour while everything around it turns black and white." },
-    "counter-verdict-card": { "name": "Counter and score card", "description": "Roll numbers up frame by frame (a price, a total, a score, stars or a spec) with a filling bar, for a sharp reveal card." },
-    "echo-trail-clone": { "name": "Echo trail", "description": "Layer the last few frames' cut-out subject as see-through echoes behind it, for a trail as someone walks, turns or jumps, or a train speeds past." },
-    "film-reel-cut": { "name": "Film reel cut", "description": "At a cut, roll the last frame up like 35mm film with sprocket holes and a warm light leak, into the next shot." },
-    "freeze-pop": { "name": "Freeze and pop", "description": "Freeze a key moment, dim the background, lift the food, product, landmark, object or person out to the front, then return to the film." },
-    "glitch-rgb-cut": { "name": "RGB glitch cut", "description": "At a cut, slice the last frame into offset strips with red and cyan fringes and fine scan lines for 0.3 seconds, then snap to the next shot." },
-    "handwritten-scribble": { "name": "Hand-drawn circle and highlighter", "description": "Circle what matters with a hand-drawn stroke, add a playful arrow, or swipe a highlighter under a key word." },
-    "kinetic-type-card": { "name": "Kinetic type card", "description": "At a chapter change or a beat, slam in big words one by one, or let the film show through cut-out letters." },
-    "letterbox-cinema": { "name": "Cinema letterbox", "description": "On a quiet, night or turning-point shot, ease in 2.39:1 black bars with a short serif line or the time and place, then open out again." },
-    "magazine-page-flip": { "name": "Magazine page flip", "description": "At a cut, turn the last frame like a glossy magazine page, with a crease and page number, to reveal the next shot." },
-    "marquee-ribbon-tape": { "name": "Marquee tape", "description": "At the open, the peak or a twist, run one or two diagonal ribbons of scrolling text across a corner of the frame." },
-    "mirror-kaleidoscope": { "name": "Mirror symmetry", "description": "For a second or two on buildings, streets or a musical peak, mirror the picture left-right or top-bottom with a slow push, then cut back." },
-    "out-of-frame": { "name": "Out of frame", "description": "Shrink the film into a frame and let a landmark, vehicle, food, object or person break out over its edge." },
-    "paper-tear-wipe": { "name": "Paper tear", "description": "At a cut, tear the last frame away like a page from a magazine or journal, with rough white edges, to show the next shot playing beneath." },
-    "peel-subject-sticker": { "name": "Peel-off sticker", "description": "Just before a cut, the main object lifts off like a sticker, its hole shows the next shot, then the next shot opens out." },
-    "photo-shutter": { "name": "Shutter snapshot", "description": "Flash a shutter at a great moment and shrink that frame into a tilted instant photo on screen while the film plays on." },
-    "pin-callout": { "name": "Tracking callout", "description": "Pin a thin leader line and a short label (a shop, price, place, spec or nickname) to something moving, and let it follow." },
-    "portal-zoom-through": { "name": "Portal zoom", "description": "Cut a real screen, car window, doorway or arch into a window where the next shot plays, then push through it into the next scene." },
-    "price-receipt-list": { "name": "Receipt list", "description": "When ordering, shopping or adding up, slide out a jagged thermal receipt that prints each item and price and the total." },
-    "route-map-trace": { "name": "Route map", "description": "On a travel or move, draw the route from start to end with a dashed line, stops and how you travelled." },
-    "shape-wipe": { "name": "Shape wipe", "description": "At a cut, split or open the last frame with a shape mask (iris, diagonal, blinds or a door frame) to reveal the next shot." },
-    "sky-backdrop-replace": { "name": "Giant words on the skyline", "description": "Cut out the skyline or street in front and set huge poster type and warm sky between the buildings and the sky." },
-    "split-collage": { "name": "Split-screen collage", "description": "Combine key stills with the playing film into two-up comparisons, three-panel comic frames or a contact strip." },
-    "spotlight-magnifier": { "name": "Magnifier spotlight", "description": "Pull out a detail (the gloss on food, a port, small sign text, an expression) in a round or pill magnifier at 2×, with the rest dimmed." },
-    "sticker-bounce-burst": { "name": "Sticker burst", "description": "Cut out 2–3 small things, foods or souvenirs with thick white sticker edges, bounce them on in time with the beat, then shrink them away." },
-    "subject-across-cut": { "name": "Subject across the cut", "description": "Keep an object or person from the last shot on screen while the background changes to the next, carrying the viewer into the new scene." },
-    "surface-track-text": { "name": "Text on a real surface", "description": "Set words, arrows or labels in perspective on a wall, road, table or sign in the shot, as if printed there." },
-    "whip-pan-blur": { "name": "Whip pan", "description": "At a cut, streak the last frame with directional motion blur and a fast slide, like the camera whipping to the next shot." },
-    "wipe-behind-passer": { "name": "Wipe behind a passer-by", "description": "As a train, car or person crosses the frame, open a mask along its edge so the background changes to the next shot behind it." }
   }
 }

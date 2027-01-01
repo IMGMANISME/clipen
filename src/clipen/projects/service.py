@@ -2,11 +2,13 @@
 
 from __future__ import annotations
 
+import sqlite3
 import threading
 import time
 from dataclasses import replace
 from pathlib import Path
 
+from . import mounts
 from .models import (
     DirectoryReference,
     DirectoryRole,
@@ -38,6 +40,10 @@ class ProjectWorkspace:
         self._picker_lock = threading.Lock()
         self._picker_receipts: dict[str, tuple[DirectoryRole, object]] = {}
 
+    def read_projects(self):
+        projects, unreadable = self.repository.read_projects()
+        return tuple(self._refresh(project) for project in projects), unreadable
+
     def list_projects(self) -> tuple[ProjectSnapshot, ...]:
         return tuple(self._refresh(project) for project in self.repository.list_projects())
 
@@ -63,6 +69,8 @@ class ProjectWorkspace:
 
     def select_directory(self, request_id: object, role: DirectoryRole) -> dict[str, object] | None:
         normalized_request = validate_request_id(request_id)
+        # One that is still open belongs to a request nobody waits for any more: this one does not stand behind it.
+        self.close_picker()
         with self._picker_lock:
             cached = self._picker_receipts.get(normalized_request)
             if cached is not None:
@@ -82,6 +90,10 @@ class ProjectWorkspace:
             selection = self.selections.register(selected, role)
             self._picker_receipts[normalized_request] = (role, selection)
             return selection.to_public()
+
+    def close_picker(self) -> None:
+        if (close := getattr(self.picker, "close", None)) is not None:
+            close()
 
     def set_directory(
         self,
@@ -155,9 +167,12 @@ class ProjectWorkspace:
             or second_path.is_relative_to(first_path)
         )
 
-    @staticmethod
-    def _refresh(project: ProjectSnapshot) -> ProjectSnapshot:
-        return replace(
-            project,
-            directories=tuple(refresh_availability(reference) for reference in project.directories),
-        )
+    def _refresh(self, project: ProjectSnapshot) -> ProjectSnapshot:
+        def seen_in(reference):
+            try:
+                with self.repository.connect(project.project_id) as database:
+                    return mounts.seen_in(database, reference.role.value, reference.canonical_path, reference.inode)
+            except (ProjectError, sqlite3.Error, OSError, ValueError):
+                return mounts.Seen()  # Whatever is wrong with this project, the others are listed all the same.
+
+        return replace(project, directories=tuple(refresh_availability(one, lambda one=one: seen_in(one)) for one in project.directories))

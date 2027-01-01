@@ -7,6 +7,7 @@ from contextlib import contextmanager
 from dataclasses import dataclass, replace
 from types import SimpleNamespace
 
+from clipen.editing import one_film
 from clipen.editing.auto_resume import (
     CHECK_SECONDS,
     GRACE_SECONDS,
@@ -32,7 +33,7 @@ class Run:
 
 class Repository:
     def __init__(self):
-        self.run = Run()
+        self.run, self.whole = Run(), True
         self.db = sqlite3.connect(":memory:", check_same_thread=False)
         self.db.row_factory = sqlite3.Row
         self.db.execute(
@@ -56,6 +57,10 @@ class Repository:
 
     def production_session(self, project_id, run_id):
         return {"intent": {}}
+
+    def run_event(self, project_id, run_id, event_type):
+        # A film one conversation made, unless a test says otherwise.
+        return {} if event_type == one_film.EVENT and self.whole else None
 
     def record_run_event(self, project_id, run_id, event_type, payload):
         self.db.execute(
@@ -131,6 +136,12 @@ class AutoResumeTests(unittest.TestCase):
         self.assertEqual(self.coordinator.resumed, [])
         self.assertTrue(watcher.set_enabled("project_one", "editrun_one", True)["enabled"])
         self.assertEqual(watcher.tick(), [("project_one", "editrun_one")])
+
+    def test_a_film_of_the_earlier_way_is_not_gone_on_with(self):
+        watcher = self.watcher(live(window(20, None), limited=False), start=T0 + SETTLE_SECONDS)
+        self.coordinator.repository.whole = False
+        self.assertIsNone(watcher.plan("project_one"))
+        self.assertEqual(watcher.tick(), [])
 
     def test_exact_reset_counts_down_then_continues_by_itself(self):
         reset = int(T0) + 3600
@@ -220,6 +231,32 @@ class AutoResumeTests(unittest.TestCase):
         self.coordinator.repository.run = Run(provider="claude")
         self.assertIsNone(watcher.plan("project_one"))
         self.assertEqual(watcher.tick(), [])
+
+    def test_another_account_is_looked_at_at_once_and_is_not_spent_by_itself(self):
+        class Account:
+            who, quota = "one", live(window(100, int(T0) + 9000))
+
+            def __call__(self):
+                return {"quota": self.quota}
+
+            def whose(self):
+                return self.who
+
+        account = Account()
+        watcher = self.watcher(None, start=T0 + SETTLE_SECONDS)
+        watcher.use("codex", account)
+        watcher.set_enabled("project_one", "editrun_one", True)
+        plan = watcher.plan("project_one")
+        self.assertEqual((plan["enabled"], plan["resets_at"]), (True, int(T0) + 9000))
+        # The person signs in to another account, which has some left: no countdown of the one before, and they press for it.
+        account.who, account.quota = "two", live(window(3, int(T0) + 20000), limited=False)
+        self.now += 5
+        plan = watcher.plan("project_one")
+        self.assertEqual((plan["enabled"], plan["resets_at"]), (False, None))
+        self.now += CHECK_SECONDS
+        self.assertEqual(watcher.tick(), [])
+        self.assertTrue(watcher.set_enabled("project_one", "editrun_one", True)["enabled"])
+        self.assertEqual(watcher.tick(), [("project_one", "editrun_one")])
 
 
 if __name__ == "__main__":

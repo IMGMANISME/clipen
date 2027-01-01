@@ -118,6 +118,20 @@ class ClaudeExecAdapterTests(unittest.TestCase):
         self.assertEqual(json.loads(command[command.index("--json-schema") + 1]), SCHEMA)
         self.assertNotIn("--mcp-config", command)
 
+    def test_an_attempt_may_have_web_search_and_no_other_tool(self):
+        from dataclasses import replace
+
+        settings = self.root / ".claude" / "settings.json"
+        settings.parent.mkdir()
+        settings.write_text(json.dumps({"effortLevel": "xhigh"}))
+        attempt = replace(self.attempt(), web_search=True)
+        command = self.adapter([]).command(attempt, attempt.workspace / "provider-output-plan-1.json")
+        at = command.index("--tools")
+        self.assertEqual(command[at : at + 4], ("--tools", "WebSearch", "--allowedTools", "WebSearch"))
+        self.assertIn("--safe-mode", command)
+        # Looking things up is not worth the person's highest effort.
+        self.assertEqual(command[command.index("--effort") + 1], "medium")
+
     def test_schema_mismatch_and_login_failures_are_typed_and_receipted(self):
         cases = [
             ([init(), success({"wrong": 1})], 0, ProviderProtocolError, ProviderAttemptState.FAILED),

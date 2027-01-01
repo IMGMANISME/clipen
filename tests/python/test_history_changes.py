@@ -3,6 +3,7 @@
 import unittest
 
 from clipen.editing.history_changes import describe, summary
+from clipen.i18n import speaking
 
 
 def film(*, components=(), cut=((0, 300),), subtitles=(), duration=None, music="song-a"):
@@ -109,11 +110,18 @@ class HistoryChangeTests(unittest.TestCase):
         after = film(components=[("loc", "新宿", 60, "a")], cut=((0, 260), (260, 300)))
         self.assertEqual(describe(before, after), ["重新剪輯，片長 0:20 → 0:19"])
         self.assertEqual(describe(film(), film(music="song-b")), ["換了配樂"])
+        self.assertEqual(describe(film(), film(music="door"), {}, {"song-a", "door"}), ["換了音效"])
         self.assertEqual(describe(film(subtitles=["一", "二"]), film(subtitles=["一", "三"])), ["修改 1 句字幕"])
 
     def test_long_lists_are_shortened(self):
         self.assertEqual(summary(["甲", "乙", "丙", "丁"]), "甲、乙，還有 2 處")
         self.assertIsNone(summary([]))
+
+    def test_several_changes_read_as_one_sentence_in_english(self):
+        with speaking("en"):
+            said = describe(film(subtitles=["1", "2"]), film(subtitles=["1", "3"], music="song-b"))
+            self.assertEqual(summary(said), "Changed the music, changed 1 caption")
+            self.assertEqual(summary(["Changed the music", "Moved “Tokyo”", "Added 2 captions"]), "Changed the music, moved “Tokyo”, and 1 more")
 
 
 if __name__ == "__main__":

@@ -165,7 +165,7 @@ class ASRSetupManagerTests(unittest.TestCase):
         self.assertFalse(restarted.reseat_runtime())
         self.assertFalse(any(manager.root.glob(".staging-*")))
 
-    def test_cancel_removes_only_private_staging(self) -> None:
+    def test_cancel_never_publishes_what_is_not_finished(self) -> None:
         entered = threading.Event()
 
         def blocked_installer(_destination: Path, _requirements: Path, cancel: threading.Event) -> None:
@@ -199,6 +199,51 @@ class ASRSetupManagerTests(unittest.TestCase):
         self.assertEqual(manager.status().error_code, "asr_model_invalid")
         self.assertFalse(manager.release.exists())
         self.assertFalse(any(manager.root.glob(".staging-*")))
+
+    def test_an_install_goes_on_from_what_the_last_one_had(self) -> None:
+        asked = []
+
+        def unplugged(url: str, destination: Path, *rest) -> None:
+            asked.append(url.rsplit("/", 1)[-1])
+            if len(asked) == 2:
+                raise ASRSetupError("asr_offline")
+            self._download(url, destination, *rest)
+
+        manager = self.manager(downloader=unplugged)
+        manager.start_install(NOTICE_VERSION)
+        self._wait(manager, ASRSetupState.FAILED)
+        self.assertEqual(manager.status().error_code, "asr_offline")
+        self.assertIn("接著下載", manager.status().message)
+        self.assertFalse(manager.release.exists())
+
+        restarted = self.manager(downloader=unplugged)
+        restarted.start_install(NOTICE_VERSION)
+        self._wait(restarted, ASRSetupState.READY)
+        self.assertEqual((asked, self.runtimes_built), (["config.json", "weights.npz", "weights.npz"], 1))
+        self.assertEqual(
+            sorted(path.name for path in restarted.release.iterdir()), ["model", "receipt.json", "runtime"]
+        )
+        self.assertEqual([path.name for path in restarted.root.iterdir()], [restarted.release.name])
+
+    def test_only_a_damaged_model_file_is_fetched_again(self) -> None:
+        self.requirements.write_text("# nothing\n", encoding="utf-8")
+        manager = self.manager()
+        manager.start_install(NOTICE_VERSION)
+        self._wait(manager, ASRSetupState.READY)
+        (manager.release / "model" / "weights.npz").write_bytes(b"tiny")
+        (manager.release / "model" / "leftover.bin").write_bytes(b"x")
+        asked = []
+
+        def note(url: str, *rest) -> None:
+            asked.append(url.rsplit("/", 1)[-1])
+            self._download(url, *rest)
+
+        restarted = self.manager(downloader=note)
+        self.assertEqual(restarted.status().state, ASRSetupState.FAILED)
+        restarted.start_install(NOTICE_VERSION)
+        self._wait(restarted, ASRSetupState.READY)
+        self.assertEqual((asked, self.runtimes_built), (["weights.npz"], 1))
+        self.assertFalse((restarted.release / "model" / "leftover.bin").exists())
 
     def test_restart_cleans_only_well_formed_staging_directories(self) -> None:
         root = self.root / "data" / "asr"
@@ -264,7 +309,8 @@ class ASRSetupManagerTests(unittest.TestCase):
         self.assertIn("--no-deps", command)
         self.assertIn("--ignore-requires-python", command)
         self.assertIn("--progress-bar=raw", command)
-        self.assertIn("--no-cache-dir", command)
+        # Kept beside the runtime only while it is being built, for a try that has to start again.
+        self.assertIn(str(destination.parent / "pip-cache"), command)
         self.assertEqual(command[-2:], ("-r", str(self.requirements)))
 
     def test_bundled_runtime_excludes_torch_conversion_stack(self) -> None:
@@ -299,6 +345,8 @@ class ASRSetupManagerTests(unittest.TestCase):
             executable.write_bytes(b"python")
 
         def run(_command, _cancel, reporter) -> None:
+            if reporter is None:
+                return  # pip itself, brought up to date first.
             reporter("Collecting alpha==1.0")
             reporter("Progress 25 of 100")
             observed.append(manager.status())

@@ -17,6 +17,14 @@ type Props = { projectId: string; csrf: string; runId: string; ai: AiLive
 type Shown = { step: number; after: string; before: string | null; graphic: boolean }
 type Replay = { step: number; drafting: Drafting }
 
+/** Resolves once a picture can be painted, so what is on the stage stays until the next one is really there. */
+async function painted(source: string | null) {
+  if (!source || typeof Image === 'undefined') return
+  const image = new Image()
+  image.src = source
+  await image.decode().catch(() => undefined)
+}
+
 /** The picture while the AI edits: the frame it just changed, from the version it just saved.
  * A graphic it designed is written out again from its saved page, a caption is drawn in over the
  * same frame without it, and a changed shot cuts in. */
@@ -33,6 +41,7 @@ export function AiStage({ projectId, csrf, runId, ai, drawn, onShown, idle }: Pr
     // The frame without the change only matters when something is drawn over it; a frame past the old cut's end has none.
     const without = graphic && before && frame < before.timeline.duration_frames ? still(before.revisionId).catch(() => null) : Promise.resolve(null)
     void Promise.all([still(revisionId), without])
+      .then(async (pictures) => { await Promise.all(pictures.map(painted)); return pictures })
       .then(([after, earlier]) => { if (!abort.signal.aborted) setShown({ step, after, before: earlier, graphic }) })
       .catch(() => { if (!abort.signal.aborted) setMissed(step) })
     return () => abort.abort()
@@ -62,8 +71,8 @@ export function AiStage({ projectId, csrf, runId, ai, drawn, onShown, idle }: Pr
   // A graphic just watched being written live is already drawn: its saved picture simply replaces the drawing.
   const draw = shown.before && !(element && drawn.has(element))
   return <div className="rv-ai-stage" key={shown.step}>
-    {draw && <img className="rv-ai-frame" src={shown.before!} alt="" aria-hidden="true" />}
-    <img className={`rv-ai-frame ${draw ? 'is-drawing' : 'is-cut'}`} src={shown.after} alt={at} />
+    {draw && <img className="rv-ai-frame" decoding="sync" src={shown.before!} alt="" aria-hidden="true" />}
+    <img decoding="sync" className={`rv-ai-frame ${draw ? 'is-drawing' : 'is-cut'}`} src={shown.after} alt={at} />
     {draw && <span className="rv-ai-pen" aria-hidden="true" />}
   </div>
 }

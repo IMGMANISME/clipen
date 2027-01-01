@@ -77,8 +77,20 @@ class OwnFfmpegTests(unittest.TestCase):
             own_ffmpeg.install(self.data)
 
         self.assertIsNone(own_ffmpeg.installed(self.data))
-        self.assertEqual(list((self.data / "ffmpeg").iterdir()), [])
+        # Only the archive that was right is kept, for the next try.
+        kept = [path.name for path in (self.data / "ffmpeg").rglob("*") if path.is_file()]
+        self.assertEqual(kept, ["ffmpeg.zip"])
         self.assertEqual(own_ffmpeg.on_path(self.data, {"PATH": "/usr/bin"}), {"PATH": "/usr/bin"})
+
+    def test_a_damaged_tool_is_found_and_replaced(self):
+        with mock.patch.object(own_ffmpeg, "urlopen", side_effect=self.serve):
+            folder = own_ffmpeg.install(self.data)
+            self.assertEqual(own_ffmpeg.broken(self.data), [])
+            (folder / "ffprobe").write_bytes(b"\0")
+            self.assertEqual(own_ffmpeg.broken(self.data), ["ffprobe"])
+            (folder / "ffprobe").unlink()
+            own_ffmpeg.install(self.data)
+        self.assertEqual(own_ffmpeg.broken(self.data), [])
 
     def test_setup_fetches_it_only_for_a_mac_without_one(self):
         from clipen import bootstrap

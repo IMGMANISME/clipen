@@ -48,7 +48,10 @@ class WindowsFfmpegTests(unittest.TestCase):
             "members": {"ffmpeg.exe": f"{FOLDER}/bin/ffmpeg.exe", "ffprobe.exe": f"{FOLDER}/bin/ffprobe.exe"},
         }
         self.write_pin(self.pin)
-        for patch in (mock.patch.object(places, "WINDOWS", True), mock.patch.object(own_ffmpeg, "WINDOWS_PIN", self.pin_file)):
+        for patch in (
+            mock.patch.object(places, "WINDOWS", True),
+            mock.patch.object(own_ffmpeg, "WINDOWS_PIN", self.pin_file),
+        ):
             patch.start()
             self.addCleanup(patch.stop)
         self.asked = []
@@ -69,7 +72,7 @@ class WindowsFfmpegTests(unittest.TestCase):
         self.assertEqual(self.asked, [self.pin["url"]])
         self.assertEqual(folder, own_ffmpeg.installed(self.data))
         self.assertEqual(folder.name, "windows-8.0.1")
-        self.assertEqual(sorted(p.name for p in folder.iterdir()), ["ffmpeg.exe", "ffprobe.exe"])
+        self.assertEqual(sorted(p.name for p in folder.iterdir()), ["ffmpeg.exe", "ffprobe.exe", "files.json"])
         self.assertEqual((folder / "ffmpeg.exe").read_bytes(), b"MZ ffmpeg")
         self.assertEqual(progress[-1], (len(self.archive), len(self.archive)))
         self.assertFalse(own_ffmpeg.needed(self.data, {"PATH": ""}))

@@ -8,7 +8,9 @@ import tempfile
 import time
 from pathlib import Path
 
-from clipen.editing import EditAgentRepository, EditAgentTools
+from old_films import OldFilmTools
+
+from clipen.editing import EditAgentRepository
 from clipen.media import (
     AssetCandidate,
     AssetKind,
@@ -103,15 +105,16 @@ class ProductionFixture:
             max_preview_renders=2,
         )
         assert created
-        tools = EditAgentTools(self.repository, self.project.project_id, run.run_id)
-        tools.activate()
+        tools = OldFilmTools(self.repository, self.project.project_id, run.run_id)
+        self.repository.activate(self.project.project_id, run.run_id)
         self.candidate = self.register(tools)
         return run, tools
 
     def register(self, tools, *, start=0, duration=10):
         source = next(s for s in tools._source_rows() if s["kind"] == "video")
         self.version_id = source["version_id"]
-        return tools._production_register_source_range(
+        return tools.call(
+            "register_source_range",
             {
                 "ranges": [
                     {
@@ -122,17 +125,14 @@ class ProductionFixture:
                         "description": "早上的東京街景",
                     }
                 ]
-            }
+            },
         ).payload["candidates"][0]["candidate"]["candidate_id"]
 
     def call(self, tools, name, arguments):
-        """Call a tool as the production provider does, guarding timeline mutations."""
-        from clipen.editing.tool_receipts import TIMELINE_MUTATIONS
-
-        arguments = dict(arguments)
-        if name in TIMELINE_MUTATIONS:
-            arguments.setdefault(
-                "expected_revision_id", self.repository.current_revision(tools.project_id, tools.run_id).revision_id
-            )
-            arguments.setdefault("mutation_id", "test-" + str(time.monotonic_ns()))
+        """Change the film as it stands now, as its own page does."""
+        arguments = {
+            "expected_revision_id": self.repository.current_revision(tools.project_id, tools.run_id).revision_id,
+            "mutation_id": "test-" + str(time.monotonic_ns()),
+            **arguments,
+        }
         return tools.call(name, arguments)

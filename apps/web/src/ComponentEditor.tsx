@@ -1,10 +1,9 @@
 import { t } from './i18n'
 import { useEffect, useRef, useState } from 'react'
-import { HelpPopover } from './HelpPopover'
 import type { KeyboardEvent, PointerEvent } from 'react'
 import { getEditingFrame } from './api'
 import type { ComponentDraft, ComponentEditing, ComponentSettings, EditAgentTimeline, SlipDraft } from './api'
-import { SHIFT, clamp, componentChanged, retime, shotAt } from './componentEdit'
+import { SHIFT, clamp, componentChanged, retime } from './componentEdit'
 import type { ComponentEdit, Values } from './componentEdit'
 import { clock, parseClock } from './reviewModel'
 import { fieldLabel } from './fieldLabels'
@@ -31,31 +30,38 @@ export function ComponentInspector({ edit, settings, editing, fps, busy, disable
   const moved = edit.x !== edit.saved.x || edit.y !== edit.saved.y
   // The design's own words and colours, before any change a person made.
   const designDefaults = { words: Object.fromEntries((settings.fields?.texts ?? []).map((f) => [f.key, f.value])), paints: Object.fromEntries((settings.fields?.colors ?? []).map((f) => [f.key, f.value])) }
-  const designChanged = JSON.stringify(edit.words) !== JSON.stringify(designDefaults.words) || JSON.stringify(edit.paints) !== JSON.stringify(designDefaults.paints)
+  const plainFaces = Object.fromEntries((settings.fields?.faces ?? []).map((f) => [f.key, f.value])), plainSizes = Object.fromEntries((settings.fields?.sizes ?? []).map((f) => [f.key, f.value]))
+  const lettersChanged = Boolean(edit.drawn) && (JSON.stringify(edit.faces) !== JSON.stringify(plainFaces) || JSON.stringify(edit.sizes) !== JSON.stringify(plainSizes))
+  const designChanged = lettersChanged || JSON.stringify(edit.words) !== JSON.stringify(designDefaults.words) || JSON.stringify(edit.paints) !== JSON.stringify(designDefaults.paints)
   return <div className="rv-inspector">
     <div className="rv-panel-head"><h4>{settings.name}</h4><span className="rv-time">{clock(edit.at / fps)}</span>
-      <HelpPopover label={t('操作說明', 'How to edit')}>
-        <p>{t('在畫面上拖曳畫面效果就能移動，方向鍵可以微調；雙擊影片上的效果也能直接拖曳。', 'Drag the graphic on the picture to move it; arrow keys nudge it. Double-click a graphic on the film to drag it.')}</p>
-        <p>{t('在下方時間線拖曳可以改出現時間或換軌，拉兩端可以改長度。', 'On the timeline below, drag to change when it appears or its lane, and pull an end to change its length.')}</p>
-        <p>{t(`畫面效果從 ${clock(shotAt(edit).start / fps, true)} 開始的鏡頭出現，重剪時會跟著這段素材走，長度可以跨過剪接點。`, `It sits on the shot starting at ${clock(shotAt(edit).start / fps, true)} and follows that footage when the film is recut; it may run past a cut.`)}</p>
-      </HelpPopover>
       <button type="button" className="rv-icon" aria-label={t('關閉', 'Close')} onClick={onCancel}>×</button></div>
     {locked && <p className="rv-locked" role="status"><span className="rv-spinner" aria-hidden="true" />{locked}</p>}
     {(settings.fields?.texts ?? []).map((field, index) => <label key={field.key}>{fieldLabel(field, 'texts', index)}
         <input value={edit.words[field.key] ?? ''} maxLength={120} disabled={disabled || busy} onChange={(e) => update({ words: { ...edit.words, [field.key]: e.target.value } })} onKeyDown={enter} /></label>)}
+    {edit.drawn && (settings.fields?.faces ?? []).map((field, index, all) => {
+      const name = all.length > 1 ? fieldLabel(field, 'texts', index) : '', own = edit.faces?.[field.key] ?? field.value
+      const choices = editing.font_choices ?? [], size = edit.sizes?.[field.key] ?? 1
+      return <div className="rv-pair" key={field.key}>
+        <label>{name ? t(`${name}的字型`, `${name}: typeface`) : t('字型', 'Typeface')}<select value={own} disabled={disabled || busy} onChange={(e) => update({ faces: { ...edit.faces, [field.key]: e.target.value } })}>
+          {[own, field.value].filter((family, n, both) => both.indexOf(family) === n && !choices.some((c) => c.family === family)).map((family) => <option key={family} value={family}>{family}</option>)}
+          {choices.map((choice) => <option key={choice.family} value={choice.family}>{choice.label}</option>)}</select></label>
+        <label>{name ? t(`${name}的大小`, `${name}: size`) : t('大小', 'Size')}<input type="range" min={.4} max={2.5} step={.05} value={size} disabled={disabled || busy} aria-valuetext={`${Math.round(size * 100)}%`}
+          onChange={(e) => update({ sizes: { ...edit.sizes, [field.key]: Number(e.target.value) } })} /></label>
+      </div> })}
     {(settings.fields?.colors.length ?? 0) > 0 && <div className="rv-colors" role="group" aria-label={t('顏色', 'Colours')}>
-      {settings.fields?.colors.map((field, index) => <label key={field.key} className="rv-swatch" title={fieldLabel(field, 'colors', index)}>
+      {settings.fields?.colors.map((field, index) => <label key={field.key} className="rv-swatch" data-tip={fieldLabel(field, 'colors', index)}>
         <input type="color" value={edit.paints[field.key] ?? field.value} disabled={disabled || busy} aria-label={fieldLabel(field, 'colors', index)}
           onChange={(e) => update({ paints: { ...edit.paints, [field.key]: e.target.value } })} />
         <span style={{ background: edit.paints[field.key] ?? field.value }} />{fieldLabel(field, 'colors', index)}</label>)}
     </div>}
-    {designChanged && <button type="button" className="rv-link" onClick={() => update(designDefaults)}>{t('恢復 AI 的設計', "Back to the AI's design")}</button>}
-    {(editing.looks?.length ?? 0) > 0 && <label>{t('外觀', 'Look')}<select value={edit.look} disabled={disabled || busy} onChange={(e) => update({ look: e.target.value })}>
-      {!edit.saved.look && <option value="">{t('不使用外觀（頁面自己定字型與顏色）', 'No look (the page sets its own type and colour)')}</option>}
+    {designChanged && <button type="button" className="rv-link" onClick={() => update({ ...designDefaults, ...(edit.drawn ? { faces: plainFaces, sizes: plainSizes } : {}) })}>{t('恢復 AI 的設計', "Back to the AI's design")}</button>}
+    {!edit.drawn && (editing.looks?.length ?? 0) > 0 && <label>{t('外觀', 'Look')}<select value={edit.look} disabled={disabled || busy} onChange={(e) => update({ look: e.target.value })}>
+      {!edit.saved.look && <option value="">{t('不套外觀', 'No look')}</option>}
       {editing.looks?.map((look) => <option key={look.look_id} value={look.look_id}>{look.name}</option>)}</select></label>}
-    <p className="rv-hint">{(settings.fields?.texts.length ?? 0) + (settings.fields?.colors.length ?? 0) > 0
-      ? t('想改版面或動態，在下方寫給 AI。', 'To change its layout or animation, tell the AI below.')
-      : t('沒有可直接改的文字或顏色；想改它，在下方寫給 AI。', 'Nothing here is editable directly; to change it, tell the AI below.')}</p>
+    {!edit.drawn && <p className="rv-hint">{(settings.fields?.texts.length ?? 0) + (settings.fields?.colors.length ?? 0) > 0
+      ? t('版面和動態請 AI 改', 'Ask the AI to change layout and motion')
+      : t('要請 AI 改', 'Ask the AI to change it')}</p>}
     <div className="rv-pair">
       <Field label={t('出現', 'Starts')} value={edit.at / fps} format={(value) => clock(value, true)} parse={parseClock} disabled={disabled || busy}
         onCommit={(seconds) => update(retime(edit, seconds * fps, edit.duration))} />
@@ -79,14 +85,18 @@ type StillProps = {
   component?: ComponentDraft; onMove?: (x: number, y: number) => void; limits?: { x: number[]; y: number[] }
   /** A shot slipped in its footage but not saved yet. */
   slip?: SlipDraft
+  /** How a shot becomes the next, not saved yet. */
+  join?: { item_id: string; settings: Record<string, unknown> }
+  /** Told once the picture of what is asked for (or why there is none) is on screen. */
+  onShown?: () => void
 }
 /** A still of the current version, rendered on demand. With a component draft it shows the unsaved
  * graphic and a box around it that can be dragged, or nudged with the arrow keys. */
-export function StillFrame({ projectId, csrf, runId, revisionId, timeline, frame, component, slip, onMove, limits = SHIFT }: StillProps) {
+export function StillFrame({ projectId, csrf, runId, revisionId, timeline, frame, component, slip, join, onMove, onShown, limits = SHIFT }: StillProps) {
   const fps = timeline.frame_rate.num / timeline.frame_rate.den
   const draftKey = component ? JSON.stringify(component) : ''
-  const slipKey = slip ? JSON.stringify(slip) : ''
-  const key = `${revisionId}:${frame}:${draftKey}:${slipKey}`
+  const slipKey = slip ? JSON.stringify(slip) : '', joinKey = join ? JSON.stringify(join) : ''
+  const key = `${revisionId}:${frame}:${draftKey}:${slipKey}:${joinKey}`
   // The last answer stays on screen (dimmed) while the next one renders.
   const [shown, setShown] = useState<{ key: string; image: string; error: string; box: { x: number; y: number; width: number; height: number } | null; at: { x: number; y: number } | null }>({ key: '', image: '', error: '', box: null, at: null })
   const surface = useRef<HTMLDivElement>(null)
@@ -95,12 +105,15 @@ export function StillFrame({ projectId, csrf, runId, revisionId, timeline, frame
     const abort = new AbortController()
     const timer = window.setTimeout(() => {
       const draft = draftKey ? JSON.parse(draftKey) as ComponentDraft : undefined
-      void getEditingFrame(csrf, projectId, runId, revisionId, frame, abort.signal, draft, slipKey ? JSON.parse(slipKey) as SlipDraft : undefined)
+      void getEditingFrame(csrf, projectId, runId, revisionId, frame, abort.signal, draft, slipKey ? JSON.parse(slipKey) as SlipDraft : undefined, undefined, joinKey ? JSON.parse(joinKey) : undefined)
         .then((value) => { if (!abort.signal.aborted) setShown({ key, image: value.image_data_url, error: '', box: value.component_box ?? null, at: draft ? { x: draft.x ?? 0, y: draft.y ?? 0 } : null }) })
         .catch((e) => { if (!abort.signal.aborted) setShown((last) => ({ ...last, key, error: e instanceof Error ? e.message : t('暫時無法讀取畫面。', 'The picture cannot be read right now.') })) })
     }, 300)
     return () => { window.clearTimeout(timer); abort.abort() }
-  }, [csrf, projectId, runId, revisionId, frame, draftKey, slipKey, key])
+  }, [csrf, projectId, runId, revisionId, frame, draftKey, slipKey, joinKey, key])
+  const told = useRef(onShown)
+  useEffect(() => { told.current = onShown })
+  useEffect(() => { if (shown.key && shown.key === key) told.current?.() }, [shown.key, key])
   const { image, error, box, at } = shown
   // The box follows the pointer at once; the picture catches up when the new still arrives.
   const place = box && at && component && onMove ? { left: box.x + (component.x ?? at.x) - at.x, top: box.y + (component.y ?? at.y) - at.y } : null

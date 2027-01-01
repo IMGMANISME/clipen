@@ -6,20 +6,27 @@ import os
 import secrets
 import shutil
 import subprocess
-from pathlib import Path, PurePosixPath
+import threading
+from pathlib import Path
 
-from clipen.media import MediaPreviewRepository
-from clipen.media.discovery import open_file_beneath
-from clipen.media.models import InventoryRoot
-from clipen.places import read_id
+from clipen.first_come import somebody_waits
+from clipen.media import MediaPreviewRepository, whence
+from clipen.media.discovery import kind_for_name
+from clipen.media.models import AssetKind, InventoryRoot
 from clipen.projects import DirectoryRole, ProjectError, ProjectRepository
 from clipen.projects.models import validate_project_id
 
+from . import hdr
 from .storage import PreviewRenderRepository
 
 # Far enough in to skip a black fade-in, then the very first frame for clips shorter than that.
 _STILL_OFFSETS = (3.0, 0.0)
 _SOURCE_CANDIDATES = 20
+# Stills of the footage at a moment, for the page to show while the AI works: small on the timeline, large on its own.
+_STILL_WIDTHS = (240, 960)
+_STILLS_KEPT = 600
+# A cut of 30 shots asks for 30 stills at once; the AI's own work keeps the rest of the computer.
+_CUTTING = threading.BoundedSemaphore(2)
 
 
 def _remove_if_free(path: Path) -> None:
@@ -116,48 +123,84 @@ class ProjectCoverRepository:
         staging = directory / f".{secrets.token_hex(8)}.partial.jpg"
         try:
             offsets = (0.0,) if row["kind"] == "image" else (1.0, 0.0)
-            for offset in offsets:
-                if self._cut(media, offset, staging, width=360):
-                    break
-            else:
+            with somebody_waits():
+                seen = any(self._cut(media, offset, staging, width=360, on_a_card=True) for offset in offsets)
+            if not seen:
                 raise _unavailable()
             _publish(staging, cached)
         finally:
             staging.unlink(missing_ok=True)
         return cached
 
+    def footage_still(self, project_id: str, version_id: str, at: float, width: int) -> Path:
+        """One cached still of a clip or photo at a moment in it, in ordinary colours also for HDR footage."""
+        validate_project_id(project_id)
+        if width not in _STILL_WIDTHS or not 0 <= at < 1e6:
+            raise _unavailable()
+        with self.projects.connect(project_id) as database:
+            row = database.execute(
+                "SELECT items.kind FROM inventory_items AS items JOIN assets ON assets.asset_id=items.asset_id "
+                "WHERE assets.project_id=? AND items.version_id=? LIMIT 1",
+                (project_id, version_id),
+            ).fetchone()
+        if row is None or row["kind"] not in ("video", "image"):
+            raise _unavailable()
+        moment = 0 if row["kind"] == "image" else round(at * 10)
+        directory = self._directory(project_id) / "stills"
+        directory.mkdir(mode=0o700, exist_ok=True)
+        if directory.is_symlink() or not directory.is_dir():
+            raise ProjectError("storage_corrupt", "Clipen 無法安全建立縮圖資料夾。", status_code=500)
+        cached = directory / f"{version_id}-{moment}-{width}.jpg"
+        if cached.is_file() and not cached.is_symlink():
+            return cached
+        colours = ""
+        if row["kind"] == "image":
+            media = self._locate_image(project_id, version_id)
+        else:
+            media, streams = MediaPreviewRepository(self.projects).locate(project_id, version_id)
+            picture = next((stream for stream in streams.values() if stream.get("kind") == "video"), {})
+            colours = hdr.to_sdr(picture.get("color_transfer"), full_range=picture.get("color_range") == "pc")
+        if not self.executable or not os.path.isabs(self.executable):
+            raise _unavailable()
+        staging = directory / f".{secrets.token_hex(8)}.partial.jpg"
+        try:
+            with _CUTTING:
+                if not any(
+                    self._cut(media, offset, staging, width=width, colours=colours) for offset in (moment / 10, 0.0)
+                ):
+                    raise _unavailable()
+            _publish(staging, cached)
+        finally:
+            staging.unlink(missing_ok=True)
+        self._keep_newest(directory)
+        return cached
+
+    @staticmethod
+    def _keep_newest(directory: Path) -> None:
+        kept = [path for path in directory.glob("*.jpg") if not path.name.startswith(".")]
+        if len(kept) <= _STILLS_KEPT:
+            return
+        for old in sorted(kept, key=lambda path: path.stat().st_mtime)[: len(kept) - _STILLS_KEPT]:
+            _remove_if_free(old)
+
     def _locate_image(self, project_id: str, version_id: str) -> Path:
         with self.projects.connect(project_id) as database:
             row = database.execute(
-                "SELECT assets.role,assets.relative_path,versions.size_bytes,versions.mtime_ns,"
-                "directories.canonical_path,directories.device,directories.inode,directories.saved_at "
-                "FROM asset_versions AS versions "
+                "SELECT assets.role,assets.relative_path,versions.size_bytes,versions.mtime_ns FROM asset_versions AS versions "
                 "JOIN assets ON assets.asset_id=versions.asset_id "
-                "JOIN project_directories AS directories ON directories.role=assets.role "
                 "WHERE versions.version_id=? AND assets.project_id=?",
                 (version_id, project_id),
             ).fetchone()
-        if row is None:
+            roots = whence.folders(database, version_id, row["role"]) if row is not None else ()
+        if not roots:
             raise _unavailable()
-        root = InventoryRoot(
-            DirectoryRole(row["role"]),
-            row["canonical_path"],
-            read_id(row["device"]),
-            read_id(row["inode"]),
-            row["saved_at"],
-        )
-        if root.role is DirectoryRole.ADDED:
+        if row["role"] == DirectoryRole.ADDED.value:
             folder = self.projects.added_footage_folder(project_id)
             info = folder.stat()
-            root = InventoryRoot(DirectoryRole.ADDED, str(folder), info.st_dev, info.st_ino, row["saved_at"])
-        descriptor = open_file_beneath(root, row["relative_path"])
-        try:
-            details = os.fstat(descriptor)
-            if details.st_size != row["size_bytes"] or details.st_mtime_ns != row["mtime_ns"]:
-                raise _unavailable()
-        finally:
-            os.close(descriptor)
-        return Path(root.canonical_path).joinpath(*PurePosixPath(row["relative_path"]).parts)
+            roots = [InventoryRoot(DirectoryRole.ADDED, str(folder), info.st_dev, info.st_ino, roots[0].saved_at)]
+        descriptor, root = whence.opened_beneath(roots, row["relative_path"], row["size_bytes"], row["mtime_ns"])
+        os.close(descriptor)
+        return whence.path_in(root, row["relative_path"])
 
     def _source(self, project_id: str) -> tuple[str, Path] | None:
         renders = PreviewRenderRepository(self.projects)
@@ -200,7 +243,22 @@ class ProjectCoverRepository:
             raise ProjectError("storage_corrupt", "Clipen 無法安全建立封面資料夾。", status_code=500)
         return directory
 
-    def _cut(self, media: Path, offset: float, output: Path, *, width: int = 640) -> bool:
+    def _cut(self, media: Path, offset: float, output: Path, *, width: int = 640, colours: str = "", on_a_card: bool = False) -> bool:
+        if kind_for_name(media.name) is AssetKind.IMAGE:
+            from clipen.media import stills
+
+            try:
+                (stills.card(stills.read(media, width, clear=True), width) if on_a_card else stills.read(media, width)).save(output, "JPEG", quality=88)
+            except (stills.NotRead, OSError, subprocess.TimeoutExpired):
+                return False
+            return True
+        from clipen.onefilm import cutouts
+
+        if on_a_card and media.suffix.lower() in cutouts.MAY_BE_CLEAR and (picture := cutouts.moment(media, offset, width)):
+            from clipen.media import stills
+
+            stills.card(picture, width).save(output, "JPEG", quality=88)
+            return True
         command = (
             self.executable,
             "-nostdin",
@@ -214,7 +272,7 @@ class ProjectCoverRepository:
             "-frames:v",
             "1",
             "-vf",
-            f"scale={width}:-2",
+            f"scale={width}:-2{colours}",
             "-q:v",
             "4",
             "-y",

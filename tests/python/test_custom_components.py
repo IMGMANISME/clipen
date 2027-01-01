@@ -380,7 +380,6 @@ class LivePageTests(unittest.TestCase):
         # A design that spills past the frame's edge gets no scroll bar (Windows draws it over the picture).
         self.assertLess(page.index("overflow:hidden!important"), page.index('<p data-clipen-text="title">'))
 
-
     def test_stills_a_design_builds_the_address_of_in_code_still_load(self):
         with tempfile.TemporaryDirectory() as folder:
             Path(folder, "a.jpg").write_bytes(b"jpeg-0")
@@ -404,7 +403,8 @@ class LivePageTests(unittest.TestCase):
         if shutil.which("node") is None:
             self.skipTest("node is not installed")
         script = page[page.rindex("<script>", 0, marker) + len("<script>") : page.index("</script>", marker)]
-        check = """
+        check = (
+            """
         const values = new WeakMap();
         class Base {}
         const accessor = (proto, name) => Object.defineProperty(proto, name, {
@@ -419,7 +419,9 @@ class LivePageTests(unittest.TestCase):
         Object.assign(globalThis, { HTMLImageElement, HTMLSourceElement, Element, Node, CSSStyleDeclaration, CSSStyleSheet, Document });
         globalThis.window = globalThis;
         globalThis.fetch = async () => { throw new Error('network'); };
-        """ + script + """
+        """
+            + script
+            + """
         const img = new HTMLImageElement();
         img.src = 'https://clipen.local/stills/street' + 16 + '.jpg';
         const lost = new HTMLImageElement();
@@ -431,6 +433,7 @@ class LivePageTests(unittest.TestCase):
         fetch('https://clipen.local/stills/street16.jpg').then((r) => r.text()).then((body) =>
           console.log(JSON.stringify([img.src, lost.src, style.backgroundImage, el.href, body])));
         """
+        )
         out = subprocess.run(["node", "-e", check], capture_output=True, text=True, check=True).stdout
         src, lost, background, href, fetched = json.loads(out)
         self.assertEqual(base64.b64decode(src.split(",", 1)[1]), b"jpeg-16")
@@ -471,27 +474,6 @@ class CustomComponentToolTests(unittest.TestCase):
     def element(self, element_id="free"):
         return next(i for t in self.f.tools._timeline().tracks for i in t.items if i.item_id == element_id)
 
-    def test_a_graphic_the_ai_saw_on_its_own_sheet_is_not_marked_unseen_in_a_revision(self):
-        from clipen.editing.review_coverage import ai_review_coverage
-
-        project, run = self.f.project.project_id, self.f.run.run_id
-        self.f.repository.record_run_event(project, run, "refinement_requested", {"base_revision_id": None})
-        self.f.call(
-            "add_custom_component",
-            look_id="base",
-            **{"name": "手繪標題"},
-            element_id="free",
-            item_id="agent-video-0001",
-            start_offset_frames=6,
-            duration_frames=30,
-            html=SLIDE,
-            summary="自由設計標題",
-        )
-        revision = self.f.repository.current_revision(project, run)
-        with self.f.projects.connect(project) as db:
-            marked = ai_review_coverage(db, run, revision.timeline, revision.revision_id)
-        self.assertNotIn("free", marked["unreviewed_item_ids"])
-
     def test_a_live_page_shows_unsaved_changes_without_starting_chrome(self):
         from clipen.editing.visual_preview import live_page
         from clipen.projects import ProjectError
@@ -524,96 +506,11 @@ class CustomComponentToolTests(unittest.TestCase):
             self.assertEqual(raised.exception.code, "revision_conflict")
         self.assertEqual(self.f.repository.current_revision(self.f.project.project_id, self.f.run.run_id), revision)
 
-    def test_a_graphic_is_drawn_as_far_as_the_ai_has_written_it(self):
-        from clipen.editing.visual_preview import drafting_page, drafting_state
-        from clipen.providers import drafting
-
-        project, run = self.f.project.project_id, self.f.run.run_id
+    def test_people_move_a_free_graphic(self):
         self.f.call(
             "add_custom_component",
             look_id="base",
-            **{"name": "手繪標題"},
-            element_id="free",
-            item_id="agent-video-0001",
-            start_offset_frames=6,
-            duration_frames=30,
-            html=SLIDE,
-            summary="自由設計標題",
-        )
-        revision = self.f.repository.current_revision(project, run).revision_id
-        with patch.object(custom_components, "_run", side_effect=AssertionError("Chrome started")):
-            # A step's saved page, replayed when the AI's writing could not be watched.
-            saved = drafting_state(self.f.repository, project, run, revision, "free")
-            self.assertEqual((saved["source"], saved["length"]), ("saved", len(SLIDE)))
-            self.assertEqual((saved["start_frame"], saved["duration_frames"]), (6, 30))
-            # Each cut draws one more thing: the first element (styles and all), then letter by letter.
-            self.assertTrue(SLIDE[: saved["stops"][0]].rstrip().endswith(">"))
-            self.assertLess(SLIDE.index("</style>"), saved["stops"][0])
-            cut = drafting_page(self.f.repository, project, run, revision, "free", 20)
-            self.assertIn(SLIDE[:20], cut)
-            self.assertNotIn(SLIDE[:21], cut)
-            # Nothing is being written: no page, and the review page waits.
-            self.assertEqual(drafting_state(self.f.repository, project, run)["source"], None)
-            # A redesign the AI is writing right now: the page so far, where the graphic sits and the look it keeps.
-            call = {
-                "tool": "update_custom_component",
-                "call_id": "t1",
-                "done": False,
-                "arguments": {"element_id": "free", "html": "<style>.card{color:red}</style><div class=card>晴"},
-            }
-            with patch.object(drafting, "current", return_value=call):
-                live = drafting_state(self.f.repository, project, run)
-                self.assertEqual((live["source"], live["element_id"], live["revision_id"]), ("live", "free", revision))
-                self.assertEqual((live["start_frame"], live["duration_frames"], live["name"]), (6, 30, "手繪標題"))
-                self.assertEqual(live["length"], len(call["arguments"]["html"]))
-                self.assertEqual(live["stops"], [len(call["arguments"]["html"]) - 1, len(call["arguments"]["html"])])
-                page = drafting_page(self.f.repository, project, run)
-                self.assertIn("<div class=card>晴", page)
-                self.assertIn("--look-accent", page)
-
-    def test_a_saved_graphic_with_a_followed_cutout_plays_as_it_is_written(self):
-        """The review page replays a saved step's page while the AI works; one that follows an object
-        places the object's frames from where the graphic starts in the film."""
-        import json
-
-        from clipen.editing import visual_preview
-
-        project, run = self.f.project.project_id, self.f.run.run_id
-        timeline = self.f.repository.current_revision(project, run).timeline
-        shot = next(i for t in timeline.tracks for i in t.items if i.item_id == "agent-video-0001")
-        bboxes = [[0.1, 0.2, 0.5, 0.9]] * 2
-        profile = {
-            "component_id": "custom",
-            "html": SLIDE,
-            "stills": {
-                "subject": {
-                    "file": "subject.png",
-                    "item_id": "agent-video-0001",
-                    "offset_frames": 9,
-                    "follow": {"files": ["subject-0.webp", "subject-1.webp"], "bboxes": bboxes},
-                }
-            },
-        }
-        # The graphic starts 6 frames into the shot and the object's first frame is 9 frames in: 3 frames later.
-        saved = {"source": "saved", "element_id": "free", "start_frame": shot.start_frame + 6, "duration_frames": 30}
-        with (
-            patch.object(visual_preview, "_drafted", return_value=(saved, timeline, profile)),
-            patch.object(custom_components, "_run", side_effect=AssertionError("Chrome started")),
-        ):
-            page = visual_preview.drafting_page(self.f.repository, project, run, "rev", "free", 40)
-        self.assertIn(json.dumps({"subject": {"first": 3, "count": 2, "bboxes": bboxes}}), page)
-        # A graphic the AI is writing before it names its shot has no place in the film yet, and no followed cutout.
-        live = {"source": "live", "start_frame": None, "duration_frames": 30}
-        with patch.object(visual_preview, "_drafted", return_value=(live, timeline, {**profile, "stills": {}})):
-            self.assertIn('"follow": {}', visual_preview.drafting_page(self.f.repository, project, run))
-
-    def test_agent_designs_updates_and_people_move_a_free_graphic(self):
-        from clipen.projects import ProjectError
-
-        result = self.f.call(
-            "add_custom_component",
-            look_id="base",
-            **{"name": "手繪標題"},
+            name="手繪標題",
             element_id="free",
             item_id="agent-video-0001",
             start_offset_frames=6,
@@ -623,50 +520,12 @@ class CustomComponentToolTests(unittest.TestCase):
         )
         profile = self.styles()[self.element().style_id]
         self.assertEqual((profile["component_id"], profile["html"], self.element().text), ("custom", SLIDE, "手繪標題"))
-        # The Agent gets a still of its design over the actual footage to look at.
-        self.assertEqual(len(result.images), 2)
-        self.assertTrue(all(Path(image).is_file() for image in result.images))
-        # The second image is a sheet of frames from entry to exit: the slide-in is visible as it moves.
-        from PIL import Image
-
-        with Image.open(result.images[1]) as sheet:
-            self.assertGreater(sheet.width, sheet.height)
-        # Updating replaces only what is given.
-        self.f.call("update_custom_component", element_id="free", duration_frames=20, summary="縮短")
-        self.assertEqual((self.element().duration_frames, self.styles()[self.element().style_id]["html"]), (20, SLIDE))
-        with self.assertRaises(ProjectError) as caught:
-            self.f.call("update_custom_component", element_id="free", html="<div></div>", summary="空白")
-        self.assertEqual(caught.exception.code, "custom_component_empty")
         # A person drags it: the whole page shifts, the design itself is untouched.
         self.f.tools._user_edit = True
         draft, moved, _ = self.f.tools._component_draft({"element_id": "free", "x": 0.1, "y": -0.05})
         self.assertEqual((moved["x"], moved["y"], moved["html"]), (0.1, -0.05, SLIDE))
         editing = self.f.tools._component_editing()["components"]["free"]
         self.assertEqual(editing["name"], "手繪標題")
-
-    def test_one_graphic_is_one_appearance(self):
-        from clipen.projects import ProjectError
-
-        fps = self.f.tools._timeline().frame_rate
-        long = round(21 * fps.numerator / fps.denominator)
-        # A page that would hold the whole film's titles is refused; each appearance is its own graphic.
-        with self.assertRaises(ProjectError) as caught:
-            self.f.call(
-                "add_custom_component",
-                look_id="base",
-                name="全部字卡",
-                element_id="all",
-                item_id="agent-video-0001",
-                start_offset_frames=0,
-                duration_frames=long,
-                html=SLIDE,
-                summary="整片字卡",
-            )
-        self.assertEqual(caught.exception.code, "component_too_long")
-
-
-if __name__ == "__main__":
-    unittest.main()
 
 
 class FrameCacheSweepTest(unittest.TestCase):

@@ -3,12 +3,16 @@
 import json
 import threading
 
+from clipen import trial
 from clipen.projects import DirectoryReference, DirectoryRole, ProjectError
 from clipen.projects.storage import utc_now
 
 from .agent_tools import EditAgentTools
+from .production_limits import is_one_film
 from .production_media import AgentAudioStore
 from .refinement_references import public_state, sent
+from .said_again import again
+from .whole_file import or_else
 
 # Changes go through review notes to the AI; the user picks which version is current and edits graphics directly.
 USER_TOOLS = frozenset(
@@ -18,7 +22,10 @@ USER_TOOLS = frozenset(
         "edit_component_look",
         "remove_program_component",
         "edit_caption",
+        "remove_caption",
+        "add_captions",
         "slip_clip",
+        "join_shots",
     }
 )
 
@@ -42,15 +49,31 @@ def _captions(repository, project_id, timeline):
     return result
 
 
+def _lines_to_check(repository, project_id, run_id):
+    """What someone says in the film that Clipen was not sure of, waiting for the person to listen."""
+    from .left_out import for_the_person
+
+    try:
+        tools = tools_for(repository, project_id, run_id)
+        return [] if is_one_film(tools, tools._timeline()) else for_the_person(tools)
+    except (KeyError, ProjectError, StopIteration, ValueError):
+        return []
+
+
 def _shots(repository, project_id, run_id, timeline):
     """How far each shot can slip in its footage, in frames earlier and later."""
     from clipen.domain import TrackKind
 
+    from .one_film import known_of
     from .slip import room
 
     try:
         tools = tools_for(repository, project_id, run_id)
+        one = is_one_film(tools, timeline)
         video = next(t for t in timeline.tracks if t.kind is TrackKind.VIDEO)
+        whole = {r["version_id"] for r in tools._source_rows() if r.get("made")}
+        known = known_of(repository.projects, project_id, timeline)
+        names = {one["item_id"]: one for one in known["shots"]} if known else {}
     except (ProjectError, StopIteration):
         return {}
     result = {}
@@ -64,8 +87,40 @@ def _shots(repository, project_id, run_id, timeline):
             "source_start_seconds": round(int(span.start_pts) * unit, 3),
             "source_end_seconds": round(int(span.end_pts) * unit, 3),
             "version_id": span.version_id,
+            # The shot of a film made as one file: its footage and its joins are inside it.
+            **({"made": True} if one or span.version_id in whole else {}),
+            **({k: said[k] for k in ("name", "is") if k in said} if (said := names.get(item.item_id)) else {}),
         }
     return result
+
+
+def _unsaid(repository, project_id, run_id, timeline):
+    """Where something is said and stands in no caption; None while that is being found out."""
+    from .one_film import known_of, shown_of, unsaid
+
+    # The page asks again as long as this is not known: what the timeline lists may be known by then as well.
+    if (known := known_of(repository.projects, project_id, timeline)) is not None and shown_of(repository.projects, project_id, known) is None:
+        return None
+    return unsaid(repository.projects, project_id, run_id, timeline)
+
+
+def _in_the_picture(repository, project_id, timeline):
+    """What a film made whole has in it besides its shots, for the timeline to list; nothing for any other film."""
+    from clipen import errorlog
+
+    from .one_film import inside
+
+    try:
+        return inside(repository.projects, project_id, timeline)
+    except Exception as error:  # noqa: BLE001 - a film that cannot be listed is still watched, noted on and exported
+        errorlog.note("what is in a film", error)
+        return []
+
+
+def _moved(repository, project_id, timeline):
+    from .one_film import known_of
+
+    return ((known_of(repository.projects, project_id, timeline) or {}).get("by_hand")) or []
 
 
 def idle(repository, project_id, run_id):
@@ -86,21 +141,26 @@ def tools_for(repository, project_id, run_id):
 
 def state(repository, project_id, run_id):
     revision = repository.current_revision(project_id, run_id)
+    from .round_cost import by_ai, of_film
     from .versions import film_seconds, film_usage, versions
 
     with repository.projects.connect(project_id) as db:
         # One entry per complete edit; the AI's per-step revisions stay internal.
-        from .production_media import load_text_styles
+        from .production_media import AgentAudioStore, load_text_styles
 
+        kept = repository.projects.root / project_id / "agent-audio"
+        sounds = or_else((), lambda: AgentAudioStore(repository.projects, project_id).public_assets()) if kept.is_dir() else ()
         history = versions(
             db,
             run_id,
             repository.get(project_id, run_id).provider,
-            load_text_styles(repository.projects, project_id),
+            or_else({}, load_text_styles, repository.projects, project_id),
             revision.revision_id,
+            {a["asset_id"] for a in sounds if a.get("role") == "sfx"},
         )
-        usage = film_usage(db, run_id)
-        seconds = film_seconds(db, run_id)
+        usage = or_else(None, film_usage, db, run_id)
+        seconds = or_else(None, film_seconds, db, run_id)
+        spent = or_else([], lambda: by_ai(of_film(db, run_id, repository.get(project_id, run_id).provider)))
         for version in history:
             row = db.execute(
                 "SELECT payload_json FROM edit_agent_revisions WHERE revision_id=? AND run_id=?",
@@ -117,30 +177,97 @@ def state(repository, project_id, run_id):
             version["preview_url"] = (
                 f"/api/projects/{project_id}/preview/{preview['render_id']}/media" if preview else None
             )
-    intent = (repository.production_session(project_id, run_id) or {}).get("intent", {})
-    try:
-        editing = tools_for(repository, project_id, run_id)._component_editing()
-    except (ProjectError, KeyError, StopIteration):
-        editing = {"components": {}, "visual_styles": [], "font_styles": []}
+    session = repository.production_session(project_id, run_id) or {}
+    intent, core = session.get("intent", {}), (session.get("skill") or {}).get("core") or {}
+    update = core.get("update")
+    none = {"components": {}, "visual_styles": [], "font_styles": []}
+    editing = or_else(none, lambda: tools_for(repository, project_id, run_id)._component_editing())
     return {
         "revision": revision.to_public(include_timeline=True),
         "component_editing": editing,
-        "captions": _captions(repository, project_id, revision.timeline),
-        "shots": _shots(repository, project_id, run_id, revision.timeline),
+        "captions": or_else({}, _captions, repository, project_id, revision.timeline),
+        "lines_to_check": or_else([], _lines_to_check, repository, project_id, run_id),
+        "shots": or_else({}, _shots, repository, project_id, run_id, revision.timeline),
+        "moved_by_hand": or_else([], _moved, repository, project_id, revision.timeline),
+        "in_the_picture": or_else([], _in_the_picture, repository, project_id, revision.timeline),
+        "film_changed": or_else([], _film_changed, repository, project_id, revision.timeline),
+        "unsaid": or_else([], _unsaid, repository, project_id, run_id, revision.timeline),
+        "cover": or_else(None, _cover, repository, project_id, run_id, revision.timeline),
+        "caption_language": or_else(None, _caption_language, repository, project_id, run_id, revision.timeline),
         "history": history,
         "ai_usage": usage,
+        # The editing Skills this film was started with, which it keeps; shown in a test version.
+        "skills": {"version": (update or core)["version"], "update": update["name"] if update else None}
+        if core.get("version") and trial.TRIAL
+        else None,
         "ai_seconds": seconds,
-        "references": public_state(intent, revision.timeline),
-        "sent_notes": sent(intent),
-        "audio_assets": AgentAudioStore(repository.projects, project_id).public_assets(),
-        "style_skill": _style(repository, project_id, run_id),
+        "ai_spent": spent,
+        "references": or_else({"version": 0, "items": []}, public_state, intent, revision.timeline),
+        "sent_notes": or_else([], sent, intent),
+        "audio_assets": or_else([], lambda: AgentAudioStore(repository.projects, project_id).public_assets()),
+        "style_skill": or_else({"ready": False}, _style, repository, project_id, run_id),
     }
+
+
+def earlier(repository, project_id, run_id, revision_id):
+    """What the timeline shows of one version of the film, to be looked at beside that version's own picture. Nothing is changed."""
+    revision = repository.revision_of(project_id, run_id, revision_id)
+    tools = tools_for(repository, project_id, run_id)
+    tools._timeline = lambda: revision.timeline
+    drawn = or_else({}, tools._component_editing)
+    return {
+        "revision": revision.to_public(include_timeline=True),
+        "in_the_picture": or_else([], _in_the_picture, repository, project_id, revision.timeline),
+        "film_changed": or_else([], _film_changed, repository, project_id, revision.timeline),
+        "components": sorted(drawn.get("components") or ()),
+        "paintings": drawn.get("paintings") or [],
+    }
+
+
+def _film_changed(repository, project_id, timeline):
+    """What the AI's last change made different in the film this version shows (onefilm/plainly.py)."""
+    from . import one_film
+
+    if (known := one_film.known_of(repository.projects, project_id, timeline)) is None:
+        return []
+    idle = (one_film.shown_of(repository.projects, project_id, known) or {}).get("idle") or ()
+    rows = [{**row, "changes": [c for c in row["changes"] if c["what"] != "steady" or row["shot"] not in idle]} for row in known.get("changed") or ()]
+    return [row for row in rows if row["changes"]]
+
+
+def _cover(repository, project_id, run_id, timeline):
+    from .cover import standing
+
+    return standing(repository, project_id, run_id, timeline)
+
+
+def _caption_language(repository, project_id, run_id, timeline):
+    """Which language the captions of what is said are in, where there is another to choose (onefilm/tongues.py)."""
+    from clipen.onefilm import elements, tongues
+    from clipen.onefilm.job import Job
+
+    from . import one_film
+
+    known = one_film.known_of(repository.projects, project_id, timeline)
+    folder = repository.projects.root / project_id / "agent-production" / run_id / "onefilm"
+    if known is None or "bare" in known or not (folder / "book.json").is_file():
+        return None
+    said = tongues.state(elements.read(known["html"].read_text(encoding="utf-8")), Job(folder))
+    if said and said["both"] and repository.get(project_id, run_id).state not in {"queued", "running"}:
+        from . import other_language
+
+        other_language.look_after(repository, project_id, run_id, repository.current_revision(project_id, run_id).revision_id)
+    return said
 
 
 def _style(repository, project_id, run_id):
     """The film's own editing style, rewritten once a version is finished; never in the way of the page."""
     from . import style_skill
+    from .whole_file import film_file
 
+    if film_file(repository.projects, project_id, repository.current_revision(project_id, run_id).timeline) is not None:
+        # What is read here is not where such a film keeps its style, so whatever it said would be wrong.
+        return {"ready": False, "whole": True}
     try:
         if repository.get(project_id, run_id).state in {"queued", "running"}:
             return style_skill.summary(repository, project_id)
@@ -153,11 +280,19 @@ def edit(repository, project_id, run_id, name, arguments, expected, mutation_id)
     idle(repository, project_id, run_id)
     if name not in USER_TOOLS:
         raise ProjectError(
-            "tool_not_allowed", "請用審片注記交給 AI 修改；這裡只能還原版本或編輯畫面效果。", status_code=422
+            "tool_not_allowed", "請記一筆交給 AI；這裡只能還原版本或編輯畫面效果。", status_code=422
         )
     tools = tools_for(repository, project_id, run_id)
+    # A film made whole keeps what is on it in its own document: laid over its finished pictures it would be lost next time.
+    if name != "restore_revision" and is_one_film(tools, tools._timeline()) or name in {"slip_clip", "join_shots"} and any(r.get("made") for r in tools._source_rows()):
+        raise ProjectError("film_made_whole", "這支片是整支一起做的，這個改法請寫一筆注記交給 AI。", status_code=422)
     try:
+        before = tools._timeline() if name == "restore_revision" else None
         result = tools.call(name, {**arguments, "expected_revision_id": expected, "mutation_id": mutation_id})
+        if before is not None:
+            from .one_film import follow_notes
+
+            follow_notes(repository, project_id, run_id, before, repository.current_revision(project_id, run_id).timeline)
         return result.payload
     finally:
         tools.close_production()
@@ -189,7 +324,7 @@ def import_music(repository, project_id, path, display_name):
     return next(a for a in store.public_assets() if a["asset_id"] == asset["asset_id"])
 
 
-_MUSIC_SUFFIXES = {".mp3", ".wav", ".m4a", ".aac", ".flac", ".ogg", ".aiff", ".aif"}
+_MUSIC_SUFFIXES = {".mp3", ".wav", ".m4a", ".aac", ".flac", ".ogg", ".opus", ".aiff", ".aif"}
 
 
 def footage_music(repository, project_id):
@@ -225,6 +360,31 @@ def footage_music(repository, project_id):
     return result
 
 
+def footage_sounds(repository, project_id):
+    """The same files with what each of them is: "kind", as the person said or as far as can be measured."""
+    from clipen.media import MediaPreviewRepository
+
+    from . import sounds
+
+    rows, media, files = footage_music(repository, project_id), MediaPreviewRepository(repository.projects), {}
+    for row in rows:
+        try:
+            files[row["version_id"]] = (str(media.locate(project_id, row["version_id"])[0]), row["duration_seconds"])
+        except ProjectError:
+            continue  # Its disk is not there; it is listed all the same.
+    told = sounds.told(repository.projects, project_id, files)
+    return [{**row, **({"kind": told[row["version_id"]]["is"]} if row["version_id"] in told else {})} for row in rows]
+
+
+def say_what_sounds(repository, project_id, version_id, kind):
+    from . import sounds
+
+    if kind not in sounds.KINDS or not any(row["version_id"] == version_id for row in footage_music(repository, project_id)):
+        raise ProjectError("command_invalid", "找不到這個聲音檔，請重新檢查素材。", status_code=422)
+    sounds.say(repository.projects, project_id, version_id, kind)
+    return footage_sounds(repository, project_id)
+
+
 def import_footage_music(repository, project_id, version_id):
     """A sound file from the footage folder, copied into the project's music like an upload; the original stays put."""
     import os
@@ -253,7 +413,7 @@ def import_footage_music(repository, project_id, version_id):
         records = store.records()
         for record in records:
             if record["asset"]["asset_id"] == asset["asset_id"]:
-                record["asset"]["provenance"] = {**record["asset"]["provenance"], "source": "user_footage"}
+                record["asset"]["provenance"] = {**record["asset"]["provenance"], "source": "user_footage", "version_id": version_id}
         from .production_media import atomic_json
 
         atomic_json(store.manifest, records)
@@ -314,16 +474,20 @@ def replay(repository, project_id, run_id, after):
         latest = db.execute(
             "SELECT COALESCE(MAX(ordinal),-1) FROM edit_agent_revisions WHERE run_id=?", (run_id,)
         ).fetchone()[0]
+    from .one_film import same_shots
+
+    timelines = [json.loads(row["payload_json"]) for row in rows]
     return {
         "latest": latest,
         "steps": [
             {
                 "revision_id": row["revision_id"],
                 "ordinal": row["ordinal"],
-                "summary": row["summary"],
+                "summary": again(row["summary"]),
                 "created_at": row["created_at"],
-                "timeline": json.loads(row["payload_json"]),
+                "timeline": timeline,
+                "same": same_shots(repository.projects, project_id, timeline),
             }
-            for row in rows
+            for row, timeline in zip(rows, timelines)
         ],
     }

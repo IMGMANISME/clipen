@@ -4,8 +4,9 @@
 
 ## 素材
 
-- list_source_media 列出素材；register_source_range 登記要用的來源區間，之後以 candidate_id 取用；一次最多登記 12 段，看完一批素材就一起登記。
-- sample_source 回傳指定時間的畫面，一次可以同時取最多三個候選、共 12 格。每格附有量好的 scene：colors 是這格的主要顏色，calm_areas 是九宮格裡細節最少的三塊，各有位置（area）、細節多寡（detail：clear、some texture、busy）、亮暗（tone）與平均色。用量測讀顏色與空白處，比憑縮圖猜準確。
+- list_source_media 列出素材；register_source_range 登記要用的來源區間，之後以 candidate_id 取用；一次最多登記 60 段，看完素材就把這支片要用的和備用的一起登記；某一段有問題時會單獨列出，其他的照樣存好。
+- 巡覽的圖太小、看不清楚的地方，用 sample_source 看近一點：它回傳指定時間的畫面，一次可以同時取最多八個候選、共 32 格。每格附有量好的 scene：colors 是這格的主要顏色，calm_areas 是九宮格裡細節最少的三塊，各有位置（area）、細節多寡（detail：clear、some texture、busy）、亮暗（tone）與平均色。用量測讀顏色與空白處，比憑縮圖猜準確。
+- watch_footage 把一段毛片連著排成一排（大約每四分之一秒一格，一次最多六段、每段最長 12 秒），並量出鏡頭怎麼動、什麼時候有東西在動，還有原音多大聲、哪一秒突然有聲音。聲音只量得到大小，是什麼聲音沒有人聽過，不要寫成聽過。可以給候選，也可以給片中的鏡頭；秒數從那段的開頭算，負的和超過結尾的是同一條的前面和後面。
 - sample_source 量的是原始素材。直式片或重新取景的鏡頭在成片裡只露出其中一部分，要知道實際畫面，看有 render_id 的 inspect_cut 或 inspect_preview。
 
 ## 成片
@@ -15,7 +16,7 @@
   - 有 render_id 時看成片。每個鏡頭的第一張圖是剪點前後各兩格組成的對照圖，中間的黃線是剪點；接著是鏡頭中段、結尾與疊在上面的文字。
   - 沒有 render_id 時看原始素材的開頭、中段與結尾，以及前一鏡的結尾。
 - inspect_sequence 讀整條時間軸；get_edit_history 讀修改紀錄。
-- inspect_pacing 會把同一來源相接的片段合併計算：片段數與效果數不代表內容有變化。
+- inspect_pacing 把每顆鏡頭排成一張圖，也會把同一來源相接的片段合併計算：片段數與效果數不代表內容有變化。
 
 ## 聲音
 
@@ -25,8 +26,9 @@
 
 ## 口語
 
-- survey_source_media 與 search_source_dialogue 會列出背景轉好的口語草稿，可以直接用來選鏡；還沒轉好的素材，或要做字幕需要字詞時間時，再用 transcribe_source_range。
-- transcribe_source_range 取得語音證據，align_source_speech 對齊時間；一次跑一段，用 read_evidence_job 讀結果。
+- survey_source_media 與 search_source_dialogue 會列出背景轉好的口語草稿，可以直接用來選鏡，不用再辨識。
+- 做字幕需要字詞時間時，剪接定了之後呼叫一次 recognise_speech：它把保留原音的鏡頭整句辨識並對齊，回傳 lines；某句標了 cut_off，代表鏡頭把那幾個字剪掉了，讓鏡頭留到句尾再上字幕。還有 stretches_left 時再呼叫一次接著做。
+- 辨識過的範圍會沿用，不要為了同一句話換範圍重跑；transcribe_source_range 只留給 recognise_speech 讀不到的單一範圍。
 - list_transcripts 列出已取得的句子；某段剪在句子中間時會標 partial_utterance，並給出完整句子的 complete_source_span，可以用 replace_clip_source 擴成完整句子。
 - search_source_dialogue 找不到只代表已取證的部分沒有命中，不代表素材沒有說話。
 

@@ -18,6 +18,8 @@ const {
   resetOrientationLayout,
   resolveReviewLayout,
   writeReviewLayout,
+  heldTimelineHeight,
+  timelineFor,
 } = createSourceLoader()('reviewLayout')
 
 test('orientationFor classifies portrait/square vs landscape films automatically', () => {
@@ -115,4 +117,19 @@ test('beside an upright film the timeline takes what its tracks need while the n
   assert.equal(clampBesideTimelineHeight(260, 720, 96), 260)
   assert.equal(clampBesideTimelineHeight(900, 720, 96), 720 - 96 - 10 - 160)
   assert.equal(clampBesideTimelineHeight(40, 720, 96), 132)
+})
+
+test('the timeline gives the status line its room back, so the picture keeps its height', () => {
+  const held = { studio: 786, timeline: 134 }
+  assert.equal(heldTimelineHeight(held, 828), 176)
+  assert.equal(828 - heldTimelineHeight(held, 828), held.studio - held.timeline)
+  assert.equal(heldTimelineHeight({ studio: 828, timeline: 176 }, 786), 134)
+  assert.equal(heldTimelineHeight({ studio: 828, timeline: 120 }, 700), 110)
+})
+
+test('the timeline is as tall as its tracks need, up to its share of the studio', () => {
+  // 28 for its bar, 20 for the ruler, five lanes of which the last is the main picture: more than a first cut starts with.
+  assert.equal(timelineFor(163, 736), 163)
+  assert.equal(timelineFor(900, 736), Math.round(736 * 0.44))
+  assert.equal(timelineFor(0, 736), 0)
 })

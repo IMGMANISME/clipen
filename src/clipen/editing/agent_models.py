@@ -14,16 +14,6 @@ from clipen.projects import ProjectError
 
 RUN_ID_PATTERN = re.compile(r"editrun_[0-9a-f]{32}\Z")
 REVISION_ID_PATTERN = re.compile(r"editrev_[0-9a-f]{32}\Z")
-ALLOWED_EFFECTS = frozenset(
-    {
-        "video.punch_in",
-        "video.slow_push",
-        "video.reframe",
-        "video.speed_ramp",
-        "audio.dialogue_focus",
-        "audio.duck_music",
-    }
-)
 
 
 def encoded(value: object) -> str:

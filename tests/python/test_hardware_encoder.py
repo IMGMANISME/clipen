@@ -26,8 +26,10 @@ class HardwareEncoderTests(unittest.TestCase):
             tried.append(name)
             return subprocess.CompletedProcess(command, 0 if name == "h264_qsv" else 1)
 
-        with mock.patch("sys.platform", "win32"), mock.patch.object(hardware.os, "name", "nt"), mock.patch(
-            "subprocess.run", side_effect=run
+        with (
+            mock.patch("sys.platform", "win32"),
+            mock.patch.object(hardware.os, "name", "nt"),
+            mock.patch("subprocess.run", side_effect=run),
         ):
             self.assertEqual(hardware.encoder(), "h264_qsv")
             self.assertEqual(hardware.encoder(), "h264_qsv")
@@ -45,8 +47,10 @@ class HardwareEncoderTests(unittest.TestCase):
             )
 
     def test_a_windows_computer_without_a_working_encoder_stays_on_software(self) -> None:
-        with mock.patch("sys.platform", "win32"), mock.patch.object(hardware.os, "name", "nt"), mock.patch(
-            "subprocess.run", side_effect=OSError("no ffmpeg")
+        with (
+            mock.patch("sys.platform", "win32"),
+            mock.patch.object(hardware.os, "name", "nt"),
+            mock.patch("subprocess.run", side_effect=OSError("no ffmpeg")),
         ):
             self.assertIsNone(hardware.encoder())
             self.assertEqual(hardware.encode_flags("8000k"), [])

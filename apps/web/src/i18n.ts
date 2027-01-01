@@ -107,3 +107,9 @@ export function localized<T extends object>(build: () => T): T {
 export function plural(count: number, one: string, many: string): string {
   return count === 1 ? one : many
 }
+if (typeof window !== 'undefined') {
+  // The app's menus and questions follow the language of its page.
+  const app = (window as { clipenApp?: { setLanguage?(language: Locale): void } }).clipenApp
+  app?.setLanguage?.(locale)
+  subscribeLocale(() => app?.setLanguage?.(locale))
+}

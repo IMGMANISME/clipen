@@ -1,15 +1,9 @@
 {
   "skill_id": "clipen-product-demo",
-  "version": "1.5.0",
+  "version": "3.0.0",
   "name": "產品 demo",
   "template_id": "product-demo",
-  "visual_style_id": "tpl-product-demo",
-  "font_style_id": "interface-tw",
-  "editing_skills": [
-    "pin-callout",
-    "surface-track-text",
-    "spotlight-magnifier",
-    "chapter-timeline-bar",
-    "handwritten-scribble"
-  ]
+  "visual_style_id": "open",
+  "font_style_id": "default",
+  "speech": "heard"
 }

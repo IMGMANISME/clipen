@@ -5,7 +5,6 @@ import unittest
 import test_skill_production as fixtures
 
 from clipen.domain import EffectRequest, MediaClip
-from clipen.editing import EditAgentTools
 from clipen.editing.aspect import canvas
 from clipen.projects import ProjectError
 from clipen.rendering import FfmpegPreviewRenderer
@@ -48,29 +47,6 @@ class AspectRatioTests(unittest.TestCase):
         self.repository.cancel(self.project, run.run_id)
         run, timeline = self.start("travel", template_id="travel-vlog")
         self.assertEqual((timeline.width, timeline.height), (1280, 720))
-
-    def test_the_ai_can_resize_the_canvas_but_not_reshape_it(self):
-        run, _ = self.start("vertical", aspect_ratio="9:16")
-        tools = EditAgentTools(self.repository, self.project, run.run_id)
-        tools.activate()
-
-        def set_canvas(width, height, mutation):
-            return tools.call(
-                "set_canvas",
-                {
-                    "width": width,
-                    "height": height,
-                    "summary": "畫布",
-                    "expected_revision_id": self.repository.current_revision(self.project, run.run_id).revision_id,
-                    "mutation_id": mutation,
-                },
-            )
-
-        set_canvas(1080, 1920, "full-size")
-        timeline = self.repository.current_revision(self.project, run.run_id).timeline
-        self.assertEqual((timeline.width, timeline.height), (1080, 1920))
-        with self.assertRaises(ProjectError):
-            set_canvas(1920, 1080, "landscape")
 
     def test_footage_fills_the_frame_cropped_where_the_shot_points(self):
         timeline = self.repository.current_revision(self.project, self.f.run.run_id).timeline

@@ -11,7 +11,8 @@ export type AiLive = { timeline: EditAgentTimeline | null; revisionId: string | 
   /** Whether the step drew a graphic or caption (built up over the picture) or changed the cut (a cut to the new shot). */
   graphic: boolean
   /** Where the step changed the film: seconds for the playhead, and a frame inside the changed item to show. */
-  focus: number | null; frame: number | null; summary: string; step: number }
+  focus: number | null; frame: number | null; summary: string; step: number
+  same?: Record<string, string> }
 
 const POLL_MS = 2000
 // Long enough to watch a graphic being drawn in; a backlog plays faster so the view never falls far behind the AI.
@@ -21,10 +22,16 @@ const MIN_STEP_MS = 180
 // starts from, so a new round never opens on the change that ended the round before.
 const BEYOND = Number.MAX_SAFE_INTEGER
 
-/** Every item of a cut with a fingerprint of its shape, so two steps can be compared. */
-function shapes(timeline: EditAgentTimeline) {
-  const result = new Map<string, { start: number; length: number; shape: string }>()
-  for (const track of timeline.tracks) for (const item of track.items) result.set(item.item_id, { start: item.start_frame, length: item.duration_frames, shape: JSON.stringify(item) })
+/** Every item of a cut with a fingerprint of its shape, so two steps can be compared. A shot of a film made whole goes by what it
+ * shows, since it has another id in every version. */
+function shapes({ timeline, same = {} }: ReplayStep) {
+  const result = new Map<string, { id: string; start: number; length: number; shape: string }>()
+  for (const track of timeline.tracks) for (const item of track.items) {
+    const is = same[item.item_id]
+    let key = is ?? item.item_id
+    while (is && result.has(key)) key += '\''
+    result.set(key, { id: item.item_id, start: item.start_frame, length: item.duration_frames, shape: is ? `${item.duration_frames}` : JSON.stringify(item) })
+  }
   return result
 }
 
@@ -75,25 +82,26 @@ export function useAiLive(projectId: string, runId: string, enabled: boolean): A
   const step = shown >= 0 ? steps[shown] : null
   if (!step) return { timeline: null, revisionId: null, changed: [], fresh: [], before: null, graphic: false, focus: null, frame: null, summary: '', step: -1 }
   // The cut as it stood when watching began: shown as it is, with nothing drawn and nothing said about it.
-  if (since !== null && step.ordinal <= since) return { timeline: step.timeline, revisionId: step.revision_id, changed: [], fresh: [], before: null, graphic: false, focus: null, frame: null, summary: '', step: step.ordinal }
-  const now = shapes(step.timeline)
-  const before = shown > 0 ? shapes(steps[shown - 1].timeline) : null
-  const changed = before ? [...now].filter(([id, item]) => before.get(id)?.shape !== item.shape).sort((a, b) => a[1].start - b[1].start).map(([id]) => id) : []
+  if (since !== null && step.ordinal <= since) return { timeline: step.timeline, revisionId: step.revision_id, changed: [], fresh: [], before: null, graphic: false, focus: null, frame: null, summary: '', step: step.ordinal, same: step.same }
+  const now = shapes(step)
+  const before = shown > 0 ? shapes(steps[shown - 1]) : null
+  const different = before ? [...now].filter(([id, item]) => before.get(id)?.shape !== item.shape).sort((a, b) => a[1].start - b[1].start) : []
+  const changed = different.map(([, item]) => item.id)
   const fps = step.timeline.frame_rate.num / step.timeline.frame_rate.den
   // Something removed is gone from the cut; the AI is then working on the shot that was under it.
   const removed = before && !changed.length ? [...before].filter(([id]) => !now.has(id)).sort((a, b) => a[1].start - b[1].start)[0]?.[1] : undefined
   const under = removed ? step.timeline.tracks.filter((track) => track.kind === 'video').flatMap((track) => track.items)
     .find((item) => item.start_frame <= removed.start && removed.start < item.start_frame + item.duration_frames) : undefined
   if (under) changed.push(under.item_id)
-  const first = removed ?? (changed.length ? now.get(changed[0])! : null)
+  const first = removed ?? (different.length ? different[0][1] : null)
   // A third of the way into what changed: past any fade-in, while it is still on screen.
   const frame = first === null ? null : Math.min(step.timeline.duration_frames - 1, first.start + Math.floor(first.length / 3))
-  const fresh = before ? changed.filter((id) => !before.has(id)) : []
+  const fresh = before ? different.filter(([key]) => !before.has(key)).map(([, item]) => item.id) : []
   const graphics = new Set(step.timeline.tracks.filter((track) => track.kind !== 'video' && track.kind !== 'audio').flatMap((track) => track.items.map((item) => item.item_id)))
   const previous = shown > 0 ? steps[shown - 1] : null
   return { timeline: step.timeline, revisionId: step.revision_id, changed, fresh, graphic: changed.length > 0 && graphics.has(changed[0]),
     before: previous ? { revisionId: previous.revision_id, timeline: previous.timeline } : null,
-    focus: frame === null ? null : frame / fps, frame, summary: step.summary, step: step.ordinal }
+    focus: frame === null ? null : frame / fps, frame, summary: step.summary, step: step.ordinal, same: step.same }
 }
 
 const DRAFTING_MS = 400

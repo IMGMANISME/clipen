@@ -1,42 +1,11 @@
-"""Local, recoverable media preparation and transcription."""
+"""Local speech recognition, and what is measured of footage and films."""
 
-from clipen.domain.media_time import Rational, SourceSpan
-
-from .artifacts import ArtifactStore
-from .audio import (
-    AudioPreparationError,
-    AudioPreparationInput,
-    FFmpegAudioAdapter,
-    PCMChunker,
-    PreparedAudio,
-    PreparedAudioChunk,
-    inspect_normalized_audio,
-    project_samples_to_source,
-)
-from .keyframes import AdaptiveKeyframeSelector, KeyframeCandidate, KeyframeSelection
-from .models import (
-    ArtifactKind,
-    ArtifactRecord,
-    PreparationChunkStatus,
-    PreparationCounts,
-    PreparationItemStatus,
-    PreparationRun,
-    PreparationState,
-    TimelineSegment,
-)
-from .runtime import ManagedAnalysisRuntime
-from .service import PreparationCoordinator, PreparationRecipe
+from .audio import AudioPreparationError, PreparedAudio, inspect_normalized_audio
 from .setup import ASRSetupError, ASRSetupManager, ASRSetupState, ASRSetupStatus
-from .storage import (
-    PreparationChunk,
-    PreparationRepository,
-    PreparationScope,
-    PreparationTarget,
-    PreparationWorkItem,
-)
+from .storage import PreparationRepository
 from .transcription import (
     LocalModelSnapshot,
-    Qwen3ASRAdapter,
+    LocalSpeechAdapter,
     TranscriptionError,
     TranscriptionResult,
     TranscriptSegment,
@@ -45,45 +14,19 @@ from .transcription import (
 )
 
 __all__ = [
-    "ArtifactKind",
-    "ArtifactRecord",
-    "PreparationChunk",
-    "PreparationChunkStatus",
-    "ArtifactStore",
     "ASRSetupError",
     "ASRSetupManager",
     "ASRSetupState",
     "ASRSetupStatus",
     "AudioPreparationError",
-    "AudioPreparationInput",
-    "AdaptiveKeyframeSelector",
-    "FFmpegAudioAdapter",
-    "PCMChunker",
-    "PreparedAudio",
-    "PreparedAudioChunk",
-    "inspect_normalized_audio",
-    "project_samples_to_source",
-    "PreparationCounts",
-    "PreparationCoordinator",
-    "PreparationItemStatus",
-    "PreparationRepository",
-    "PreparationRecipe",
-    "PreparationRun",
-    "PreparationScope",
-    "PreparationState",
-    "PreparationTarget",
-    "PreparationWorkItem",
-    "Rational",
-    "SourceSpan",
-    "TimelineSegment",
     "LocalModelSnapshot",
-    "Qwen3ASRAdapter",
-    "ManagedAnalysisRuntime",
-    "KeyframeCandidate",
-    "KeyframeSelection",
+    "LocalSpeechAdapter",
+    "PreparationRepository",
+    "PreparedAudio",
     "TranscriptSegment",
     "TranscriptWord",
     "TranscriptionError",
     "TranscriptionResult",
     "hash_model_directory",
+    "inspect_normalized_audio",
 ]

@@ -1,4 +1,4 @@
-"""Project-scoped MCP server for bounded AI editing."""
+"""The server an AI reaches its tools through: those of one film (onefilm/server.py) and no others."""
 
 from .server import EditingMcpServer, run_stdio
 

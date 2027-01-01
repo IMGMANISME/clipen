@@ -1,0 +1,46 @@
+:root { color-scheme: dark light; --bg: #11100f; --panel: #181715; --line: #2e2b27; --strong: #4a4640; --text: #f2efe9; --dim: #a8a29a; --gold: #e9b44c; --ink: #1c1404; --warn: #e08a48; --line-gold: var(--gold); --code: var(--gold); }
+@media (prefers-color-scheme: light) { :root { --bg: #d9d6cf; --panel: #eae8e3; --line: #cdc9c0; --strong: #b0aba0; --text: #211e19; --dim: #59534a; --warn: #96480f; --line-gold: #a86b06; --code: #785000; } }
+* { box-sizing: border-box; }
+body { margin: 0; min-height: 100vh; display: grid; place-items: center; background: var(--bg); color: var(--text); font: 16px/1.65 -apple-system, "PingFang TC", "Segoe UI", "Microsoft JhengHei UI", sans-serif; cursor: default; user-select: none; }
+main { width: min(560px, calc(100vw - 64px)); padding: 48px 0; text-align: center; }
+h1 { margin: 24px 0 8px; font-size: 24px; line-height: 1.35; font-weight: 600; text-wrap: balance; }
+p { margin: 0 auto 8px; color: var(--dim); text-wrap: pretty; }
+button { font: inherit; color: var(--text); background: transparent; border: 1px solid var(--strong); border-radius: 10px; padding: 9px 20px; }
+button:hover { border-color: var(--line-gold); }
+button:focus-visible { outline: 2px solid var(--line-gold); outline-offset: 2px; }
+button.primary { background: var(--gold); border-color: var(--gold); color: var(--ink); font-weight: 600; }
+button.plain { border-color: transparent; color: var(--dim); text-decoration: underline; text-underline-offset: 3px; }
+.actions { margin-top: 28px; display: flex; gap: 12px; justify-content: center; flex-wrap: wrap; }
+.facts { margin: 24px 0 0; padding: 0; list-style: none; text-align: left; border: 1px solid var(--line); border-radius: 12px; background: var(--panel); }
+.facts li { padding: 12px 18px; display: flex; justify-content: space-between; gap: 24px; }
+.facts li + li { border-top: 1px solid var(--line); }
+.facts span { color: var(--dim); }
+.facts b { font-weight: 500; font-variant-numeric: tabular-nums; }
+.choices { margin-top: 24px; display: grid; gap: 10px; }
+.choice { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 14px 18px; border: 1px solid var(--line); border-radius: 12px; background: var(--panel); text-align: left; }
+.choice div b { display: block; font-weight: 600; }
+.choice div span { color: var(--dim); font-size: 14px; }
+.bar { height: 8px; margin: 28px 0 12px; border-radius: 4px; background: var(--line); overflow: hidden; }
+.bar i { display: block; height: 100%; width: var(--done, 0%); background: var(--gold); border-radius: 4px; transition: width .3s; }
+.bar.unknown i { width: 30%; animation: slide 1.4s ease-in-out infinite alternate; }
+@keyframes slide { to { transform: translateX(233%); } }
+@media (prefers-reduced-motion: reduce) { .bar i { transition: none; } .bar.unknown i { animation: none; width: 100%; opacity: .4; } }
+ol { margin: 20px 0 0; padding: 16px 18px 16px 42px; text-align: left; border: 1px solid var(--line); border-radius: 12px; background: var(--panel); }
+ol li + li { margin-top: 6px; }
+code { font: 15px ui-monospace, Menlo, Consolas, monospace; color: var(--code); user-select: text; }
+pre { margin: 20px 0 0; padding: 14px 18px; max-height: 220px; overflow: auto; text-align: left; white-space: pre-wrap; overflow-wrap: anywhere; font: 14px/1.6 ui-monospace, Menlo, Consolas, monospace; color: var(--text); border: 1px solid var(--line); border-radius: 12px; background: var(--panel); user-select: text; }
+.warn { color: var(--warn); }
+.facts + p.warn { margin-top: 16px; }
+.parts li { align-items: center; padding: 10px 18px; }
+.parts li > div { flex: 1; min-width: 0; }
+.parts li > div b, .parts li > div span { display: block; }
+.parts li > div span { font-size: 14px; line-height: 1.45; }
+.parts li > div span.warn { color: var(--warn); }
+.parts .amount { min-width: 72px; text-align: right; }
+.parts .fixed { width: 76px; text-align: center; font-size: 14px; }
+button.small { width: 76px; padding: 5px 0; font-size: 14px; border-radius: 8px; }
+button.link { margin-left: 12px; padding: 0; border: 0; border-radius: 4px; color: var(--dim); text-decoration: underline; text-underline-offset: 3px; }
+button.link:hover { color: var(--text); }
+p.total { margin-top: 14px; font-size: 14px; }
+.mark { display: inline-block; width: 1em; height: 1em; margin-right: .45em; vertical-align: -.12em; }
+.mark.codex { background: currentColor; mask: url(brands/codex.svg) center / contain no-repeat; }

@@ -45,8 +45,8 @@ class CustomFieldTests(unittest.TestCase):
         item = next(i for t in self.f.tools._timeline().tracks for i in t.items if i.item_id == "free")
         return load_text_styles(self.f.projects, self.f.project.project_id)[item.style_id]
 
-    def test_marked_words_and_colours_are_editable_and_survive_a_redesign(self):
-        result = self.f.call(
+    def test_marked_words_and_colours_are_editable(self):
+        self.f.call(
             "add_custom_component",
             look_id="base",
             **{"name": "澀谷"},
@@ -55,10 +55,15 @@ class CustomFieldTests(unittest.TestCase):
             start_offset_frames=6,
             duration_frames=30,
             html=PAGE,
+            fields={
+                "texts": [{"key": "title", "label": "主標", "value": "SHIBUYA"}],
+                "colors": [
+                    {"key": "主色", "label": "主色", "value": "#ff2e63"},
+                    {"key": "字色", "label": "文字顏色", "value": "#ffffff"},
+                ],
+            },
             summary="設計",
-        ).payload
-        # A colour named with --clipen-label-<key> shows that name; the label itself is no colour.
-        self.assertEqual(result["editable_by_people"], {"texts": ["主標"], "colors": ["主色", "文字顏色"]})
+        )
         self.assertEqual(self.profile()["fields"]["texts"], [{"key": "title", "label": "主標", "value": "SHIBUYA"}])
         self.f.repository.cancel(self.f.project.project_id, self.f.run.run_id)
         self.f.tools._user_edit = True
@@ -83,28 +88,6 @@ class CustomFieldTests(unittest.TestCase):
             "person-edit",
         )
         self.assertEqual(self.profile()["edits"], {"texts": {"title": "TOKYO"}, "colors": {"主色": "#2255ff"}})
-        # The page is redesigned; the person's word stays because the new page keeps that field.
-        self.f.tools._expected_revision_id = None
-        self.f.tools.production_call(
-            "update_custom_component",
-            {"element_id": "free", "html": PAGE.replace("left: 20px", "left: 60px"), "summary": "重排"},
-        )
-        self.assertEqual(self.profile()["edits"], {"texts": {"title": "TOKYO"}, "colors": {"主色": "#2255ff"}})
-
-    def test_a_design_with_nothing_marked_is_told_so(self):
-        result = self.f.call(
-            "add_custom_component",
-            look_id="base",
-            **{"name": "方塊"},
-            element_id="free",
-            item_id="agent-video-0001",
-            start_offset_frames=6,
-            duration_frames=30,
-            html='<div style="width:40px;height:40px;background:red"></div>',
-            summary="設計",
-        ).payload
-        self.assertEqual(result["editable_by_people"], {"texts": [], "colors": []})
-        self.assertTrue(any("data-clipen-text" in note for note in result["notes"]))
 
 
 if __name__ == "__main__":

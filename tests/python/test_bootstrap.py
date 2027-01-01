@@ -307,7 +307,7 @@ class BootstrapTests(unittest.TestCase):
                 self.assertTrue(bootstrap._confirm_setup(io.StringIO(), io.StringIO(), asr_root=self.data / "asr"))
 
     def test_yes_finishes_a_first_install_and_its_command_without_a_terminal(self) -> None:
-        def fake_install(staging: Path, repo: Path, fingerprint: str, log_path: Path) -> None:
+        def fake_install(staging: Path, repo: Path, fingerprint: str, log_path: Path, *_) -> None:
             python = bootstrap.runtime_python(staging)
             python.parent.mkdir(parents=True, exist_ok=True)
             python.write_text("#!/bin/sh\n", encoding="utf-8")
@@ -386,7 +386,7 @@ class BootstrapTests(unittest.TestCase):
         self.assertIn("Clipen 沒有在執行", output.getvalue())
 
     def test_windows_setup_leaves_out_speech_until_its_model_is_pinned_and_adds_the_clipen_command(self) -> None:
-        def fake_install(staging: Path, repo: Path, fingerprint: str, log_path: Path) -> None:
+        def fake_install(staging: Path, repo: Path, fingerprint: str, log_path: Path, *_) -> None:
             python = bootstrap.runtime_python(staging)
             python.parent.mkdir(parents=True, exist_ok=True)
             python.write_text("", encoding="utf-8")
@@ -428,7 +428,7 @@ class BootstrapTests(unittest.TestCase):
     def test_windows_setup_installs_its_pinned_speech_recognition(self) -> None:
         pinned = replace(WINDOWS_GPU_RELEASE, revision="rev", files=(("config.json", 2, "0" * 64),))
 
-        def fake_install(staging: Path, repo: Path, fingerprint: str, log_path: Path) -> None:
+        def fake_install(staging: Path, repo: Path, fingerprint: str, log_path: Path, *_) -> None:
             python = bootstrap.runtime_python(staging)
             python.parent.mkdir(parents=True, exist_ok=True)
             python.write_text("", encoding="utf-8")
@@ -499,7 +499,7 @@ class BootstrapTests(unittest.TestCase):
     def test_successful_runtime_is_reused_without_prompt_or_reinstall(self) -> None:
         installs = []
 
-        def fake_install(staging: Path, repo: Path, fingerprint: str, log_path: Path) -> None:
+        def fake_install(staging: Path, repo: Path, fingerprint: str, log_path: Path, *_) -> None:
             installs.append(staging)
             python = bootstrap.runtime_python(staging)
             python.parent.mkdir(parents=True, exist_ok=True)
@@ -535,7 +535,7 @@ class BootstrapTests(unittest.TestCase):
     def test_first_install_uses_one_confirmation_for_runtime_and_command(self) -> None:
         installs = []
 
-        def fake_install(staging: Path, repo: Path, fingerprint: str, log_path: Path) -> None:
+        def fake_install(staging: Path, repo: Path, fingerprint: str, log_path: Path, *_) -> None:
             installs.append(staging)
             python = bootstrap.runtime_python(staging)
             python.parent.mkdir(parents=True, exist_ok=True)
@@ -584,7 +584,7 @@ class BootstrapTests(unittest.TestCase):
         self.assertIn("已新增 clipen 指令", output.getvalue())
 
     def test_asr_failure_keeps_runtime_but_does_not_publish_command(self) -> None:
-        def fake_install(staging: Path, repo: Path, fingerprint: str, log_path: Path) -> None:
+        def fake_install(staging: Path, repo: Path, fingerprint: str, log_path: Path, *_) -> None:
             python = bootstrap.runtime_python(staging)
             python.parent.mkdir(parents=True, exist_ok=True)
             python.write_text("#!/bin/sh\n", encoding="utf-8")
@@ -974,6 +974,40 @@ class BootstrapTests(unittest.TestCase):
         # Once it has closed, the lock it leaves behind no longer counts as running.
         self.assertEqual(bootstrap._running_folders(self.data), [])
 
+    @mock.patch.object(bootstrap.places, "WINDOWS", False)
+    def test_uninstall_keeps_where_the_projects_are_and_nothing_else_of_a_workspace(self) -> None:
+        from clipen.workspace import other_workspaces, prepare_workspace, remember_workspace
+
+        folder = self.home / "Movies" / "trip"
+        folder.mkdir(parents=True)
+        workspace = prepare_workspace(folder)
+        (workspace.projects_root / ("prj_" + "0" * 32)).mkdir()
+        records = self.data / "workspace-instances"
+        instance = records / workspace.workspace_id
+        remember_workspace(instance, workspace)
+        for name in (".controller.lock", ".controller.json"):
+            (instance / name).write_text("{}", encoding="utf-8")
+        (records / "wsp_without_a_note").mkdir()
+        (records / "wsp_without_a_note" / ".controller.lock").write_text("", encoding="utf-8")
+        note = (instance / "workspace.json").read_bytes()
+        before = other_workspaces(self.data, self.root)
+        self.assertEqual([one["path"] for one in before], [str(folder.resolve())])
+
+        self.assertTrue(
+            bootstrap.uninstall_installation(
+                data_root=self.data,
+                home=self.home,
+                environment=self.environment,
+                stdin=TTYInput("y\n"),
+                stdout=io.StringIO(),
+            )
+        )
+
+        self.assertEqual(other_workspaces(self.data, self.root), before)
+        self.assertEqual([path for path in records.rglob("*") if path.is_file()], [instance / "workspace.json"])
+        self.assertEqual((instance / "workspace.json").read_bytes(), note)
+        self.assertEqual([path.name for path in records.iterdir()], [workspace.workspace_id])
+
     def test_a_folder_that_cannot_move_stops_uninstall_before_anything_is_removed(self) -> None:
         self.data.mkdir()
         for name in ("runtimes", "asr", "cutout"):
@@ -987,7 +1021,10 @@ class BootstrapTests(unittest.TestCase):
                 raise PermissionError(5, "Access is denied")
             return real_rename(path, target)
 
-        with mock.patch.object(Path, "rename", rename), self.assertRaisesRegex(bootstrap.BootstrapError, "沒有移除任何東西"):
+        with (
+            mock.patch.object(Path, "rename", rename),
+            self.assertRaisesRegex(bootstrap.BootstrapError, "沒有移除任何東西"),
+        ):
             bootstrap.uninstall_installation(
                 data_root=self.data,
                 home=self.home,
@@ -1011,16 +1048,27 @@ class BootstrapTests(unittest.TestCase):
                 raise PermissionError(5, "Access is denied")
             return real_rmtree(path, *args, **kwargs)
 
-        with mock.patch.object(bootstrap.shutil, "rmtree", rmtree), self.assertRaisesRegex(
-            bootstrap.BootstrapError, "再執行一次 clipen uninstall"
+        with (
+            mock.patch.object(bootstrap.shutil, "rmtree", rmtree),
+            self.assertRaisesRegex(bootstrap.BootstrapError, "再執行一次 clipen uninstall"),
         ):
             bootstrap.uninstall_installation(
-                data_root=self.data, home=self.home, environment=self.environment, stdin=TTYInput("y\n"), stdout=io.StringIO()
+                data_root=self.data,
+                home=self.home,
+                environment=self.environment,
+                stdin=TTYInput("y\n"),
+                stdout=io.StringIO(),
             )
         # The next uninstall finishes what the last one moved aside.
-        self.assertTrue(bootstrap.uninstall_installation(
-            data_root=self.data, home=self.home, environment=self.environment, stdin=TTYInput("y\n"), stdout=io.StringIO()
-        ))
+        self.assertTrue(
+            bootstrap.uninstall_installation(
+                data_root=self.data,
+                home=self.home,
+                environment=self.environment,
+                stdin=TTYInput("y\n"),
+                stdout=io.StringIO(),
+            )
+        )
         self.assertEqual([path.name for path in self.data.iterdir() if path.name.startswith(".removing-")], [])
 
     # The shell-script command and its .zshrc line, as a Mac has them, wherever the tests run.

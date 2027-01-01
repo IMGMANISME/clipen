@@ -3,6 +3,7 @@ import threading
 import time
 import unittest
 from pathlib import Path
+from unittest import mock
 
 from clipen.media import (
     AssetKind,
@@ -135,6 +136,77 @@ class MediaInventoryServiceTests(unittest.TestCase):
         )
         self.assertEqual(replay, finished)
         self.assertEqual(probe.calls, 1)
+
+    def test_files_are_looked_into_side_by_side_and_seen_before_the_last_is_known(self) -> None:
+        for number in range(12):
+            (self.source / f"more-{number}.mov").write_bytes(b"synthetic-media")
+        last = threading.Event()
+
+        class Slow(FakeProbe):
+            going = most = begun = 0
+            lock = threading.Lock()
+
+            def probe(self, root, asset, cancel=None):
+                with self.lock:
+                    self.going += 1
+                    self.most = max(self.most, self.going)
+                    self.begun += 1
+                    late = self.begun == 13
+                if late:
+                    last.wait(5)
+                time.sleep(0.05)
+                with self.lock:
+                    self.going -= 1
+                return super().probe(root, asset, cancel)
+
+        probe, coordinator = (one := Slow()), self.coordinator(one)
+        with mock.patch("clipen.media.service._STAGE_SECONDS", 0.05):
+            run = coordinator.start(self.project.project_id, "request-side-by-side", self.project.revision)
+            deadline = time.monotonic() + 4
+            while time.monotonic() < deadline and self.repository.get_run(self.project.project_id, run.run_id).counts.discovered < 8:
+                time.sleep(0.01)
+            seen = self.repository.get_run(self.project.project_id, run.run_id)
+            self.assertEqual((seen.state, seen.counts.discovered >= 8), (InventoryState.RUNNING, True))
+            self.assertEqual(coordinator.found(run.run_id), 14)
+            self.assertTrue(self.repository.list_items(self.project.project_id, run.run_id).items)
+            self.assertIsNone(self.repository.current_run(self.project.project_id))
+            last.set()
+            finished = self.wait_terminal(run.run_id)
+        self.assertEqual((finished.state, finished.counts.discovered), (InventoryState.SUCCEEDED, 14))
+        self.assertGreater(probe.most, 1)
+        while coordinator.found(run.run_id) is not None and time.monotonic() < deadline + 4:
+            time.sleep(0.01)
+        self.assertIsNone(coordinator.found(run.run_id))
+
+    def test_a_check_of_a_folder_that_was_left_ends_even_while_its_disk_does_not_answer(self) -> None:
+        stuck, let_go = threading.Event(), threading.Event()
+
+        class Stuck(FakeProbe):
+            def probe(self, root, asset, cancel=None):
+                if root.canonical_path.endswith("source"):
+                    stuck.set()
+                    let_go.wait(10)
+                return super().probe(root, asset, cancel)
+
+        coordinator = self.coordinator(Stuck())
+        first = coordinator.start(self.project.project_id, "request-left-first", self.project.revision)
+        self.assertTrue(stuck.wait(2))
+        other = self.root / "other"
+        other.mkdir()
+        (other / "new.mov").write_bytes(b"synthetic-media")
+        identity = other.stat()
+        changed = self.projects.set_directory(
+            self.project.project_id, "request-left-source", "c" * 64, self.project.revision,
+            DirectoryReference(DirectoryRole.SOURCE, str(other.resolve()), str(other), "other", identity.st_dev, identity.st_ino, "2026-09-02T00:00:00+00:00"),
+        )  # fmt: skip
+        coordinator.leave(self.project.project_id)
+        second = coordinator.start(self.project.project_id, "request-left-second", changed.revision)
+        self.assertEqual(self.wait_terminal(second.run_id).state, InventoryState.SUCCEEDED)
+        self.assertNotIn(self.repository.get_run(self.project.project_id, first.run_id).state, {InventoryState.RUNNING, InventoryState.SUCCEEDED})
+        let_go.set()
+        time.sleep(0.2)
+        self.assertEqual(self.repository.current_run(self.project.project_id).run_id, second.run_id)
+        self.assertEqual([one.display_name for one in self.repository.list_items(self.project.project_id, second.run_id).items], ["new.mov"])
 
     def test_cancel_terminates_active_probe_without_publishing_partial_result(self) -> None:
         probe = BlockingProbe()

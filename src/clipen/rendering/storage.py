@@ -57,6 +57,20 @@ class PreviewRenderRepository:
                 status_code=500,
             ) from error
 
+    @staticmethod
+    def new_id() -> str:
+        return "render_" + secrets.token_hex(16)
+
+    def made(self, project_id: str, render_id: str, timeline_id: str, relative_path: str, size_bytes: int) -> None:
+        """A film of an earlier version that is there already. It is not the one being made now, and does not stand in its way."""
+        now = utc_now()
+        with self.projects.connect(project_id) as database:
+            database.execute(
+                "INSERT INTO preview_renders (render_id,project_id,timeline_id,request_id,state,progress,created_at,started_at,completed_at,output_relative_path,output_size_bytes) "
+                "VALUES(?,?,?,?,'succeeded',1,?,?,?,?,?)",
+                (render_id, project_id, timeline_id, "earlier-" + render_id, now, now, now, relative_path, size_bytes),
+            )
+
     def current(self, project_id: str) -> dict[str, object] | None:
         validate_project_id(project_id)
         with self.projects.connect(project_id) as database:
@@ -95,7 +109,7 @@ class PreviewRenderRepository:
         *,
         error_code: str | None = None,
     ) -> dict[str, object]:
-        if state not in {"failed", "cancelled"}:
+        if state not in {"failed", "cancelled", "interrupted"}:
             raise ValueError("unsuccessful preview state is invalid")
         now = utc_now()
         fields = ["state=?", "error_code=?"]

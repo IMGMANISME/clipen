@@ -11,6 +11,7 @@ import time
 from array import array
 from pathlib import Path
 
+from clipen.errorlog import tail
 from clipen.media.discovery import MediaDiscovery, open_file_beneath
 from clipen.media.handles import ffmpeg_input, passed
 from clipen.media.models import AssetKind, InventoryRoot
@@ -21,9 +22,24 @@ from clipen.projects.picker import refresh_availability
 from .models import digest
 
 
-def run_process(command, cancel, *, pass_fds=(), timeout=300, max_bytes=8 * 1024 * 1024, diagnostics=None):
+def patience(film_seconds, *, each=6, least=300) -> int:
+    """How long one pass over a whole film may take before it counts as stuck.
+
+    A film may run twenty minutes, on a computer that is busy with other things: a limit that suits a one-minute
+    film threw away long ones that were nearly done. A pass that works is far quicker than this; `cancel` stops one
+    at any time."""
+    return max(least, round(float(film_seconds) * each))
+
+
+# Two looks at a running process are a twentieth of a second apart; a longer gap is the computer asleep.
+_ASLEEP_SECONDS = 5
+
+
+def run_process(command, cancel, *, pass_fds=(), timeout=300, max_bytes=8 * 1024 * 1024, diagnostics=None, said=False, back=0):
     """Drain through bounded files, poll cancellation even if FFmpeg is silent. With diagnostics, a failed
-    process's error output (its last 64 KB) is kept in that file, so the real cause is not lost."""
+    process's error output (its last 64 KB) is kept in that file, so the real cause is not lost. With said, what
+    the process printed about its work is returned instead of its output. Time asleep does not count as waiting.
+    back: how far it stands back for whatever somebody waits for (post/crew.gently)."""
     with tempfile.TemporaryFile() as out, tempfile.TemporaryFile() as errors:
         try:
             process = subprocess.Popen(
@@ -33,12 +49,18 @@ def run_process(command, cancel, *, pass_fds=(), timeout=300, max_bytes=8 * 1024
             raise ProjectError(
                 "finishing_runtime_missing", "找不到可用的 FFmpeg／ffprobe。", status_code=409
             ) from error
-        deadline = time.monotonic() + timeout
+        if back:
+            from clipen.post.crew import gently
+
+            gently(process, back)
+        waited, looked = 0.0, time.monotonic()
         try:
             while process.poll() is None:
                 if cancel.is_set():
                     raise ProjectError("user_cancelled", "已取消製作。", status_code=409)
-                if time.monotonic() >= deadline:
+                now = time.monotonic()
+                waited, looked = waited + min(now - looked, _ASLEEP_SECONDS), now
+                if waited >= timeout:
                     raise ProjectError("finishing_timeout", "本機製作超過時間上限。", status_code=409)
                 if os.fstat(out.fileno()).st_size > max_bytes or os.fstat(errors.fileno()).st_size > max_bytes:
                     raise ProjectError("finishing_output_limit", "本機工具輸出超過上限。", status_code=409)
@@ -48,9 +70,14 @@ def run_process(command, cancel, *, pass_fds=(), timeout=300, max_bytes=8 * 1024
             if process.returncode:
                 if diagnostics is not None:
                     _keep_errors(errors, diagnostics)
-                raise ProjectError("finishing_render_failed", "本機製作失敗，請檢查素材格式與磁碟。", status_code=409)
-            out.seek(0)
-            result = out.read(max_bytes + 1)
+                failed = ProjectError(
+                    "finishing_render_failed", "本機製作失敗，請檢查素材格式與磁碟。", status_code=409
+                )
+                failed.details = tail(errors)
+                raise failed
+            kept = errors if said else out
+            kept.seek(0)
+            result = kept.read(max_bytes + 1)
             if len(result) > max_bytes:
                 raise ProjectError("finishing_output_limit", "本機工具輸出超過上限。", status_code=409)
             return result
@@ -80,12 +107,15 @@ def inventory_root(reference):
     return InventoryRoot(ref.role, ref.canonical_path, ref.device, ref.inode, ref.saved_at)
 
 
-def inspect_library(role, reference, cancel, progress):
+def inspect_library(role, reference, cancel, progress, only=None):
+    """Every usable sound in a folder, measured; with only, just the files of those names."""
     root = inventory_root(reference)
     probe = FFprobeAdapter()
     assets, issues = [], []
     for entry in MediaDiscovery(maximum_files=1000, maximum_seconds=60).scan(root, cancel):
         if entry.kind != AssetKind.AUDIO or not entry.should_probe:
+            continue
+        if only is not None and entry.relative_path not in only:
             continue
         if len(assets) >= 24:
             issues.append({"name": "", "code": "library_limit_24"})
@@ -111,6 +141,8 @@ def inspect_library(role, reference, cancel, progress):
                 "fingerprint": result.fingerprint,
                 "stream_index": stream.stream_index,
                 "duration_seconds": duration,
+                "sample_rate": stream.details.get("sample_rate"),
+                "bit_rate": result.summary.get("bit_rate"),
                 **measured,
             }
             assets.append(asset)
@@ -163,13 +195,14 @@ def measure_audio(fd, stream_index, cancel):
         raise ValueError("silent audio")
     energy = _energy(samples)
     beats, offbeats, bpm = _pulse(energy)
+    sections = song_sections(energy)
     return {
         "rms_db": round(20 * math.log10(rms), 2),
         "peak_db": round(20 * math.log10(max(abs(v) for v in samples) / 32768), 2),
         "beats_seconds": beats,
         "offbeats_seconds": offbeats,
         "bpm": bpm,
-        "sections": song_sections(energy),
+        "sections": describe_sections(sections, samples, energy, felt_beat(bpm, beats, offbeats)),
         "analyzed_seconds": len(samples) / 8000,
     }
 
@@ -206,7 +239,8 @@ def song_sections(energy):
     runs = _runs(steps)
     while len(runs) > 1:
         index = min(range(len(runs)), key=lambda i: runs[i][1] - runs[i][0])
-        if runs[index][1] - runs[index][0] >= _SHORTEST_SECTION:
+        # A short piece of music has short parts: half a minute can start softly, open up and end quietly.
+        if runs[index][1] - runs[index][0] >= min(_SHORTEST_SECTION, max(3, round(0.12 * seconds))):
             break
         # A short stretch joins the longer of its neighbours.
         before = runs[index - 1] if index > 0 else None
@@ -225,6 +259,64 @@ def song_sections(energy):
         }
         for start, end, _ in runs
     ]
+
+
+def felt_beat(bpm, beats, offbeats):
+    """Seconds between the beats a listener taps to: the halfway hits count when most beats have one."""
+    if not bpm:
+        return None
+    beat = 60 / bpm
+    return beat / 2 if beat > 0.66 and len(offbeats) >= len(beats) * 0.5 else beat
+
+
+# How long a shot runs in a stretch this many loudness steps below the loudest, in felt beats.
+_SHOT_BEATS = ((2, 4), (4, 6), (4, 8), (6, 8), (6, 10))
+
+
+def describe_sections(sections, samples, energy, beat):
+    """Each section with what else can be measured of it: how busy and how bright it sounds, how it moves on
+    from the one before, and how long shots there would run to go with it.
+
+    busy is the hits a second; bright_hz grows with cymbals, strings and open vowels and falls with a soft
+    piano or a bass. They describe the sound, not the feeling, which the AI names from the song itself."""
+    per_second = 8000 // _HOP
+    onsets = [0.0] + [max(0.0, energy[i] - energy[i - 1]) for i in range(1, len(energy))]
+    strongest = max(onsets, default=0.0)
+    described, previous = [], None
+    for section in sections:
+        start, end = section["start"], section["end"]
+        window = onsets[start * per_second : end * per_second]
+        hits = sum(
+            1
+            for i in range(1, len(window) - 1)
+            if window[i] > strongest * 0.08 and window[i] >= window[i - 1] and window[i] > window[i + 1]
+        )
+        # Every fifth second is plenty to tell a bright stretch from a dull one.
+        crossings = heard = 0
+        for second in range(start, end, 5):
+            piece = samples[second * 8000 : (second + 1) * 8000]
+            crossings += sum(1 for a, b in zip(piece, piece[1:]) if (a < 0) != (b < 0))
+            heard += len(piece)
+        below = section["below_loud_db"]
+        step = None if previous is None else previous - below
+        entry = {
+            **section,
+            "hits_per_second": round(hits / max(1, end - start), 1),
+            "bright_hz": round(crossings * 4000 / heard) if heard else 0,
+            "enters": "start"
+            if step is None
+            else "rises"
+            if step >= _STEP_DB
+            else "falls"
+            if step <= -_STEP_DB
+            else "steady",
+        }
+        if beat:
+            low, high = _SHOT_BEATS[min(4, int(below // _STEP_DB))]
+            entry["shot_seconds"] = [round(max(0.8, low * beat), 1), round(min(7.0, max(1.2, high * beat)), 1)]
+        described.append(entry)
+        previous = below
+    return described
 
 
 def _runs(steps):

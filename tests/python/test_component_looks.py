@@ -166,38 +166,6 @@ class ComponentLookTests(unittest.TestCase):
         item = next(i for t in self.f.tools._timeline().tracks for i in t.items if i.item_id == "free")
         return load_text_styles(self.f.projects, self.f.project.project_id)[item.style_id]
 
-    def test_a_graphic_may_share_a_look_or_set_its_own_type(self):
-        self.assertEqual(self.refused(lambda: self.add(look_id="place")), "component_look_not_found")
-        # Without a look, a page uses any typeface it names.
-        self.add(PAGE.replace("var(--look-font-main)", "Georgia"))
-        self.assertNotIn("look", self.profile())
-        self.f.call("remove_program_component", element_id="free", summary="重來")
-        self.f.call("set_component_look", **LOOK, summary="地點外觀")
-        self.add(look_id="place")
-        self.assertEqual(self.profile()["look"]["fonts"][0]["family"], "PingFang TC")
-        listed = self.f.call("list_program_components").payload
-        self.assertEqual(
-            (listed["looks"][0]["look_id"], listed["looks"][0]["used_by"], listed["existing_graphics"][0]["look_id"]),
-            ("place", 1, "place"),
-        )
-
-    def test_changing_a_look_redraws_its_graphics_and_keeps_them_consistent(self):
-        from clipen.editing.history_changes import describe
-        from clipen.editing.production_media import load_text_styles
-
-        self.f.call("set_component_look", **LOOK, summary="地點外觀")
-        self.add(look_id="place")
-        before = self.f.tools._timeline()
-        self.f.call("set_component_look", **{**LOOK, "fonts": [{"key": "main", "family": "Songti TC"}]}, summary="換字")
-        self.assertEqual(self.profile()["look"]["fonts"][0]["family"], "Songti TC")
-        styles = load_text_styles(self.f.projects, self.f.project.project_id)
-        self.assertEqual(
-            describe(before.to_payload(), self.f.tools._timeline().to_payload(), styles), ["換了「地點」外觀的字型"]
-        )
-        # A look may change its typefaces freely; its graphics follow.
-        self.f.call("set_component_look", **{**LOOK, "fonts": [{"key": "title", "family": "Futura"}]}, summary="換鍵")
-        self.assertEqual(self.profile()["look"]["fonts"][0]["family"], "Futura")
-
     def test_people_change_a_look_or_move_a_graphic_to_another(self):
         from clipen.editing.workbench import edit
 

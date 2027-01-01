@@ -4,10 +4,11 @@ import { createSourceLoader } from './sourceLoader.mjs'
 
 const load = createSourceLoader()
 const {
-  clipLabel,
+  clipLabel, elementLabels, elementSpans,
   classifyComponent,
   groupComponentTracks,
   categoryBaseName,
+  labelBehind,
 } = load('timelineTracks')
 
 const zh = (z) => z
@@ -94,10 +95,44 @@ test('a narrow clip says as much of its name as fits, a shot its number', () => 
   assert.equal(clipLabel('特效｜爐火', 88), '特效｜爐火')
   // Narrower still, it says its first letter; a 22px caption still says one.
   assert.equal(clipLabel('市場歇腳', 22), '市')
-  // A single Latin letter says nothing, so a narrow English caption stays blank, as in 1.1.10.
-  assert.equal(clipLabel('the market', 18), '')
-  assert.equal(clipLabel('the market', 30), '')
+  // English says its first letters: a caption with words in it never looks empty.
+  assert.equal(clipLabel('the market', 18), 't')
+  assert.equal(clipLabel('the market', 30), 'th')
   assert.equal(clipLabel('the market', 40), 'the market')
   assert.equal(clipLabel('市場歇腳', 14), '')
   assert.equal(clipLabel('', 100), '')
+})
+
+test('what is painted into the picture lies on a track of its own, whatever its name says', () => {
+  const spans = [
+    { id: 'p', start: 11374, end: 11422, label: '轉場｜江之電掃過', sourceLane: 0, painted: true },
+    { id: 'g', start: 11000, end: 11060, label: '轉場 閃白', sourceLane: 0 },
+  ]
+  const tracks = groupComponentTracks(spans, zh)
+  assert.deepEqual(tracks.map((track) => [track.category, track.spans.map((span) => span.id)]), [['transition', ['g']], ['painted', ['p']]])
+  assert.equal(tracks[1].defaultName, '畫筆特效')
+})
+
+test('a clip too short for its name has it written behind, only in the room it has', () => {
+  // 48 frames of a 10 minute film, the whole film on screen: 4 pixels wide.
+  assert.ok(labelBehind('轉場｜江之電掃過', 4, 500) > 100)
+  assert.equal(labelBehind('轉場｜江之電掃過', 4, 60), 52)
+  assert.equal(labelBehind('轉場｜江之電掃過', 4, 20), 0)
+  assert.equal(labelBehind('轉場｜江之電掃過', 200, 500), 0)
+  assert.equal(labelBehind('', 4, 500), 0)
+})
+
+test('a component is called by its words, a name a person can read, or what it is', () => {
+  const one = (id, kind, name, text) => ({ id, kind, name, ...(text ? { text } : {}), start_frame: 0, duration_frames: 10 })
+  const elements = [one('a', 'words', 'tag', '第一站'), one('b', 'graphic', 'sun'), one('c', 'graphic', '黃色圓點'), one('d', 'graphic', 'rays'), one('e', 'footage', 'small')]
+  assert.deepEqual(elementLabels(elements, zh), { a: '第一站', b: '圖形 1', c: '黃色圓點', d: '圖形 2', e: '影片' })
+  assert.deepEqual(elementLabels(elements, en), { a: '第一站', b: 'sun', c: '黃色圓點', d: 'rays', e: 'small' })
+})
+
+test('a picture laid over the film is called by its file, in either language, and lies on tracks of pictures', () => {
+  const row = (id, more) => ({ id, kind: 'footage', name: 'logo', start_frame: 0, duration_frames: 90, at: 1, ...more })
+  const elements = [row('a', { file: '小山Logo' }), row('b', { file: '小山Logo', start_frame: 200 }), row('c', { name: '' })]
+  assert.deepEqual(elementLabels(elements, zh), { a: '小山Logo', b: '小山Logo', c: '影片' })
+  assert.deepEqual(elementLabels(elements, en), { a: '小山Logo', b: '小山Logo', c: 'Inset' })
+  assert.deepEqual(elementSpans(elements, zh).spans.map((span) => span.category), ['picture', 'picture', 'inset'])
 })

@@ -17,6 +17,7 @@ from .codex import (
     ProviderUnavailable,
     ProviderUsageLimitError,
 )
+from .errors import ProviderPicturesUnseen
 from .recovery import (
     ProviderAttemptState,
     ProviderUsage,
@@ -34,6 +35,7 @@ __all__ = [
     "ProviderAuthenticationError",
     "ProviderCancelled",
     "ProviderNetworkError",
+    "ProviderPicturesUnseen",
     "ProviderPermissionError",
     "ProviderProtocolError",
     "ProviderTimedOut",

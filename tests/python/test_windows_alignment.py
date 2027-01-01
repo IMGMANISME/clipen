@@ -12,11 +12,13 @@ import tempfile
 import threading
 import types
 import unittest
+from dataclasses import replace
 from pathlib import Path
 from unittest import mock
 
 from clipen import asr_release
 from clipen.editing import alignment, alignment_setup
+from clipen.local_models.catalog import _shipped, newest, using
 from clipen.projects import ProjectError
 
 WEIGHTS = b"aligner weights"
@@ -33,18 +35,14 @@ class WindowsAlignmentTests(unittest.TestCase):
         temporary = tempfile.TemporaryDirectory()
         self.addCleanup(temporary.cleanup)
         self.data = Path(temporary.name)
-        for patch in (
-            mock.patch.object(alignment_setup, "WINDOWS", True),
-            mock.patch.object(alignment_setup, "WINDOWS_FILES", FILES),
-            mock.patch.object(alignment_setup, "WINDOWS_REVISION", "abc123"),
-            mock.patch.object(
-                alignment_setup,
-                "WINDOWS_RECEIPT",
-                {"model": alignment.WINDOWS_MODEL, "revision": "abc123", "runtime": "speech-recognizer-torch"},
-            ),
-        ):
-            patch.start()
-            self.addCleanup(patch.stop)
+        windows = mock.patch.object(alignment_setup, "WINDOWS", True)
+        windows.start()
+        self.addCleanup(windows.stop)
+        self.aligner = replace(newest("alignment", "windows"), revision="abc123", files=FILES)
+        self.speech = (asr_release.WINDOWS_GPU_RELEASE, asr_release.WINDOWS_CPU_RELEASE)
+        listed = using(*self.speech, self.aligner)
+        listed.__enter__()
+        self.addCleanup(listed.__exit__, None, None, None)
         self.cancel = threading.Event()
         # pip, as the speech runtime runs it: puts nagisa in the --target folder.
         self.pip_runs = []
@@ -69,7 +67,7 @@ class WindowsAlignmentTests(unittest.TestCase):
 
     def downloads(self, request, timeout):
         name = request.full_url.rsplit("/", 1)[1]
-        self.assertIn(f"/{alignment.WINDOWS_MODEL}/resolve/abc123/", request.full_url)
+        self.assertIn("/Qwen/Qwen3-ForcedAligner-0.6B/resolve/abc123/", request.full_url)
         return io.BytesIO(CONTENT[name])
 
     def test_setup_waits_for_speech_recognition_and_a_pinned_model(self) -> None:
@@ -77,7 +75,7 @@ class WindowsAlignmentTests(unittest.TestCase):
             alignment_setup.install_runtime(self.data, self.cancel)
         self.assertEqual(raised.exception.code, "alignment_needs_speech")
         self.speech_runtime()
-        with mock.patch.object(alignment_setup, "WINDOWS_FILES", ()):
+        with using(*self.speech):
             with self.assertRaises(ProjectError) as raised:
                 alignment_setup.install_runtime(self.data, self.cancel)
             self.assertEqual(raised.exception.code, "alignment_unpinned")
@@ -194,10 +192,9 @@ class WindowsAlignmentTests(unittest.TestCase):
         self.assertTrue(Path(commands[0][3]).is_file())
 
     def test_the_recorded_aligner_is_the_one_this_computer_uses(self) -> None:
-        with mock.patch.object(alignment.os, "name", "nt"):
-            self.assertEqual(alignment.alignment_revision(), alignment.WINDOWS_REVISION or "unpinned")
-        with mock.patch.object(alignment.os, "name", "posix"):
-            self.assertEqual(alignment.alignment_revision(), alignment.REVISION)
+        for windows, target in ((True, "windows"), (False, "mac")):
+            with using(*_shipped().releases), mock.patch.object(alignment_setup, "WINDOWS", windows):
+                self.assertEqual(alignment.alignment_revision(), newest("alignment", target).revision)
 
 
 class AlignerFailureTests(unittest.TestCase):
@@ -227,21 +224,35 @@ class AlignerImportOrderTests(unittest.TestCase):
         spec.loader.exec_module(worker)
         seen = {}
 
-        def transformers_backend():
+        def transformers_backend(model_type):
+            seen["model_type"] = model_type
             # Transformers looks the packages up as it loads; a stand-in without a spec would break it.
             seen["librosa"] = sys.modules.get("librosa")
 
-        processor = types.SimpleNamespace(Qwen3ForceAlignProcessor=lambda: "processor")
-        modules = {
-            "qwen_torch": types.SimpleNamespace(_transformers_backend=transformers_backend),
-            "qwen_asr": types.ModuleType("qwen_asr"),
-            "qwen_asr.inference": types.ModuleType("qwen_asr.inference"),
-            "qwen_asr.inference.qwen3_forced_aligner": processor,
-        }
-        with mock.patch.dict(sys.modules, modules):
-            sys.modules.pop("librosa", None)
-            sys.modules.pop("nagisa", None)
-            self.assertEqual(worker._text_processor(), "processor")
+        with (
+            tempfile.TemporaryDirectory() as folder,
+            mock.patch.dict(
+                sys.modules, {"qwen_torch": types.SimpleNamespace(_transformers_backend=transformers_backend)}
+            ),
+            mock.patch.object(sys, "path", [str(worker_path.parent), folder, *sys.path]),
+        ):
+            # qwen-asr as it is laid out, with a second generation beside the first.
+            inference = Path(folder) / "qwen_asr" / "inference"
+            inference.mkdir(parents=True)
+            for number in (3, 4):
+                (inference / f"qwen{number}_forced_aligner.py").write_text(
+                    f"class Qwen{number}ForceAlignProcessor:\n    number = {number}\n", encoding="utf-8"
+                )
+
+            def text_processor(model_type):
+                for name in ("librosa", "nagisa"):
+                    sys.modules.pop(name, None)
+                return worker._text_processor(model_type)
+
+            self.assertEqual([text_processor(f"qwen{n}_asr").number for n in (3, 4)], [3, 4])
+            self.assertEqual(seen["model_type"], "qwen4_asr")
+            with self.assertRaisesRegex(ValueError, "qwen9_asr"):
+                text_processor("qwen9_asr")
             self.assertIsNone(seen["librosa"])
             self.assertIn("librosa", sys.modules)
 

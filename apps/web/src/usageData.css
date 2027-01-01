@@ -1,0 +1,70 @@
+/* What Clipen tells its makers: the page that asks, its settings and what is told of it. All three are made of the same rows: a sign on
+ * the left, what it is about, and one line. */
+.usage-data .rv-dialog-body { gap: 24px; }
+
+.usage-data header { display: grid; gap: 4px; }
+
+.usage-data h3:focus { outline: none; }
+
+.usage-data-told { display: grid; grid-template-columns: auto 1fr; gap: 16px; align-items: center; margin: 0; font-size: var(--fs-body); line-height: 1.5; }
+
+.usage-data-told > div { display: contents; }
+
+.usage-data-told dt { display: flex; align-items: center; gap: 12px; color: var(--text-2); font-size: var(--fs-aux); }
+
+.usage-data-told dd { margin: 0; }
+
+.usage-data-icon { display: grid; flex: none; place-items: center; width: 40px; height: 40px; border-radius: var(--radius-card); background: var(--accent-soft); color: var(--accent-text); }
+
+.usage-data .rv-dialog-actions { align-items: center; margin-top: 0; }
+
+/* The settings stand inside the menu, whose buttons are smaller. */
+dialog.usage-data .button { min-height: 36px; padding: 8px 16px; }
+
+.usage-data .usage-data-link { margin-right: auto; color: var(--text-2); }
+
+.usage-data-rows { display: grid; gap: 16px; }
+
+.usage-data-row { display: flex; align-items: center; gap: 12px; min-height: 40px; text-align: left; }
+
+dialog.usage-data .usage-data-row > span { display: grid; flex: 1; min-width: 0; font-size: var(--fs-body); }
+
+.usage-data-row small { color: var(--text-2); }
+
+.usage-data-switch { width: 100%; padding: 0; border: 0; background: none; color: var(--text); font: inherit; cursor: pointer; }
+
+/* On the page that asks, a line and not a box holds the switch off from what is said. */
+.usage-data-told + .usage-data-switch { padding-top: 16px; border-top: 1px solid var(--line); }
+
+.usage-data-switch:disabled { opacity: .6; cursor: default; }
+
+.usage-data-switch b {
+  flex: 0 0 auto;
+  width: 44px;
+  height: 26px;
+  padding: 4px;
+  border: 1px solid var(--line-input);
+  border-radius: 13px;
+  background: var(--surface-0);
+  transition: background-color var(--motion-fast) var(--ease-standard);
+}
+
+.usage-data-switch:hover:not(:disabled) b { border-color: var(--text-2); }
+
+.usage-data-switch b::before {
+  content: '';
+  display: block;
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  background: var(--text-2);
+  transition: transform var(--motion-fast) var(--ease-standard);
+}
+
+.usage-data-switch[aria-checked='true'] b { border-color: var(--accent); background: var(--accent); }
+
+.usage-data-switch[aria-checked='true'] b::before { transform: translateX(18px); background: var(--accent-ink); }
+
+@media (max-width: 560px) { .usage-data-told { column-gap: 12px; font-size: var(--fs-aux); } }
+
+@media (prefers-reduced-motion: reduce) { .usage-data-switch b, .usage-data-switch b::before { transition: none; } }

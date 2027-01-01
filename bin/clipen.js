@@ -12,7 +12,6 @@ import chalk from 'chalk'
 import { Command, CommanderError } from 'commander'
 import { execFile, spawnSync } from 'node:child_process'
 import crypto from 'node:crypto'
-import { once } from 'node:events'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
@@ -40,7 +39,7 @@ const PYTHONS = {
 }
 const PYTHON = PYTHONS[`${process.platform}-${process.arch}`]
 // What the program needs at run time; the rest of the package (this launcher) stays in npx's cache.
-const PROGRAM = ['src', 'apps/web/dist', 'requirements', 'pyproject.toml', 'clipen', 'README.md', 'LICENSE']
+const PROGRAM = ['src', 'apps/web/dist', 'requirements', 'pyproject.toml', 'clipen', 'desktop/app/report.cjs', 'README.md', 'LICENSE']
 const FONTS = 'src/clipen/rendering/fonts'
 const COMMANDS = [
   ['install', ['安裝 Clipen（預設）', 'Install Clipen (default)']],
@@ -49,6 +48,7 @@ const COMMANDS = [
   ['claude', ['在目前目錄用 Claude Code 開啟 Clipen', 'Open Clipen here with Claude Code']],
   ['antigravity', ['在目前目錄用 Antigravity 開啟 Clipen', 'Open Clipen here with Antigravity']],
   ['stop', ['關閉正在執行的 Clipen', 'Close the Clipen that is running']],
+  ['report', ['回報問題：把紀錄整理成一個檔案', 'Report a problem: put the logs into one file']],
   ['uninstall', ['移除 Clipen 程式與執行環境（作品資料保留）', 'Remove the Clipen program and runtime (projects are kept)']],
 ]
 const PROVIDERS = ['codex', 'claude', 'antigravity']
@@ -68,8 +68,20 @@ const LOGO = [
 ]
 const LOGO_COLOURS = [[246, 211, 122], [240, 198, 100], [233, 180, 76], [226, 160, 62], [218, 140, 52], [208, 120, 44]]
 // The npm page shows the English description from package.json; Clipen's Chinese help says it in Chinese.
-const CHINESE_DESCRIPTION = '讓 AI 用 Claude Code 或 Codex 幫你剪影片，再用時間線上的審片注記修改'
+const CHINESE_DESCRIPTION = '讓 AI 用 Claude Code、Codex 或 Antigravity 幫你剪影片，再用時間線上的審片注記修改'
 const megabytes = (bytes) => Math.round(bytes / 1e6)
+// A test version is x.y.z-rc.N; anything else is a release. The desktop app tells them apart the same way.
+const TEST_VERSION = VERSION.includes('-rc.')
+
+/**
+ * What Clipen's own program is started with. The CLIPEN_ settings swap its parts for trying things out, so a
+ * release leaves out any that came from outside, except the language the person may choose; a test version
+ * takes them all. Windows names a setting in any case.
+ */
+function programEnvironment(outside) {
+  if (TEST_VERSION) return { ...outside }
+  return Object.fromEntries(Object.entries(outside).filter(([name]) => !/^CLIPEN_(?!LANG$)/i.test(name)))
+}
 
 class SetupError extends Error {}
 
@@ -175,17 +187,21 @@ async function download(url, target, expected, onProgress = () => {}) {
   const total = Number(response.headers.get('content-length')) || 0
   const partial = `${target}.part`
   const hash = crypto.createHash('sha256')
-  const file = fs.createWriteStream(partial)
+  const file = await fs.promises.open(partial, 'w')
   let received = 0
   try {
     for await (const chunk of response.body) {
       hash.update(chunk)
-      if (!file.write(chunk)) await once(file, 'drain')
+      await file.writeFile(chunk)
       received += chunk.length
       onProgress(received, total)
     }
+  } catch (error) {
+    if (error?.code !== 'ENOSPC') throw error
+    fs.truncateSync(partial)
+    throw new SetupError(t('磁碟空間不足，無法下載。釋出空間後再執行一次。', 'The disk is full, so this could not be downloaded. Free some space, then run it again.'))
   } finally {
-    await new Promise((resolve) => file.end(resolve))
+    await file.close()
   }
   if (hash.digest('hex') !== expected) {
     fs.rmSync(partial, { force: true })
@@ -303,12 +319,13 @@ async function launch(command, { yes = false, extra = [] } = {}) {
   if (!python) python = await standalonePython()
   const target = await program()
   if (command !== 'install' && framed) p.outro(chalk.dim(t(`正在開啟 clipen ${command}…`, `Opening clipen ${command}…`)))
-  // The installer continues this frame instead of drawing its own logo.
-  const env = { ...process.env, ...(command === 'install' ? { CLIPEN_FRAME_OPEN: '1' } : {}), ...(yes ? { CLIPEN_ASSUME_YES: '1' } : {}) }
+  // What happened here is told after the command (bootstrap.py's _from_the_launcher takes it off again): a release
+  // takes no CLIPEN_ setting for it. The installer continues this frame instead of drawing its own logo.
+  const told = [...(yes ? ['--agreed'] : []), ...(command === 'install' ? ['--frame-open'] : [])]
   // -I: the person's PYTHONPATH, PYTHONHOME and user site never reach Clipen's Python.
   // -X utf8: Windows otherwise reads and writes text in its code page (cp950 for Traditional Chinese).
   releaseInput()
-  const run = spawnSync(python, ['-I', '-X', 'utf8', path.join(target, 'clipen'), command, ...extra], { stdio: 'inherit', env })
+  const run = spawnSync(python, ['-I', '-X', 'utf8', path.join(target, 'clipen'), command, ...extra, ...told], { stdio: 'inherit', env: programEnvironment(process.env) })
   return run.status ?? 1
 }
 
@@ -411,8 +428,11 @@ async function main() {
       status = await launch(name, { yes: Boolean(cli.opts().yes), extra: options.detach ? ['--detach'] : [] })
     })
   }
-  cli.command('speech').argument('[choice]').description(t('Windows 語音辨識用顯示卡或處理器：gpu、cpu 或 auto', 'Windows speech recognition on the graphics card or processor: gpu, cpu or auto')).helpOption(false)
+  // Only Windows has a choice to make; elsewhere the command still answers, and the help leaves it out.
+  cli.command('speech', { hidden: process.platform !== 'win32' }).argument('[choice]').description(t('Windows 語音辨識用顯示卡或處理器：gpu、cpu 或 auto', 'Windows speech recognition on the graphics card or processor: gpu, cpu or auto')).helpOption(false)
     .action((choice) => { status = speech(choice) })
+  cli.command('models').argument('[step]').argument('[job]').description(t('看語音、字幕和去背的模型，換新或換回', 'See, renew or put back the local models')).helpOption(false)
+    .action(async (step, job) => { status = await launch('models', { yes: Boolean(cli.opts().yes), extra: [step, job].filter(Boolean) }) })
   cli.command('language').argument('[choice]').description(t('顯示或設定介面語言：en、zh-TW 或 auto', 'Show or set the language: en, zh-TW or auto')).helpOption(false)
     .action((choice) => { status = language(choice) })
   try {

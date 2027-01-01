@@ -36,7 +36,6 @@ test('collisions, gaps, silent music and an uncut film are each said plainly', (
 test('every check a draft can be held back by is said plainly, with a fix', () => {
   const codes = ['video_required', 'multiple_video_tracks_unsupported', 'graphics_delivery_unsupported', 'video_end_mismatch',
     'item_out_of_bounds', 'unsupported_effect', 'source_speech_evidence_missing', 'subtitle_muted_source',
-    'retimed_speech_mapping_unavailable', 'subtitle_source_changed', 'mix_review_required', 'hdr_preview_unsupported',
     'text_style_missing', 'audio_out_of_bounds', 'agent_audio_out_of_bounds', 'title_cards_disabled', 'program_subtitle_style_required',
     'subtitle_draft_unreliable', 'component_too_short', 'component_too_long', 'component_anchor_missing',
     'component_anchor_out_of_bounds', 'component_retired', 'component_still_missing', 'custom_component_render_failed',
@@ -83,7 +82,7 @@ test('where this computer cannot check caption timing, nothing is handed to the 
   ] }
   const issues = deliveryIssues(validation, rate)
   assert.equal(issues.length, 1)
-  assert.ok(issues[0].what.includes('13'))
+  assert.match(issues[0].what, /自己看/)
   assert.equal(aiCanFix(issues[0]), false)
   assert.equal(deliveryFixRequest(issues), null)
   const hint = deliveryHint(validation, rate)

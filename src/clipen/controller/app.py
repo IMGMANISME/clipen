@@ -2,16 +2,18 @@
 
 from __future__ import annotations
 
-import asyncio
 import base64
 import hashlib
 import json
 import mimetypes
 import re
 import secrets
-import sys
+import shutil
+import tempfile
 import threading
+import time
 import traceback
+import uuid
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
@@ -29,28 +31,28 @@ from starlette.routing import Mount, Route
 from starlette.staticfiles import StaticFiles
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
-from clipen.analysis import (
-    ASRSetupError,
-    ManagedAnalysisRuntime,
-    PreparationCoordinator,
-    PreparationRepository,
-)
-from clipen.analysis.evidence_service import EvidenceService
-from clipen.annotations import AnnotationRepository
+from clipen import beside, errorlog, trial, trouble
 from clipen.editing import EditAgentCoordinator
-from clipen.i18n import english, speaking, tr
+from clipen.editing.agent_repository import FILM_TOOL_CALLS
+from clipen.i18n import speaking, tr
 from clipen.media import InventoryCoordinator, MediaPreviewRepository
+from clipen.problem_report import how
 from clipen.projects import (
     DirectoryRole,
     ProjectError,
     ProjectWorkspace,
 )
 from clipen.projects.models import validate_request_id
+from clipen.provider_registry import PROVIDERS
+from clipen.usage_features import Watching
+
+from .music_finds import music_find_routes
+from .reference_films import reference_film_routes
+from .template_cards import brought, template_card_routes
 
 _CSRF_HEADER = "x-clipen-csrf"
-_LIVE_PAGE = re.compile(r"/api/projects/[^/]+/production/[^/]+/live/(page|caption|drafting)")
+_LIVE_PAGE = re.compile(r"/api/projects/[^/]+/production/[^/]+/live/(page|caption)")
 _INSTANCE_HEADER = "x-clipen-instance"
-_SESSION_LIFETIME_SECONDS = 12 * 60 * 60
 _MUTATING_METHODS = frozenset({"POST", "PUT", "PATCH", "DELETE"})
 _MAX_JSON_BODY_BYTES = 64 * 1024
 
@@ -300,28 +302,25 @@ class LocalRequestGuard:
         await response(scope, receive, self._secure_send(scope, send))
 
 
-_ERROR_LOG_LIMIT = 5 * 1024 * 1024
-
-
 def record_unexpected_error(method: str, path: str, error: BaseException, log: Path | None) -> None:
-    """Print an unexpected error's traceback to the terminal and append it to the error log."""
+    """Append an unexpected error's traceback to the error log, and say in the terminal that there was one (errorlog.printed)."""
     stamp = datetime.now(timezone.utc).isoformat(timespec="seconds")
     text = f"[{stamp}] {method} {path}\n" + "".join(traceback.format_exception(type(error), error, error.__traceback__))
-    try:
-        sys.stderr.write(text)
-        sys.stderr.flush()
-    except (OSError, ValueError):
-        pass
-    if log is None:
-        return
-    try:
-        log.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
-        if log.exists() and log.stat().st_size > _ERROR_LOG_LIMIT:
-            log.replace(log.with_name(log.name + ".1"))
-        with log.open("a", encoding="utf-8") as stream:
-            stream.write(text + "\n")
-    except OSError:
-        pass
+    errorlog.printed(text)
+    errorlog.append(text, log)
+    errorlog.tell(error, text)
+
+
+@dataclass
+class AskedOnce:
+    """The AI in use, for one question that needs no film: a song to look for, a style to put into words."""
+
+    attempt_root: Path
+    adapter_factory: Callable
+    usable: Callable[[], bool] = lambda: True
+
+    def ask(self):
+        return self.adapter_factory(self.attempt_root)
 
 
 def create_app(
@@ -330,18 +329,21 @@ def create_app(
     authority: LocalSessionAuthority,
     workspace: ProjectWorkspace | None = None,
     inventories: InventoryCoordinator | None = None,
-    preparations: PreparationCoordinator | None = None,
-    preparation_repository: PreparationRepository | None = None,
-    analysis_runtime: ManagedAnalysisRuntime | None = None,
-    evidence_service: EvidenceService | None = None,
-    annotations: AnnotationRepository | None = None,
+    asked_once: AskedOnce | None = None,
     media_previews: MediaPreviewRepository | None = None,
     edit_agents: EditAgentCoordinator | None = None,
     provider_account=None,
     provider_model_root: Path | None = None,
     workspace_location: dict | None = None,
+    importer=None,
+    provider_choices=None,
+    switch_ai=None,
+    standing=None,
+    prepare_footage=None,
 ) -> ASGIApp:
     static_root = config.static_root.resolve(strict=True)
+    # Projects opened since Clipen started: their footage is looked after once.
+    opened_projects: set[str] = set()
     session_cookie = _session_cookie(config.origin)
 
     async def health(_: Request) -> Response:
@@ -355,13 +357,29 @@ def create_app(
         response.set_cookie(
             session_cookie,
             credentials.session_token,
-            max_age=_SESSION_LIFETIME_SECONDS,
+            # No lifetime of its own: the token is worth nothing once this process ends, and a page left open
+            # for days, as an export or a long edit runs, keeps working until then.
             httponly=True,
             secure=False,
             samesite="strict",
             path="/",
         )
         return response
+
+    def ai() -> ProviderStatus:
+        """The AI in use, as it stood when it was last looked at."""
+        return provider if standing is None else standing.now
+
+    def described(status: ProviderStatus) -> dict:
+        from .standing import next_step
+
+        return {
+            "id": status.provider_id,
+            "name": status.name,
+            "state": status.state.value,
+            "message": tr(status.message),
+            "next": next_step(status),
+        }
 
     async def status(request: Request) -> Response:
         headers = request.headers
@@ -371,43 +389,147 @@ def create_app(
                 {
                     "error": {
                         "code": "session_required",
-                        "message": tr("請從 Clipen Terminal 重新開啟工作台。"),
+                        "message": tr("和 Clipen 的連線斷了，請重新載入這個畫面。"),
                     }
                 },
                 status_code=401,
             )
         return JSONResponse(
             {
-                "product": {"name": "Clipen", "workspace": "local"},
-                "provider": {
-                    "id": provider.provider_id,
-                    "name": provider.name,
-                    "state": provider.state.value,
-                    "message": tr(provider.message),
-                },
+                "product": {"name": "Clipen", "workspace": "local", "trial": trial.TRIAL},
+                "provider": described(ai()),
                 "session": {"csrf_token": credentials.csrf_token},
             }
         )
+
+    async def look_at_ai(request: Request) -> Response:
+        """Whether the AI can be used now: asked while the page shows that something is missing, and with `surely`
+        when the person presses for it or an AI has just said that nobody is signed in."""
+        try:
+            payload = await read_json(request)
+            require_fields(payload, {"surely"})
+            if standing is not None:
+                await run_in_threadpool(standing.look, surely=payload["surely"] is True)
+            return JSONResponse({"provider": described(ai())})
+        except ProjectError as error:
+            return await project_error_response(error)
 
     async def account(request: Request) -> Response:
         # Which model runs and how much quota is left; read-only, never calls a model.
         if authority.authenticate(_cookie_value(request.headers, session_cookie)) is None:
             return JSONResponse(
-                {"error": {"code": "session_required", "message": tr("請從 Clipen Terminal 重新開啟工作台。")}},
+                {"error": {"code": "session_required", "message": tr("和 Clipen 的連線斷了，請重新載入這個畫面。")}},
                 status_code=401,
             )
         details = (
-            await run_in_threadpool(provider_account)
+            await run_in_threadpool(getattr(provider_account, "now", provider_account), **({"again": True} if hasattr(provider_account, "now") and request.query_params.get("again") == "1" else {}))
             if provider_account is not None
             else {"model": None, "quota": None}
         )
-        return JSONResponse({"provider": {"id": provider.provider_id, "name": provider.name}, **details})
+        return JSONResponse({"provider": {"id": ai().provider_id, "name": ai().name}, **details})
+
+    async def provider_choice(request: Request) -> Response:
+        # The desktop app's window offers every AI; elsewhere Clipen keeps to the one it was started with.
+        if authority.authenticate(_cookie_value(request.headers, session_cookie)) is None:
+            return JSONResponse(
+                {"error": {"code": "session_required", "message": tr("和 Clipen 的連線斷了，請重新載入這個畫面。")}},
+                status_code=401,
+            )
+        provider_id = request.path_params["provider_id"]
+        if provider_choices is None or provider_id not in PROVIDERS:
+            return JSONResponse({"error": {"code": "not_found", "message": "Not found"}}, status_code=404)
+        return JSONResponse(await run_in_threadpool(provider_choices, provider_id))
+
+    async def change_ai(request: Request) -> Response:
+        """The desktop app's list of AIs: another one from now on, with the page as it is. switched false: only a
+        fresh start of Clipen can bring it, and nothing was changed."""
+        from clipen.providers.model_selection import valid_model_id
+
+        nonlocal provider, provider_account
+        try:
+            if switch_ai is None:
+                raise ProjectError("not_found", "Not found", status_code=404)
+            payload = await read_json(request)
+            require_fields(payload, {"provider", "model"})
+            if payload["provider"] not in PROVIDERS:
+                raise ProjectError("provider_invalid", tr("沒有這個 AI。", "There is no such AI."), status_code=400)
+            if payload["model"] is not None and not valid_model_id(payload["model"]):
+                raise ProjectError("model_invalid", tr("模型名稱無效。", "Invalid model name."), status_code=400)
+            changed = await run_in_threadpool(switch_ai, payload["provider"], payload["model"])
+            if changed is not None:
+                provider, provider_account = changed
+            return JSONResponse({"switched": changed is not None})
+        except ProjectError as error:
+            return await project_error_response(error)
+        except BlockingIOError:
+            return JSONResponse({"switched": False})
 
     async def model_selection_status(_: Request) -> Response:
         from clipen.providers.model_selection import model_selection_locked
 
         locked = provider_model_root is None or await run_in_threadpool(model_selection_locked, provider_model_root)
         return JSONResponse({"locked": locked})
+
+    async def work_status(_: Request) -> Response:
+        # What closing Clipen now would cut short: an AI at work, or a film being exported.
+        from clipen.editing.film_export import exporting
+        from clipen.providers.model_selection import model_selection_locked
+
+        editing = provider_model_root is not None and await run_in_threadpool(
+            model_selection_locked, provider_model_root
+        )
+        return JSONResponse({"editing": editing, "exporting": exporting()})
+
+    async def last_export(_: Request) -> Response:
+        # For the desktop app's menu: the newest film exported from any project here, or the folder it was in.
+        from clipen.editing.film_export import newest
+
+        return JSONResponse(await run_in_threadpool(newest, require_workspace().repository))
+
+    async def choose_effort(request: Request) -> Response:
+        """How hard the AI thinks from the next start on; null is what its own settings say."""
+        from clipen.providers.model_selection import save_effort, save_model
+
+        busy = ProjectError(
+            "model_selection_locked",
+            tr("AI 正在執行，完成後才能換強度。", "Wait for the AI to finish before changing how hard it thinks."),
+            status_code=409,
+        )
+        try:
+            if provider_model_root is None or provider_account is None or ai().state is not ProviderState.READY:
+                raise ProjectError(
+                    "provider_unavailable", tr("AI 尚未準備就緒。", "The AI provider is not ready."), status_code=503
+                )
+            payload = await read_json(request)
+            require_fields(payload, {"effort"})
+            effort = payload["effort"]
+            details = await run_in_threadpool(provider_account)
+            named = details.get("effort_models")
+            if effort is None and named is None:
+                await run_in_threadpool(save_effort, provider_model_root, ai().provider_id, None)
+            elif not isinstance(effort, str) or effort not in details.get("efforts", ()):
+                raise ProjectError(
+                    "effort_unavailable",
+                    tr("這個模型不能選這個強度。", "This model does not have that level."),
+                    status_code=400,
+                )
+            elif named is not None:
+                await run_in_threadpool(save_model, provider_model_root, ai().provider_id, named[effort])
+            else:
+                await run_in_threadpool(save_effort, provider_model_root, ai().provider_id, effort)
+            return Response(status_code=204)
+        except ProjectError as error:
+            return await project_error_response(error)
+        except BlockingIOError:
+            return await project_error_response(busy)
+        except OSError:
+            return await project_error_response(
+                ProjectError(
+                    "model_save_failed",
+                    tr("無法儲存強度。", "Could not save the level."),
+                    status_code=500,
+                )
+            )
 
     async def choose_model(request: Request) -> Response:
         from clipen.providers.model_selection import model_selection_locked, save_model, valid_model_id
@@ -420,7 +542,7 @@ def create_app(
             )
 
         try:
-            if provider_model_root is None or provider_account is None or provider.state is not ProviderState.READY:
+            if provider_model_root is None or provider_account is None or ai().state is not ProviderState.READY:
                 raise ProjectError(
                     "provider_unavailable", tr("AI 尚未準備就緒。", "The AI provider is not ready."), status_code=503
                 )
@@ -439,7 +561,7 @@ def create_app(
                         tr("目前無法選用這個模型。", "This model is currently unavailable."),
                         status_code=400,
                     )
-            await run_in_threadpool(save_model, provider_model_root, provider.provider_id, model)
+            await run_in_threadpool(save_model, provider_model_root, ai().provider_id, model)
             return Response(status_code=204)
         except ProjectError as error:
             return await project_error_response(error)
@@ -458,7 +580,7 @@ def create_app(
         # Lets the UI warn before production: on battery a closed lid still sleeps the Mac.
         if authority.authenticate(_cookie_value(request.headers, session_cookie)) is None:
             return JSONResponse(
-                {"error": {"code": "session_required", "message": tr("請從 Clipen Terminal 重新開啟工作台。")}},
+                {"error": {"code": "session_required", "message": tr("和 Clipen 的連線斷了，請重新載入這個畫面。")}},
                 status_code=401,
             )
         from clipen.power import power_status, screen_choice, screen_kept_on
@@ -492,12 +614,95 @@ def create_app(
         # A newer Clipen and what this one changed, read from npm and clipen.app.
         if authority.authenticate(_cookie_value(request.headers, session_cookie)) is None:
             return JSONResponse(
-                {"error": {"code": "session_required", "message": tr("請從 Clipen Terminal 重新開啟工作台。")}},
+                {"error": {"code": "session_required", "message": tr("和 Clipen 的連線斷了，請重新載入這個畫面。")}},
                 status_code=401,
             )
         from clipen.updates import update_status
 
         return JSONResponse(await run_in_threadpool(update_status))
+
+    async def usage_data(request: Request) -> Response:
+        # What Clipen sends its makers: whether it is on, whether the person was told, and every record as it is sent.
+        from clipen.usage_data import current
+
+        kept = current()
+        if kept is None:
+            return JSONResponse({"available": False})
+        zone = request.query_params.get("zone", "")
+        zone = zone if re.fullmatch(r"[A-Za-z0-9_+/-]{1,64}", zone) else None
+        return JSONResponse(await run_in_threadpool(kept.status, zone))
+
+    async def choose_usage_data(request: Request) -> Response:
+        from clipen.usage_data import current
+
+        try:
+            payload = await read_json(request)
+            require_fields(payload, {"on"})
+            kept = current()
+            if not isinstance(payload["on"], bool) or kept is None:
+                raise ProjectError("setting_invalid", tr("設定值無效。", "Invalid setting."), status_code=400)
+            await run_in_threadpool(kept.choose, payload["on"])
+            return JSONResponse(await run_in_threadpool(kept.status))
+        except ProjectError as error:
+            return await project_error_response(error)
+        except OSError:
+            return await project_error_response(
+                ProjectError(
+                    "setting_save_failed", tr("無法儲存設定。", "Could not save the setting."), status_code=500
+                )
+            )
+
+    page_errors: list[float] = []
+
+    async def page_error(request: Request) -> Response:
+        """An error in the page itself goes into the same log, and nowhere else: without this it leaves no trace."""
+        try:
+            payload = await read_json(request)
+            require_fields(payload, {"message", "stack"})
+            now = time.monotonic()
+            page_errors[:] = [at for at in page_errors if now - at < 600]
+            if len(page_errors) < 20 and all(isinstance(payload[name], str) for name in ("message", "stack")):
+                page_errors.append(now)
+                await run_in_threadpool(errorlog.note, "the page: " + payload["message"][:500], None, payload["stack"][:4000])
+            return JSONResponse({"noted": True})
+        except ProjectError as error:
+            return await project_error_response(error)
+
+    async def told_of_features(request: Request) -> Response:
+        # What the page shows and only the page knows of; dropped at once where nothing is collected.
+        from clipen import usage_data
+
+        try:
+            payload = await read_json(request)
+            require_fields(payload, {"seen", "used"})
+            for told, names in ((usage_data.seen, payload["seen"]), (usage_data.used, payload["used"])):
+                if not isinstance(names, list) or len(names) > 40 or not all(isinstance(name, str) for name in names):
+                    raise ProjectError("command_invalid", "這次操作缺少必要資料。", status_code=422)
+                if names:
+                    told(*names)
+            return JSONResponse({"noted": True})
+        except ProjectError as error:
+            return await project_error_response(error)
+
+    async def change_usage_data(request: Request) -> Response:
+        # A new code, or everything that was ever sent deleted.
+        from clipen.usage_data import current
+
+        try:
+            require_fields(await read_json(request), set())
+            kept, what = current(), request.path_params["what"]
+            if kept is None or what not in ("new-code", "forget"):
+                raise ProjectError("setting_invalid", tr("設定值無效。", "Invalid setting."), status_code=400)
+            await run_in_threadpool(kept.new_code if what == "new-code" else kept.forget)
+            return JSONResponse(await run_in_threadpool(kept.status))
+        except ProjectError as error:
+            return await project_error_response(error)
+        except OSError:
+            return await project_error_response(
+                ProjectError(
+                    "setting_save_failed", tr("無法儲存設定。", "Could not save the setting."), status_code=500
+                )
+            )
 
     async def reopen_instance(request: Request) -> Response:
         supplied = request.headers.get(_INSTANCE_HEADER)
@@ -564,50 +769,6 @@ def create_app(
             )
         return inventories
 
-    def require_preparation_repository() -> PreparationRepository:
-        repository = (
-            analysis_runtime.repository
-            if analysis_runtime is not None
-            else preparations.repository
-            if preparations is not None
-            else preparation_repository
-        )
-        if repository is None:
-            raise ProjectError(
-                "analysis_unavailable",
-                "Clipen 素材分析尚未準備完成。",
-                status_code=503,
-            )
-        return repository
-
-    def require_preparations() -> PreparationCoordinator:
-        coordinator = analysis_runtime.coordinator() if analysis_runtime is not None else preparations
-        if coordinator is None:
-            raise ProjectError(
-                "asr_setup_required",
-                "本機語音辨識尚未安裝。",
-                status_code=409,
-            )
-        return coordinator
-
-    def require_analysis_runtime() -> ManagedAnalysisRuntime:
-        if analysis_runtime is None:
-            raise ProjectError(
-                "asr_setup_unavailable",
-                "這個 Clipen 工作台無法管理本機語音辨識。",
-                status_code=503,
-            )
-        return analysis_runtime
-
-    def require_annotations() -> AnnotationRepository:
-        if annotations is None:
-            raise ProjectError(
-                "annotations_unavailable",
-                "Clipen 素材標註尚未準備完成。",
-                status_code=503,
-            )
-        return annotations
-
     def require_media_previews() -> MediaPreviewRepository:
         if media_previews is None:
             raise ProjectError(
@@ -644,39 +805,32 @@ def create_app(
             {
                 "error": {
                     "code": "internal_error",
-                    "message": tr("Clipen 內部發生錯誤，原因已寫進 Clipen 資料夾的 logs/server-errors.log。"),
+                    "message": tr(
+                        f"Clipen 內部發生錯誤，可以再試一次。還是不行的話，{how()}，把紀錄整理給我們。",
+                        f"Something went wrong inside Clipen. Try again; if it happens again, {how()} to put the log together for us.",
+                    ),
                 }
             },
             status_code=500,
         )
 
+    told_already: dict[str, float] = {}
+
     async def project_error_response(error: ProjectError) -> JSONResponse:
+        # What Clipen could not do is in its log too, with what was behind it; a page that asks every few seconds writes it once a minute.
+        if error.status_code >= 500 and time.monotonic() - told_already.get(error.code, -60) >= 60:
+            told_already[error.code] = time.monotonic()
+            await run_in_threadpool(errorlog.note, f"answered {error.status_code} {error.code}", error)
         return JSONResponse(
             {"error": {"code": error.code, "message": error.message}},
             status_code=error.status_code,
         )
 
-    async def asr_setup_error_response(error: ASRSetupError) -> JSONResponse:
-        messages = {
-            "asr_setup_busy": tr("本機語音辨識正在安裝或移除，請稍候。"),
-            "asr_release_unsafe": tr("語音辨識安裝位置不安全，Clipen 沒有進行刪除。"),
-            "asr_remove_failed": tr("無法移除本機語音辨識，毛片與分析成果沒有變動。"),
-            "asr_pre_remove_failed": tr("無法先安全停止素材分析，語音辨識沒有被移除。"),
-        }
-        return JSONResponse(
-            {
-                "error": {
-                    "code": error.code,
-                    "message": messages.get(error.code, tr("Clipen 無法安全完成語音辨識設定。")),
-                }
-            },
-            status_code=409,
-        )
-
     async def list_projects(_: Request) -> Response:
         try:
-            projects = await run_in_threadpool(require_workspace().list_projects)
-            body = {"projects": [project.to_public() for project in projects]}
+            projects, unreadable = await run_in_threadpool(require_workspace().read_projects)
+            # Those that are damaged are told beside the others, which open as ever.
+            body = {"projects": [project.to_public() for project in projects], "unreadable": unreadable}
             # Where these projects live, and other folders Clipen was started from that hold projects,
             # so an empty list from the wrong folder never looks like lost work.
             if workspace_location is not None:
@@ -690,7 +844,96 @@ def create_app(
             project = await run_in_threadpool(
                 require_workspace().project_with_standing, request.path_params["project_id"]
             )
+            if prepare_footage is not None and project.project_id not in opened_projects:
+                opened_projects.add(project.project_id)
+                await run_in_threadpool(prepare_footage, project.project_id)
             return JSONResponse({"project": project.to_public()})
+        except ProjectError as error:
+            return await project_error_response(error)
+
+    def require_importer():
+        if importer is None:
+            raise ProjectError("import_unavailable", "這個版本不能匯入作品。", status_code=404)
+        return importer
+
+    async def find_imports(request: Request) -> Response:
+        """Projects the desktop app can import: those npm's Clipen noted, or those in a folder the person picks in
+        the native dialog. The page is given a token for each and never sends a path."""
+        try:
+            payload = await read_json(request)
+            require_fields(payload, {"request_id", "choose"})
+            validate_request_id(payload["request_id"])
+            finder = require_importer()
+            if payload["choose"] is not True:
+                found = await run_in_threadpool(finder.known)
+            else:
+                prompt = tr("選擇以前啟動 Clipen 的資料夾", "Choose the folder Clipen was started in")
+                folder = await run_in_threadpool(require_workspace().picker.choose_folder, prompt)
+                if folder is None:
+                    return Response(status_code=204)
+                found = await run_in_threadpool(finder.below, folder)
+            return JSONResponse(
+                {
+                    "projects": [item.to_public() for item in found],
+                    "free_bytes": await run_in_threadpool(finder.free_bytes),
+                    "place": finder.place(),
+                }
+            )
+        except ProjectError as error:
+            return await project_error_response(error)
+
+    async def import_project(request: Request) -> Response:
+        try:
+            payload = await read_json(request)
+            require_fields(payload, {"request_id", "token"})
+            validate_request_id(payload["request_id"])
+            project_id = await run_in_threadpool(require_importer().bring, payload["token"])
+            return JSONResponse({"project_id": project_id}, status_code=201)
+        except ProjectError as error:
+            return await project_error_response(error)
+
+    async def tidy_import(request: Request) -> Response:
+        try:
+            payload = await read_json(request)
+            require_fields(payload, {"request_id", "token"})
+            validate_request_id(payload["request_id"])
+            return JSONResponse({"freed_bytes": await run_in_threadpool(require_importer().tidy, payload["token"])})
+        except ProjectError as error:
+            return await project_error_response(error)
+
+    async def project_sizes(request: Request) -> Response:
+        from clipen.bootstrap import clipen_data_root
+        from clipen.projects.tidying import ProjectTidier
+
+        try:
+            return JSONResponse(await run_in_threadpool(ProjectTidier(require_workspace().repository, clipen_data_root()).sizes))
+        except ProjectError as error:
+            return await project_error_response(error)
+
+    async def tidy_project(request: Request) -> Response:
+        from clipen.projects.tidying import ProjectTidier
+
+        try:
+            payload = await read_json(request)
+            require_fields(payload, {"request_id"})
+            validate_request_id(payload["request_id"])
+            tidier = ProjectTidier(require_workspace().repository)
+            freed = await run_in_threadpool(tidier.tidy, request.path_params["project_id"])
+            return JSONResponse({"freed_bytes": freed})
+        except ProjectError as error:
+            return await project_error_response(error)
+
+    async def tidy_beside_projects(request: Request) -> Response:
+        # What Clipen keeps outside of the projects and makes again.
+        from clipen.bootstrap import clipen_data_root
+        from clipen.projects.tidying import ProjectTidier
+
+        try:
+            payload = await read_json(request)
+            require_fields(payload, {"request_id"})
+            validate_request_id(payload["request_id"])
+            tidier = ProjectTidier(require_workspace().repository, clipen_data_root())
+            return JSONResponse({"freed_bytes": await run_in_threadpool(tidier.tidy_beside)})
         except ProjectError as error:
             return await project_error_response(error)
 
@@ -738,6 +981,21 @@ def create_app(
         except ProjectError as error:
             return await project_error_response(error)
 
+    async def close_picker(request: Request) -> Response:
+        """The person called off picking a folder on the page: the system's own window goes too."""
+        try:
+            require_fields(await read_json(request), set())
+            await run_in_threadpool(require_workspace().close_picker)
+            return Response(status_code=204)
+        except ProjectError as error:
+            return await project_error_response(error)
+
+    async def leave_checks(project_id: str) -> None:
+        """A check of the folder the project had before is over the moment it has another, or none."""
+        if inventories is not None:
+            inventories.disks.forget(project_id)
+            await run_in_threadpool(inventories.leave, project_id)
+
     async def set_directory(request: Request) -> Response:
         try:
             payload = await read_json(request)
@@ -758,6 +1016,7 @@ def create_app(
                 parse_role(payload["role"]),
                 payload["selection_token"],
             )
+            await leave_checks(request.path_params["project_id"])
             return JSONResponse({"project": project.to_public()})
         except ProjectError as error:
             return await project_error_response(error)
@@ -773,6 +1032,7 @@ def create_app(
                 payload["expected_revision"],
                 parse_role(payload["role"]),
             )
+            await leave_checks(request.path_params["project_id"])
             return JSONResponse({"project": project.to_public()})
         except ProjectError as error:
             return await project_error_response(error)
@@ -799,54 +1059,17 @@ def create_app(
         except ProjectError as error:
             return await project_error_response(error)
 
-    async def annotation_status(request: Request) -> Response:
-        try:
-            try:
-                stream_index = int(request.path_params["stream_index"])
-            except (TypeError, ValueError) as error:
-                raise ProjectError("annotation_not_found", "找不到這個素材。", status_code=404) from error
-            result = await run_in_threadpool(
-                require_annotations().get,
-                request.path_params["project_id"],
-                request.path_params["version_id"],
-                stream_index,
-            )
-            return JSONResponse({"annotation": result})
-        except ProjectError as error:
-            return await project_error_response(error)
-
-    async def save_annotation(request: Request) -> Response:
-        try:
-            payload = await read_json(request)
-            require_fields(
-                payload,
-                {
-                    "request_id",
-                    "version_id",
-                    "stream_index",
-                    "expected_material_revision",
-                    "expected_transcript_revision",
-                    "material",
-                    "transcript",
-                },
-            )
-            result = await run_in_threadpool(
-                require_annotations().save,
-                request.path_params["project_id"],
-                payload["request_id"],
-                payload["version_id"],
-                payload["stream_index"],
-                payload["expected_material_revision"],
-                payload["expected_transcript_revision"],
-                payload["material"],
-                payload["transcript"],
-            )
-            return JSONResponse({"annotation": result})
-        except ProjectError as error:
-            return await project_error_response(error)
-
     async def preview_media(request: Request) -> Response:
+        """The person's own file, only ever read. With small=1, for a look in passing, its small stand-in where there is one."""
         try:
+            if request.query_params.get("small") == "1":
+                from clipen.editing.source_proxies import small_copy
+
+                small = await run_in_threadpool(
+                    small_copy, require_workspace().repository, request.path_params["project_id"], request.path_params["version_id"]
+                )
+                if small is not None:
+                    return FileResponse(small, media_type="video/mp4", headers={"Cache-Control": "private, no-store"})
             preview = await run_in_threadpool(
                 require_media_previews().open,
                 request.path_params["project_id"],
@@ -899,33 +1122,29 @@ def create_app(
         except ProjectError as error:
             return await project_error_response(error)
 
-    def drafting_query(request: Request) -> tuple[str | None, str | None, int | None]:
-        # A saved graphic names its version and element; without them it is the one the AI is writing now.
-        query = request.query_params
-        revision_id, element_id = query.get("revision") or None, query.get("element") or None
-        if (revision_id is None) != (element_id is None):
-            raise ProjectError("drafting_invalid", "畫面效果設定格式不正確。", status_code=422)
-        try:
-            upto = int(query["upto"]) if query.get("upto") else None
-        except ValueError as error:
-            raise ProjectError("drafting_invalid", "畫面效果設定格式不正確。", status_code=422) from error
-        return revision_id, element_id, upto
+    async def ai_doing(request: Request) -> Response:
+        """What the AI is at right now, asked for often while it works."""
+        from clipen.editing import doing
 
-    async def workbench_drafting(request: Request) -> Response:
-        # The graphic the AI is drawing: what the review page needs to show it growing.
         try:
-            from clipen.editing.visual_preview import drafting_state
+            of = require_edit_agents().repository, request.path_params["project_id"], request.path_params["run_id"]
+            if element := request.query_params.get("element"):
+                return JSONResponse(await run_in_threadpool(doing.stands, *of, element[:400]), headers={"Cache-Control": "no-store"})
+            after = request.query_params.get("after", "0")
+            if not after.isdecimal() or len(after) > 12:
+                raise ProjectError("command_invalid", "指令格式不正確。", status_code=422)
+            told = await run_in_threadpool(doing.doing, *of, int(after))
+            return JSONResponse(told, headers={"Cache-Control": "no-store"})
+        except ProjectError as error:
+            return await project_error_response(error)
 
-            revision_id, element_id, _ = drafting_query(request)
-            state = await run_in_threadpool(
-                drafting_state,
-                require_edit_agents().repository,
-                request.path_params["project_id"],
-                request.path_params["run_id"],
-                revision_id,
-                element_id,
-            )
-            return JSONResponse(state)
+    async def shot_piece(request: Request) -> Response:
+        """A shot of a change that is there already, to be seen in its place before the film is made."""
+        from clipen.editing import doing
+
+        try:
+            path = await run_in_threadpool(doing.piece, require_edit_agents().repository, request.path_params["project_id"], request.path_params["run_id"], request.path_params["name"])
+            return FileResponse(path, media_type="video/mp4", headers={"Cache-Control": "private, max-age=3600"})
         except ProjectError as error:
             return await project_error_response(error)
 
@@ -953,14 +1172,6 @@ def create_app(
                         raise ProjectError("caption_text_invalid", "字幕設定格式不正確。", status_code=422) from error
                 page = await run_in_threadpool(
                     caption_page, coordinator.repository, project, run, revision, item, draft
-                )
-                return Response(page, media_type="text/html; charset=utf-8", headers={"Cache-Control": "no-store"})
-            if request.path_params["part"] == "drafting":
-                from clipen.editing.visual_preview import drafting_page
-
-                revision_id, element_id, upto = drafting_query(request)
-                page = await run_in_threadpool(
-                    drafting_page, coordinator.repository, project, run, revision_id, element_id, upto
                 )
                 return Response(page, media_type="text/html; charset=utf-8", headers={"Cache-Control": "no-store"})
             if request.path_params["part"] != "page":
@@ -1006,7 +1217,13 @@ def create_app(
                 ProjectCoverRepository(require_workspace().repository).cover,
                 request.path_params["project_id"],
             )
-            return FileResponse(path, media_type="image/jpeg", headers={"Cache-Control": "private, no-store"})
+            # Read whole: a newer still may take this file's place before it is sent.
+            picture = await run_in_threadpool(path.read_bytes)
+            return Response(picture, media_type="image/jpeg", headers={"Cache-Control": "private, no-store"})
+        except FileNotFoundError:
+            return JSONResponse(
+                {"error": {"code": "cover_unavailable", "message": "這個作品的封面正在更新。"}}, status_code=404
+            )
         except ProjectError as error:
             return await project_error_response(error)
 
@@ -1021,6 +1238,32 @@ def create_app(
                 request.path_params["asset_id"],
             )
             return FileResponse(path, media_type="image/jpeg", headers={"Cache-Control": "private, max-age=3600"})
+        except ProjectError as error:
+            return await project_error_response(error)
+
+    async def footage_still(request: Request) -> Response:
+        # A still of one clip at a moment in it, shown while the AI works.
+        try:
+            from clipen.rendering import ProjectCoverRepository
+
+            try:
+                at = float(request.query_params.get("at", "1"))
+                width = int(request.query_params.get("w", "960"))
+            except ValueError:
+                raise ProjectError("command_invalid", "at 和 w 必須是數字。", status_code=422) from None
+            path = await run_in_threadpool(
+                ProjectCoverRepository(require_workspace().repository).footage_still,
+                request.path_params["project_id"],
+                request.path_params["version_id"],
+                at,
+                width,
+            )
+            picture = await run_in_threadpool(path.read_bytes)
+            return Response(picture, media_type="image/jpeg", headers={"Cache-Control": "private, max-age=3600"})
+        except FileNotFoundError:
+            return JSONResponse(
+                {"error": {"code": "cover_unavailable", "message": "這張畫面正在更新。"}}, status_code=404
+            )
         except ProjectError as error:
             return await project_error_response(error)
 
@@ -1051,11 +1294,6 @@ def create_app(
 
         return JSONResponse({"skills": list_skills()})
 
-    async def production_editing_techniques(request: Request) -> Response:
-        from clipen.skills import list_editing_techniques
-
-        return JSONResponse({"techniques": list_editing_techniques()})
-
     async def production_style_preview(request: Request) -> Response:
         import base64
 
@@ -1080,26 +1318,6 @@ def create_app(
         except ProjectError as error:
             return await project_error_response(error)
 
-    async def production_template_sample(request: Request) -> Response:
-        import hashlib
-        from importlib.resources import files
-
-        from clipen.skills import get_skill
-
-        try:
-            skill = get_skill(request.path_params["skill_id"])
-            template = next(
-                (t for t in skill["templates"] if t["template_id"] == request.path_params["template_id"]), None
-            )
-            if template is None:
-                raise ProjectError("template_unavailable", "找不到模板示例。", status_code=404)
-            path = files("clipen.skills").joinpath("builtin", template["sample_resource"])
-            if hashlib.sha256(path.read_bytes()).hexdigest() != skill["samples"][template["sample_resource"]]["sha256"]:
-                raise ProjectError("skill_asset_invalid", "模板示例未通過校驗。", status_code=409)
-            return FileResponse(str(path), media_type="video/mp4", headers={"Cache-Control": "no-cache"})
-        except ProjectError as error:
-            return await project_error_response(error)
-
     async def start_production(request: Request) -> Response:
         try:
             payload = await read_json(request)
@@ -1116,6 +1334,11 @@ def create_app(
                     "template_id",
                     "aspect_ratio",
                     "editing_skill_ids",
+                    "review_sample",
+                    "captions",
+                    "caption_language",
+                    "no_music",
+                    "brief_overruled",
                 },
             )
             run = await run_in_threadpool(
@@ -1137,12 +1360,16 @@ def create_app(
                                 "template_id",
                                 "aspect_ratio",
                                 "editing_skill_ids",
+                                "captions",
+                                "caption_language",
+                                "no_music",
+                                "brief_overruled",
                             )
                             if key in payload
                         }
                     ),
                 },
-                max_tool_calls=payload.get("max_tool_calls", 500),
+                max_tool_calls=payload.get("max_tool_calls", FILM_TOOL_CALLS),
                 max_preview_renders=payload.get("max_preview_renders", 8),
             )
             return JSONResponse({"run": run.to_public()}, status_code=202)
@@ -1189,11 +1416,49 @@ def create_app(
             payload = await read_json(request)
             require_fields(payload, {"request_id"})
             validate_request_id(payload["request_id"])
-            folder = await run_in_threadpool(require_workspace().picker.choose_folder, tr("選擇要匯入的 Skill 資料夾"))
+            folder = await run_in_threadpool(require_workspace().picker.choose_folder, tr("選擇樣板的資料夾"))
             if folder is None:
                 return Response(status_code=204)
-            package = await run_in_threadpool(skill_library().import_folder, folder)
-            return JSONResponse({"skill": package.summary()}, status_code=201)
+            package, there = await run_in_threadpool(skill_library().take_in, folder)
+            return JSONResponse(brought(package, there), status_code=200 if there else 201)
+        except ProjectError as error:
+            return await project_error_response(error)
+
+    async def skill_version(_: Request) -> Response:
+        """Which built-in Skills new films are started with: Clipen's own, or a small update file over them."""
+        from clipen.skills.catalog import updates
+
+        try:
+            return JSONResponse(await run_in_threadpool(updates().status))
+        except ProjectError as error:
+            return await project_error_response(error)
+
+    async def update_skills(request: Request) -> Response:
+        """A Skill update the person picked or dropped here; checked whole before anything is used."""
+        from clipen.skills.catalog import updates
+        from clipen.skills.updates import MOST_BYTES
+
+        try:
+            body = bytearray()
+            async for chunk in request.stream():
+                body.extend(chunk)
+                if len(body) > MOST_BYTES:
+                    break
+            try:
+                text = body.decode("utf-8")
+            except UnicodeDecodeError:
+                text = ""
+            return JSONResponse(await run_in_threadpool(updates().apply, text), status_code=201)
+        except ProjectError as error:
+            return await project_error_response(error)
+
+    async def use_skills(request: Request) -> Response:
+        from clipen.skills.catalog import updates
+
+        try:
+            payload = await read_json(request)
+            require_fields(payload, {"which"})
+            return JSONResponse(await run_in_threadpool(updates().use, payload["which"]))
         except ProjectError as error:
             return await project_error_response(error)
 
@@ -1266,7 +1531,7 @@ def create_app(
                 require_fields(
                     payload,
                     {"request_id", "expected_revision_id", "instruction", "consent"},
-                    {"music_asset_id", "expected_references_version", "editing_skill_ids", "scope"},
+                    {"music_asset_id", "expected_references_version", "editing_skill_ids", "scope", "draw_again"},
                 )
                 result = {
                     "run": (
@@ -1282,6 +1547,7 @@ def create_app(
                             payload.get("expected_references_version"),
                             payload.get("editing_skill_ids"),
                             payload.get("scope"),
+                            payload.get("draw_again") is True,
                         )
                     ).to_public()
                 }
@@ -1302,8 +1568,116 @@ def create_app(
                     payload.get("reference"),
                     payload.get("delete_id"),
                 )
+            elif operation == "caption_language":
+                from clipen.editing import film_elements
+
+                require_fields(payload, {"expected_revision_id", "request_id", "show"})
+                result = await run_in_threadpool(
+                    film_elements.caption_language,
+                    coordinator.repository,
+                    project,
+                    run,
+                    payload["expected_revision_id"],
+                    payload["request_id"],
+                    payload["show"],
+                )
+                beside.note(
+                    "captions",
+                    f"turned to {'what was spoken' if payload['show'] == 'spoken' else 'the language of the request'} by the person",
+                )
+            elif operation == "shots_again":
+                from clipen.editing import film_elements
+
+                require_fields(payload, {"expected_revision_id", "request_id"})
+                result = await run_in_threadpool(
+                    film_elements.again,
+                    coordinator.repository,
+                    project,
+                    run,
+                    payload["expected_revision_id"],
+                    payload["request_id"],
+                )
+            elif operation in ("caption_write", "caption_leave_out"):
+                from clipen.editing import film_elements, one_film
+
+                if operation == "caption_write":
+                    require_fields(payload, {"expected_revision_id", "request_id", "place", "words"})
+                    result = await run_in_threadpool(
+                        film_elements.caption,
+                        coordinator.repository,
+                        project,
+                        run,
+                        payload["expected_revision_id"],
+                        payload["request_id"],
+                        payload["place"],
+                        payload["words"],
+                    )
+                else:
+                    require_fields(payload, {"place", "off"})
+                    if (
+                        not isinstance(payload["place"], str)
+                        or len(payload["place"]) > 80
+                        or not isinstance(payload["off"], bool)
+                    ):
+                        raise ProjectError("command_invalid", "找不到這個標記。", status_code=422)
+                    await run_in_threadpool(
+                        one_film.leave_out, coordinator.repository.projects, project, payload["place"], payload["off"]
+                    )
+                    result = {"place": payload["place"], "off": payload["off"]}
+            elif operation in ("element", "elements_move", "elements_edit", "elements_back", "sound", "elements_moving", "elements_stop"):
+                from clipen.editing import film_elements
+
+                if operation == "element":
+                    require_fields(payload, {"expected_revision_id", "element"}, {"frame", "style"})
+                    result = await run_in_threadpool(
+                        film_elements.look,
+                        coordinator.repository,
+                        project,
+                        run,
+                        payload["expected_revision_id"],
+                        payload["element"],
+                        payload.get("frame"),
+                        payload.get("style"),
+                    )
+                elif operation == "elements_move":
+                    require_fields(payload, {"expected_revision_id", "request_id", "moves"})
+                    result = await run_in_threadpool(
+                        film_elements.move,
+                        coordinator.repository,
+                        project,
+                        run,
+                        payload["expected_revision_id"],
+                        payload["request_id"],
+                        payload["moves"],
+                    )
+                elif operation == "elements_edit":
+                    require_fields(payload, {"expected_revision_id", "request_id", "changes"})
+                    result = await run_in_threadpool(
+                        film_elements.edit,
+                        coordinator.repository,
+                        project,
+                        run,
+                        payload["expected_revision_id"],
+                        payload["request_id"],
+                        payload["changes"],
+                    )
+                elif operation == "sound":
+                    require_fields(payload, {"expected_revision_id", "request_id", "element", "said"})
+                    result = await run_in_threadpool(
+                        film_elements.sound,
+                        coordinator.repository,
+                        project,
+                        run,
+                        payload["expected_revision_id"],
+                        payload["request_id"],
+                        payload["element"],
+                        payload["said"],
+                    )
+                else:
+                    require_fields(payload, set())
+                    result = {"elements_stop": film_elements.cancel, "elements_back": film_elements.back}.get(operation, film_elements.state)(run)
             elif operation == "frame":
-                require_fields(payload, {"expected_revision_id", "frame"}, {"component", "slip", "without"})
+                require_fields(payload, {"expected_revision_id", "frame"}, {"component", "slip", "without", "join"})
                 from clipen.editing.visual_preview import frame
 
                 result = await run_in_threadpool(
@@ -1316,40 +1690,117 @@ def create_app(
                     payload.get("component"),
                     payload.get("slip"),
                     payload.get("without"),
+                    payload.get("join"),
                 )
             elif operation == "render":
                 require_fields(payload, {"expected_revision_id"})
                 result = await run_in_threadpool(
                     coordinator.workbench_render, project, run, payload["expected_revision_id"]
                 )
+            elif operation == "render_cancel":
+                require_fields(payload, set())
+                result = await run_in_threadpool(coordinator.cancel_workbench_render, project, run)
             elif operation == "export":
                 require_fields(payload, set())
                 result = await run_in_threadpool(
-                    lambda: tools_for(coordinator.repository, project, run).production_call("export_edit", {}).payload
+                    lambda: tools_for(coordinator.repository, project, run).export_edit().payload
                 )
             elif operation == "film_export":
                 require_fields(payload, {"expected_revision_id", "short_side", "quality"})
-                from clipen.editing import film_export
+                from clipen.editing import film_export, one_film
                 from clipen.editing.workbench import idle
 
+                if (one_film.OWN_WORK.get(run) or {}).get("step") == "make":
+                    # The person has seen an unfinished version; what they want is the film it becomes.
+                    waiting = (
+                        film_export.start_when_made,
+                        coordinator.repository,
+                        project,
+                        run,
+                        payload["short_side"],
+                        payload["quality"],
+                    )
+                    return JSONResponse(await run_in_threadpool(*waiting))
                 run_state = await run_in_threadpool(idle, coordinator.repository, project, run)
                 if run_state.current_revision_id != payload["expected_revision_id"]:
                     raise ProjectError("revision_conflict", "影片已更新，請重新讀取。", status_code=409)
                 result = await run_in_threadpool(
                     film_export.start, coordinator.repository, project, run, payload["short_side"], payload["quality"]
                 )
+            elif operation == "film_export_place":
+                # A folder picked in the system's own dialog, or back to beside the footage; never a path from the page.
+                require_fields(payload, {"choose"})
+                from clipen.editing import film_export
+
+                folder = None
+                if payload["choose"] is True:
+                    prompt = tr("選擇影片要存在哪裡", "Choose where to save the film")
+                    folder = await run_in_threadpool(require_workspace().picker.choose_folder, prompt)
+                    if folder is None:
+                        return Response(status_code=204)
+                result = await run_in_threadpool(film_export.choose_place, coordinator.repository, project, folder)
+            elif operation == "film_export_clear":
+                require_fields(payload, set())
+                from clipen.editing import film_export
+
+                await run_in_threadpool(film_export.clear_4k, coordinator.repository, project, run)
+                result = {"cleared": True}
             elif operation == "film_export_cancel":
                 require_fields(payload, set())
                 from clipen.editing import film_export
 
                 result = {"job": film_export.cancel(project, run)}
-            elif operation == "style_skill_add":
+                if result["job"] is None:
+                    await run_in_threadpool(film_export.forget_cut_short, coordinator.repository, project, run)
+            elif operation in ("cover", "cover_set", "cover_write", "cover_stop"):
+                require_fields(payload, {"expected_revision_id"}, {"set"} if operation == "cover_set" else set())
+                from clipen.editing import cover
+
+                film = (coordinator.repository, project, run, payload["expected_revision_id"])
+                if operation == "cover_set":
+                    await run_in_threadpool(cover.choose, *film, payload.get("set"))
+                elif operation == "cover_write":
+                    await run_in_threadpool(cover.write, *film, asked_ai)
+                elif operation == "cover_stop":
+                    cover.stop(run)
+                result = await run_in_threadpool(cover.look, *film)
+            elif operation in ("film_style", "film_style_write", "film_style_stop"):
                 require_fields(payload, set())
+                styles = require_film_styles()
+                result = await run_in_threadpool(
+                    {"film_style": styles.state, "film_style_write": styles.begin, "film_style_stop": styles.cancel}[
+                        operation
+                    ],
+                    project,
+                    run,
+                )
+            elif operation == "film_style_save":
+                require_fields(payload, {"title", "picture"})
+                result = await run_in_threadpool(
+                    require_film_styles().add_to_library, project, run, payload["title"], payload["picture"]
+                )
+                beside.note("editing style", "kept in the library")
+            elif operation == "style_skill_add":
+                require_fields(payload, set(), {"likes", "avoid"})
                 from clipen.editing.style_skill import add_to_library
                 from clipen.editing.workbench import idle
 
                 await run_in_threadpool(idle, coordinator.repository, project, run)
-                result = await run_in_threadpool(add_to_library, coordinator.repository, project, run)
+                from clipen.editing.whole_file import film_file
+
+                timeline = coordinator.repository.current_revision(project, run).timeline
+                if film_file(coordinator.repository.projects, project, timeline) is not None:
+                    raise ProjectError(
+                        "command_invalid",
+                        tr(
+                            "這支片的剪輯風格還不能存成樣板，下一版會補上。",
+                            "This film's editing style cannot be saved as a template yet; the next version can.",
+                        ),
+                        status_code=409,
+                    )
+                result = await run_in_threadpool(
+                    add_to_library, coordinator.repository, project, run, payload if payload else None
+                )
             elif operation == "film_export_reveal":
                 require_fields(payload, set())
                 from clipen.editing import film_export
@@ -1372,6 +1823,35 @@ def create_app(
         except (TypeError, ValueError) as error:
             return await project_error_response(ProjectError("command_invalid", str(error), status_code=422))
 
+    async def earlier_version(request: Request) -> Response:
+        # One version of the film as its timeline had it, to be watched beside its own picture.
+        try:
+            from clipen.editing.workbench import earlier
+
+            named = (request.path_params[name] for name in ("project_id", "run_id", "revision_id"))
+            return JSONResponse(await run_in_threadpool(earlier, require_edit_agents().repository, *named))
+        except ProjectError as error:
+            return await project_error_response(error)
+
+    async def earlier_version_film(request: Request) -> Response:
+        # The film of an earlier version that was let go of to make room: how far making it again is, and beginning or stopping that.
+        try:
+            from clipen.editing import earlier_film
+
+            project_id, run_id, revision_id = (request.path_params[name] for name in ("project_id", "run_id", "revision_id"))
+            repository = require_edit_agents().repository
+            if request.method == "GET":
+                return JSONResponse(await run_in_threadpool(earlier_film.state, repository, project_id, run_id, revision_id))
+            payload = await read_json(request)
+            require_fields(payload, {"request_id", "stop"})
+            validate_request_id(payload["request_id"])
+            if payload["stop"] is True:
+                await run_in_threadpool(earlier_film.stop, project_id, revision_id)
+                return JSONResponse({"state": "gone", "progress": 0.0, "preview_url": None})
+            return JSONResponse(await run_in_threadpool(earlier_film.make, repository, project_id, run_id, revision_id))
+        except ProjectError as error:
+            return await project_error_response(error)
+
     async def film_export_status(request: Request) -> Response:
         # The sizes this film can be exported at, and the export under way or last finished.
         try:
@@ -1383,6 +1863,8 @@ def create_app(
                     require_edit_agents().repository,
                     request.path_params["project_id"],
                     request.path_params["run_id"],
+                    2160 if request.query_params.get("side") == "2160" else None,
+                    request.query_params.get("quality", "best"),
                 )
             )
         except ProjectError as error:
@@ -1429,15 +1911,19 @@ def create_app(
         except ProjectError as error:
             return await project_error_response(error)
 
+    async def nothing_drawn(request: Request) -> Response:
+        # The page still asks what an AI of the earlier flow is drawing; no AI draws that way any more.
+        return JSONResponse({"sketches": []} if request.url.path.endswith("/sketches") else {"streams": False})
+
     async def production_music(request: Request) -> Response:
         from clipen.editing.music_choices import music_choices
         from clipen.editing.production_media import AgentAudioStore
         from clipen.editing.workbench import import_music
 
-        coordinator = require_edit_agents()
         project = request.path_params["project_id"]
         directory = None
         try:
+            coordinator = require_edit_agents()
             # Resolve and authorize the project before creating any upload data.
             coordinator.repository.projects.get_project(project)
             store = AgentAudioStore(coordinator.repository.projects, project)
@@ -1450,7 +1936,7 @@ def create_app(
             if not name or len(name) > 160 or "/" in name or "\\" in name or "\x00" in name:
                 raise ProjectError("music_invalid", "音樂檔名無效。", status_code=422)
             suffix = Path(name).suffix.lower()
-            if suffix not in {".mp3", ".wav", ".m4a", ".aac", ".flac", ".ogg", ".aiff", ".aif"}:
+            if suffix not in {".mp3", ".wav", ".m4a", ".aac", ".flac", ".ogg", ".opus", ".aiff", ".aif"}:
                 raise ProjectError(
                     "music_invalid", "請選擇 MP3、WAV、M4A、AAC、FLAC、OGG 或 AIFF 音樂檔。", status_code=422
                 )
@@ -1479,15 +1965,23 @@ def create_app(
                 shutil.rmtree(directory)
 
     async def production_footage_music(request: Request) -> Response:
-        """Sound files from the footage check, offered as music; POST copies one into the project's music."""
-        from clipen.editing.workbench import footage_music, import_footage_music
+        """Sound files from the footage check, each with what it seems to be; POST copies one into the project's music, PATCH takes
+        down what the person says one is."""
+        from clipen.editing.workbench import footage_sounds, import_footage_music, say_what_sounds
 
-        coordinator = require_edit_agents()
         project = request.path_params["project_id"]
         try:
+            coordinator = require_edit_agents()
             coordinator.repository.projects.get_project(project)
             if request.method == "GET":
-                return JSONResponse({"files": await run_in_threadpool(footage_music, coordinator.repository, project)})
+                return JSONResponse({"files": await run_in_threadpool(footage_sounds, coordinator.repository, project)})
+            if request.method == "PATCH":
+                payload = await read_json(request)
+                require_fields(payload, {"version_id", "kind"})
+                files = await run_in_threadpool(
+                    say_what_sounds, coordinator.repository, project, payload["version_id"], payload["kind"]
+                )
+                return JSONResponse({"files": files})
             latest = coordinator.repository.latest(project)
             if latest and latest.state in {"queued", "running"}:
                 raise ProjectError("edit_agent_busy", "請先停止 AI 製作，再換配樂。", status_code=409)
@@ -1504,12 +1998,75 @@ def create_app(
         """One stored music track, so the person can hear it before choosing it."""
         from clipen.editing.workbench import music_file
 
-        coordinator = require_edit_agents()
         project = request.path_params["project_id"]
         try:
+            coordinator = require_edit_agents()
             coordinator.repository.projects.get_project(project)
             path = await run_in_threadpool(music_file, coordinator.repository, project, request.path_params["asset_id"])
             return FileResponse(path, media_type=mimetypes.guess_type(path.name)[0] or "audio/mpeg")
+        except ProjectError as error:
+            return await project_error_response(error)
+
+    async def own_brand(request: Request) -> Response:
+        """The person's own typefaces and colours, there for every film. POST adds a typeface, PATCH sets the colours, DELETE takes a
+        typeface out."""
+        from clipen.rendering import own_brand as brand
+
+        try:
+            if request.method == "PATCH":
+                payload = await read_json(request)
+                require_fields(payload, {"colours"})
+                try:
+                    await run_in_threadpool(brand.set_colours, payload["colours"])
+                except ValueError as error:
+                    raise ProjectError("setting_invalid", tr("設定值無效。", "Invalid setting."), status_code=400) from error
+            elif request.method == "DELETE":
+                await run_in_threadpool(brand.remove, request.query_params.get("id", ""))
+            elif request.method == "POST":
+                name = Path(request.query_params.get("filename", "").replace("\\", "/")).name[:120]
+                with tempfile.TemporaryDirectory(prefix="clipen-font-") as folder:
+                    target, size = Path(folder) / f"font{Path(name).suffix.lower()[:5]}", 0
+                    with target.open("xb") as output:
+                        async for chunk in request.stream():
+                            if (size := size + len(chunk)) > brand.MOST_BYTES:
+                                break
+                            output.write(chunk)
+                    try:
+                        if size > brand.MOST_BYTES or target.suffix not in brand.SUFFIXES:
+                            raise brand.NotAFont(name)
+                        await run_in_threadpool(brand.add, target)
+                    except brand.NotAFont as error:
+                        raise ProjectError(
+                            "font_unreadable",
+                            tr(f"「{name}」讀不出字型。可以放 TTF、OTF、TTC。", f"“{name}” is not a font Clipen can read. TTF, OTF and TTC work."),
+                            status_code=422,
+                        ) from error
+            return JSONResponse(await run_in_threadpool(brand.public))
+        except ProjectError as error:
+            return await project_error_response(error)
+
+    async def own_font(request: Request) -> Response:
+        """One of the person's typefaces, as it was written anew when it was added: its name on the page is set in it."""
+        from clipen.rendering import own_brand as brand
+
+        path = await run_in_threadpool(brand.file_of, request.path_params["font_id"])
+        if path is None:
+            return JSONResponse({"error": {"code": "font_missing", "message": tr("找不到這個字型。", "This typeface is not there.")}}, status_code=404)
+        return FileResponse(path, media_type="font/otf" if path.suffix == ".otf" else "font/ttf", headers={"Cache-Control": "private, max-age=86400"})
+
+    async def project_brand(request: Request) -> Response:
+        """Whether this film is made with the person's own typefaces and colours."""
+        from clipen.rendering import own_brand as brand
+
+        project = request.path_params["project_id"]
+        try:
+            projects = require_workspace().repository
+            projects.get_project(project)
+            if request.method == "PATCH":
+                payload = await read_json(request)
+                require_fields(payload, {"used"})
+                await run_in_threadpool(brand.use_in, projects, project, payload["used"] is True)
+            return JSONResponse(await run_in_threadpool(brand.public, projects, project))
         except ProjectError as error:
             return await project_error_response(error)
 
@@ -1532,26 +2089,37 @@ def create_app(
             name = request.query_params.get("filename", "")
             if not name or len(name) > 200 or "/" in name or "\\" in name or "\x00" in name or name.startswith("."):
                 raise ProjectError("footage_invalid", "檔名無效。", status_code=422)
-            if kind_for_name(name) not in {AssetKind.VIDEO, AssetKind.AUDIO}:
-                raise ProjectError("footage_invalid", "只能加入影片或聲音檔。", status_code=422)
+            if kind_for_name(name) not in {AssetKind.VIDEO, AssetKind.AUDIO, AssetKind.IMAGE}:
+                raise ProjectError("footage_invalid", "只能加入影片、照片或聲音檔。", status_code=422)
             folder = await run_in_threadpool(projects.added_footage_folder, project)
             # Never replace a file already added: a second "IMG_0001.MOV" becomes "IMG_0001 2.MOV".
             stem, suffix = Path(name).stem, Path(name).suffix
             target, n = folder / name, 2
             while target.exists():
                 target, n = folder / f"{stem} {n}{suffix}", n + 1
-            size = 0
+            size, final = 0, target
+            coming = request.headers.get("content-length", "")
+            if coming.isdigit() and shutil.disk_usage(folder).free < int(coming) + 512 * 1024 * 1024:
+                raise ProjectError("disk_full", "磁碟空間不足，無法加入這個檔案。釋出空間後再試一次。", status_code=507)
+            # Under a name the footage check passes over until all of it is there: one cut short never passes for the clip.
+            target = folder / f".{uuid.uuid4().hex}.part"
             with target.open("xb") as output:
                 target.chmod(0o600)
                 async for chunk in request.stream():
                     size += len(chunk)
-                    output.write(chunk)
+                    await run_in_threadpool(output.write, chunk)
             if not size:
                 raise ProjectError("footage_invalid", "檔案是空的。", status_code=422)
-            added, target = target.name, None
-            return JSONResponse({"name": added, "size_bytes": size}, status_code=201)
+            target.rename(final)
+            target = None
+            return JSONResponse({"name": final.name, "size_bytes": size}, status_code=201)
         except ProjectError as error:
             return await project_error_response(error)
+        except OSError as error:
+            stood = trouble.said(require_workspace().repository.root, error)
+            if stood is None:
+                raise
+            return await project_error_response(stood)
         finally:
             if target is not None:
                 target.unlink(missing_ok=True)
@@ -1559,12 +2127,13 @@ def create_app(
     async def resume_production(request: Request) -> Response:
         try:
             payload = await read_json(request)
-            require_fields(payload, {"consent"})
+            require_fields(payload, {"consent"}, {"provider"})
             run = await run_in_threadpool(
                 require_edit_agents().resume,
                 request.path_params["project_id"],
                 request.path_params["run_id"],
                 payload["consent"],
+                payload.get("provider"),
             )
             return JSONResponse({"run": run.to_public()}, status_code=202)
         except ProjectError as error:
@@ -1606,16 +2175,24 @@ def create_app(
             project_id = request.path_params["project_id"]
             latest, current = await run_in_threadpool(
                 lambda: (
-                    coordinator.repository.latest_run(project_id),
+                    coordinator.repository.latest_here(project_id),
                     coordinator.repository.current_run(project_id),
                 )
             )
             return JSONResponse(
                 {
-                    "latest": None if latest is None else latest.to_public(),
+                    "latest": None if latest is None else latest.to_public() | ({} if latest.completed_at is not None or (found := coordinator.found(latest.run_id)) is None else {"found": found}),
                     "current": None if current is None else current.to_public(),
+                    "slow_disk": coordinator.disks.slow(project_id),
                 }
             )
+        except ProjectError as error:
+            return await project_error_response(error)
+
+    async def disk_speed(request: Request) -> Response:
+        """Asked now and then while the page says that the disk is slow: once it is not, neither does the page."""
+        try:
+            return JSONResponse({"slow_disk": await run_in_threadpool(require_inventories().disks.once_more, request.path_params["project_id"])})
         except ProjectError as error:
             return await project_error_response(error)
 
@@ -1663,276 +2240,59 @@ def create_app(
         except ProjectError as error:
             return await project_error_response(error)
 
-    def require_evidence() -> EvidenceService:
-        if evidence_service is None:
-            raise ProjectError("evidence_unavailable", "請重新啟動 Clipen 以使用證據分析。", status_code=503)
-        return evidence_service
+    style_studies = None
+    music_finds = None
 
-    async def evidence_status(request: Request) -> Response:
-        try:
-            raw_offset = request.query_params.get("offset", "0")
-            if not raw_offset.isascii() or not raw_offset.isdigit() or len(raw_offset) > 4:
-                raise ProjectError("invalid_page", "頁碼不正確。", status_code=400)
-            return JSONResponse(
-                await run_in_threadpool(require_evidence().status, request.path_params["project_id"], int(raw_offset))
+    def require_music_finds():
+        nonlocal music_finds
+        if music_finds is None:
+            from clipen.editing.music_finds import MusicFinds
+            from clipen.editing.music_scout import MusicScout
+
+            def scout():
+                """Whichever AI is in use at the moment; None when none is ready."""
+                if asked_once is None or not asked_once.usable():
+                    return None
+                return MusicScout(asked_once.ask, getattr(asked_once.adapter_factory, "display_name", "AI"))
+
+            music_finds = MusicFinds(require_edit_agents().repository.projects, scout=scout)
+        return music_finds
+
+    def require_style_studies():
+        """Learning a style asks the same AI as looking at footage does, whichever that is at the moment."""
+        nonlocal style_studies
+        if style_studies is None:
+            from clipen.editing.style_study import FOLDER, StyleStudies
+            from clipen.skills import skill_library
+
+            style_studies = StyleStudies(
+                skill_library().root.parent / FOLDER,
+                asked_ai,
+                skill_library,
             )
-        except ProjectError as error:
-            return await project_error_response(error)
+        return style_studies
 
-    async def evidence_command(request: Request) -> Response:
-        try:
-            service = require_evidence()
-            project_id = request.path_params["project_id"]
-            action = request.path_params["action"]
-            payload = await read_json(request)
-            if action == "start":
-                require_fields(payload, {"request_id", "expected_revision", "scope_id"})
-                result = await run_in_threadpool(
-                    service.start, project_id, payload["request_id"], payload["expected_revision"], payload["scope_id"]
-                )
-            elif action in {"cancel", "resume"}:
-                require_fields(payload, {"run_id"})
-                result = await run_in_threadpool(getattr(service, action), project_id, payload["run_id"])
-            elif action == "observe":
-                require_fields(payload, {"run_id", "request_id", "item_key", "consent"})
-                result = await run_in_threadpool(
-                    service.observe,
-                    project_id,
-                    payload["run_id"],
-                    payload["request_id"],
-                    payload["item_key"],
-                    payload["consent"],
-                )
-            else:
-                raise ProjectError("command_unknown", "找不到這個操作。", status_code=404)
-            return JSONResponse(result, status_code=202)
-        except ProjectError as error:
-            return await project_error_response(error)
+    film_styles = None
 
-    async def evidence_image(request: Request) -> Response:
-        try:
+    def require_film_styles():
+        """What writes down the style of a finished film: the AI in use at the moment, asked once."""
+        nonlocal film_styles
+        if film_styles is None:
+            from clipen.editing.film_style import FilmStyles
+            from clipen.skills import skill_library
 
-            def read_image():
-                return (
-                    require_evidence()
-                    .image(
-                        request.path_params["project_id"],
-                        request.path_params["run_id"],
-                        request.path_params["artifact_id"],
-                    )
-                    .read_bytes()
-                )
-
-            return Response(
-                await run_in_threadpool(read_image),
-                media_type="image/png",
-                headers={"Cache-Control": "private, no-store", "X-Content-Type-Options": "nosniff"},
+            film_styles = FilmStyles(
+                require_edit_agents().repository, asked_ai, skill_library
             )
-        except ProjectError as error:
-            return await project_error_response(error)
+        return film_styles
 
-    async def analysis_status(request: Request) -> Response:
-        try:
-            repository = require_preparation_repository()
-            project_id = request.path_params["project_id"]
-
-            def read_status():
-                latest = repository.latest_run(project_id)
-                current = repository.current_run(project_id)
-                try:
-                    scope = repository.preflight(project_id).to_public()
-                    blocked_reason = None
-                except ProjectError as error:
-                    if error.code not in {
-                        "inventory_required",
-                        "preparation_empty",
-                        "root_unavailable",
-                        "root_changed",
-                    }:
-                        raise
-                    scope = None
-                    blocked_reason = error.code
-                return latest, current, scope, blocked_reason
-
-            latest, current, scope, blocked_reason = await run_in_threadpool(read_status)
-            runtime_status = (
-                analysis_runtime.public_status()
-                if analysis_runtime is not None
-                else {
-                    "state": "ready" if preparations is not None else "setup_required",
-                    "phase": "ready" if preparations is not None else "not_installed",
-                    "message": (
-                        tr("本機語音辨識可用")
-                        if preparations is not None
-                        else tr("需要約 1.6 GB 空間安裝隔離的本機語音辨識環境與模型")
-                    ),
-                    "error_code": None,
-                    "completed_units": 3 if preparations is not None else 0,
-                    "total_units": 3,
-                }
-            )
-            return JSONResponse(
-                {
-                    "runtime": runtime_status,
-                    "scope": scope,
-                    "blocked_reason": blocked_reason,
-                    "latest": None if latest is None else latest.to_public(),
-                    "current": None if current is None else current.to_public(),
-                }
-            )
-        except ProjectError as error:
-            return await project_error_response(error)
-
-    async def analysis_results(request: Request) -> Response:
-        try:
-            trip_day = (
-                None
-                if request.query_params.get("trip_day") is None
-                else _query_integer(request, "trip_day", 1, minimum=1, maximum=365)
-            )
-            results = await run_in_threadpool(
-                require_preparation_repository().result_items,
-                request.path_params["project_id"],
-                request.path_params["run_id"],
-                offset=_query_integer(request, "offset", 0, minimum=0, maximum=1_000_000),
-                limit=_query_integer(request, "limit", 25, minimum=1, maximum=100),
-                trip_day=trip_day,
-                review_state=request.query_params.get("review_state", "all"),
-                query=request.query_params.get("q", ""),
-            )
-            return JSONResponse({"results": results})
-        except ProjectError as error:
-            return await project_error_response(error)
-
-    async def transcript_segments(request: Request) -> Response:
-        try:
-            transcript = await run_in_threadpool(
-                require_preparation_repository().transcript_segments,
-                request.path_params["project_id"],
-                request.path_params["run_id"],
-                request.path_params["version_id"],
-                request.path_params["stream_index"],
-                offset=_query_integer(request, "offset", 0, minimum=0, maximum=1_000_000),
-                limit=_query_integer(request, "limit", 100, minimum=1, maximum=100),
-            )
-            return JSONResponse({"transcript": transcript})
-        except ProjectError as error:
-            return await project_error_response(error)
-
-    async def remove_asr(request: Request) -> Response:
-        try:
-            payload = await read_json(request)
-            require_fields(payload, set())
-            runtime = require_analysis_runtime()
-            await run_in_threadpool(runtime.remove)
-            return JSONResponse({"runtime": runtime.public_status()})
-        except ProjectError as error:
-            return await project_error_response(error)
-        except ASRSetupError as error:
-            return await asr_setup_error_response(error)
-
-    async def start_analysis(request: Request) -> Response:
-        try:
-            payload = await read_json(request)
-            require_fields(
-                payload,
-                {"request_id", "expected_revision", "scope_id"},
-                {"language", "vocabulary"},
-            )
-            run = await run_in_threadpool(
-                require_preparations().start,
-                request.path_params["project_id"],
-                payload["request_id"],
-                payload["expected_revision"],
-                payload["scope_id"],
-                payload.get("language", "en" if english() else "zh"),
-                payload.get("vocabulary", []),
-            )
-            return JSONResponse({"analysis": run.to_public()}, status_code=202)
-        except ProjectError as error:
-            return await project_error_response(error)
-
-    async def cancel_analysis(request: Request) -> Response:
-        try:
-            payload = await read_json(request)
-            require_fields(payload, set())
-            run = await run_in_threadpool(
-                require_preparations().cancel,
-                request.path_params["project_id"],
-                request.path_params["run_id"],
-            )
-            return JSONResponse({"analysis": run.to_public()})
-        except ProjectError as error:
-            return await project_error_response(error)
-
-    async def resume_analysis(request: Request) -> Response:
-        try:
-            payload = await read_json(request)
-            require_fields(payload, {"request_id"})
-            run = await run_in_threadpool(
-                require_preparations().resume,
-                request.path_params["project_id"],
-                request.path_params["run_id"],
-                payload["request_id"],
-            )
-            return JSONResponse({"analysis": run.to_public()}, status_code=202)
-        except ProjectError as error:
-            return await project_error_response(error)
-
-    async def analysis_events(request: Request) -> Response:
-        try:
-            repository = require_preparation_repository()
-            project_id = request.path_params["project_id"]
-            run_id = request.path_params["run_id"]
-            raw_last = request.headers.get("last-event-id", "0")
-            if not raw_last.isascii() or not raw_last.isdigit() or len(raw_last) > 20:
-                raise ProjectError("event_cursor_invalid", "分析進度位置無效。", status_code=422)
-            cursor = int(raw_last)
-            await run_in_threadpool(repository.get_run, project_id, run_id)
-
-            async def stream():
-                nonlocal cursor
-                idle = 0
-                while idle < 50 and not await request.is_disconnected():
-                    events = await run_in_threadpool(
-                        lambda: repository.list_events(project_id, run_id, after_sequence=cursor)
-                    )
-                    if events:
-                        idle = 0
-                        for event in events:
-                            cursor = int(event["sequence"])
-                            data = json.dumps(
-                                event,
-                                ensure_ascii=False,
-                                sort_keys=True,
-                                separators=(",", ":"),
-                            )
-                            yield f"id: {cursor}\ndata: {data}\n\n".encode("utf-8")
-                    else:
-                        idle += 1
-                        if idle % 20 == 0:
-                            yield b": keepalive\n\n"
-                    run = await run_in_threadpool(repository.get_run, project_id, run_id)
-                    if (
-                        run.state.value
-                        in {
-                            "succeeded",
-                            "failed",
-                            "cancelled",
-                            "interrupted",
-                        }
-                        and not events
-                    ):
-                        return
-                    await asyncio.sleep(0.5)
-
-            return StreamingResponse(
-                stream(),
-                media_type="text/event-stream",
-                headers={"Cache-Control": "no-store", "X-Accel-Buffering": "no"},
-            )
-        except ProjectError as error:
-            return await project_error_response(error)
+    def asked_ai():
+        """Whichever AI is in use, about to be asked; or the words for why it cannot be."""
+        if asked_once is None:
+            raise ProjectError("ai_unavailable", "請重新啟動 Clipen，才能請 AI 看。", status_code=503)
+        if standing is not None:
+            standing.need()
+        return asked_once.ask()
 
     app = Starlette(
         debug=False,
@@ -1955,16 +2315,22 @@ def create_app(
             Route(
                 "/api/projects/{project_id}/production/music/footage",
                 production_footage_music,
-                methods=["GET", "POST"],
+                methods=["GET", "POST", "PATCH"],
             ),
             Route("/api/projects/{project_id}/production/music/{asset_id}/listen", production_music_listen),
             Route("/api/projects/{project_id}/footage", add_footage, methods=["POST"]),
+            Route("/api/projects/{project_id}/commands/tidy", tidy_project, methods=["POST"]),
             Route("/api/projects/{project_id}/production/{run_id}/workbench", production_workbench, methods=["GET"]),
             Route("/api/projects/{project_id}/production/{run_id}/replay", production_replay, methods=["GET"]),
+            Route("/api/projects/{project_id}/production/{run_id}/sketches", nothing_drawn, methods=["GET"]),
             Route("/api/projects/{project_id}/production/{run_id}/film-export", film_export_status, methods=["GET"]),
+            Route("/api/projects/{project_id}/production/{run_id}/version/{revision_id}", earlier_version, methods=["GET"]),
+            Route("/api/projects/{project_id}/production/{run_id}/version/{revision_id}/film", earlier_version_film, methods=["GET", "POST"]),
             Route("/api/projects/{project_id}/production/{run_id}/live/{part}", workbench_live, methods=["GET"]),
             Route("/api/projects/{project_id}/production/{run_id}/live-cut", live_cut, methods=["POST"]),
-            Route("/api/projects/{project_id}/production/{run_id}/drafting", workbench_drafting, methods=["GET"]),
+            Route("/api/projects/{project_id}/production/{run_id}/doing", ai_doing, methods=["GET"]),
+            Route("/api/projects/{project_id}/production/{run_id}/piece/{name}", shot_piece, methods=["GET"]),
+            Route("/api/projects/{project_id}/production/{run_id}/drafting", nothing_drawn, methods=["GET"]),
             Route("/component-fonts/{name:path}", component_font, methods=["GET"]),
             Route(
                 "/api/projects/{project_id}/production/{run_id}/workbench/{operation}",
@@ -1974,38 +2340,65 @@ def create_app(
             Route("/api/production/prompts", production_prompt_history, methods=["GET"]),
             Route("/api/projects/{project_id}/production/prompts", production_prompt_history, methods=["POST"]),
             Route("/api/production/skills", production_skills, methods=["GET"]),
-            Route("/api/production/editing-techniques", production_editing_techniques, methods=["GET"]),
             Route("/api/production/skill-library", skill_library_status, methods=["GET"]),
+            Route("/api/production/skill-version", skill_version, methods=["GET"]),
+            Route("/api/production/skill-version", update_skills, methods=["POST"]),
+            Route("/api/production/skill-version/commands/use", use_skills, methods=["POST"]),
+            *music_find_routes(
+                require_music_finds,
+                read_json,
+                require_fields,
+                project_error_response,
+                lambda project: require_edit_agents().repository.latest(project),
+            ),
+            *reference_film_routes(
+                require_style_studies,
+                read_json,
+                require_fields,
+                project_error_response,
+                lambda: require_edit_agents().repository,
+            ),
+            *template_card_routes(require_film_styles, require_style_studies, read_json, require_fields, project_error_response),
             Route("/api/production/skills/{skill_id}/document", skill_document, methods=["GET"]),
             Route("/api/production/skill-library/commands/import", import_skill, methods=["POST"]),
             Route("/api/production/skill-library/{skill_id}/commands/remove", remove_skill, methods=["POST"]),
             Route(
                 "/api/production/skills/{skill_id}/styles/{style_id}/preview", production_style_preview, methods=["GET"]
             ),
-            Route(
-                "/api/production/skills/{skill_id}/templates/{template_id}/sample",
-                production_template_sample,
-                methods=["GET"],
-            ),
             Route("/api/projects/{project_id}/production/commands/start", start_production, methods=["POST"]),
+            Route("/api/imports/commands/find", find_imports, methods=["POST"]),
+            Route("/api/imports/commands/bring", import_project, methods=["POST"]),
+            Route("/api/imports/commands/tidy", tidy_import, methods=["POST"]),
             Route("/api/session/connect", connect_local_browser, methods=["POST"]),
             Route("/api/instance/reopen", reopen_instance, methods=["POST"]),
             Route("/api/instance/stop", stop_instance, methods=["POST"]),
             Route("/api/status", status, methods=["GET"]),
             Route("/api/provider/account", account, methods=["GET"]),
+            Route("/api/provider/choices/{provider_id}", provider_choice, methods=["GET"]),
             Route("/api/provider/model-selection", model_selection_status, methods=["GET"]),
+            Route("/api/system/work", work_status),
+            Route("/api/system/project-sizes", project_sizes),
+            Route("/api/system/commands/tidy", tidy_beside_projects, methods=["POST"]),
+            Route("/api/system/last-export", last_export),
             Route("/api/provider/commands/choose-model", choose_model, methods=["POST"]),
+            Route("/api/provider/commands/choose-effort", choose_effort, methods=["POST"]),
+            Route("/api/provider/commands/switch", change_ai, methods=["POST"]),
+            Route("/api/provider/commands/look", look_at_ai, methods=["POST"]),
             Route("/api/system/power", power, methods=["GET"]),
             Route("/api/system/commands/screen-awake", choose_screen_awake, methods=["POST"]),
             Route("/api/system/updates", updates, methods=["GET"]),
-            Route(
-                "/api/system/commands/remove-asr",
-                remove_asr,
-                methods=["POST"],
-            ),
+            Route("/api/system/usage-data", usage_data, methods=["GET"]),
+            Route("/api/brand/fonts/{font_id}", own_font, methods=["GET"]),
+            Route("/api/brand", own_brand, methods=["GET", "POST", "PATCH", "DELETE"]),
+            Route("/api/projects/{project_id}/brand", project_brand, methods=["GET", "PATCH"]),
+            Route("/api/system/commands/usage-data", choose_usage_data, methods=["POST"]),
+            Route("/api/system/commands/usage-data/{what}", change_usage_data, methods=["POST"]),
+            Route("/api/system/usage-data/features", told_of_features, methods=["POST"]),
+            Route("/api/system/page-error", page_error, methods=["POST"]),
             Route("/api/projects", list_projects, methods=["GET"]),
             Route("/api/projects/{project_id}", get_project, methods=["GET"]),
             Route("/api/commands/create-project", create_project, methods=["POST"]),
+            Route("/api/system/commands/close-directory-picker", close_picker, methods=["POST"]),
             Route(
                 "/api/system/commands/select-directory",
                 select_directory,
@@ -2032,27 +2425,20 @@ def create_app(
                 methods=["POST"],
             ),
             Route("/api/projects/{project_id}/cover", project_cover, methods=["GET"]),
-            Route("/api/projects/{project_id}/inventory/assets/{asset_id}/thumb", inventory_asset_thumb, methods=["GET"]),
+            Route(
+                "/api/projects/{project_id}/inventory/assets/{asset_id}/thumb", inventory_asset_thumb, methods=["GET"]
+            ),
             Route(
                 "/api/projects/{project_id}/preview/{render_id}/media",
                 preview_render_media,
                 methods=["GET", "HEAD"],
             ),
             Route(
-                "/api/projects/{project_id}/annotations/{version_id}/{stream_index}",
-                annotation_status,
-                methods=["GET"],
-            ),
-            Route(
-                "/api/projects/{project_id}/annotation/commands/save",
-                save_annotation,
-                methods=["POST"],
-            ),
-            Route(
                 "/api/projects/{project_id}/media/{version_id}",
                 preview_media,
                 methods=["GET", "HEAD"],
             ),
+            Route("/api/projects/{project_id}/media/{version_id}/still", footage_still, methods=["GET"]),
             Route(
                 "/api/projects/{project_id}/edit-agent",
                 edit_agent_status,
@@ -2068,6 +2454,7 @@ def create_app(
                 inventory_status,
                 methods=["GET"],
             ),
+            Route("/api/projects/{project_id}/inventory/disk-speed", disk_speed, methods=["GET"]),
             Route(
                 "/api/projects/{project_id}/inventories/{run_id}",
                 inventory_items,
@@ -2083,50 +2470,12 @@ def create_app(
                 cancel_inventory,
                 methods=["POST"],
             ),
-            Route("/api/projects/{project_id}/evidence", evidence_status, methods=["GET"]),
-            Route("/api/projects/{project_id}/evidence/commands/{action}", evidence_command, methods=["POST"]),
-            Route("/api/projects/{project_id}/evidence/{run_id}/images/{artifact_id}", evidence_image, methods=["GET"]),
-            Route(
-                "/api/projects/{project_id}/analysis",
-                analysis_status,
-                methods=["GET"],
-            ),
-            Route(
-                "/api/projects/{project_id}/analyses/{run_id}/results",
-                analysis_results,
-                methods=["GET"],
-            ),
-            Route(
-                "/api/projects/{project_id}/analyses/{run_id}/items/{version_id}/{stream_index:int}/transcript",
-                transcript_segments,
-                methods=["GET"],
-            ),
-            Route(
-                "/api/projects/{project_id}/commands/start-analysis",
-                start_analysis,
-                methods=["POST"],
-            ),
-            Route(
-                "/api/projects/{project_id}/analyses/{run_id}/commands/cancel",
-                cancel_analysis,
-                methods=["POST"],
-            ),
-            Route(
-                "/api/projects/{project_id}/analyses/{run_id}/commands/resume",
-                resume_analysis,
-                methods=["POST"],
-            ),
-            Route(
-                "/api/projects/{project_id}/analyses/{run_id}/events",
-                analysis_events,
-                methods=["GET"],
-            ),
             Mount("/", app=StaticFiles(directory=static_root, html=True), name="web"),
         ],
         exception_handlers={Exception: unexpected_error},
     )
     return LocalRequestGuard(
-        _Speaking(app),
+        _Speaking(Watching(app)),
         authority=authority,
         origin=config.origin,
         allowed_hosts=config.allowed_hosts,

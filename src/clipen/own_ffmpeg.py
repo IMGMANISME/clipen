@@ -8,18 +8,19 @@ by scripts/pin_ffmpeg_windows.py."""
 
 from __future__ import annotations
 
-import hashlib
 import json
 import os
 import shutil
+import subprocess
 import sys
 import uuid
 import zipfile
 from pathlib import Path
 from typing import Callable, Mapping
-from urllib.request import Request, urlopen
+from urllib.request import urlopen
 
 from clipen import places
+from clipen.fetch import FetchError, digest_of, fetch
 from clipen.i18n import tr
 
 VERSION = "9.1-1795207104"
@@ -32,13 +33,17 @@ TOOLS = {
 DOWNLOAD_BYTES = sum(size for size, _ in TOOLS.values())
 # The unpacked tools; nothing larger is accepted from an archive.
 _MAX_TOOL_BYTES = 200_000_000
+# Beside the tools: the SHA-256 of each as it was unpacked, to tell later whether it is still whole.
+_NOTE = "files.json"
 WINDOWS_PIN = Path(__file__).with_name("ffmpeg_windows.json")
 # Where a pinned Windows build may come from: Gyan Doshi's versioned GitHub releases.
 _WINDOWS_SOURCE = "https://github.com/GyanD/codexffmpeg/releases/download/"
 
 
 class FfmpegUnavailable(RuntimeError):
-    pass
+    def __init__(self, message: str, kind: str | None = None) -> None:
+        super().__init__(message)
+        self.kind = kind
 
 
 def windows_build() -> dict | None:
@@ -120,122 +125,114 @@ def missing_message() -> str:
     )
 
 
-def install(data_root: Path, on_progress: Callable[[int, int], None] = lambda done, total: None) -> Path:
+def install(
+    data_root: Path,
+    on_progress: Callable[[int, int], None] = lambda done, total: None,
+    waiting: Callable[[bool], None] = lambda waits: None,
+) -> Path:
     """Download, check and unpack both tools; nothing unchecked is ever kept."""
     target = folder(data_root)
     if installed(data_root) is not None:
         return target
+    archives: list[tuple[str, str, int, str, dict[str, str]]]
     if places.WINDOWS:
-        return _install_windows(data_root, target, on_progress)
-    target.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
-    staging = target.parent / f".{VERSION}.staging-{uuid.uuid4().hex}"
-    staging.mkdir(mode=0o700)
-    done = 0
-    try:
-        for name, (size, sha256) in TOOLS.items():
-            archive = staging / f"{name}.zip"
-            digest = hashlib.sha256()
-            request = Request(f"{_SOURCE}/{name}.zip", headers={"User-Agent": "Clipen"})
-            try:
-                with urlopen(request, timeout=30) as response, archive.open("xb") as output:
-                    while block := response.read(1024 * 1024):
-                        if output.tell() + len(block) > size:
-                            raise FfmpegUnavailable(
-                                tr("ffmpeg 下載的檔案比預期大。", "The ffmpeg download is larger than expected.")
-                            )
-                        digest.update(block)
-                        output.write(block)
-                        done += len(block)
-                        on_progress(done, DOWNLOAD_BYTES)
-            except OSError as error:
-                raise FfmpegUnavailable(
-                    tr(
-                        "無法下載 ffmpeg，請確認網路後再試。",
-                        "Could not download ffmpeg; check your connection and try again.",
-                    )
-                ) from error
-            if archive.stat().st_size != size or digest.hexdigest() != sha256:
-                raise FfmpegUnavailable(
-                    tr(
-                        "ffmpeg 的檢查碼不符，已刪除下載的檔案；請稍後再試或回報問題。",
-                        "ffmpeg failed its checksum and was deleted; try again later or report the problem.",
-                    )
-                )
-            with zipfile.ZipFile(archive) as bundle:
-                member = bundle.getinfo(name)
-                if member.file_size > _MAX_TOOL_BYTES:
-                    raise FfmpegUnavailable(
-                        tr("ffmpeg 解壓縮後的檔案太大。", "The unpacked ffmpeg is larger than expected.")
-                    )
-                with bundle.open(member) as source, (staging / name).open("xb") as output:
-                    shutil.copyfileobj(source, output)
-            (staging / name).chmod(0o755)
-            archive.unlink()
-        staging.rename(target)
-    except BaseException:
-        shutil.rmtree(staging, ignore_errors=True)
-        raise
-    return target
-
-
-def _download(url: str, size: int, sha256: str, archive: Path, on_progress: Callable[[int], None]) -> None:
-    """One archive, refused as soon as it runs past its size and deleted if its digest is wrong."""
-    digest = hashlib.sha256()
-    request = Request(url, headers={"User-Agent": "Clipen"})
-    try:
-        with urlopen(request, timeout=30) as response, archive.open("xb") as output:
-            while block := response.read(1024 * 1024):
-                if output.tell() + len(block) > size:
-                    raise FfmpegUnavailable(tr("ffmpeg 下載的檔案比預期大。", "The ffmpeg download is larger than expected."))
-                digest.update(block)
-                output.write(block)
-                on_progress(len(block))
-    except OSError as error:
-        raise FfmpegUnavailable(
-            tr("無法下載 ffmpeg，請確認網路後再試。", "Could not download ffmpeg; check your connection and try again.")
-        ) from error
-    if archive.stat().st_size != size or digest.hexdigest() != sha256:
-        raise FfmpegUnavailable(
-            tr(
-                "ffmpeg 的檢查碼不符，已刪除下載的檔案；請稍後再試或回報問題。",
-                "ffmpeg failed its checksum and was deleted; try again later or report the problem.",
-            )
-        )
-
-
-def _install_windows(data_root: Path, target: Path, on_progress: Callable[[int, int], None]) -> Path:
-    """The pinned essentials build: one archive, from which only ffmpeg.exe and ffprobe.exe are kept."""
-    build = windows_build()
-    if build is None:
-        raise FfmpegUnavailable(missing_message())
-    target.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+        # The pinned essentials build: one archive, from which only ffmpeg.exe and ffprobe.exe are kept.
+        build = windows_build()
+        if build is None:
+            raise FfmpegUnavailable(missing_message())
+        archives = [("ffmpeg.zip", build["url"], build["size"], build["sha256"], build["members"])]
+    else:
+        archives = [
+            (f"{name}.zip", f"{_SOURCE}/{name}.zip", size, sha256, {name: name})
+            for name, (size, sha256) in TOOLS.items()
+        ]
+    total = sum(size for _, _, size, _, _ in archives)
+    # What arrived stays here until both tools are in place, so a broken download goes on where it stopped.
+    downloads = target.parent / f".{target.name}.download"
+    downloads.mkdir(mode=0o700, parents=True, exist_ok=True)
+    for left in target.parent.glob(f".{target.name}.staging-*"):
+        shutil.rmtree(left, ignore_errors=True)
     staging = target.parent / f".{target.name}.staging-{uuid.uuid4().hex}"
     staging.mkdir(mode=0o700)
-    done = 0
-
-    def progress(count: int) -> None:
-        nonlocal done
-        done += count
-        on_progress(done, build["size"])
-
+    before = 0
     try:
-        archive = staging / "ffmpeg.zip"
-        _download(build["url"], build["size"], build["sha256"], archive, progress)
-        with zipfile.ZipFile(archive) as bundle:
-            for name, member_path in build["members"].items():
-                member = bundle.getinfo(member_path)
-                if member.file_size > _MAX_TOOL_BYTES:
-                    raise FfmpegUnavailable(tr("ffmpeg 解壓縮後的檔案太大。", "The unpacked ffmpeg is larger than expected."))
-                with bundle.open(member) as source, (staging / name).open("xb") as output:
-                    shutil.copyfileobj(source, output)
-        archive.unlink()
+        for archive_name, url, size, sha256, members in archives:
+            archive = downloads / archive_name
+            if not (archive.is_file() and archive.stat().st_size == size and digest_of(archive) == sha256):
+                archive.unlink(missing_ok=True)
+                _download(
+                    url, size, sha256, archive, lambda done, start=before: on_progress(start + done, total), waiting
+                )
+            with zipfile.ZipFile(archive) as bundle:
+                for name, member_path in members.items():
+                    member = bundle.getinfo(member_path)
+                    if member.file_size > _MAX_TOOL_BYTES:
+                        raise FfmpegUnavailable(
+                            tr("ffmpeg 解壓縮後的檔案太大。", "The unpacked ffmpeg is larger than expected.")
+                        )
+                    with bundle.open(member) as source, (staging / name).open("xb") as output:
+                        shutil.copyfileobj(source, output)
+                    (staging / name).chmod(0o755)
+            before += size
+        noted = {name: digest_of(staging / name) for name in _names()}
+        (staging / _NOTE).write_text(json.dumps(noted), encoding="utf-8")
+        if target.exists():  # One of the tools was lost or damaged.
+            shutil.rmtree(target)
         staging.rename(target)
+        shutil.rmtree(downloads, ignore_errors=True)
     except KeyError as error:
-        shutil.rmtree(staging, ignore_errors=True)
+        shutil.rmtree(downloads, ignore_errors=True)
         raise FfmpegUnavailable(
             tr("ffmpeg 的壓縮檔裡少了需要的檔案。", "The ffmpeg archive is missing a file Clipen needs.")
         ) from error
-    except BaseException:
+    finally:
         shutil.rmtree(staging, ignore_errors=True)
-        raise
+        if downloads.is_dir() and not any(downloads.iterdir()):
+            downloads.rmdir()
     return target
+
+
+def broken(data_root: Path) -> list[str]:
+    """The tools that are missing or no longer what was unpacked; one unpacked before Clipen kept a note of it is
+    asked to start instead."""
+    root = folder(data_root)
+    try:
+        noted = json.loads((root / _NOTE).read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        noted = {}
+    bad = []
+    for name in _names():
+        tool = root / name
+        try:
+            if noted.get(name) is not None:
+                whole = digest_of(tool) == noted[name]
+            else:
+                whole = subprocess.run([str(tool), "-version"], capture_output=True, timeout=60).returncode == 0
+        except (OSError, subprocess.SubprocessError):
+            whole = False
+        if not whole:
+            bad.append(name)
+    return bad
+
+
+def _download(url, size, sha256, archive, on_progress, waiting) -> None:
+    """One archive, going on where an earlier try broke off; refused when it is not the pinned one."""
+    try:
+        fetch(url, archive, size, sha256, progress=on_progress, waiting=waiting, open_url=urlopen)
+    except FetchError as error:
+        message = {
+            "invalid": tr(
+                "ffmpeg 的檢查碼不符，已刪除下載的檔案；請稍後再試或回報問題。",
+                "ffmpeg failed its checksum and was deleted; try again later or report the problem.",
+            ),
+            "disk": tr(
+                "硬碟空間不夠，ffmpeg 沒有下載完。清出一些空間再試一次。",
+                "The disk ran out of space while downloading ffmpeg. Free some space and try again.",
+            ),
+        }.get(
+            error.kind,
+            tr(
+                "無法下載 ffmpeg，請確認網路後再試。", "Could not download ffmpeg; check your connection and try again."
+            ),
+        )
+        raise FfmpegUnavailable(message, error.kind if error.kind in ("offline", "disk") else None) from error

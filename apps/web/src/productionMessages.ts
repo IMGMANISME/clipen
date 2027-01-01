@@ -1,60 +1,64 @@
 import { english, t } from './i18n'
 import type { EditAgentStatus } from './api'
 import { clock } from './reviewModel'
+import { inApp } from './system'
 /** Human explanations describe only known causes. */
 type ProductionProblem = { title: string; next: string }
-const problems: Record<string, ProductionProblem> = {
-  provider_protocol_error: { title: 'AI 未正常完成製作流程', next: '先確認保留的製作結果，再決定是否重新製作。' },
-  delivery_blocked: { title: '影片還沒通過交付檢查', next: '草稿已保留，可以先看影片。到「剪輯」看 AI 的說明，再寫下要怎麼處理，例如快剪段落改用配樂、對話段落保留完整句子。' },
-  provider_stopped_early: { title: 'AI 先停下來了', next: '到「剪輯」看 AI 的說明，照說明處理後再送出一次修改；如果只是中途停下，也可以按「繼續這份草稿」。' },
-  provider_usage_limit: { title: '{provider} 額度用完', next: '草稿已保留，額度恢復後可接著做。' },
-  provider_authentication_required: { title: '{provider} 需要重新登入', next: '在終端機執行 {login} 完成登入，再按「繼續這份草稿」接著做；不用重新啟動 Clipen，草稿不受影響。' },
-  provider_network_error: { title: '與 AI 的連線中斷', next: '確認網路恢復，再重新製作。' },
-  provider_timed_out: { title: 'AI 停住了', next: '草稿已保留，按「繼續這份草稿」接續製作。' },
-  tool_budget_exhausted: { title: '這次製作尚未完成', next: '先查看保留的結果，試著縮小製作範圍後重新製作。' },
-  preview_budget_exhausted: { title: '這次影片尚未完成', next: '先查看目前預覽，再以明確的修改需求建立新工作。' },
-  provider_permission_error: { title: 'AI 無法執行需要的操作', next: '檢查 {provider} 的權限設定，處理後再重新製作。' },
-  provider_unavailable: { title: '目前無法使用 {provider}', next: '確認 {provider} 可以啟動，重啟 Clipen 後再試。' },
-  provider_launch_failed: { title: 'AI 工作未能啟動', next: '確認 {provider} 可以啟動，重啟 Clipen 後再試。' },
-  provider_mismatch: { title: '這份工作屬於另一個 AI', next: '用建立它的 AI 重新啟動 Clipen 再繼續，或建立新的製作工作。' },
-  controller_stopped: { title: 'Clipen 關閉時中斷了製作', next: '草稿已保留，按「繼續這份草稿」就能從中斷的地方接著做。' },
-  controller_restarted: { title: '上次製作尚未完成', next: '先檢查已保留的草稿；重新製作會建立另一個工作。' },
-  root_unavailable: { title: '讀不到素材磁碟', next: '重新連接磁碟，回到素材頁確認位置並完成檢查。' },
-  root_changed: { title: '素材位置已改變', next: '回到素材頁重新選擇資料夾並完成檢查。' },
-  ffmpeg_unavailable: { title: '找不到影片處理工具', next: '確認 FFmpeg 已安裝並可使用，再重新製作。' },
+/** In Chinese, then in English. */
+const problems: Record<string, [ProductionProblem, ProductionProblem]> = {
+  provider_protocol_error: [{ title: '{provider} 的程式中途停了', next: '可以接著剪；又停一次就{report}。' }, { title: '{provider} stopped midway', next: 'You can carry on. If it stops again, {report}.' }],
+  delivery_blocked: [{ title: '影片還沒通過檢查', next: '可以先看，再寫要怎麼改。' }, { title: 'The film has not passed its checks', next: 'You can watch it, then say what to change.' }],
+  provider_stopped_early: [{ title: 'AI 先停下來了', next: '先看 AI 說明，或接著剪。' }, { title: 'The AI stopped early', next: 'Read its notes, or carry on.' }],
+  provider_usage_limit: [{ title: '{provider} 額度用完', next: '額度恢復就能接著剪。' }, { title: '{provider} is out of quota', next: 'Carry on once the quota is back.' }],
+  provider_authentication_required: [{ title: '{provider} 需要重新登入', next: '在終端機執行 {login}，再接著剪。' }, { title: '{provider} needs you to sign in again', next: 'Run {login} in Terminal, then carry on.' }],
+  provider_model_unavailable: [{ title: '這個帳號不能用你選的模型', next: '換一個模型，再接著剪。' }, { title: 'Your account cannot use this model', next: 'Choose another model, then carry on.' }],
+  provider_network_error: [{ title: '和 AI 的連線斷了', next: '網路恢復就能接著剪。' }, { title: 'The connection to the AI dropped', next: 'Carry on once you are online.' }],
+  provider_timed_out: [{ title: 'AI 停住了', next: '可以接著剪。' }, { title: 'The AI stopped making progress', next: 'You can carry on.' }],
+  tool_budget_exhausted: [{ title: '這次沒做完', next: '縮小範圍，再重新製作。' }, { title: 'This was not finished', next: 'Ask for less, then make it again.' }],
+  preview_budget_exhausted: [{ title: '這次沒做完', next: '先看預覽，再寫要改什麼。' }, { title: 'This was not finished', next: 'Watch the preview, then say what to change.' }],
+  provider_permission_error: [{ title: 'AI 沒有需要的權限', next: '檢查 {provider} 的權限設定，再重新製作。' }, { title: 'The AI lacks a permission it needs', next: 'Check {provider}\'s permissions, then make it again.' }],
+  provider_unavailable: [{ title: '{provider} 現在不能用', next: '確認它裝好、打得開，再試一次。' }, { title: '{provider} is not available', next: 'Check that it is installed and opens, then try again.' }],
+  footage_gone: [{ title: '素材磁碟「{what}」未連接', next: '進度已保留，連接後可繼續。' }, { title: 'The footage disk “{what}” is not connected', next: 'Your progress is kept. Connect it to continue.' }],
+  footage_folder_gone: [{ title: '找不到素材資料夾「{what}」', next: '進度已保留，還原位置後可繼續。' }, { title: 'The footage folder “{what}” cannot be found', next: 'Your progress is kept. Restore its location to continue.' }],
+  footage_back: [{ title: '素材磁碟已連接', next: '可以繼續。' }, { title: 'The footage disk is connected', next: 'You can continue.' }],
+  footage_missing: [{ title: '找不到 {count} 個素材', next: '{what}。還原檔名或位置後可繼續。' }, { title: '{count} footage files cannot be found', next: '{what}. Restore their names or locations to continue.' }],
+  // How a film ended is kept with the projects, so these are only ever read once they are there again (Trouble.tsx has the words for until then).
+  workspace_gone: [{ title: '作品磁碟已連接', next: '可以繼續。' }, { title: 'The project disk is connected', next: 'You can continue.' }],
+  workspace_moved: [{ title: '作品資料夾已回到原位置', next: '可以繼續。' }, { title: 'The project folder is back in place', next: 'You can continue.' }],
+  disk_full: [{ title: '磁碟空間不足', next: '進度已保留，釋出空間後可繼續。' }, { title: 'The disk is full', next: 'Your progress is kept. Free some space to continue.' }],
+  disk_readonly: [{ title: '磁碟無法寫入', next: '進度已保留，請確認磁碟未鎖定。' }, { title: 'The disk cannot be written to', next: 'Your progress is kept. Check that the disk is not locked.' }],
+  clipen_error: [{ title: 'Clipen 自己出了錯', next: '再試一次；還是一樣就{report}。' }, { title: 'Something in Clipen went wrong', next: 'Try again. If it happens again, {report}.' }],
+  only_outside_the_scope: [{ title: '這次沒有改成', next: 'AI 改到指定範圍外，沒有收；影片沒變。想改整支，不要限定範圍再說一次。' }, { title: 'Nothing was changed', next: 'The AI changed more than the part you chose, so it was not taken in. To change the whole film, ask again without choosing a part.' }],
+  // What versions up to 1.1.100 called the same thing.
+  provider_launch_failed: [{ title: 'Clipen 自己出了錯', next: '再試一次；還是一樣就{report}。' }, { title: 'Something in Clipen went wrong', next: 'Try again. If it happens again, {report}.' }],
+  provider_mismatch: [{ title: '換了 AI', next: '可以接著剪。' }, { title: 'Another AI is in use', next: 'You can carry on.' }],
+  controller_stopped: [{ title: 'Clipen 關閉時中斷了', next: '可以接著剪。' }, { title: 'Clipen closed during this', next: 'You can carry on.' }],
+  controller_restarted: [{ title: '上次沒做完', next: '先看留下的草稿，或重新製作。' }, { title: 'The last one was not finished', next: 'Look at the draft, or make it again.' }],
+  root_unavailable: [{ title: '素材磁碟未連接', next: '連接後，再到素材頁檢查。' }, { title: 'The footage disk is not connected', next: 'Connect it, then check it on the Media page.' }],
+  root_changed: [{ title: '素材資料夾換了', next: '到素材頁重新選擇。' }, { title: 'The footage folder changed', next: 'Choose it again on the Media page.' }],
+  ffmpeg_unavailable: [{ title: '缺少 FFmpeg', next: '裝好再重新製作。' }, { title: 'FFmpeg is missing', next: 'Install it, then make it again.' }],
 }
-const problemsEn: Record<string, ProductionProblem> = {
-  provider_protocol_error: { title: 'The AI did not finish the production properly', next: 'Look at the draft that was kept, then decide whether to make it again.' },
-  delivery_blocked: { title: 'The film has not passed the delivery checks', next: 'The draft is kept and you can watch it. In “Edit”, read the AI\'s explanation and say how to handle what is left, for example: let music carry the fast cuts, keep whole sentences where people talk.' },
-  provider_stopped_early: { title: 'The AI stopped early', next: 'Read the AI\'s explanation in “Edit”, do what it asks, then send a revision; if it just stopped midway, press “Continue this draft”.' },
-  provider_usage_limit: { title: '{provider} is out of usage', next: 'The draft is kept; carry on once usage is back.' },
-  provider_authentication_required: { title: '{provider} needs you to sign in again', next: 'Run {login} in Terminal, then press “Continue this draft”. No need to restart Clipen; the draft stays safe.' },
-  provider_network_error: { title: 'The connection to the AI dropped', next: 'Check the network is back, then make it again.' },
-  provider_timed_out: { title: 'The AI stopped making progress', next: 'The draft is kept. Press “Continue this draft” to carry on.' },
-  tool_budget_exhausted: { title: 'This production is not finished', next: 'Look at the result that was kept, then try again with a smaller scope.' },
-  preview_budget_exhausted: { title: 'This film is not finished', next: 'Watch the current preview, then start a new job with a clear change.' },
-  provider_permission_error: { title: 'The AI could not do what it needed', next: 'Check {provider}\'s permission settings, then make it again.' },
-  provider_unavailable: { title: '{provider} is not available', next: 'Check {provider} starts, restart Clipen and try again.' },
-  provider_launch_failed: { title: 'The AI job did not start', next: 'Check {provider} starts, restart Clipen and try again.' },
-  provider_mismatch: { title: 'This job belongs to another AI', next: 'Restart Clipen with the AI that started it to continue, or start a new production.' },
-  controller_stopped: { title: 'Clipen closed during the production', next: 'The draft was kept. Press “Continue this draft” to pick up where it stopped.' },
-  controller_restarted: { title: 'The last production did not finish', next: 'Look at the draft that was kept; making it again starts another job.' },
-  root_unavailable: { title: 'The footage drive cannot be read', next: 'Reconnect the drive, then check the folder and the footage on the Media page.' },
-  root_changed: { title: 'The footage folder changed', next: 'Choose the folder again on the Media page and check it.' },
-  ffmpeg_unavailable: { title: 'The video tools are missing', next: 'Make sure FFmpeg is installed and works, then make it again.' },
-}
-export function productionProblem(code?: string | null, provider = 'Codex', reason?: string | null): ProductionProblem {
-  const problem = (english ? problemsEn : problems)[code ?? ''] ?? (english
-    ? { title: 'This production is not finished', next: 'Look at the result that was kept, or make it again later.' }
-    : { title: '這次製作尚未完成', next: '可以先查看保留的結果，或稍後重新製作。' })
+/** what: what it is about, where the code alone does not say it: a folder's name, or the files' names as trouble.py has them, "a.mov / b.mov / +2". */
+export function productionProblem(code?: string | null, provider = 'Codex', about?: string | null): ProductionProblem {
+  const names = code === 'footage_missing' && about ? about.split(' / ') : []
+  const more = Number(/^\+(\d+)$/.exec(names[names.length - 1] ?? '')?.[1] ?? 0)
+  const what = names.length ? names.join(english ? ', ' : '、') : about
+  const count = String(names.length - (more ? 1 : 0) + more)
+  const problem = problems[code ?? '']?.[english ? 1 : 0] ?? (english ? { title: 'This was not finished', next: 'Look at the draft, or make it again.' } : { title: '這次沒做完', next: '先看留下的草稿，或重新製作。' })
+  // In the app the sign-in is a button beside these words; elsewhere it is a command.
+  if (code === 'provider_authentication_required' && inApp()) {
+    return {
+      title: t(`${provider} 需要重新登入`, `${provider} needs you to sign in again`),
+      next: t('登入後接著剪。', 'Sign in, then carry on.'),
+    }
+  }
   const login = provider === 'Claude' ? 'claude auth login' : provider === 'Antigravity' ? 'agy' : 'codex login'
-  const named = (text: string) => text.replaceAll('{provider}', provider).replaceAll('{login}', login)
-  const cleanReason = reason?.trim()
-  const baseTitle = named(problem.title)
-  const title = code === 'provider_protocol_error' && cleanReason
-    ? (english ? `${baseTitle}, ${cleanReason}` : `${baseTitle}，${cleanReason}`)
-    : baseTitle
-  return { title, next: named(problem.next) }
+  // Only the app has a menu; an npm install has a command for it.
+  const report = inApp()
+    ? (english ? 'choose “Report a Problem” in the menu' : '用選單的「回報問題」告訴我們')
+    : (english ? 'type clipen report in Terminal' : '在終端機執行 clipen report')
+  const named = (text: string) => text.replaceAll('{provider}', provider).replaceAll('{login}', login).replaceAll('{report}', report).replaceAll('{count}', count).replaceAll('{what}', what || t('素材', 'The footage')).replace(/^1 footage files/, '1 footage file')
+  return { title: named(problem.title), next: named(problem.next) }
 }
 
 type Validation = NonNullable<NonNullable<EditAgentStatus['production']>['validation']>
@@ -64,6 +68,8 @@ const UNCHECKED_TIMING = 'subtitle_alignment_required'
 // What failed, and what to ask the AI for, in both languages.
 const PLAIN: Record<string, [string, string, string, string]> = {
   production_music_required: ['影片還沒有配樂', 'the film has no music yet', '加上配樂', 'add music'],
+  music_not_wanted: ['影片放了你不要的配樂', 'the film has music you did not want', '拿掉配樂', 'take the music out'],
+  captions_not_wanted: ['影片放了你不要的字幕', 'the film has captions you did not want', '拿掉字幕', 'take the captions out'],
   user_music_mismatch: ['配樂不是你指定的那首', 'the music is not the track you chose', '改用我指定的配樂', 'use the music I chose'],
   production_duration_below_target: ['影片比你要的長度短', 'the film is shorter than you asked for', '把影片補到我要的長度', 'bring the film up to the length I asked for'],
   program_graphics_missing: ['影片還沒有片名、地名或其他畫面設計', 'the film has no graphics such as titles or place names yet', '依畫面加上適合的文字、圖像或特效', 'add words, a picture or an effect that fits the footage'],
@@ -84,7 +90,6 @@ const PLAIN: Record<string, [string, string, string, string]> = {
   retimed_speech_mapping_unavailable: ['有說話的鏡頭被加速或放慢，字幕對不上', 'a shot with speech is sped up or slowed down, so its captions cannot line up', '拿掉說話鏡頭的變速，或讓它不帶字幕', 'remove the speed change on the shot with speech, or keep it without captions'],
   subtitle_source_changed: ['原音的文字更正過，字幕還是舊的', 'the transcript was corrected but the captions still use the old words', '用更正後的文字重做相關字幕', 'redo the captions with the corrected transcript'],
   mix_review_required: ['配樂和人聲的音量還沒檢查過', 'the music and voice levels have not been checked yet', '檢查配樂和人聲的音量', 'check the music and voice levels'],
-  hdr_preview_unsupported: ['有 HDR 素材目前不能預覽', 'an HDR clip cannot be previewed yet', '換成不是 HDR 的素材，或拿掉那個鏡頭', 'swap in a clip that is not HDR, or remove that shot'],
   text_style_missing: ['有文字沒有設定樣式', 'some text has no style', '幫沒有樣式的文字設定樣式', 'give the unstyled text a style'],
   audio_out_of_bounds: ['有聲音超出來源或影片的範圍', 'some sound runs past its source or the film', '把超出範圍的聲音剪短', 'trim the sound that runs past its source or the film'],
   agent_audio_out_of_bounds: ['有聲音超出來源或影片的範圍', 'some sound runs past its source or the film', '把超出範圍的聲音剪短', 'trim the sound that runs past its source or the film'],
@@ -119,7 +124,7 @@ function uncheckedTiming(issue: Issue): Blocker {
   const count = issue.item_ids?.length ?? 0
   const lines = count ? t(`${count} 段`, `${count} `) : ''
   if (issue.alignment_supported === false) {
-    return { what: t(`這台電腦還不能核對字幕時間（${lines || '部分'}字幕），AI 再修改也無法通過這一項`, `this computer cannot check caption timing yet (${count ? `${count} ${count === 1 ? 'caption' : 'captions'}` : 'some captions'}), so no AI edit can pass this check`), fix: '', fixable: false }
+    return { what: t('字幕時間沒辦法核對，請自己看一下', 'caption timing cannot be checked here; look at it yourself'), fix: '', fixable: false }
   }
   return { what: t(`${lines}字幕的時間還沒和說話核對（字幕都在）`, `the timing of ${lines}${count === 1 ? 'caption' : 'captions'} is not yet checked against the speech (the captions are there)`),
     fix: t('用本機字詞對齊核對這些字幕的時間，對不上的再修正', 'check these captions\' timing with local word alignment, and fix any that do not line up') }
@@ -204,9 +209,8 @@ export function deliveryHint(validation: Validation | null | undefined, frameRat
   const blocker = deliveryBlocker(validation, frameRate)
   if (!blocker) return null
   return blocker.fixable === false
-    ? t(`還沒通過：${blocker.what}。草稿已保留，可以先看。`, `Not passed yet: ${blocker.what}. The draft is kept to watch.`)
-    : t(`還沒通過：${blocker.what}。草稿已保留，交給 AI 修改時，要改什麼已經幫你寫好。`,
-      `Not passed yet: ${blocker.what}. The draft is kept; when you hand it to the AI, the change is already written for you.`)
+    ? t(`還沒通過：${blocker.what}`, `Not passed yet: ${blocker.what}`)
+    : t(`還沒通過：${blocker.what}`, `Not passed yet: ${blocker.what}`)
 }
 /** The revision request that clears it, ready to send. */
 export function deliveryRequest(validation: Validation | null | undefined, frameRate: { num: number; den: number }): string | null {

@@ -360,7 +360,16 @@ class Spinner:
         self._thread: threading.Thread | None = None
 
     def update(self, message: str) -> None:
-        self.current = message
+        changed, self.current = message != self.current, message
+        if changed:
+            self._tell()
+
+    def _tell(self) -> None:
+        """The desktop app follows the printed lines and shows the step under way."""
+        from clipen.places import desktop_app
+
+        if not self._terminal.live and desktop_app():
+            self._terminal.write(f"│  {self.current}")
 
     def done(self, message: str) -> None:
         """What the line says once the work has finished."""
@@ -368,6 +377,7 @@ class Spinner:
 
     def start(self) -> None:
         if not self._terminal.live:
+            self._tell()
             return
         self._terminal.stream.write("\033[?25l")
         self._thread = threading.Thread(target=self._spin, name="clipen-spinner", daemon=True)

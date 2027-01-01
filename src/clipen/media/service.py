@@ -4,12 +4,18 @@ from __future__ import annotations
 
 import queue
 import threading
+import time
+from collections import deque
+from concurrent.futures import ThreadPoolExecutor, wait
 from dataclasses import dataclass
 from typing import Callable, Iterable, Protocol
 
-from clipen.projects.models import ProjectError
+from clipen.first_come import preparing, somebody_waits
+from clipen.projects import mounts
+from clipen.projects.models import DirectoryRole, ProjectError
 
 from .discovery import DiscoveredAsset, DiscoveryError, MediaDiscovery
+from .disk_speed import DiskSpeeds
 from .models import (
     AssetCandidate,
     InventoryRoot,
@@ -30,6 +36,10 @@ _ITEM_PROBE_ERRORS = {
     "changed": ProbeStatus.CHANGED,
 }
 _STAGE_BATCH_SIZE = 32
+# Files looked into side by side: most of what one takes is its program starting, and a disk answers several at once.
+_BESIDE = 4
+# What is known of the files is there to be seen after this long, however few they are.
+_STAGE_SECONDS = 0.4
 
 
 class _Discovery(Protocol):
@@ -71,9 +81,17 @@ class InventoryCoordinator:
         self._queue: queue.Queue[_Job | None] = queue.Queue()
         self._lock = threading.Lock()
         self._cancellations: dict[str, threading.Event] = {}
+        self._of: dict[str, str] = {}  # {run: its project}, of those that are not over.
         self._projects: set[str] = set()
         self._worker: threading.Thread | None = None
+        self._reading: str | None = None  # The run the worker is at.
         self._shutdown = threading.Event()
+        self.disks = DiskSpeeds()
+        self._found: dict[str, int] = {}  # {run: how many files its folders hold}, once they are listed.
+
+    def found(self, run_id: str) -> int | None:
+        """How many files a check that is going on has to look into, as soon as that is known."""
+        return self._found.get(run_id)
 
     def recover_incomplete(self, project_ids: Iterable[str]) -> int:
         """Mark work left by a dead controller as interrupted."""
@@ -86,6 +104,7 @@ class InventoryCoordinator:
         run, created = self.repository.create_run_with_status(project_id, request_id, expected_revision)
         if not created:
             return run
+        self.leave(project_id)
         with self._lock:
             if self._shutdown.is_set():
                 self.repository.transition(
@@ -97,10 +116,22 @@ class InventoryCoordinator:
                 )
                 return self.repository.get_run(project_id, run.run_id)
             self._projects.add(project_id)
-            self._cancellations[run.run_id] = threading.Event()
+            self._cancellations[run.run_id], self._of[run.run_id] = threading.Event(), project_id
             self._ensure_worker_locked()
             self._queue.put(_Job(project_id, run.run_id))
         return run
+
+    def leave(self, project_id: str) -> None:
+        """Lets go of every check of footage the project no longer has. Nothing waits for one that is still reading a slow disk."""
+        self.repository.leave_others(project_id)
+        with self._lock:
+            going = self.repository.incomplete(project_id)
+            for run_id in [run for run, project in self._of.items() if project == project_id and run not in going]:
+                self._cancellations[run_id].set()
+                if self._reading == run_id:
+                    # It ends by itself once the disk lets go of it; what comes next has a worker of its own.
+                    self._worker = self._reading = None
+                    self._ensure_worker_locked()
 
     def cancel(self, project_id: str, run_id: object) -> InventoryRun:
         run = self.repository.request_cancel(project_id, run_id)
@@ -143,10 +174,16 @@ class InventoryCoordinator:
                     return
                 from clipen.power import staying_awake
 
+                with self._lock:
+                    self._reading = job.run_id
                 with staying_awake():
                     self._execute(job)
             finally:
                 self._queue.task_done()
+            with self._lock:
+                if self._worker is not threading.current_thread():
+                    return
+                self._reading = None
 
     def _execute(self, job: _Job) -> None:
         with self._lock:
@@ -169,23 +206,29 @@ class InventoryCoordinator:
             discovery = self._discovery_factory()
             prober = self._probe_factory()
             prober.version()
-            batch: list[AssetCandidate] = []
+            files = []
             for root in running.roots:
                 for discovered in discovery.scan(root, cancel):
                     if cancel.is_set():
                         self._finish_cancel(job)
                         return
-                    candidate = self._inspect(prober, root, discovered, cancel)
-                    batch.append(candidate)
-                    if len(batch) >= _STAGE_BATCH_SIZE:
-                        self.repository.stage_items(job.project_id, job.run_id, tuple(batch))
-                        batch.clear()
+                    files.append((root, discovered))
+            # As the page has them, so that what comes to be known stands behind what is there already.
+            files.sort(key=lambda one: (one[1].relative_path.rsplit("/", 1)[-1].lower(), one[1].relative_path))
+            self._found[job.run_id] = len(files)
+            with somebody_waits():
+                self.disks.look(job.project_id, [f for f in files if f[0].role is DirectoryRole.SOURCE], cancel, busy=preparing())
+                self._look_into(job, prober, files, cancel)
             if cancel.is_set():
                 self._finish_cancel(job)
                 return
-            if batch:
-                self.repository.stage_items(job.project_id, job.run_id, tuple(batch))
+            # A disk that was pulled out meanwhile leaves files nobody could read: they are not broken, and nothing is said of them.
+            for root in running.roots:
+                if mounts.number(root.canonical_path) != root.inode:
+                    raise DiscoveryError("root_unavailable")
             self.repository.publish(job.project_id, job.run_id)
+            for root in running.roots:
+                mounts.remember(self.repository.projects.root / job.project_id, root.canonical_path)
             if self._on_published is not None:
                 self._on_published(job.project_id)
         except DiscoveryError as error:
@@ -205,6 +248,32 @@ class InventoryCoordinator:
         finally:
             with self._lock:
                 self._cancellations.pop(job.run_id, None)
+                self._of.pop(job.run_id, None)
+                self._found.pop(job.run_id, None)
+
+    def _look_into(self, job: _Job, prober: _Probe, files: list, cancel: threading.Event) -> None:
+        """Looks into the files, several at a time, and stores what is known of them as it comes, in the order they lie in the folders."""
+        waiting, batch, stored = deque(files), [], time.monotonic()
+        going: deque = deque()
+        with ThreadPoolExecutor(_BESIDE, "clipen-media-probe") as pool:
+            try:
+                while (waiting or going) and not cancel.is_set():
+                    while waiting and len(going) < _BESIDE * 2:
+                        going.append(pool.submit(self._inspect, prober, *waiting.popleft(), cancel))
+                    # What is known is shown, though the next file may take long.
+                    wait([going[0]], timeout=_STAGE_SECONDS)
+                    if going[0].done():
+                        batch.append(going.popleft().result())
+                    if not batch:
+                        continue
+                    if len(batch) >= _STAGE_BATCH_SIZE or time.monotonic() - stored > _STAGE_SECONDS:
+                        self.repository.stage_items(job.project_id, job.run_id, tuple(batch))
+                        batch, stored = [], time.monotonic()
+            finally:
+                for one in going:
+                    one.cancel()
+        if batch and not cancel.is_set():
+            self.repository.stage_items(job.project_id, job.run_id, tuple(batch))
 
     @staticmethod
     def _inspect(
@@ -289,6 +358,8 @@ class InventoryCoordinator:
     def _fail(self, job: _Job, code: str) -> None:
         try:
             current = self.repository.get_run(job.project_id, job.run_id)
+            if any(mounts.is_away(root.canonical_path) for root in current.roots):
+                code = "root_unavailable"  # Whatever it was that could not be read: its disk is gone.
             if current.state in {InventoryState.RUNNING, InventoryState.CANCELLING}:
                 self.repository.transition(
                     job.project_id,

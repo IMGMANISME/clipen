@@ -1,68 +1,58 @@
 import { t } from './i18n'
-import type { QuotaWindow } from './api'
+import type { FilmRound, ProviderAccount, QuotaWindow } from './api'
 
-/**
- * A rough idea, before starting, of how long the AI works and how much of the plan it uses.
- *
- * From real runs: a 58 s film took 25 minutes and read 8.8M tokens (a 5-hour window went 52% → 20%);
- * a 222 s film took 41 minutes and read 15.2M. Every film this Mac makes refines the quota figure.
- */
-const MINUTES = (seconds: number) => 18 + 0.12 * seconds
-const MILLION_TOKENS = (seconds: number) => 5 + 0.05 * seconds
-// Percent of a five-hour window per million tokens read, as measured above; plans differ, so it is only a start.
-const PERCENT_PER_MILLION = 32 / 8.81
-const HISTORY = 'clipen:quota-history'
+/** What the next round may take. rough: nothing like it was made on this computer yet, so the range is wide. */
+export type Expected = { percent: [number, number] | null; seconds: [number, number] | null; rough: boolean; of: number }
 
-type Spent = { provider: string; kind: QuotaWindow['kind']; film_seconds: number; percent: number }
-
-function history(provider: string, kind: QuotaWindow['kind']): Spent[] {
-  try {
-    const rows = JSON.parse(localStorage.getItem(HISTORY) ?? '[]') as Spent[]
-    return rows.filter((row) => row.provider === provider && row.kind === kind && row.film_seconds > 0 && row.percent > 0)
-  } catch { return [] }
+const LAST = 5
+/** The levels that take much longer and much more of the plan than the others. */
+export const thinksLong = (effort: string | null | undefined) => ['xhigh', 'max', 'ultra'].includes(effort ?? '')
+// Until this computer has made one: what the first new films took on one Mac with Codex, wide enough for others.
+const START: Record<'film' | 'change', Expected> = {
+  film: { percent: [3, 12], seconds: [150, 600], rough: true, of: 0 }, change: { percent: [1, 8], seconds: [60, 480], rough: true, of: 0 },
 }
 
-/** Remember what a finished film actually used, so the next estimate starts from this plan's own numbers. */
-export function rememberSpent(entry: Spent) {
-  try {
-    const rows = JSON.parse(localStorage.getItem(HISTORY) ?? '[]') as Spent[]
-    localStorage.setItem(HISTORY, JSON.stringify([...rows, entry].slice(-12)))
-  } catch { /* Estimates keep using the measured start. */ }
+function range(values: number[]): [number, number] | null {
+  if (!values.length) return null
+  const [low, high] = [Math.min(...values), Math.max(...values)]
+  // One film says little about the next: a quarter to either side of it.
+  return values.length > 1 ? [low, high] : [low * 0.75, high * 1.25]
 }
 
-type Estimate = { minutes: [number, number]; percent: [number, number] | null; learned: boolean }
+/** From the last rounds of the same kind with the same AI, model and effort; the share of the plan by the window it is told in. */
+export function expected(rounds: FilmRound[] | undefined, account: ProviderAccount | null, change: boolean, window?: QuotaWindow): Expected | null {
+  const provider = account?.provider?.id
+  if (!provider) return null
+  const model = account.selected_model ?? account.model?.id ?? null, effort = account.selected_effort ?? account.model?.effort ?? null
+  const alike = (rounds ?? []).filter((one) => one.provider === provider && one.model === model && (one.effort ?? null) === effort)
+  const own = alike.filter((one) => one.change === change).slice(0, LAST)
+  const used = (list: FilmRound[]) => list.flatMap((one) => window && one.used[window.kind] !== undefined ? [one.used[window.kind]!] : [])
+  const took = (list: FilmRound[]) => list.flatMap((one) => one.seconds.watch ? [one.seconds.watch] : [])
+  if (own.length) return { percent: range(used(own)), seconds: range(took(own)), rough: false, of: own.length }
+  // Thinking hardest takes many times as long, and nothing made here says how many.
+  if (thinksLong(effort)) return { percent: null, seconds: null, rough: true, of: 0 }
+  const start = START[change ? 'change' : 'film'], codex = provider === 'codex' && window?.kind === 'five_hour'
+  const films = change ? alike.filter((one) => !one.change).slice(0, LAST) : []
+  // A change looks at less than the film took from nothing, and makes less of it.
+  const most = (values: number[]): [number, number] | null => values.length ? [Math.max(...values) * 0.15, Math.max(...values)] : null
+  return { percent: most(used(films)) ?? (codex ? start.percent : null), seconds: most(took(films)) ?? start.seconds, rough: true, of: 0 }
+}
 
-export function estimate(length: [number, number], provider: string, window?: QuotaWindow): Estimate {
-  const [low, high] = length
-  const minutes: [number, number] = [Math.round(MINUTES(low) * 0.8 / 5) * 5, Math.round(MINUTES(high) * 1.5 / 5) * 5]
-  if (!window) return { minutes, percent: null, learned: false }
-  const own = history(provider, window.kind)
-  // Per second of film, the middle of what this plan has used before; otherwise the measured start, for Codex.
-  const perSecond = own.length
-    ? own.map((row) => row.percent / row.film_seconds).sort((a, b) => a - b)[Math.floor(own.length / 2)]
-    : provider === 'codex' && window.kind === 'five_hour' ? PERCENT_PER_MILLION * MILLION_TOKENS(60) / 60 : null
-  if (perSecond === null) return { minutes, percent: null, learned: false }
-  const scale = (seconds: number) => own.length ? perSecond * seconds : PERCENT_PER_MILLION * MILLION_TOKENS(seconds)
-  const percent: [number, number] = [Math.max(1, Math.round(scale(low) * 0.75)), Math.min(100, Math.round(scale(high) * 1.4))]
-  return { minutes, percent, learned: own.length > 0 }
+export function percentText([low, high]: [number, number]): string {
+  const [a, b] = [Math.round(low), Math.max(1, Math.round(high))]
+  return a >= b ? `${b}%` : a < 1 ? t(`${b}% 以內`, `up to ${b}%`) : `${a}–${b}%`
 }
 
 export function minutesText([low, high]: [number, number]): string {
-  return t(`約 ${low}–${high} 分鐘`, `about ${low}–${high} minutes`)
+  const [a, b] = [Math.max(1, Math.round(low / 60)), Math.max(1, Math.round(high / 60))]
+  return a >= b ? t(`約 ${b} 分鐘`, `about ${b} min`) : t(`約 ${a}–${b} 分鐘`, `about ${a}–${b} min`)
 }
 
-// A change round on a finished film: far less than a first cut, but it still reads the film again.
-// Until this Mac has seen a few, a wide measured-free start for Codex's five-hour window.
-const REVISIONS = 'clipen:revision-quota'
-type RevisionSpent = { provider: string; kind: QuotaWindow['kind']; percent: number }
-
-/** Remember what a change round used, so the next one is estimated from this plan's own numbers. */
-export function rememberRevision(entry: RevisionSpent) {
-  if (!(entry.percent > 0)) return
-  try {
-    const rows = JSON.parse(localStorage.getItem(REVISIONS) ?? '[]') as RevisionSpent[]
-    localStorage.setItem(REVISIONS, JSON.stringify([...rows, entry].slice(-12)))
-  } catch { /* Estimates keep using the start. */ }
+/** 「約 3–5 分鐘 · 額度 4–6%」 */
+export function expectedText(next: Expected | null): string | null {
+  if (!next) return null
+  const facts = [next.seconds && minutesText(next.seconds), next.percent && t(`額度 ${percentText(next.percent)}`, `usage ${percentText(next.percent)}`)].filter(Boolean).join(' · ')
+  return facts || null
 }
 
 /**
@@ -74,16 +64,4 @@ export function scopedEstimate(round: [number, number], filmFrames: number, scop
   const part = .4 + .6 * share
   const low = Math.max(1, Math.round(round[0] * part))
   return [low, Math.max(low, Math.round(round[1] * part))]
-}
-
-/** Roughly how much of the window one change round uses, or null where nothing can be said. */
-export function revisionEstimate(provider: string, window?: QuotaWindow): [number, number] | null {
-  if (!window) return null
-  let own: RevisionSpent[] = []
-  try { own = (JSON.parse(localStorage.getItem(REVISIONS) ?? '[]') as RevisionSpent[]).filter((row) => row.provider === provider && row.kind === window.kind && row.percent > 0) } catch { /* Start figure. */ }
-  if (own.length) {
-    const sorted = own.map((row) => row.percent).sort((a, b) => a - b)
-    return [Math.max(1, Math.round(sorted[0] * 0.75)), Math.min(100, Math.round(sorted[sorted.length - 1] * 1.4))]
-  }
-  return provider === 'codex' && window.kind === 'five_hour' ? [3, 15] : null
 }

@@ -18,15 +18,18 @@ CLAUDE.md
 # Development docs stay local; publish only user docs, community files and video-editing Skills
 *.md
 !/README.md
-!/README.zh-TW.md
+!/README-zh-TW.md
 !/ARCHITECTURE.md
 !/SECURITY.md
 !/CONTRIBUTING.md
 !/CODE_OF_CONDUCT.md
 !/.github/**/*.md
 !/src/clipen/skills/**/*.md
+!/src/clipen/onefilm/skill/*.md
 !/resources/system-skills/**/*.md
 !/examples/skills/**/*.md
+!/relay/RECORDS.md
+!/relay/STEPS.md
 
 # Build and tool caches
 __pycache__/
@@ -65,6 +68,7 @@ coverage/
 *.braw
 *.r3d
 *.wav
+!src/clipen/local_models/samples/*.wav
 *.mp3
 *.aac
 *.m4a

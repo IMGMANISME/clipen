@@ -27,6 +27,9 @@ export function notifyDone(title: string, body: string) {
 
 export const doneTitles = {
   film: () => t('Clipen：影片做好了', 'Clipen: your film is ready'),
+  sample: () => t('Clipen：樣片好了，等你看', 'Clipen: the sample is ready for you'),
+  question: () => t('Clipen：開剪前想問你一件事', 'Clipen: one question before cutting'),
+  cut: () => t('Clipen：影片剪好了', 'Clipen: your film is cut'),
   stopped: () => t('Clipen：AI 停下來了', 'Clipen: the AI stopped'),
   rendered: () => t('Clipen：預覽更新好了', 'Clipen: the preview is updated'),
 }

@@ -1,6 +1,8 @@
 import hashlib
 import subprocess
 import tempfile
+import threading
+import time
 import unittest
 from dataclasses import replace
 from pathlib import Path
@@ -238,29 +240,93 @@ class ProjectPickerTests(unittest.TestCase):
 
 
 class MacOSDirectoryPickerTests(unittest.TestCase):
+    def picked(self, stdout, **told):
+        process = mock.MagicMock(returncode=0)
+        process.__enter__.return_value = process
+        process.communicate.configure_mock(**({"return_value": (stdout, b"")} | told))
+        with (
+            mock.patch("clipen.projects.picker.sys.platform", "darwin"),
+            mock.patch("clipen.projects.picker.subprocess.Popen", return_value=process) as run,
+        ):
+            return MacOSDirectoryPicker().choose(DirectoryRole.SOURCE), run.call_args.args[0]
+
     def test_uses_static_script_and_returns_absolute_path(self) -> None:
-        completed = subprocess.CompletedProcess([], 0, b"/Volumes/Camera/Raw/\n", b"")
-        with mock.patch("clipen.projects.picker.sys.platform", "darwin"):
-            with mock.patch("clipen.projects.picker.subprocess.run", return_value=completed) as run:
-                selected = MacOSDirectoryPicker().choose(DirectoryRole.SOURCE)
+        selected, command = self.picked(b"/Volumes/Camera/Raw/\n")
         self.assertEqual(selected, Path("/Volumes/Camera/Raw"))
-        command = run.call_args.args[0]
         self.assertEqual(command[0:2], ("/usr/bin/osascript", "-e"))
         self.assertIn("tell current application to activate", command[2])
         self.assertIn("選擇毛片資料夾", command[2])
 
     def test_cancel_and_failures_have_distinct_results(self) -> None:
-        cancelled = subprocess.CompletedProcess([], 0, b"\n", b"")
-        with mock.patch("clipen.projects.picker.sys.platform", "darwin"):
-            with mock.patch("clipen.projects.picker.subprocess.run", return_value=cancelled):
-                self.assertIsNone(MacOSDirectoryPicker().choose(DirectoryRole.REFERENCE))
-            with mock.patch(
-                "clipen.projects.picker.subprocess.run",
-                side_effect=subprocess.TimeoutExpired("osascript", 300),
-            ):
-                with self.assertRaises(ProjectError) as context:
-                    MacOSDirectoryPicker().choose(DirectoryRole.SOURCE)
+        self.assertIsNone(self.picked(b"\n")[0])
+        with self.assertRaises(ProjectError) as context:
+            self.picked(b"", side_effect=subprocess.TimeoutExpired("osascript", 300))
         self.assertEqual(context.exception.code, "picker_timeout")
+
+    def test_a_dialog_nobody_waits_for_is_taken_away_and_the_next_one_does_not_stand_behind_it(self) -> None:
+        """Called off on the page, the system's window stayed open and the next press waited for it, up to five minutes."""
+        workspace = ProjectWorkspace(Path(tempfile.mkdtemp()) / "projects")
+        started = threading.Event()
+        real = subprocess.Popen
+
+        def slowly(command, **options):
+            started.set()
+            return real(["sleep", "60"], **options)
+
+        answers = []
+        with (
+            mock.patch("clipen.projects.picker.sys.platform", "darwin"),
+            mock.patch("clipen.projects.picker.subprocess.Popen", side_effect=slowly),
+        ):
+            for request, end in (("request-first-dialog", None), ("request-second-dialog", workspace.close_picker)):
+                asking = threading.Thread(target=lambda r=request: answers.append(workspace.select_directory(r, DirectoryRole.SOURCE)))
+                started.clear()
+                asking.start()
+                self.assertTrue(started.wait(3), "the dialog did not come")
+                if end is not None:
+                    until = time.monotonic() + 3
+                    while not workspace.picker._open and time.monotonic() < until:
+                        time.sleep(0.01)
+                    end()
+                    asking.join(3)
+        self.assertEqual(answers, [None, None])
+
+
+class AppWindowTests(unittest.TestCase):
+    """In the desktop app the app's own window asks: no program is started for it."""
+
+    def test_the_question_goes_out_as_a_line_and_the_answer_comes_back_as_one(self) -> None:
+        import contextlib
+        import io
+        import json
+
+        from clipen import app_window
+
+        def ask(answer):
+            out, found = io.StringIO(), []
+            with (
+                mock.patch.dict("os.environ", {app_window.ANSWERS: "1"}),
+                mock.patch("clipen.projects.picker.subprocess.Popen", side_effect=AssertionError("a program was started")),
+                contextlib.redirect_stdout(out),
+            ):
+                asking = threading.Thread(target=lambda: found.append(MacOSDirectoryPicker().choose_folder("選擇毛片資料夾")))
+                asking.start()
+                until = time.monotonic() + 3
+                while "\n" not in out.getvalue() and time.monotonic() < until:
+                    time.sleep(0.01)
+                asked = json.loads(out.getvalue().removeprefix(app_window.ASK))
+                self.assertEqual(asked["folder"], "選擇毛片資料夾")
+                app_window.said(b"not for anybody")
+                app_window.said(b'{"id": "of another", "path": "/x"}')
+                answer(asked["id"])
+                asking.join(3)
+            return found
+
+        said = lambda path: lambda number: app_window.said(json.dumps({"id": number, "path": path}).encode())
+        self.assertEqual(ask(said("/Volumes/東京")), [Path("/Volumes/東京")])
+        self.assertEqual(ask(said("")), [None])
+        with mock.patch.object(app_window, "_gone", False):
+            self.assertEqual(ask(lambda _: app_window.closed()), [None])
 
 
 if __name__ == "__main__":

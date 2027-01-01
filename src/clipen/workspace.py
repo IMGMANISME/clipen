@@ -38,6 +38,7 @@ class WorkspacePaths:
 @dataclass(frozen=True)
 class WorkspaceInspection:
     project_count: int
+    left_alone: tuple[str, ...] = ()
 
 
 def _utc_now() -> str:
@@ -201,7 +202,10 @@ def _read_project(database: Path) -> tuple:
 
 
 def inspect_workspace_projects(workspace: WorkspacePaths) -> WorkspaceInspection:
-    """Verify every managed project before the provider or Controller starts."""
+    """Look at every managed project before anything opens one. A project that is damaged, or that another version of Clipen made, is
+    left exactly as it is and never opened; the others open as ever."""
+    from clipen import errorlog, trouble
+    from clipen.projects.storage import LEFT_ALONE
 
     try:
         entries = tuple(workspace.projects_root.iterdir())
@@ -210,65 +214,55 @@ def inspect_workspace_projects(workspace: WorkspacePaths) -> WorkspaceInspection
             tr("Clipen 無法檢查目前目錄的作品。", "Clipen cannot check the projects in this folder.")
         ) from error
 
-    project_count = 0
+    project_count, left_alone = 0, {}
     for entry in entries:
-        if entry.name.startswith("prj_") and _PROJECT_DIRECTORY.fullmatch(entry.name) is None:
-            raise WorkspaceError(
-                tr(
-                    f"偵測到無法識別的作品資料夾：{entry.name}。Clipen 沒有修改它。",
-                    f"Found a project folder Clipen does not recognise: {entry.name}. It was left unchanged.",
-                )
-            )
-        if _PROJECT_DIRECTORY.fullmatch(entry.name) is None:
+        if not entry.name.startswith("prj_"):
             continue
-        if entry.is_symlink() or not entry.is_dir() or os.path.ismount(entry):
-            raise WorkspaceError(
-                tr(
-                    f"作品 {entry.name} 的資料夾不安全，Clipen 沒有修改它。",
-                    f"The folder of project {entry.name} is not safe; it was left unchanged.",
-                )
-            )
-        database = entry / "project.sqlite3"
         try:
-            info = database.lstat()
-        except OSError as error:
-            raise WorkspaceError(
-                tr(f"作品 {entry.name} 缺少可讀取的資料庫。", f"Project {entry.name} has no readable database.")
-            ) from error
-        if not stat.S_ISREG(info.st_mode) or info.st_nlink != 1:
-            raise WorkspaceError(
-                tr(
-                    f"作品 {entry.name} 的資料庫不安全，Clipen 沒有修改它。",
-                    f"The database of project {entry.name} is not safe; it was left unchanged.",
-                )
-            )
-
-        try:
-            check, version, row = _read_project(database)
+            code = _what_is_wrong(entry)
         except (OSError, sqlite3.Error) as error:
-            raise WorkspaceError(
-                tr(
-                    f"作品 {entry.name} 的資料庫已損壞或無法讀取。",
-                    f"The database of project {entry.name} is damaged or unreadable.",
-                )
-            ) from error
-        if check is None or check[0] != "ok" or row is None or row[0] != entry.name:
-            raise WorkspaceError(
-                tr(
-                    f"作品 {entry.name} 的資料內容不完整，Clipen 沒有修改它。",
-                    f"Project {entry.name} is incomplete; it was left unchanged.",
-                )
-            )
-        if version is None or not isinstance(version[0], int) or not 1 <= version[0] <= PROJECT_SCHEMA_VERSION:
-            raise WorkspaceError(
-                tr(
-                    f"作品 {entry.name} 需要其他版本的 Clipen。",
-                    f"Project {entry.name} needs a different version of Clipen.",
-                )
-            )
-        project_count += 1
+            if trouble.of_the_disk(workspace.projects_root, error) or "is locked" in str(error):
+                project_count += 1  # The disk is full, or something else has it open just now: nothing is wrong with the project.
+                continue
+            code = "storage_corrupt"
+            errorlog.note(f"project {entry.name} cannot be read; it is left as it is", error)
+        if code is None:
+            project_count += 1
+        elif code != "deleted":
+            left_alone[entry.name] = code
+    LEFT_ALONE.clear()
+    LEFT_ALONE.update(left_alone)
+    return WorkspaceInspection(project_count, tuple(sorted(left_alone)))
 
-    return WorkspaceInspection(project_count)
+
+def _was_deleted(entry: Path) -> bool:
+    for receipt in (entry.parent / ".delete-receipts").glob("*.json"):
+        try:
+            if json.loads(receipt.read_text(encoding="utf-8"))["project_id"] == entry.name:
+                return True
+        except (OSError, ValueError, KeyError, TypeError):
+            continue
+    return False
+
+
+def _what_is_wrong(entry: Path) -> str | None:
+    """Why this project is not opened, or None."""
+    if _PROJECT_DIRECTORY.fullmatch(entry.name) is None or entry.is_symlink() or not entry.is_dir() or os.path.ismount(entry):
+        return "storage_unsafe"
+    database = entry / "project.sqlite3"
+    try:
+        info = database.lstat()
+    except FileNotFoundError:
+        # What something still at work wrote back after its project was deleted; the deletion clears it away.
+        return "deleted" if _was_deleted(entry) else "storage_corrupt"
+    if not stat.S_ISREG(info.st_mode) or info.st_nlink != 1:
+        return "storage_unsafe"
+    check, version, row = _read_project(database)
+    if check is None or check[0] != "ok" or row is None or row[0] != entry.name:
+        return "storage_corrupt"
+    if version is None or not isinstance(version[0], int) or not 1 <= version[0] <= PROJECT_SCHEMA_VERSION:
+        return "migration_required"
+    return None
 
 
 def other_workspaces(data_root: Path, current_root: Path) -> list[dict]:

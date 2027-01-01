@@ -1,0 +1,8 @@
+people.tflite is the selfie segmentation model of MediaPipe (selfie_segmentation.tflite of the npm package
+@mediapipe/selfie_segmentation 0.1.1675465747, unchanged). Copyright The MediaPipe Authors.
+
+things.onnx is U²-Net-p, the small model of U²-Net (u2netp.onnx as rembg distributes it, unchanged,
+md5 8e83ca70e441ab06c318d82300c84806). Copyright Xuebin Qin and the U²-Net authors.
+https://github.com/xuebinqin/U-2-Net
+
+Both are licensed under the Apache License, Version 2.0: https://www.apache.org/licenses/LICENSE-2.0

@@ -2,7 +2,7 @@ name: CI
 
 on:
   push:
-    branches: [main]
+    branches: [main, "release/**"]
   pull_request:
 
 permissions:
@@ -13,43 +13,22 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  python:
-    name: Python tests
-    # Clipen targets macOS; FFmpeg-backed tests render real media.
-    runs-on: macos-latest
-    timeout-minutes: 30
+  python-parts:
+    name: Python ${{ matrix.part }} on ${{ matrix.os == 'macos-latest' && 'a Mac' || 'Windows (not yet required)' }}
+    # FFmpeg-backed tests render real media, and films are drawn in the browser that Clipen installs, so one run of everything takes
+    # well over an hour: it is shared out. Windows support starts in 1.1.12; it shows what still fails there without blocking a PR.
+    runs-on: ${{ matrix.os }}
+    continue-on-error: ${{ matrix.os == 'windows-latest' }}
+    timeout-minutes: 75
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-latest, windows-latest]
+        part: [1, 2, 3, 4, rest]
     steps:
       - uses: actions/checkout@v4
 
-      - uses: actions/setup-python@v5
-        with:
-          python-version: "3.10"
-          cache: pip
-          cache-dependency-path: requirements/runtime.txt
-
-      - name: Install FFmpeg
-        run: brew install ffmpeg
-
-      - name: Install runtime dependencies
-        run: |
-          python -m pip install --upgrade pip
-          python -m pip install -r requirements/runtime.txt
-          python -m pip install --no-deps -e .
-
-      - name: Run unit tests
-        env:
-          PYTHONPATH: tests/python
-        run: python -m unittest discover -s tests/python
-
-  python-windows:
-    name: Python tests (Windows, not yet required)
-    # Windows support starts in 1.1.12; this shows what still fails there without blocking a PR.
-    runs-on: windows-latest
-    continue-on-error: true
-    timeout-minutes: 30
-    steps:
-      - uses: actions/checkout@v4
-
+      # The Python that Clipen brings along (bin/clipen.js).
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
@@ -57,19 +36,82 @@ jobs:
           cache-dependency-path: requirements/runtime.txt
 
       - name: Install FFmpeg
+        if: runner.os == 'macOS'
+        run: brew install ffmpeg
+
+      - name: Install FFmpeg
+        if: runner.os == 'Windows'
         run: choco install ffmpeg --no-progress -y
 
       - name: Install runtime dependencies
         run: |
           python -m pip install --upgrade pip
-          python -m pip install -r requirements/runtime.txt
+          python -m pip install -r requirements/runtime.txt pytest==9.2.0
           python -m pip install --no-deps -e .
 
+      - name: Install the browser that draws
+        run: python -m playwright install chromium-headless-shell
+
+      # test_pages_open.py opens the built pages.
+      - uses: actions/setup-node@v4
+        if: matrix.part == 'rest'
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: apps/web/package-lock.json
+
+      - name: Build the pages
+        if: matrix.part == 'rest'
+        working-directory: apps/web
+        run: |
+          npm ci
+          npm run build
+
       - name: Run unit tests
+        shell: bash
+        env:
+          PART: ${{ matrix.part }}
+          JOBS: ${{ strategy.job-total }}
+          PYTHONPATH: tests/python
+          PYTHONUTF8: "1"
+        run: |
+          # The files that take longest, one line for each numbered part; "rest" is every other file, so a new one is always run.
+          long=(
+            "test_one_film"
+            "test_film_in_4k"
+            "test_by_hand_film test_film_style"
+            "test_sounds test_another_ai test_film_cover test_tidying"
+          )
+          if [ "$JOBS" -ne $(( 2 * (${#long[@]} + 1) )) ]; then
+            echo "The parts in the matrix and the lines above do not match."
+            exit 1
+          fi
+          if [ "$PART" = rest ]; then
+            names=$(cd tests/python && ls test_*.py | sed 's/\.py$//' | grep -vxF "$(printf '%s\n' ${long[*]})")
+          else
+            names=${long[$((PART - 1))]}
+          fi
+          python -m unittest $names
+
+      # unittest finds nothing in the files that are written for pytest.
+      - name: Run the tests written for pytest
+        if: ${{ !cancelled() && matrix.part == 'rest' }}
+        shell: bash
         env:
           PYTHONPATH: tests/python
           PYTHONUTF8: "1"
-        run: python -m unittest discover -s tests/python
+        run: python -m pytest $(grep -lE '^import pytest' tests/python/test_*.py)
+
+  python:
+    name: Python tests
+    # One answer for all the parts, under the name a PR is checked by.
+    if: always()
+    needs: python-parts
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Every part passed on the Mac
+        run: test "${{ needs.python-parts.result }}" = success
 
   web:
     name: Web lint, tests and build
@@ -83,7 +125,8 @@ jobs:
 
       - uses: actions/setup-node@v4
         with:
-          node-version: "20"
+          # The tests read TypeScript files as they are, which Node 20 cannot.
+          node-version: "22"
           cache: npm
           cache-dependency-path: apps/web/package-lock.json
 
@@ -91,3 +134,16 @@ jobs:
       - run: npm run lint
       - run: npm test
       - run: npm run build
+
+  relay:
+    name: Usage data relay tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - run: npm --prefix relay test

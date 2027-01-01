@@ -55,50 +55,20 @@ def limits_for(tools):
     return (
         ProductionLimits(max(75, round(target * 1.1)), 180, 960, 128, 1024, round(target * 0.9))
         if target > 75
-        else ProductionLimits()
+        # A film of a few seconds is a film too: only its own length says when it is too short.
+        else ProductionLimits(delivery_min_seconds=min(30, round(target * 0.9)))
     )
 
 
-def production_limit_issues(tools, timeline, *, complete=False):
-    limits = limits_for(tools)
-    stats = timeline_stats(timeline)
-    bounds = (
-        (
-            "duration_seconds",
-            "片長（秒）",
-            stats.duration_seconds,
-            limits.delivery_min_seconds if complete else 0.75,
-            limits.duration_seconds,
-        ),
-        ("clips", "鏡頭數", stats.clip_count, 1, limits.clips),
-        ("longest_clip_seconds", "單鏡最長秒數", stats.longest_clip_seconds, 0, 30),
-        ("titles", "文字數", stats.title_count, 0, limits.titles),
-        ("effects", "效果數", stats.effect_count, 0, limits.effects),
-    )
-    issues = []
-    if complete:
-        from .film_checks import duration_range, standards
-
-        intent = tools._session_value()["intent"]
-        skill_range = None if "target_duration_seconds" in intent else duration_range(standards(tools._skill_value()), intent)
-        if skill_range:
-            # Left to the Skill, length is judged by film_checks against its range, with room to declare a reason.
-            bounds = bounds[1:]
-    for field, label, actual, minimum, maximum in bounds:
-        if minimum <= actual <= maximum:
-            continue
-        below_target = field == "duration_seconds" and complete and actual < minimum
-        message = f"{label}為 {actual:g}，本次允許範圍為 {minimum:g}–{maximum:g}。"
-        if below_target:
-            message += " 若使用者已更改片長要求，請以 set_target_duration 保存新目標後重新驗證。"
-        issues.append(
-            {
-                "code": "production_duration_below_target" if below_target else "production_limits_exceeded",
-                "field": field,
-                "actual": actual,
-                "minimum": minimum,
-                "maximum": maximum,
-                "message": message,
-            }
-        )
-    return issues
+def is_one_film(tools, timeline):
+    """Whether the version is a film made whole (editing/one_film.py): its shots are stretches of one finished file."""
+    video = next((t for t in timeline.tracks if t.kind is TrackKind.VIDEO), None)
+    versions = {i.source.span.version_id for i in video.items if isinstance(i, MediaClip)} if video else set()
+    if len(versions) != 1:
+        return False
+    with tools.repository.projects.connect(tools.project_id) as db:
+        row = db.execute(
+            "SELECT a.relative_path FROM asset_versions v JOIN assets a ON a.asset_id=v.asset_id WHERE v.version_id=? AND a.role='added'",
+            (next(iter(versions)),),
+        ).fetchone()
+    return row is not None and row["relative_path"].startswith(".films/")

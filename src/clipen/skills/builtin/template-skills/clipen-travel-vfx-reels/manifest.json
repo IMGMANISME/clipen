@@ -1,20 +1,9 @@
 {
   "skill_id": "clipen-travel-vfx-reels",
-  "version": "1.3.0",
+  "version": "3.0.0",
   "name": "旅遊實景特效",
   "template_id": "travel-vfx-reels",
-  "visual_style_id": "tpl-travel-vfx-reels",
+  "visual_style_id": "open",
   "font_style_id": "default",
-  "editing_skills": [
-    "portal-zoom-through",
-    "wipe-behind-passer",
-    "behind-the-subject",
-    "surface-track-text",
-    "sky-backdrop-replace",
-    "subject-across-cut",
-    "peel-subject-sticker",
-    "spotlight-magnifier",
-    "split-collage",
-    "out-of-frame"
-  ]
+  "speech": "under_music"
 }

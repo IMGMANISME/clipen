@@ -8,42 +8,6 @@ from clipen.projects.storage import utc_now
 
 from .agent_models import ToolResult, bounded_text, encoded
 
-TIMELINE_MUTATIONS = frozenset(
-    {
-        "replace_sequence",
-        "set_clip_effect",
-        "undo_revision",
-        "finish_edit",
-        "set_canvas",
-        "set_target_duration",
-        "replace_clip_source",
-        "replace_subtitles",
-        "remove_item",
-        "trim_clip",
-        "reorder_clips",
-        "split_clip",
-        "insert_clip",
-        "set_source_audio",
-        "set_color_grade",
-        "set_mosaic",
-        "set_transition",
-        "set_fade",
-        "remove_clip_effect",
-        "place_audio",
-        "remove_audio",
-        "restore_revision",
-        "remove_program_component",
-        "add_custom_component",
-        "update_custom_component",
-        "edit_component",
-        "edit_caption",
-        "slip_clip",
-        "set_component_look",
-        "set_caption_design",
-        "edit_component_look",
-    }
-)
-
 
 def begin_receipt(tools, name, arguments, expected_revision_id, mutation_id):
     mutation_id = bounded_text(mutation_id, "操作識別", 160)

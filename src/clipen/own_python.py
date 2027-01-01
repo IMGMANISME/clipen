@@ -23,6 +23,8 @@ def sealed_environment(environment: Mapping[str, str]) -> dict[str, str]:
     sealed.update(
         {
             "PYTHONNOUSERSITE": "1",
+            # `python -m` looks for every module in the folder it is started in first, and that is the footage folder.
+            "PYTHONSAFEPATH": "1",
             "PIP_CONFIG_FILE": os.devnull,
             "PIP_NO_CACHE_DIR": "1",
             "PIP_DISABLE_PIP_VERSION_CHECK": "1",

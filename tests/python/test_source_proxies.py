@@ -1,17 +1,18 @@
 """Small stand-ins of the footage: made once, used for looking, never for the film."""
 
 import os
+import sqlite3
 import subprocess
 import unittest
-from unittest import mock
 from pathlib import Path
+from unittest import mock
 
 from PIL import Image
 from production_fixture import ProductionFixture
 
 from clipen.analysis.transcription import TranscriptionResult, TranscriptSegment, TranscriptWord
 from clipen.editing.source_cards import describe_sound, per_second, pick, read_card, read_speech, reference_level
-from clipen.editing.source_proxies import SourceProxies, _codecs, proxy_for
+from clipen.editing.source_proxies import SourceProxies, _codecs, proxy_for, small_copy
 from clipen.media import MediaPreview
 
 
@@ -86,27 +87,19 @@ class SourceProxyTests(unittest.TestCase):
         self.proxies.prepare(self.project_id)
         self.assertEqual(video.stat().st_mtime_ns, stamp)
 
-    def test_looking_at_footage_reads_the_stand_in_or_else_the_original(self):
-        self.proxies.prepare(self.project_id)
-        video = self.proxy()[0]
-        # Swap the copy for plain red, so what the AI sees says which file was read.
-        _make(video.with_name("red.mp4"), "color=c=red:size=960x540:rate=30")
-        os.replace(video.with_name("red.mp4"), video)
-
-        def first_colour(**extra):
-            sampled = self.fixture.call(
-                self.tools,
-                "sample_source",
-                {"samples": [{"candidate_id": self.fixture.candidate, "offsets_seconds": [2]}], **extra},
-            )
-            return sampled.payload["samples"][0]["frames"][0]["scene"]["colors"][0]
-
-        red = first_colour()
-        self.assertGreater(int(red[1:3], 16), 200)
-        self.assertLess(int(red[3:5], 16), 60)
-        # Without a copy the original is read as before.
-        video.unlink()
-        self.assertNotEqual(first_colour(), red)
+    def test_a_look_in_passing_gets_the_small_copy_and_nothing_is_made_for_it(self):
+        projects, version = self.fixture.projects, "av_" + "5" * 32
+        folder = Path(projects.root) / self.project_id / "proxies"
+        self.assertIsNone(small_copy(projects, self.project_id, version))
+        self.assertFalse(folder.exists())
+        folder.mkdir()
+        (folder / f"{version}-1.mp4").write_bytes(b"small")
+        # Until the note beside it is written the copy is not whole.
+        self.assertIsNone(small_copy(projects, self.project_id, version))
+        (folder / f"{version}-1.json").write_text('{"width": 960, "start_seconds": 0}')
+        self.assertEqual(small_copy(projects, self.project_id, version), folder / f"{version}-1.mp4")
+        for other in ("av_" + "6" * 32, "*", "../" + version, ""):
+            self.assertIsNone(small_copy(projects, self.project_id, other), other)
 
     def test_each_source_gets_a_card_and_its_speech_from_one_read_of_the_original(self):
         subprocess.run(
@@ -134,10 +127,10 @@ class SourceProxyTests(unittest.TestCase):
                     "大家好\n應該吧",
                     (
                         TranscriptSegment(
-                            16000, 48000, "大家好", None, (TranscriptWord(16000, 48000, "大家好", "0.93"),)
+                            16000, 48000, "大家好", None, (TranscriptWord(16000, 48000, "大家好", "0.93"),), "zh"
                         ),
                         TranscriptSegment(
-                            48000, 64000, "應該吧", None, (TranscriptWord(48000, 64000, "應該吧", "0.64"),)
+                            48000, 64000, "應該吧", None, (TranscriptWord(48000, 64000, "應該吧", "0.64"),), "ja"
                         ),
                     ),
                 )
@@ -148,41 +141,65 @@ class SourceProxyTests(unittest.TestCase):
         self.tools.media = Media()
         proxies = SourceProxies(self.fixture.projects, self.tools.media, lambda: (lambda **options: Recogniser(), {}))
         try:
-            proxies.prepare(self.project_id, "zh")
+            proxies.prepare(self.project_id)
         finally:
             proxies.close()
         # The stand-in and the sound for the card and the speech come from a single read of the original.
         self.assertEqual(len(opened), 1)
-        self.assertEqual(heard, [(16000, 1, 10, "zh"), "closed"])
+        self.assertEqual(heard, [(16000, 1, 10, "auto"), "closed"])
         card = read_card(self.fixture.projects, self.project_id, self.fixture.version_id, 0)
         self.assertEqual(len(card[0]["times"]), 3)
         self.assertIn(len(card[0]["levels"]), (10, 11))  # the sound track may run a moment past the picture
         with Image.open(card[1]) as strip:
-            self.assertEqual(strip.size, (480, 90))
+            self.assertEqual(strip.size, (960, 180))
         self.assertEqual(
             read_speech(self.fixture.projects, self.project_id, self.fixture.version_id, 0),
-            [(1.0, 3.0, "大家好", False), (3.0, 4.0, "應該吧", True)],
+            [(1.0, 3.0, "大家好", False, "zh"), (3.0, 4.0, "應該吧", True, "ja")],
         )
         cards = Path(self.fixture.projects.root) / self.project_id / "cards"
         self.assertEqual(list(cards.glob("*.wav")), [])
-        # The AI reads the card: its frames, sound and speech, without looking at the original again.
-        survey = self.fixture.call(self.tools, "survey_source_media", {})
-        entry = survey.payload["sources"][0]
-        self.assertEqual(entry["frames"], 3)
-        self.assertEqual((entry["sound"], entry["speech"]), ("ordinary", ["1-3s 大家好", "3-4s 應該吧 (unsure)"]))
-        self.assertEqual(len(opened), 1)
-        with Image.open(survey.images[0]) as page:
-            self.assertEqual(page.size, (960, 90))
-        found = self.fixture.call(self.tools, "search_source_dialogue", {"query": "大家", "include_drafts": True})
-        self.assertEqual([u["text"] for u in found.payload["utterances"]], ["大家好"])
-        self.assertEqual(found.payload["coverage"]["untranscribed_version_ids"], [])
         # A second pass keeps what is made.
         proxies = SourceProxies(self.fixture.projects, self.tools.media, lambda: (lambda **options: Recogniser(), {}))
         try:
-            proxies.prepare(self.project_id, "zh")
+            proxies.prepare(self.project_id)
         finally:
             proxies.close()
         self.assertEqual(len(opened), 1)
+
+    def test_the_same_footage_in_another_project_is_not_prepared_again(self):
+        self.proxies.prepare(self.project_id)
+        other = ProductionFixture()
+        other.setUp()
+        try:
+            root = Path(self.fixture.projects.root)
+            there = root / other.project.project_id
+            if there.exists():
+                there = root / ("prj_" + "0" * 32)
+            os.replace(Path(other.projects.root) / other.project.project_id, there)
+            with mock.patch("clipen.editing.source_proxies._build", side_effect=AssertionError("made again")):
+                from clipen.editing.source_sharing import borrow
+
+                for folder in ("proxies", "cards"):
+                    (there / folder).mkdir(exist_ok=True)
+                self.assertEqual(borrow(self.fixture.projects, there.name), 1)
+                self.assertEqual(borrow(self.fixture.projects, there.name), 0)
+            name = f"{self.fixture.version_id}-0"
+            self.assertEqual(
+                sorted(p.name for folder in ("proxies", "cards") for p in (there / folder).iterdir()),
+                sorted([f"{name}.json", f"{name}.mp4", f"{name}.jpg", f"{name}.json"]),
+            )
+            # Each project has files of its own, so changing or deleting one never reaches the other.
+            for folder in ("proxies", "cards"):
+                self.assertEqual({p.stat().st_nlink for p in (there / folder).iterdir()}, {1})
+            # Footage that only has the same name is another file.
+            with sqlite3.connect(there / "project.sqlite3") as database:
+                database.execute("PRAGMA ignore_check_constraints=1")
+                database.execute("UPDATE asset_versions SET size_bytes=size_bytes+1")
+            for path in (*(there / "proxies").iterdir(), *(there / "cards").iterdir()):
+                path.unlink()
+            self.assertEqual(borrow(self.fixture.projects, there.name), 0)
+        finally:
+            other.tearDown()
 
     def test_cards_show_more_frames_for_longer_footage_where_the_picture_changes(self):
         self.assertEqual(pick([], 0.1), [0.0])

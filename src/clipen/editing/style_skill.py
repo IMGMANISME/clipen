@@ -1,8 +1,9 @@
 """A film's own editing style, written as a template package a later film can be made with.
 
-Clipen reads it off the film as it stands: the pacing, colour, sound, captions and
-graphics of the current version, the request it was made from and every change the
-person asked for since. Nothing is sent to an AI; it is rewritten whenever a version
+It says two things apart. What the person wants: what they like, what they took out or never want
+again, and what they asked to change or changed themselves, along with what earlier films already
+taught. And what this film happened to look like: its pacing, colour, sound, captions and graphics,
+as background and never as amounts to reach. Nothing is sent to an AI; it is rewritten whenever a version
 is finished, kept with the project, and copied beside the exported film so the
 person can add it to their templates.
 """
@@ -28,7 +29,9 @@ _STATE = ".revision"
 # Designs kept as references; a page can be large, so only a few and only modest ones.
 _MAX_DESIGNS = 6
 _MAX_DESIGN_BYTES = 120 * 1024
-_MAX_REQUESTS = 20
+_MAX_TASTE = 20
+_NOTES = "style-notes.json"
+NOTE_KEYS = ("likes", "avoid")
 _MAX_SECTIONS = 12
 
 
@@ -40,14 +43,132 @@ def _clock(seconds):
     return tr(f"{seconds:.1f} 秒", f"{seconds:.1f} s")
 
 
-def _requests(repository, project_id, run_id):
+def _line(text, limit=300):
+    return " ".join(str(text or "").split())[:limit]
+
+
+def _events(repository, project_id, run_id, kind):
     with repository.projects.connect(project_id) as db:
         rows = db.execute(
-            "SELECT payload_json FROM edit_agent_events WHERE run_id=? AND event_type='refinement_requested' ORDER BY sequence",
-            (run_id,),
+            "SELECT payload_json FROM edit_agent_events WHERE run_id=? AND event_type=? ORDER BY sequence",
+            (run_id, kind),
         ).fetchall()
-    asked = [" ".join(str(json.loads(r["payload_json"]).get("instruction", "")).split()) for r in rows]
-    return [text[:300] for text in asked if text][-_MAX_REQUESTS:]
+    return [json.loads(row["payload_json"]) for row in rows]
+
+
+def _notes_path(repository, project_id):
+    return repository.projects.root / project_id / _NOTES
+
+
+def saved_notes(repository, project_id) -> dict[str, str]:
+    """What the person wrote about their own style when saving it: references they like, and what to avoid."""
+    path = _notes_path(repository, project_id)
+    try:
+        if path.is_symlink() or path.stat().st_size > 16000:
+            return dict.fromkeys(NOTE_KEYS, "")
+        value = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return dict.fromkeys(NOTE_KEYS, "")
+    return {key: str(value.get(key) or "") if isinstance(value, dict) else "" for key in NOTE_KEYS}
+
+
+def save_notes(repository, project_id, notes) -> None:
+    from .agent_models import bounded_text
+    from .production_media import atomic_json
+
+    names = {"likes": "喜歡的參考", "avoid": "不想要的"}
+    kept = {}
+    for key in NOTE_KEYS:
+        value = notes.get(key)
+        if value is None or isinstance(value, str) and not value.strip():
+            kept[key] = ""
+        else:
+            kept[key] = bounded_text(value, names[key], 1000)
+    atomic_json(_notes_path(repository, project_id), kept)
+
+
+def _own_lines(text):
+    return [line for line in (_line(part.lstrip("-•* ")) for part in text.splitlines()) if line]
+
+
+def _headings():
+    """The three lists of the person's taste, as written; a later film's style finds them again by these."""
+    return {
+        "likes": tr("### 喜歡", "### Likes"),
+        "avoid": tr("### 不要", "### Does not want"),
+        "changed": tr("### 改過的地方", "### Changed"),
+    }
+
+
+def _taught(skill):
+    """The taste an earlier film's style Skill already held, when this film was made with one."""
+    found = {"likes": [], "avoid": [], "changed": []}
+    names = {}
+    for language in ("zh-TW", "en"):
+        with speaking(language):
+            names.update({heading: key for key, heading in _headings().items()})
+    for text in (skill.get("resources") or {}).values():
+        if not isinstance(text, str) or not any(f"\n{heading}\n" in text for heading in names):
+            continue
+        current = None
+        for line in text.splitlines():
+            if line.startswith("#"):
+                current = names.get(line.strip())
+            elif current and line.startswith("- "):
+                found[current].append(line[2:].strip())
+    return found
+
+
+def _by_hand(repository, project_id, run_id, styles):
+    """What the person changed themselves, and what they went back on, in the words History uses."""
+    from .versions import versions
+
+    with repository.projects.connect(project_id) as db:
+        history = versions(db, run_id, repository.get(project_id, run_id).provider, styles)
+    history.reverse()  # Oldest first.
+    changed, undone = [], []
+    for before, entry in zip([None, *history], history):
+        if entry["kind"] == "manual" and entry.get("changes"):
+            removal = entry["changes"].startswith(tr("刪除", "Removed"))
+            (undone if removal else changed).append(tr(f"自己動手：{entry['changes']}", f"By hand: {entry['changes']}"))
+        if entry["kind"] == "restore" and before and before["kind"].startswith("ai_") and before.get("changes"):
+            undone.append(tr(f"看過又退回：{before['changes']}", f"Seen and undone: {before['changes']}"))
+    return changed, undone
+
+
+def _taste(repository, project_id, run_id, skill, styles):
+    """What this person likes, does not want and changed: this film's first, then what earlier films taught."""
+    own = saved_notes(repository, project_id)
+    likes, avoid, changed = _own_lines(own["likes"]), _own_lines(own["avoid"]), []
+    for reply in repository.person_replies(project_id, run_id):
+        if reply.get("change"):
+            changed.append(_line(reply["change"]))
+        elif reply.get("answer"):
+            question = _line(reply.get("question"), 120)
+            answer = _line(reply["answer"], 200)
+            changed.append(tr(f"問「{question}」，回答：{answer}", f"Asked “{question}”, answered: {answer}"))
+    for request in _events(repository, project_id, run_id, "refinement_requested"):
+        if _line(request.get("instruction")):
+            changed.append(_line(request["instruction"]))
+        for note in (request.get("references") or {}).get("items", []):
+            said, on = _line(note.get("note")), _line(note.get("element_text"), 40)
+            where = tr(f"（「{on}」）", f" (“{on}”)") if on else ""
+            if note.get("kind") == "remove":
+                if said or on:
+                    avoid.append((said or tr("拿掉這個", "take this out")) + where)
+            elif note.get("kind") in ("keep", "highlight"):
+                if said or on:
+                    likes.append((said or tr("這樣就好", "fine as it is")) + where)
+            elif note.get("kind") != "location" and said:
+                changed.append(said + where)
+    hand, undone = _by_hand(repository, project_id, run_id, styles)
+    taste = {"likes": likes, "avoid": avoid + undone, "changed": changed + hand}
+    taught = _taught(skill)
+    # The newest words win a place first; a list holds only what a reader will take in.
+    return {
+        key: list(dict.fromkeys([*reversed(lines[-_MAX_TASTE:]), *taught[key]]))[:_MAX_TASTE]
+        for key, lines in taste.items()
+    }
 
 
 def _pacing(timeline, video):
@@ -79,8 +200,20 @@ def _pacing(timeline, video):
         if e.effect_id == "video.transition" and e.parameters.get("kind", "none") != "none"
     ]
     cuts = max(0, len(video) - 1)
+    joined = sum(1 for e in effects if e.effect_id == "video.join")
+    if joined:
+        lines.append(
+            tr(
+                f"- {cuts} 個剪接點裡 {joined} 個用鏡頭動作或光把前後兩顆接在一起。",
+                f"- {joined} of {cuts} cuts are carried over with movement or light.",
+            )
+        )
     if transitions:
-        kinds = {"dip_black": tr("黑場", "dip to black"), "dip_white": tr("白場", "dip to white")}
+        kinds = {
+            "dip_black": tr("黑場", "dip to black"),
+            "dip_white": tr("白場", "dip to white"),
+            "dissolve": tr("溶接", "dissolve"),
+        }
         used = {}
         for p in transitions:
             used.setdefault(kinds.get(p["kind"], p["kind"]), []).append(p.get("duration_frames", 0))
@@ -97,12 +230,16 @@ def _pacing(timeline, video):
                 f"- {cuts - len(transitions)} of {cuts} cuts are straight cuts; transitions: {described}.",
             )
         )
-    elif cuts:
+    elif cuts and not joined:
         lines.append(
             tr(f"- {cuts} 個剪接點都是直接切，不用轉場。", f"- All {cuts} cuts are straight cuts, no transitions.")
         )
     named = {
         "video.speed_ramp": tr("變速", "speed ramp"),
+        "video.speed": tr("快慢動作", "speed change"),
+        "video.motion": tr("鏡頭移動", "camera move"),
+        "video.camera": tr("後製鏡頭運動", "camera move added afterwards"),
+        "video.look": tr("單顆鏡頭的光和質感", "light and texture on one shot"),
         "video.punch_in": tr("放大強調（punch-in）", "punch-in"),
         "video.slow_push": tr("慢推", "slow push"),
         "video.fade": tr("淡入淡出", "fade"),
@@ -124,6 +261,8 @@ def _colour(video):
         "saturation": tr("飽和", "saturation"),
         "brightness": tr("亮度", "brightness"),
         "gamma": "Gamma",
+        "white_warm": tr("白平衡冷暖", "white balance warmth"),
+        "white_green": tr("白平衡偏綠", "white balance green"),
         "temperature": tr("色溫", "temperature"),
         "tint": tr("色調", "tint"),
         "shadows": tr("暗部", "shadows"),
@@ -239,9 +378,68 @@ def _text(timeline, styles):
             if html and html not in seen:
                 seen.add(html)
                 designs.append((i.text, html, styles[i.style_id].get("look"), _seconds(i.duration_frames, timeline)))
+            drawing = styles[i.style_id].get("drawing")
+            if drawing and (code := _drawn(drawing)) not in seen:
+                seen.add(code)
+                designs.append((i.text, code, None, _seconds(i.duration_frames, timeline)))
     else:
         lines.append(tr("- 不加畫面效果。", "- No graphics."))
-    return lines, designs
+    return lines + _numbers(timeline, styles), designs
+
+
+def _numbers(timeline, styles):
+    """What was done after the cut, in the words of the tools that did it, so that a new film can start from the same
+    numbers. What was found in this film's own footage says nothing to another one and stays out."""
+    from clipen.post.ways import told
+
+    said = lambda values, without=(): json.dumps(
+        {
+            k: told(v) if isinstance(v, list) and k not in ("behind", "only", "except") else v
+            for k, v in values.items()
+            if k not in without and v is not None
+        },
+        ensure_ascii=False,
+    )
+    rows = []
+    video = [i for t in timeline.tracks if t.kind is TrackKind.VIDEO for i in t.items]
+    for name, label in (
+        ("video.film_look", tr("整支片的光和質感", "Light and texture of the whole film")),
+        ("video.look", tr("單顆鏡頭的光和質感", "Light and texture of one shot")),
+        ("video.camera", tr("鏡頭運動", "Camera")),
+        ("video.join", tr("接鏡頭", "Join")),
+    ):
+        found = [
+            said(e.parameters, ("of", "to", "hold", "depth_of", "only", "except"))
+            for i in video
+            for e in i.effects
+            if e.effect_id == name
+        ]
+        rows += [f"- {label}：`{one}`" for one in list(dict.fromkeys(found))[: 1 if name == "video.film_look" else 6]]
+    for t in timeline.tracks:
+        for i in t.items:
+            profile = styles.get(getattr(i, "style_id", ""), {})
+            if profile.get("component_id") == "drawn":
+                rows.append(
+                    f"- {tr('畫的', 'Drawn')}「{profile.get('name')}」：`{said(profile['settings'], ('stick', 'behind', 'fill'))}`"
+                )
+    captions = next(
+        (d["drawn"] for d in styles.values() if d.get("kind") == "caption_design" and d.get("drawn") is not None), None
+    )
+    if captions is not None and any(
+        styles.get(getattr(i, "style_id", ""), {}).get("kind") == "program_subtitle"
+        for t in timeline.tracks
+        for i in t.items
+    ):
+        rows.append(f"- {tr('字幕的樣子', 'Captions')}：`{said(captions)}`")
+    if not rows:
+        return []
+    return [
+        tr(
+            "- 後製工具用的數字在下面。照它的感覺重新調到新的鏡頭上，不要原樣搬：",
+            "- The numbers of the tools used after the cut are below. Set them anew for the new shots; do not copy them as they are:",
+        ),
+        *dict.fromkeys(rows[:40]),
+    ]
 
 
 def _looks(designs):
@@ -277,18 +475,43 @@ def _parameters(html):
     return list(dict.fromkeys(texts)), list(dict.fromkeys(colours))
 
 
+_DRAWN = "// piece.mjs"
+
+
+def _drawn(drawing):
+    """A drawing as one text: what it says, where its looks came from, and the two files that draw it."""
+    words = [
+        {k: w[k] for k in ("key", "label", "text", "font", "size", "x", "y", "color") if k in w}
+        for w in drawing["words"]
+    ]
+    source = (drawing.get("from_footage") or {}).get("what", "")
+    return "\n".join(
+        (
+            _DRAWN,
+            f"// words: {json.dumps(words, ensure_ascii=False)}",
+            f"// colors: {json.dumps(drawing.get('colors') or [], ensure_ascii=False)}",
+            f"// from: {source}",
+            *(f"// ---- {name}\n{text}" for name, text in sorted(drawing["files"].items())),
+        )
+    )
+
+
 def _design_file(index, name, html, look, seconds):
     fence = "~~~~"
     body = [
         f"# {name}",
         "",
         tr(
-            "這是原片使用的設計，文字只是範例；新影片沿用它的版面、字型、顏色與動態。",
-            "The design the original film used. Its text is only an example; a new film keeps its layout, type, colour and motion.",
+            "這是原片為那一顆鏡頭做的設計。新影片可以延續它的字型、顏色和動的方式，"
+            "但畫面不一樣，放在哪裡、怎麼和畫面接在一起、要不要有，都看新鏡頭重新決定。",
+            "The design made for one shot of the original film. A new film may carry on its type, colour and way of "
+            "moving, but its pictures differ: decide from the new shot where it goes, how it sits in the picture, "
+            "and whether it is there at all.",
         ),
         "",
     ]
-    texts, colours = _parameters(html)
+    drawn = html.startswith(_DRAWN)
+    texts, colours = ([], []) if drawn else _parameters(html)
     if seconds is not None:
         body += [
             tr(f"- 原片中出現約 {_clock(seconds)}。", f"- Shown for about {_clock(seconds)} in the original film.")
@@ -297,17 +520,27 @@ def _design_file(index, name, html, look, seconds):
         body += [tr(f"- 要換的文字：{'、'.join(texts)}。", f"- Words to replace: {', '.join(texts)}.")]
     if colours:
         body += [tr(f"- 可調整的顏色：{'、'.join(colours)}。", f"- Colours that can change: {', '.join(colours)}.")]
-    if seconds is not None or texts or colours:
+    if drawn:
         body += [
             tr(
-                "- 用法：用 add_custom_component 放上這段網頁，換掉文字、依新影片的設計系統調整顏色與時長，並依新鏡頭的構圖調整位置。",
-                "- How to use: place this page with add_custom_component, replace the words, adjust colours and length to the new film's design system, and its position to the new shot.",
+                "- 這是照著原片的一個地方畫的，留下的是手法。新影片從它自己的毛片重新找靠著什麼、"
+                "是什麼做的，再畫自己的，不要原樣放上。",
+                "- Drawn from one place in the original film; what carries over is how it was done. In a "
+                "new film, find in its own footage what the words lean on and are made of, and draw them anew.",
+            ),
+            "",
+        ]
+    elif seconds is not None or texts or colours:
+        body += [
+            tr(
+                "- 合適時才重新畫一個符合新鏡頭的，留它的字型、顏色和動法，不要原樣搬。",
+                "- Only when it fits, draw it anew for the new shot, keeping its type, colour and way of moving, never copied as it is.",
             ),
             "",
         ]
     if look:
         body += [tr("外觀：", "Look:"), "```json", json.dumps(look, ensure_ascii=False, indent=2), "```", ""]
-    body += [f"{fence}html", html, fence, ""]
+    body += [f"{fence}{'js' if drawn else 'html'}", html, fence, ""]
     return f"references/designs/{index:02d}.md", "\n".join(body)
 
 
@@ -335,9 +568,9 @@ def _structure(plan):
             tr("## 段落結構", "## Structure"),
             "",
             tr(
-                "原片依這個順序安排段落；新影片照同樣的段落用途與處理方式剪，內容換成新素材裡對應的事件。",
-                "The original film runs in this order. Cut a new film with the same purpose and treatment for each part, "
-                "filled with the matching events from its own footage.",
+                "原片這樣說故事。新影片可以延續這個說法；新素材沒有對應內容的段落就不要硬湊。",
+                "How the original film told its story. A new film may tell its own this way; leave out a part its "
+                "footage has nothing for.",
             ),
             "",
         ]
@@ -385,7 +618,7 @@ def _build(repository, project_id, run_id):
     styles = load_text_styles(repository.projects, project_id)
     text_lines, designs = _text(timeline, styles)
     designs = [d for d in designs if len(d[1].encode("utf-8")) <= _MAX_DESIGN_BYTES][:_MAX_DESIGNS]
-    requests = _requests(repository, project_id, run_id)
+    taste = _taste(repository, project_id, run_id, skill, styles)
     name = _name(project.name)[:64]
     today = datetime.now().strftime("%Y-%m-%d")
 
@@ -393,14 +626,30 @@ def _build(repository, project_id, run_id):
         f"# {name}",
         "",
         tr(
-            f"這份樣板由 Clipen 從作品「{project.name}」的實際剪輯整理而來（{today}）。製作新影片時沿用下面的剪輯習慣；"
-            "內容、地點和人物以新影片的素材為準，不要照抄原片的文字。",
-            f"Clipen wrote this template from how “{project.name}” was actually edited ({today}). Make a new film "
-            "with the habits below; its content, places and people come from the new footage, never copy the "
-            "original film's text.",
+            f"這份樣板由 Clipen 從作品「{project.name}」整理而來（{today}）。最重要的是「這個人的口味」：先照它剪。"
+            "後面是原片剪完的樣子，讓你知道這個口味做出來像什麼；數字只是紀錄，不是要湊的量，"
+            "內容、地點和人物都以新影片的素材為準。",
+            f"Clipen wrote this template from “{project.name}” ({today}). What matters most is “This person's taste”: "
+            "follow it first. The rest is how that film turned out, to show what the taste looks like in practice; its "
+            "numbers are a record, not amounts to reach. Content, places and people come from the new footage.",
         ),
         "",
     ]
+    if any(taste.values()):
+        body += [
+            tr("## 這個人的口味", "## This person's taste"),
+            "",
+            tr(
+                "都是這個人看片時說的或自己改的。看出背後在意什麼，新影片一開始就照著剪；"
+                "只和原片某一顆鏡頭有關的，不用照做。",
+                "All said or changed by the person while watching. Work out what they care about and cut a new film that "
+                "way from the start; skip what was only about one shot of that film.",
+            ),
+            "",
+        ]
+        for key, heading in _headings().items():
+            if taste[key]:
+                body += [heading, "", *(f"- {line}" for line in taste[key]), ""]
     if intent.get("brief"):
         body += [
             tr("## 原片的需求", "## What the original film asked for"),
@@ -409,23 +658,11 @@ def _build(repository, project_id, run_id):
             "",
         ]
     body += _structure(_plan(repository, project_id, run_id))
-    if requests:
-        body += [
-            tr("## 使用者修改時在意的事", "## What the person cared about in review"),
-            "",
-            tr(
-                "這些是審片時要求的修改，代表這位使用者的口味；新影片一開始就照這些方向剪。",
-                "Changes asked for while reviewing. They show this person's taste: cut a new film this way from the start.",
-            ),
-            "",
-            *(f"- {text}" for text in requests),
-            "",
-        ]
     body += [tr("## 節奏與畫面", "## Pacing and picture"), "", *_pacing(timeline, video), ""]
     body += [tr("## 調色", "## Colour"), "", *_colour(video), ""]
     body += [tr("## 字幕與畫面效果", "## Captions and graphics"), "", *text_lines, *_looks(designs), ""]
     body += [tr("## 聲音", "## Sound"), "", *_sound(video), ""]
-    if skill.get("name"):
+    if skill.get("name") and skill.get("skill_id") != "clipen-basic":
         body += [
             tr(
                 f"原片以「{skill['name']}」樣板製作，這份樣板延續它的做法。",
@@ -441,9 +678,9 @@ def _build(repository, project_id, run_id):
 
     description = tr(
         f"沿用「{project.name}」的剪輯風格：{len(video)} 個鏡頭的節奏、調色、字幕與畫面效果設計、配樂方式，"
-        f"以及使用者 {len(requests)} 次修改要求反映的口味。",
+        f"以及這個人喜歡、不要和改過的 {sum(map(len, taste.values()))} 件事。",
         f"Reuses the editing style of “{project.name}”: the pacing of its {len(video)} shots, colour, caption and "
-        f"graphics design, music, and the taste shown in {len(requests)} review requests.",
+        f"graphics design, music, and {sum(map(len, taste.values()))} things this person likes, does not want or changed.",
     )[:1024]
     files["SKILL.md"] = (
         "\n".join(["---", f"name: {name}", f"description: {description}", "---", "", *body]).rstrip() + "\n"
@@ -469,6 +706,11 @@ def _build(repository, project_id, run_id):
     seconds = round(_seconds(timeline.duration_frames, timeline))
     if 30 <= seconds <= 1200:
         binding["default_duration_seconds"] = seconds
+    from .speech_role import speech_role
+
+    role = speech_role(repository.projects, project_id, run_id, skill)
+    if role:
+        binding["speech"] = role
     files["clipen.json"] = json.dumps(binding, ensure_ascii=False, indent=2) + "\n"
     return revision.revision_id, files
 
@@ -501,13 +743,14 @@ def refresh(repository, project_id, run_id) -> dict:
     revision = repository.current_revision(project_id, run_id).revision_id
     target = folder(repository, project_id)
     marker = target / _STATE
+    written = hashlib.sha256(json.dumps(saved_notes(repository, project_id)).encode()).hexdigest()[:12]
     try:
-        if marker.read_text(encoding="utf-8").strip() == revision:
+        if marker.read_text(encoding="utf-8").split() == [revision, written]:
             return summary(repository, project_id)
     except OSError:
         pass
     revision, files = build(repository, project_id, run_id)
-    _write(target, {**files, _STATE: revision + "\n"})
+    _write(target, {**files, _STATE: f"{revision} {written}\n"})
     return summary(repository, project_id)
 
 
@@ -531,6 +774,7 @@ def summary(repository, project_id) -> dict:
         "name": meta.get("name", ""),
         "description": meta.get("description", ""),
         "in_library": added,
+        "notes": saved_notes(repository, project_id),
     }
 
 
@@ -546,10 +790,12 @@ def export_beside(repository, project_id, run_id, destination: Path, name: str) 
     return target
 
 
-def add_to_library(repository, project_id, run_id) -> dict:
+def add_to_library(repository, project_id, run_id, notes=None) -> dict:
     """Make the style one of the person's templates; adding it again replaces the earlier copy."""
     from clipen.skills.catalog import skill_library
 
+    if notes is not None:
+        save_notes(repository, project_id, notes)
     refresh(repository, project_id, run_id)
     package = skill_library().import_folder(folder(repository, project_id))
     return {"skill_id": package.skill_id, "name": package.name}

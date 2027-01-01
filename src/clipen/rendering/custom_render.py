@@ -152,6 +152,57 @@ _PRELUDE = """
     });
     await Promise.all(loading);
   };
+  // Held places: a layer drawn over one frame of a shot stays on what it was drawn over. window.clipen.hold[key]
+  // has, for each frame, how the held place moved since the frame it was marked in (fractions of the picture).
+  // data-clipen-on="key": a full-picture layer, drawn as if over the marked frame, moves with the place.
+  // data-clipen-face="key": a flat sheet, drawn as if seen straight on, is laid into the four marked corners.
+  // data-clipen-behind="key": whatever stands in front of the held surface, or a followed object, hides it.
+  const times = (a, b) => [0, 1, 2].map((r) => [0, 1, 2].map((c) => a[r][0] * b[0][c] + a[r][1] * b[1][c] + a[r][2] * b[2][c]));
+  const css = (m) => 'matrix3d(' + [m[0][0], m[1][0], 0, m[2][0], m[0][1], m[1][1], 0, m[2][1], 0, 0, 1, 0, m[0][2], m[1][2], 0, m[2][2]].map((v) => v.toFixed(9)).join(',') + ')';
+  // The movement that lays the unit square on four corners (top left, top right, bottom right, bottom left).
+  const laid = ([a, b, c, d]) => {
+    const dx1 = b[0] - c[0], dx2 = d[0] - c[0], sx = a[0] - b[0] + c[0] - d[0];
+    const dy1 = b[1] - c[1], dy2 = d[1] - c[1], sy = a[1] - b[1] + c[1] - d[1];
+    const k = dx1 * dy2 - dx2 * dy1, g = (sx * dy2 - dx2 * sy) / k, h = (dx1 * sy - sx * dy1) / k;
+    return [[b[0] - a[0] + g * b[0], d[0] - a[0] + h * d[0], a[0]], [b[1] - a[1] + g * b[1], d[1] - a[1] + h * d[1], a[1]], [g, h, 1]];
+  };
+  window.__clipenHold = async (frame) => {
+    const hold = (window.clipen && window.clipen.hold) || {}, follow = (window.clipen && window.clipen.follow) || {};
+    const w = innerWidth, h = innerHeight, loading = [];
+    const at = (key) => { const f = hold[key], n = f ? frame - f.first : -1; return f && n >= 0 && n < f.count && f.matrices[n] ? [f, n] : null; };
+    const place = (el, m) => {
+      el.style.position = 'absolute'; el.style.left = '0'; el.style.top = '0'; el.style.margin = '0';
+      el.style.transformOrigin = '0 0'; el.style.transform = css(m); el.style.visibility = 'visible';
+    };
+    document.querySelectorAll('[data-clipen-on]').forEach((el) => {
+      const now = at(el.getAttribute('data-clipen-on'));
+      if (!now) { el.style.visibility = 'hidden'; return; }
+      const m = times([[w, 0, 0], [0, h, 0], [0, 0, 1]], times(now[0].matrices[now[1]], [[1 / w, 0, 0], [0, 1 / h, 0], [0, 0, 1]]));
+      el.style.width = w + 'px'; el.style.height = h + 'px';
+      place(el, m);
+    });
+    document.querySelectorAll('[data-clipen-face]').forEach((el) => {
+      const now = at(el.getAttribute('data-clipen-face'));
+      if (!now || !now[0].corners) { el.style.visibility = 'hidden'; return; }
+      const sheet = times(laid(now[0].corners), [[1 / el.offsetWidth, 0, 0], [0, 1 / el.offsetHeight, 0], [0, 0, 1]]);
+      place(el, times([[w, 0, 0], [0, h, 0], [0, 0, 1]], times(now[0].matrices[now[1]], sheet)));
+    });
+    document.querySelectorAll('[data-clipen-behind]').forEach((el) => {
+      const urls = el.getAttribute('data-clipen-behind').split(' ').filter(Boolean).map((key) => {
+        const f = hold[key] || follow[key], n = f ? frame - f.first : -1;
+        const there = f && n >= 0 && n < f.count && (hold[key] ? f.front && f.front[n] : f.bboxes[n]);
+        return there && window.clipen.stillOrigin ? window.clipen.stillOrigin + key + '/' + n + '.png' : null;
+      }).filter(Boolean);
+      el.style.position = 'absolute'; el.style.inset = '0';
+      const mask = [...urls.map((u) => 'url("' + u + '")'), 'linear-gradient(#000 0 0)'].join(',');
+      if (el.style.maskImage !== mask) {
+        el.style.maskImage = mask; el.style.maskSize = '100% 100%'; el.style.maskRepeat = 'no-repeat';
+        el.style.maskComposite = [...urls.map(() => 'exclude'), 'add'].join(',');
+        urls.forEach((u) => { const i = new Image(); i.src = u; loading.push(i.decode().catch(() => {})); });
+      }
+    });
+    await Promise.all(loading);
+  };
   const paint = () => document.documentElement && Object.entries(colors).forEach(([key, value]) => document.documentElement.style.setProperty('--clipen-' + key, value));
   // The page is the picture: no default margins, though the page may set its own. The look it uses
   // (shared fonts and colours as --look-* variables) comes first, so the page's own rules build on it.
@@ -163,7 +214,7 @@ _PRELUDE = """
     if (caption) document.documentElement.dataset.delivery = caption.delivery;
     paint();
     const base = document.createElement('style');
-    base.textContent = ':where(html, body) { margin: 0; padding: 0; background: transparent; }\\n' + __LOOK__;
+    base.textContent = ':where(html, body) { margin: 0; padding: 0; background: transparent; } html { overflow: hidden; }\\n' + __LOOK__;
     document.head.prepend(base);
   });
 })();
@@ -252,6 +303,28 @@ _VISIBLE_TEXT = """
 """
 
 
+# Where each character a viewer can read is drawn, as fractions of the picture: turned, leaning and moved as shown.
+_WORD_BOXES = """
+() => {
+  const boxes = [], w = innerWidth, h = innerHeight;
+  const walk = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+  for (let node = walk.nextNode(); node && boxes.length < 300; node = walk.nextNode()) {
+    const el = node.parentElement;
+    if (!node.textContent.trim() || !el || ['SCRIPT', 'STYLE', 'TEMPLATE'].includes(el.tagName)) continue;
+    if (!el.checkVisibility({ opacityProperty: true, visibilityProperty: true })) continue;
+    let at = 0;
+    for (const letter of node.textContent) {
+      const range = document.createRange();
+      range.setStart(node, at); at += letter.length; range.setEnd(node, at);
+      const b = range.getBoundingClientRect();
+      if (letter.trim() && b.width > 0 && b.height > 0) boxes.push([letter, b.left / w, b.top / h, b.right / w, b.bottom / h]);
+    }
+  }
+  return boxes;
+}
+"""
+
+
 def one_face_per_role(page, plan, duration, fps, sample=False):
     """Give each look role one face for the Chinese and Japanese it shows anywhere in the graphic, before drawing.
 
@@ -285,6 +358,7 @@ async ([frame, fps]) => {
   const hold = () => document.getAnimations().forEach((a) => { a.pause(); a.currentTime = ms; });
   hold();
   if (window.__clipenFollow) await window.__clipenFollow(frame);
+  if (window.__clipenHold) await window.__clipenHold(frame);
   if (typeof window.clipenFrame === 'function') await window.clipenFrame(frame, ms / 1000);
   hold();
   if (window.__clipenOneFace) window.__clipenOneFace();
@@ -303,13 +377,12 @@ def fail(code, detail=""):
 def _browser(playwright):
     # Playwright's own headless Chromium first: it is a plain program, so nothing shows on screen.
     # Google Chrome also draws, but each launch puts its icon in the Dock for a moment.
-    errors = []
-    for options in ({}, {"channel": "chrome"}):
-        try:
-            return playwright.chromium.launch(headless=True, args=["--disable-gpu", "--no-first-run"], **options)
-        except Exception as error:  # Not downloaded yet; try Google Chrome next.
-            errors.append(str(error).splitlines()[0])
-    fail("custom_component_renderer_missing", " / ".join(errors))
+    from clipen.painting.browser import launched
+
+    try:
+        return launched(playwright, ["--disable-gpu", "--no-first-run"])
+    except RuntimeError as error:
+        fail("custom_component_renderer_missing", str(error))
 
 
 PAGE = "https://clipen.local/component.html"
@@ -351,18 +424,19 @@ def render(job):
     """One page, or with "pages" many pages of the same design (one per caption) in one Chrome run."""
     from playwright.sync_api import sync_playwright
 
+    from clipen.painting.browser import sealed
+
     width, height = int(job["width"]), int(job["height"])
     with sync_playwright() as playwright:
         browser = _browser(playwright)
         try:
             # A fresh context is a fresh, throw-away profile: nothing of the user's Chrome is visible.
-            context = browser.new_context(
+            context = sealed(
+                browser,
                 viewport={"width": width, "height": height},
                 # Above 1 when an export is larger than the page was designed for.
                 device_scale_factor=float(job.get("scale", 1)),
                 java_script_enabled=True,
-                offline=False,
-                service_workers="block",
             )
             context.route("**/*", lambda route: _route(route, job))
             for one in job.get("pages") or [job]:
@@ -382,6 +456,7 @@ def _draw_page(context, job, one):
         "fps": fps,
         "durationFrames": int(one["duration"]),
         "follow": job.get("follow") or {},
+        "hold": job.get("hold") or {},
         "stillOrigin": STILL_ORIGIN,
         "shift": job.get("shift") or [0, 0],
     }
@@ -431,6 +506,15 @@ def _draw_page(context, job, one):
             fail("custom_component_frame_timeout", f"frame {frame}")
         except Error as error:
             fail("custom_component_script_error", problems[0] if problems else str(error))
+        if frame == one.get("words_frame"):
+            try:
+                boxes = page.evaluate(_WORD_BOXES)
+            except (TimeoutError, Error):
+                boxes = []  # Only a note for the designer; the graphic itself drew.
+            target = out / "words.json"
+            temporary = target.with_suffix(".part")
+            temporary.write_text(json.dumps(boxes, ensure_ascii=False), encoding="utf-8")
+            os.replace(temporary, target)
         target = out / f"f{int(frame):05d}.png"
         temporary = target.with_suffix(".part")
         temporary.write_bytes(data)

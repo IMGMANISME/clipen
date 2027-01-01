@@ -20,10 +20,13 @@ export const PLACES = [
   ['pyproject.toml', /^(version = ")([^"]+)(")/m],
   ['src/clipen/__init__.py', /^(__version__ = ")([^"]+)(")/m],
   // A lockfile states it twice: at the top and for the package itself.
+  ['desktop/package.json', /^(\s*"version": ")([^"]+)(")/m],
   ['package-lock.json', /^(  "version": ")([^"]+)(")/m],
   ['package-lock.json', /("": \{\n\s*"name": "[^"]+",\n\s*"version": ")([^"]+)(")/],
   ['apps/web/package-lock.json', /^(  "version": ")([^"]+)(")/m],
   ['apps/web/package-lock.json', /("": \{\n\s*"name": "[^"]+",\n\s*"version": ")([^"]+)(")/],
+  ['desktop/package-lock.json', /^(  "version": ")([^"]+)(")/m],
+  ['desktop/package-lock.json', /("": \{\n\s*"name": "[^"]+",\n\s*"version": ")([^"]+)(")/],
 ]
 
 const VERSION = /^(\d+)\.(\d+)\.(\d+)(?:-rc\.(\d+))?$/
@@ -59,8 +62,8 @@ export function next(current, bump) {
   throw new Error('用法：npm run release -- patch｜minor｜major｜x.y.z｜x.y.z-rc.N')
 }
 
-/** Writes `version` into every place; refuses if any place disagrees with the others first. */
-export function write(root, version) {
+/** Where the version is written under `root`, and the one version they all say; an error where they disagree. */
+function places(root) {
   const found = PLACES.map(([file, pattern]) => {
     const text = readFileSync(path.join(root, file), 'utf8')
     const match = text.match(pattern)
@@ -69,10 +72,21 @@ export function write(root, version) {
   })
   const versions = [...new Set(found.map((place) => place.current))]
   if (versions.length !== 1) throw new Error(`版本號不一致：${found.map((p) => `${p.file}=${p.current}`).join('、')}`)
+  return { found, version: versions[0] }
+}
+
+/** The one version of the npm package, the desktop app and the program both carry. Neither is packed where they differ. */
+export function theVersion(root = ROOT) {
+  return places(root).version
+}
+
+/** Writes `version` into every place; refuses if any place disagrees with the others first. */
+export function write(root, version) {
+  const { found, version: before } = places(root)
   const texts = new Map()
   for (const place of found) texts.set(place.file, (texts.get(place.file) ?? place.text).replace(place.pattern, `$1${version}$3`))
   for (const [file, text] of texts) writeFileSync(path.join(root, file), text)
-  return versions[0]
+  return before
 }
 
 function run(label, command, args, cwd = ROOT) {
@@ -111,5 +125,18 @@ function main() {
 }
 
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
-  try { main() } catch (error) { console.error(`✗ ${error.message}`); process.exit(1) }
+  // --check: before anything is packed; --write x.y.z: only the number, for a trial build of the app and the package.
+  const [what, version] = process.argv.slice(2)
+  try {
+    if (what === '--check') {
+      console.error(`版本 ${theVersion()}，每一處都一樣`)
+      const words = spawnSync(process.execPath, [path.join(ROOT, 'scripts/words.mjs')], { stdio: 'inherit' })
+      if (words.status !== 0) process.exit(1)
+    }
+    else if (what === '--write') {
+      if (!order(version)) throw new Error('版本號要像 1.1.13 或 1.1.13-rc.26。')
+      console.log(`${write(ROOT, version)} → ${version}`)
+    }
+    else main()
+  } catch (error) { console.error(`✗ ${error.message}`); process.exit(1) }
 }

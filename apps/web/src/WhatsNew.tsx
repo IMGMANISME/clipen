@@ -1,5 +1,6 @@
 import { english, intl, t } from './i18n'
 import { useEffect, useRef, useState } from 'react'
+import { StudioIcon } from './StudioIcon'
 import type { ReleaseNotes, UpdateStatus } from './api'
 
 const DISMISSED = 'clipen:update-dismissed'
@@ -27,20 +28,20 @@ export function UpdateBanner({ status }: { status: UpdateStatus | null }) {
   </div>
 }
 
-/** The version in the top bar. After an update it stands out as what's new until read; after that it
- * stays a quiet label that still opens this version's notes. */
+/** Whether this version's notes are there and not read yet. */
+export const unread = (status: UpdateStatus | null) => Boolean(status?.notes[status.current] && stored(SEEN) !== status.current)
+
+/** The version, in the settings: opens its notes, with a dot until they are read. */
 export function WhatsNewButton({ status }: { status: UpdateStatus | null }) {
   const [seen, setSeen] = useState(() => stored(SEEN))
   const [open, setOpen] = useState(false)
   if (!status) return null
   const notes = status.notes[status.current]
-  if (!notes) return <span className="version-label" data-tip={t('目前的 Clipen 版本', 'The Clipen version you have')}>v{status.current}</span>
+  if (!notes) return <span className="version-label">v{status.current}</span>
   const fresh = seen !== notes.version
   function close() { store(SEEN, notes!.version); setSeen(notes!.version); setOpen(false) }
   return <>
-    {fresh
-      ? <button type="button" className="whats-new-button" onClick={() => setOpen(true)}><i aria-hidden="true" />{t(`${notes.version} 更新了什麼`, `What's new in ${notes.version}`)}</button>
-      : <button type="button" className="version-label" onClick={() => setOpen(true)} data-tip={t(`看 ${notes.version} 更新了什麼`, `What's new in ${notes.version}`)}>v{status.current}</button>}
+    <button type="button" className={`version-label${fresh ? ' is-new' : ''}`} onClick={() => setOpen(true)} data-tip={t('更新了什麼', "What's new")}>v{status.current}<StudioIcon name="chevron" size={14} /></button>
     <WhatsNewDialog notes={notes} open={open} onClose={close} />
   </>
 }
@@ -70,7 +71,7 @@ function WhatsNewDialog({ notes, open, onClose }: { notes: ReleaseNotes; open: b
       </figure>)}
       {notes.changes[lang].length > 0 && <ul>{notes.changes[lang].map((change) => <li key={change}>{change}</li>)}</ul>}
       <div className="whats-new-foot">
-        <a href={notes.url} target="_blank" rel="noreferrer">{t('在 clipen.app 看完整說明 →', 'Read it on clipen.app →')}</a>
+        <a href={notes.url} target="_blank" rel="noreferrer">{t('完整說明', 'Read more')}</a>
       </div>
     </div>}
   </dialog>

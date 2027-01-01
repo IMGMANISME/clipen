@@ -11,7 +11,7 @@ import threading
 import time
 from urllib.request import HTTPRedirectHandler, Request, build_opener
 
-from clipen import __version__
+from clipen import __version__, places
 from clipen.i18n import tr
 
 NOTES_URL = "https://clipen.app/whats-new.json"
@@ -46,9 +46,12 @@ def _ours(url: object) -> bool:
 
 
 def _key(version: str) -> tuple[float, ...]:
-    """Release order: a test version x.y.z-rc.N comes before x.y.z, so it is offered x.y.z."""
+    """Release order: a test version x.y.z-rc.N comes before x.y.z, so it is offered x.y.z. 1.1.90 to 1.1.115 were only
+    ever trials of the desktop app and came before 1.1.13 (desktop/app/update.cjs has the same)."""
     release, _, test = version.partition("-")
     numbers = tuple(int(part) for part in re.findall(r"\d+", release))
+    if numbers[:2] == (1, 1) and len(numbers) == 3 and 90 <= numbers[2] <= 115:
+        return (1, 1, 13, numbers[2] - 1000)
     rc = re.findall(r"\d+", test)
     return (*numbers, (int(rc[0]) if rc else 0) if test else float("inf"))
 
@@ -110,7 +113,8 @@ def _check() -> dict:
                 notes[release["version"]] = release
     except Exception:  # The reminder still works without the notes.
         notes = {}
-    newer = latest is not None and _key(latest) > _key(__version__)
+    # `clipen update` renews the npm install; the desktop app is renewed by installing a newer app.
+    newer = latest is not None and _key(latest) > _key(__version__) and not places.desktop_app()
     return {
         "current": __version__,
         "latest": latest,

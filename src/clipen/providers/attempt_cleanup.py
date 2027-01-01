@@ -42,6 +42,23 @@ def _activity(folder: Path) -> tuple[float, int]:
     return latest, total
 
 
+def over(root: Path, now: float | None = None) -> list[Path]:
+    """Every file of the attempts nothing has written to within the last day: they are over, and nothing reads them again."""
+    now, found = time.time() if now is None else now, []
+    try:
+        entries = [e for e in os.scandir(root) if _ATTEMPT.fullmatch(e.name) and e.is_dir(follow_symlinks=False)]
+    except OSError:
+        return found
+    for entry in entries:
+        try:
+            if now - _activity(Path(entry.path))[0] < ATTEMPT_IN_USE_SECONDS:
+                continue
+        except OSError:
+            continue
+        found += [Path(directory) / name for directory, _, names in os.walk(entry.path) for name in names]
+    return found
+
+
 def sweep_attempts(root: Path, now: float | None = None) -> int:
     """Removes attempts unused for two weeks, then the oldest until the folder fits its limit.
     Attempts written to within the last day are kept. Returns the bytes freed."""

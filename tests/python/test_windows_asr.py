@@ -17,7 +17,7 @@ import test_analysis_setup as mac_setup
 
 from clipen.analysis import qwen_worker
 from clipen.analysis.setup import ASRSetupError, ASRSetupManager, ASRSetupState
-from clipen.analysis.transcription import LocalModelSnapshot, Qwen3ASRAdapter
+from clipen.analysis.transcription import LocalModelSnapshot, LocalSpeechAdapter
 from clipen.asr_release import (
     MAC_RELEASE,
     NOTICE_VERSION,
@@ -195,7 +195,7 @@ class WindowsSetupTests(mac_setup.ASRSetupManagerTests):
         self.assertEqual(manager.public_status()["notice"]["model"]["name"], "Qwen3-ASR 1.7B")
         manager.start_install(NOTICE_VERSION)
         self._wait(manager, ASRSetupState.READY)
-        with mock.patch("clipen.analysis.setup.Qwen3ASRAdapter") as adapter:
+        with mock.patch("clipen.analysis.setup.LocalSpeechAdapter") as adapter:
             manager.adapter_factory()()
         self.assertEqual(adapter.call_args.kwargs["backend"], "torch")
         self.assertEqual(adapter.call_args.kwargs["device"], "cuda")
@@ -218,7 +218,7 @@ class WindowsSetupTests(mac_setup.ASRSetupManagerTests):
         self.assertEqual(manager.gpu_fallback_reason, "asr_device_trial_failed")
         # From then on "auto" sets up the processor's recognizer without trying the card again.
         self.assertIs(choose_release(data, "Windows", "AMD64", gpu=GpuCheck(True, "ok")), WINDOWS_CPU_RELEASE)
-        with mock.patch("clipen.analysis.setup.Qwen3ASRAdapter") as adapter:
+        with mock.patch("clipen.analysis.setup.LocalSpeechAdapter") as adapter:
             manager.adapter_factory()()
         self.assertEqual(adapter.call_args.kwargs["device"], "cpu")
 
@@ -264,7 +264,7 @@ class WindowsSetupTests(mac_setup.ASRSetupManagerTests):
         seen = []
         manager = self.manager(
             trial=lambda python, model, _cancel: seen.append(
-                (model.parent.name.startswith(".staging-"), model.is_dir())
+                (model.parent.name.startswith(".partial-"), model.is_dir())
             )
         )
         manager.start_install(NOTICE_VERSION)
@@ -289,12 +289,15 @@ class TorchAdapterTests(unittest.TestCase):
             model = Path(directory) / "model"
             model.mkdir()
             snapshot = LocalModelSnapshot("qwen3-asr-1.7b", "rev", model, "0" * 64)
-            mac = Qwen3ASRAdapter(Path(sys.executable), snapshot)
-            windows = Qwen3ASRAdapter(Path(sys.executable), snapshot, backend="torch", device="cpu")
+            mac = LocalSpeechAdapter(Path(sys.executable), snapshot)
+            windows = LocalSpeechAdapter(Path(sys.executable), snapshot, backend="torch", device="cpu")
+            other = LocalSpeechAdapter(Path(sys.executable), snapshot, worker=Path(__file__))
+        # The worker is the one of the model's family, whichever that is.
+        self.assertEqual((mac.worker.name, other.worker), ("qwen_worker.py", Path(__file__).resolve()))
         self.assertEqual(mac._worker_command("--serve", model)[3:], ("--model", str(model)))
         self.assertEqual(windows._worker_command("--serve", model)[-4:], ("--backend", "torch", "--device", "cpu"))
         with self.assertRaises(ValueError):
-            Qwen3ASRAdapter(Path(sys.executable), snapshot, backend="onnx")
+            LocalSpeechAdapter(Path(sys.executable), snapshot, backend="onnx")
 
 
 class TorchWorkerTests(unittest.TestCase):
@@ -305,11 +308,11 @@ class TorchWorkerTests(unittest.TestCase):
             self.skipTest("numpy lives in the separately installed speech runtime")
         calls: list[object] = []
         backend = types.ModuleType("qwen_torch")
-        backend.load = lambda model, device: calls.append(("load", device)) or "runtime"
+        backend.load = lambda model, device, model_type: calls.append(("load", device)) or "runtime"
 
-        def transcribe(runtime, audio, language, max_new_tokens):
+        def transcribe(runtime, audio, language, max_new_tokens, context=""):
             calls.append(("transcribe", runtime, language))
-            return "今天天氣很好", [0.95] * 6, True
+            return "今天天氣很好", [0.95] * 6, True, None, 1.0, []
 
         backend.transcribe = transcribe
         opencc = types.ModuleType("opencc")
@@ -339,7 +342,7 @@ class TorchWorkerTests(unittest.TestCase):
             result = json.loads(output.read_text(encoding="utf-8"))
         self.assertEqual(calls[0], ("load", "cuda"))
         self.assertIn(("transcribe", "runtime", "Chinese"), calls)
-        self.assertEqual(responses[0]["qwen3_asr_runtime"], "qwen-asr-0.0.6-cuda")
+        self.assertEqual(responses[0]["speech_runtime"], "qwen-asr")
         self.assertEqual(responses[-1], {"type": "result", "ok": True})
         self.assertEqual(result["segments"][0]["text"], "今天天氣很好")
 
@@ -350,9 +353,9 @@ class TorchWorkerTests(unittest.TestCase):
             self.skipTest("numpy lives in the separately installed speech runtime")
         calls: list[object] = []
         backend = types.ModuleType("qwen_torch")
-        backend.load = lambda model, device: calls.append(("load", device)) or "runtime"
+        backend.load = lambda model, device, model_type: calls.append(("load", device)) or "runtime"
         backend.transcribe = lambda runtime, audio, language, tokens: (
-            calls.append(("heard", len(audio))) or ("", [], True)
+            calls.append(("heard", len(audio))) or ("", [], True, None, 1.0)
         )
         backend.version = lambda device: f"torch-{device}"
         responses: list[dict] = []
@@ -365,19 +368,19 @@ class TorchWorkerTests(unittest.TestCase):
         ):
             self.assertEqual(qwen_worker._trial(Path(directory)), 0)
         self.assertEqual(calls, [("load", "cuda"), ("heard", 16_000)])
-        self.assertEqual(responses, [{"qwen3_asr_trial": "torch-cuda"}])
+        self.assertEqual(responses, [{"speech_trial": "torch-cuda"}])
 
     def test_a_pytorch_model_folder_must_hold_only_regular_files_with_a_config(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
             model = Path(directory)
             (model / "model.safetensors").write_bytes(b"weights")
             with self.assertRaises(ValueError):
-                qwen_worker._torch_model_files(model)
+                qwen_worker._model_files(model)
             (model / "config.json").write_text("{}", encoding="utf-8")
-            qwen_worker._torch_model_files(model)
+            qwen_worker._model_files(model)
             mac_setup.symlink_or_skip(self, model / "linked", model / "config.json")
             with self.assertRaises(ValueError):
-                qwen_worker._torch_model_files(model)
+                qwen_worker._model_files(model)
 
 
 if __name__ == "__main__":

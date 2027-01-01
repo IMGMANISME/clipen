@@ -8,7 +8,7 @@ from dataclasses import replace
 import test_skill_production as fixtures
 
 from clipen.domain import TextClip, Track, TrackKind
-from clipen.editing.revision_scope import in_scope, normalize_scope, outside_changes
+from clipen.editing.revision_scope import normalize_scope
 from clipen.projects import ProjectError
 
 
@@ -28,13 +28,6 @@ class ScopeRulesTests(unittest.TestCase):
         ):
             with self.assertRaises(ProjectError):
                 normalize_scope(bad, 300, 30)
-
-    def test_an_item_belongs_to_the_ranges_when_at_least_half_plays_there(self):
-        scope = [{"start_frame": 120, "end_frame": 240}]
-        self.assertTrue(in_scope(150, 30, scope))
-        self.assertTrue(in_scope(100, 40, scope))  # 20 of 40 frames inside
-        self.assertFalse(in_scope(90, 40, scope))  # 10 of 40 frames inside
-        self.assertFalse(in_scope(0, 300, scope))  # music under the whole film
 
 
 class ScopedRoundTests(unittest.TestCase):
@@ -98,24 +91,6 @@ class ScopedRoundTests(unittest.TestCase):
             )
         self.assertEqual(intent["latest_revision_request"]["scope"][0]["start_frame"], 120)
 
-    def test_the_ai_may_change_what_plays_inside_the_ranges(self):
-        self.hand_over([{"start_frame": 120, "end_frame": 240}])
-        self.tools._save(self.with_caption("caption-two", 160, "新的第二句"), "改第二句")
-        self.assertEqual(self.captions()["caption-two"], (160, "新的第二句"))
-
-    def test_a_save_that_reaches_outside_the_ranges_is_refused(self):
-        self.hand_over([{"start_frame": 120, "end_frame": 240}])
-        with self.assertRaises(ProjectError) as refused:
-            self.tools._save(self.with_caption("caption-one", 30, "改到範圍外"), "改第一句")
-        self.assertEqual(refused.exception.code, "revision_out_of_scope")
-        self.assertIn("第一句", str(refused.exception))
-        self.assertEqual(self.captions()["caption-one"], (30, "第一句"))
-
-    def test_a_round_on_the_whole_film_is_not_limited(self):
-        self.hand_over(None, "whole-round")
-        self.tools._save(self.with_caption("caption-one", 30, "整支都能改"), "改第一句")
-        self.assertEqual(self.captions()["caption-one"], (30, "整支都能改"))
-
     def test_people_editing_by_hand_are_never_limited(self):
         self.hand_over([{"start_frame": 120, "end_frame": 240}])
         self.repository.cancel(self.project, self.run)
@@ -124,42 +99,6 @@ class ScopedRoundTests(unittest.TestCase):
             self.project, self.run, self.with_caption("caption-one", 30, "手動改"), "手動", allow_user_edit=True
         )
         self.assertNotEqual(base, self.current().timeline)
-
-    def test_outside_changes_names_what_moved_and_ignores_what_did_not(self):
-        base = self.current().timeline
-        scope = [{"start_frame": 120, "end_frame": 240}]
-        self.assertEqual(outside_changes(base, base, scope), [])
-        self.assertEqual(outside_changes(base, self.with_caption("caption-two", 160, "x"), scope), [])
-        # A caption inside may not be stretched out across the range's edge.
-        self.assertEqual(len(outside_changes(base, self.with_caption("caption-two", 100, "x"), scope)), 1)
-        self.assertEqual(len(outside_changes(base, replace(base, duration_frames=base.duration_frames + 1), scope)), 1)
-
-    def test_replacing_captions_in_a_limited_round_keeps_those_outside(self):
-        self.hand_over([{"start_frame": 120, "end_frame": 240}])
-        built = [TextClip("caption-new", 130, 40, "換過的話", "plain")]
-        with (
-            unittest.mock.patch.object(type(self.tools), "_production_list_transcripts") as cues,
-            unittest.mock.patch("clipen.editing.program_subtitles.make_subtitle_items", return_value=built),
-        ):
-            cues.return_value.payload = {"cues": [{"cue_id": "c1", "text": "換過的話"}]}
-            self.tools._production_replace_subtitles(
-                {"captions": [{"cue_id": "c1", "text": "換過的話"}], "summary": "重做第二個鏡頭的字幕"}
-            )
-        self.assertEqual(self.captions(), {"caption-one": (30, "第一句"), "caption-new": (130, "換過的話")})
-
-    def test_a_caption_sent_for_outside_the_ranges_is_refused(self):
-        self.hand_over([{"start_frame": 120, "end_frame": 240}])
-        built = [TextClip("caption-out", 20, 40, "範圍外的話", "plain")]
-        with (
-            unittest.mock.patch.object(type(self.tools), "_production_list_transcripts") as cues,
-            unittest.mock.patch("clipen.editing.program_subtitles.make_subtitle_items", return_value=built),
-        ):
-            cues.return_value.payload = {"cues": [{"cue_id": "c1", "text": "範圍外的話"}]}
-            with self.assertRaises(ProjectError) as refused:
-                self.tools._production_replace_subtitles(
-                    {"captions": [{"cue_id": "c1", "text": "範圍外的話"}], "summary": "改字幕"}
-                )
-        self.assertIn("範圍外", str(refused.exception))
 
 
 import unittest.mock  # noqa: E402

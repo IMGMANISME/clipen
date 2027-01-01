@@ -12,6 +12,7 @@ from pathlib import Path
 from typing import Callable, Iterable
 
 from clipen.domain import EditTimeline, TextClip, TrackKind
+from clipen.media.outputs import BARE
 
 from .hardware import encode_flags
 
@@ -274,6 +275,7 @@ class FfmpegTitleCompositor:
                 previous,
                 "-map",
                 "0:a?",
+                *BARE,
                 *self.video,
                 "-c:a",
                 "copy",
@@ -465,6 +467,7 @@ def compose_dense_titles(
                 "[v]",
                 "-map",
                 "0:a?",
+                *BARE,
                 "-t",
                 str(timeline.duration_frames / fps),
                 "-r",

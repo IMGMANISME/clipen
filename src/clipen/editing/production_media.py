@@ -7,15 +7,20 @@ import math
 import os
 import secrets
 import threading
+from dataclasses import replace
 from fractions import Fraction
 from pathlib import Path
 
+from clipen import on_disk, post
 from clipen.analysis.transcription import unsure
 from clipen.domain import MediaClip, TrackKind
 from clipen.finishing.audio import open_asset, run_process
 from clipen.finishing.models import digest, encoded
 from clipen.media.handles import ffmpeg_input, passed
+from clipen.media.outputs import BARE
 from clipen.projects import ProjectError
+from clipen.rendering import hdr
+from clipen.rendering.pace import is_retimed
 
 
 def atomic_json(path, value):
@@ -54,28 +59,8 @@ class AgentAudioStore:
         records = self.records()
         known = {r["asset"]["asset_id"] for r in records}
         records.extend({"asset": a, "reference": reference} for a in assets if a["asset_id"] not in known)
-        if len(records) > 48:
-            raise ProjectError("agent_audio_limit", "這個作品已達 48 個音訊候選上限。", status_code=409)
-        atomic_json(self.manifest, records)
-
-    def measure_whole(self, asset_id, cancel):
-        """Measure again a track stored when only its first 90 seconds were analysed, or before
-        off-beats or the song's sections were measured."""
-        from clipen.finishing.audio import ANALYZED_SECONDS_LIMIT, measure_audio
-
-        records = self.records()
-        record = next((r for r in records if r["asset"]["asset_id"] == asset_id), None)
-        if record is None:
-            return
-        asset = record["asset"]
-        whole = asset.get("analyzed_seconds", 0) >= min(asset["duration_seconds"], ANALYZED_SECONDS_LIMIT) - 1
-        if whole and "offbeats_seconds" in asset and "sections" in asset:
-            return
-        fd, _ = open_asset(self.context(asset_id), asset_id)
-        try:
-            asset.update(measure_audio(fd, asset["stream_index"], cancel))
-        finally:
-            os.close(fd)
+        if len(records) > 96:
+            raise ProjectError("agent_audio_limit", "這個作品已達 96 個音訊候選上限。", status_code=409)
         atomic_json(self.manifest, records)
 
     def public_assets(self):
@@ -107,169 +92,42 @@ class AgentAudioStore:
         return {"assets": [asset], "directories": {asset["role"]: reference}}
 
 
-AREAS = ("top-left", "top", "top-right", "left", "center", "right", "bottom-left", "bottom", "bottom-right")
-
-
-def scene_reading(path):
-    """What a still holds for placing graphics: its main colours, and its calmest areas of a 3x3 grid
-    with their tone and average colour. Measured, so the model need not guess from a thumbnail."""
-    from PIL import Image, ImageFilter, ImageStat
-
-    def hex_colour(rgb):
-        return "#" + "".join(f"{round(v):02x}" for v in rgb[:3])
-
-    with Image.open(path) as source:
-        small = source.convert("RGB").resize((96, max(1, round(96 * source.height / source.width))))
-    counts = small.quantize(4, method=Image.Quantize.MEDIANCUT)
-    palette = counts.getpalette()
-    colours = sorted(counts.getcolors(), reverse=True)[:3]
-    edges = small.convert("L").filter(ImageFilter.FIND_EDGES)
-    width, height = small.size
-    cells = []
-    for n, name in enumerate(AREAS):
-        row, column = divmod(n, 3)
-        box = (column * width // 3, row * height // 3, (column + 1) * width // 3, (row + 1) * height // 3)
-        detail = ImageStat.Stat(edges.crop(box)).mean[0]
-        mean = ImageStat.Stat(small.crop(box)).mean
-        luma = 0.299 * mean[0] + 0.587 * mean[1] + 0.114 * mean[2]
-        cells.append((detail, name, mean, luma))
-    return {
-        "colors": [hex_colour(palette[3 * index : 3 * index + 3]) for _, index in colours],
-        "calm_areas": [
-            {
-                "area": name,
-                # Calibrated on phone footage at this size: sky and plain walls stay under 16, crowds over 30.
-                "detail": "clear" if detail < 16 else "some texture" if detail < 30 else "busy",
-                "tone": "dark" if luma < 85 else "bright" if luma > 170 else "mid",
-                "color": hex_colour(mean),
-            }
-            for detail, name, mean, luma in sorted(cells)[:3]
-        ],
-    }
-
-
-def optional_scene(path):
-    try:
-        return {"scene": scene_reading(path)}
-    except (OSError, ValueError):
-        return {}  # The still itself is the evidence; the reading only helps place graphics.
-
-
-def sample_frames(media, project_id, span, offsets, directory, cancel, *, width=640, measure_scene=True):
-    """Frames of a source for looking at; from its small stand-in when one is ready and wide enough."""
-    from .source_proxies import proxy_for
-
-    source = media.open(project_id, span.version_id)
-    proxy = proxy_for(media.projects, project_id, span.version_id, span.stream_index)
-    if proxy is not None and proxy[1] < width:
-        proxy = None
-    paths = []
-    manifest = []
-    try:
-        if span.stream_index not in source.video_stream_indices:
-            raise ProjectError("agent_video_missing", "指定來源沒有這個影像串流。", status_code=409)
-        unit = Fraction(span.time_base.numerator, span.time_base.denominator)
-        for offset in offsets:
-            seconds = int(span.start_pts) * unit + Fraction(str(offset))
-            path = directory / ("frame-" + secrets.token_hex(12) + ".png")
-            if proxy is not None:
-                # The stand-in's clock starts at the stream's first frame.
-                at, reading, stream, fds = float(seconds) - proxy[2], str(proxy[0]), "0:v:0", ()
-            else:
-                reading, stream = ffmpeg_input(source.descriptor), f"0:{span.stream_index}"
-                at, fds = float(seconds), (source.descriptor,)
-            run_process(
-                [
-                    "ffmpeg",
-                    "-v",
-                    "error",
-                    "-nostdin",
-                    "-seek_timestamp",
-                    "1",
-                    "-ss",
-                    f"{max(0.0, at):.9f}",
-                    "-i",
-                    reading,
-                    "-map",
-                    stream,
-                    "-frames:v",
-                    "1",
-                    "-vf",
-                    f"scale={width}:-2",
-                    "-threads",
-                    "1",
-                    str(path),
-                ],
-                cancel,
-                pass_fds=passed(fds),
-                timeout=30,
-            )
-            if not path.is_file() or not path.stat().st_size:
-                raise ProjectError("agent_sample_missing", "取樣時間沒有可解碼畫面。", status_code=409)
-            paths.append(path)
-            entry = {"offset_seconds": offset, "source_seconds": float(seconds), "version_id": span.version_id}
-            manifest.append(entry | optional_scene(path) if measure_scene else entry)
-    finally:
-        source.close()
-    return tuple(paths), manifest
-
-
-def frame_sheet(paths, labels, directory, *, columns=4, width=320):
-    """Several stills on one labelled sheet: a model reads them for a fraction of separate images."""
-    from PIL import Image, ImageDraw, ImageFont
-
-    tiles = []
-    for path in paths:
-        with Image.open(path) as frame:
-            tile = frame.convert("RGB")
-        tiles.append(tile.resize((width, round(tile.height * width / tile.width))))
-    height, label = max(t.height for t in tiles), 16
-    columns = min(columns, len(tiles))
-    rows = -(-len(tiles) // columns)
-    sheet = Image.new("RGB", (columns * (width + 4) - 4, rows * (height + label + 4) - 4), "white")
-    draw = ImageDraw.Draw(sheet)
-    font = ImageFont.load_default(size=12)
-    for n, (tile, text) in enumerate(zip(tiles, labels)):
-        x, y = (n % columns) * (width + 4), (n // columns) * (height + label + 4)
-        draw.text((x + 2, y + 1), text, fill="black", font=font)
-        sheet.paste(tile, (x, y + label))
-    path = directory / ("sheet-" + secrets.token_hex(12) + ".jpg")
-    sheet.save(path, quality=88)
-    return path
-
-
-def still_frame(media, project_id, item, timeline, offset_frames, cancel, *, folder=None):
-    """One frame of a shot as the film shows it (framing, push-ins, speed, grade and mosaic applied), sharp
-    enough to show as a picture in a graphic; kept by its content."""
-    return still_frames(media, project_id, item, timeline, offset_frames, 1, cancel, folder=folder)[0]
-
-
-def still_frames(media, project_id, item, timeline, offset_frames, count, cancel, *, folder=None):
+def still_frames(media, project_id, item, timeline, offset_frames, count, cancel, *, folder=None, quick=False):
     """Consecutive frames of a shot from offset_frames, each made as still_frame makes one."""
     import hashlib
     import tempfile
 
     from clipen.rendering.custom_components import still_root
-    from clipen.rendering.production_effects import grade_filters, mosaic_filters
     from clipen.rendering.renderer import FfmpegPreviewRenderer as Renderer
+
+    from .source_proxies import proxy_for
 
     span = item.source.span
     source = media.open(project_id, span.version_id)
     try:
         start = Renderer._seconds(span.start_pts, span.time_base)
+        reading, stream, fds = ffmpeg_input(source.descriptor), span.stream_index, (source.descriptor,)
+        sdr = hdr.of(source, stream)
+        if quick:
+            wide = min(1, 640 / max(timeline.width, timeline.height))
+            timeline = replace(
+                timeline, **{k: max(2, round(getattr(timeline, k) * wide / 2) * 2) for k in ("width", "height")}
+            )
+            stand_in = proxy_for(media.projects, project_id, span.version_id, span.stream_index)
+            if stand_in is not None:
+                # The stand-in's clock starts at the stream's first frame.
+                start = f"{max(0.0, float(start) - stand_in[2]):.6f}"
+                reading, stream, fds, sdr = str(stand_in[0]), 0, (), ""
         duration = Renderer._seconds(str(span.duration_pts), span.time_base)
-        # The same chain the film's render gives this shot, so a still laid over it lines up exactly.
-        filters = [
-            f"[0:{span.stream_index}]trim=duration={duration},setpts=PTS-STARTPTS,"
-            f"{Renderer.fill_filter(item, timeline)},"
-            f"fps={timeline.frame_rate.numerator}/{timeline.frame_rate.denominator}[base]"
-        ]
-        label = Renderer._retime_video(filters, "base", item, float(duration), 0)
-        effects = Renderer._video_effect_filters(item, timeline).removeprefix(",")
-        filters.append(f"[{label}]{effects + ',' if effects else ''}null{grade_filters(item)},format=yuv420p[styled]")
-        masked = mosaic_filters(filters, "styled", item, timeline, 0)
+        # The film's own chain for this shot, so a still laid over it lines up exactly; how the shot comes in and
+        # goes out is left off, or a still near a cut would be half black.
+        shown = replace(
+            item, effects=tuple(e for e in item.effects if e.effect_id not in {"video.transition", "video.fade"})
+        )
+        filters = []
+        Renderer.shot_filters(Renderer, filters, f"0:{stream}", duration, shown, None, timeline, 0, sdr)
         first, last = int(offset_frames), int(offset_frames) + int(count) - 1
-        filters.append(f"[{masked}]select=between(n\\,{first}\\,{last}),scale='min(1440,iw)':-2[still]")
+        filters.append(f"[v0]select=between(n\\,{first}\\,{last}),scale='min(1440,iw)':-2[still]")
         with tempfile.TemporaryDirectory() as temporary:
             pattern = Path(temporary) / "still-%04d.jpg"
             run_process(
@@ -285,7 +143,7 @@ def still_frames(media, project_id, item, timeline, offset_frames, count, cancel
                     "-t",
                     duration,
                     "-i",
-                    ffmpeg_input(source.descriptor),
+                    reading,
                     "-filter_complex",
                     ";".join(filters),
                     "-map",
@@ -301,7 +159,7 @@ def still_frames(media, project_id, item, timeline, offset_frames, count, cancel
                     str(pattern),
                 ],
                 cancel,
-                pass_fds=passed((source.descriptor,)),
+                pass_fds=passed(fds),
                 timeout=60 + int(count),
             )
             paths = [Path(temporary) / f"still-{n:04d}.jpg" for n in range(1, int(count) + 1)]
@@ -311,12 +169,12 @@ def still_frames(media, project_id, item, timeline, offset_frames, count, cancel
     finally:
         source.close()
     folder = still_root() if folder is None else Path(folder)
-    folder.mkdir(mode=0o700, parents=True, exist_ok=True)
+    on_disk.folder(folder, mode=0o700)
     names = []
     for data in pictures:
         name = hashlib.sha256(data).hexdigest()[:24] + ".jpg"
         if not (folder / name).is_file():
-            partial = folder / f".{name}.part"
+            partial = folder / f".{name}.{secrets.token_hex(4)}.part"
             partial.write_bytes(data)
             os.replace(partial, folder / name)
         names.append(name)
@@ -339,7 +197,7 @@ def transcript_cues(projects, project_id, timeline, *, include_drafts=False):
                 )
                 if source_mode == "mute":
                     continue
-                if any(e.effect_id == "video.speed_ramp" for e in clip.effects):
+                if is_retimed(clip):
                     limitations.append({"item_id": clip.item_id, "reason": "speed_ramp_requires_new_transcription"})
                     continue
                 span = clip.source.span
@@ -450,10 +308,13 @@ def transcript_cues(projects, project_id, timeline, *, include_drafts=False):
 
 
 PRODUCTION_EFFECTS = {
+    *post.EFFECTS,
     "video.punch_in",
     "video.slow_push",
     "video.reframe",
     "video.speed_ramp",
+    "video.speed",
+    "video.motion",
     "video.grade",
     "video.mosaic",
     "video.transition",
@@ -569,6 +430,7 @@ def mix_audio_layers(media, project_id, timeline, base, output, cancel):
             "0:v:0",
             "-map",
             "[aout]",
+            *BARE,
             "-c:v",
             "copy",
             "-c:a",
@@ -604,6 +466,12 @@ def load_text_styles(projects, project_id):
     return json.loads(path.read_text())
 
 
+def keep_text_styles(projects, project_id, styles):
+    """Keeps these with any that came in meanwhile, the person's own change while an AI was drawing: a style is named
+    after what is in it, so none ever takes the place of another."""
+    atomic_json(text_style_path(projects, project_id), {**load_text_styles(projects, project_id), **styles})
+
+
 _restoring = {}
 _restoring_guard = threading.Lock()
 _log = logging.getLogger(__name__)
@@ -621,7 +489,7 @@ def restore_missing_stills(projects, project_id, styles, *, style_ids=None, medi
     """Take again the freeze frames graphics show when Clipen's still folder no longer has them (a cleanup,
         a new Mac, a project brought over from elsewhere). Each comes from the shot as it was in the first version
         that has the graphic, through the same capture, cutout and follow steps that made it, and is kept under
-        the name the graphic asks for. A capture is exact, so a frame comes back as the same file; a cutout can
+        the name the graphic asks for. A capture is exact, so a frame comes back as the same picture; a cutout can
         differ by a few edge pixels when the cutout model has changed since, and is kept with a warning in the log;
     a cutout that loses the object in frames where the original had it is not kept at all. Returns the files it
     could not make."""
@@ -644,7 +512,7 @@ def restore_missing_stills(projects, project_id, styles, *, style_ids=None, medi
 
     media = media or MediaPreviewRepository(projects)
     cancel = cancel or threading.Event()
-    root.mkdir(mode=0o700, parents=True, exist_ok=True)
+    on_disk.folder(root, mode=0o700)
     left = []
     with _restoring_guard:
         lock = _restoring.setdefault(project_id, threading.Lock())
@@ -682,6 +550,17 @@ def restore_missing_stills(projects, project_id, styles, *, style_ids=None, medi
                     )
                 except (ProjectError, OSError, KeyError, TypeError, ValueError):
                     pass
+                left += [name for name in names if not (root / name).is_file()]
+            for held in (profile.get("holds") or {}).values():
+                names = [name for name in held.get("front") or () if name]
+                shot = shots.get(held["item_id"])
+                if shot is not None and any(not (root / name).is_file() for name in names):
+                    from .holds import remake
+
+                    try:
+                        remake(media, project_id, shot, timeline, held, root, cancel)
+                    except (ProjectError, OSError, KeyError, TypeError, ValueError):
+                        pass
                 left += [name for name in names if not (root / name).is_file()]
     return sorted(set(left))
 
@@ -736,10 +615,12 @@ def _restore_still(media, project_id, shot, timeline, still, names, root, cancel
                 os.replace(partial, target)
                 if hashlib.sha256(data).hexdigest()[:24] != Path(name).stem:
                     differ.append(name)
-        if differ:
+        # A plain frame is the same frame of the same shot; ffmpeg writes its own version into every picture, so another
+        # ffmpeg never gives the same file. Only a cutout can really have come out differently.
+        if differ and cut is not None:
             _log.warning(
                 "still rebuilt with different bytes, kept under the original name: %s",
-                _still_difference(still, names, differ, None if cut is None else report),
+                _still_difference(still, names, differ, report),
             )
 
 
@@ -809,6 +690,8 @@ def _style_still_files(profile):
         for file in (still.get("follow") or {}).get("files", ()):
             if isinstance(file, str):
                 files.add(file)
+    for held in (profile.get("holds") or {}).values():
+        files |= {file for file in held.get("front") or () if file}
     return files
 
 
@@ -838,7 +721,7 @@ def prune_unused_stills(projects, project_id):
     if projects is None:
         return 0
     styles = load_text_styles(projects, project_id)
-    if not any(isinstance(profile, dict) and profile.get("stills") for profile in styles.values()):
+    if not any(isinstance(profile, dict) and _style_still_files(profile) for profile in styles.values()):
         return 0
     live_ids = set()
     with projects.connect(project_id) as db:
@@ -867,7 +750,7 @@ def prune_unused_stills(projects, project_id):
     dead_styles = [
         sid
         for sid, profile in styles.items()
-        if sid not in live_ids and isinstance(profile, dict) and profile.get("stills")
+        if sid not in live_ids and isinstance(profile, dict) and _style_still_files(profile)
     ]
     if not dead_styles:
         return 0
@@ -913,19 +796,52 @@ def prune_unused_stills(projects, project_id):
     return removed
 
 
+def _number(value):
+    try:
+        return float(Fraction(str(value)))
+    except (ValueError, ZeroDivisionError):
+        return 0.0
+
+
+def _upright(details):
+    """Width and height as the footage is seen: a phone held upright stores its picture lying down."""
+    size = [int(details["width"]), int(details["height"])]
+    return size[::-1] if abs(int(details.get("rotation") or 0)) % 180 == 90 else size
+
+
 def source_rows(projects, project_id):
     """The live inventory is the authority; prior planning windows are not a source boundary."""
     with projects.connect(project_id) as db:
         rows = db.execute(
-            "SELECT i.version_id,i.display_name,s.stream_index,s.kind,s.details_json,v.probe_json FROM current_inventory c JOIN inventory_runs r ON r.run_id=c.run_id JOIN inventory_items i ON i.run_id=r.run_id JOIN assets a ON a.asset_id=i.asset_id JOIN asset_versions v ON v.version_id=i.version_id JOIN media_streams s ON s.version_id=i.version_id WHERE c.slot=1 AND r.state='succeeded' AND a.role IN ('source','added') AND i.status='usable' AND s.kind IN ('video','audio') ORDER BY i.display_name,i.version_id,s.stream_index LIMIT 10001"
+            "SELECT i.version_id,i.display_name,i.kind AS file_kind,s.stream_index,s.kind,s.details_json,v.probe_json FROM current_inventory c JOIN inventory_runs r ON r.run_id=c.run_id JOIN inventory_items i ON i.run_id=r.run_id JOIN assets a ON a.asset_id=i.asset_id JOIN asset_versions v ON v.version_id=i.version_id JOIN media_streams s ON s.version_id=i.version_id WHERE c.slot=1 AND r.state='succeeded' AND a.role IN ('source','added') AND i.status='usable' AND s.kind IN ('video','audio') ORDER BY i.display_name,i.version_id,s.stream_index LIMIT 10001"
         ).fetchall()
     if len(rows) > 10000:
         raise ProjectError("agent_source_limit", "素材串流超過上限，請拆分作品。", status_code=409)
-    result = []
+    result, stills = [], set()
     for row in rows:
         details = json.loads(row["details_json"])
         probe = json.loads(row["probe_json"] or "{}")
         if details.get("attached_pic") or details.get("timed_thumbnails"):
+            continue
+        if row["file_kind"] == "image":
+            # It stands still: how long it is shown is for whoever makes the film to say. One picture, whatever its file is made of.
+            if row["version_id"] in stills:
+                continue
+            stills.add(row["version_id"])
+            result.append(
+                {
+                    "version_id": row["version_id"],
+                    "display_name": row["display_name"],
+                    "stream_index": row["stream_index"],
+                    "kind": "image",
+                    "start_pts": "0",
+                    "end_pts": "0",
+                    "time_base": {"num": 1, "den": 1},
+                    "duration_seconds": None,
+                    "frame_rate": 0,
+                    **({"size": _upright(details)} if details.get("width") and details.get("height") else {}),
+                }
+            )
             continue
         try:
             base = Fraction(details["time_base"])
@@ -949,6 +865,8 @@ def source_rows(projects, project_id):
                 "end_pts": str(start + duration),
                 "time_base": {"num": base.numerator, "den": base.denominator},
                 "duration_seconds": float(duration * base),
+                "frame_rate": round(_number(details.get("avg_frame_rate") or details.get("r_frame_rate")), 3),
+                **({"size": _upright(details)} if details.get("width") and details.get("height") else {}),
             }
         )
     return result

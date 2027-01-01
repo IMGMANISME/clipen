@@ -8,30 +8,32 @@ import tempfile
 import threading
 import types
 import unittest
+from dataclasses import replace
 from pathlib import Path
 from unittest.mock import patch
 
-from clipen import places
+from clipen import cutout_release, places
 from clipen.editing import cutout, cutout_setup
+from clipen.local_models.catalog import newest, using
 
 
 class WindowsCutoutSetupTests(unittest.TestCase):
     def test_every_onnx_file_is_pinned_by_size_and_digest(self) -> None:
-        self.assertEqual(set(cutout.ONNX_FILES), set(cutout_setup.ONNX_HASHES))
-        self.assertEqual(len(cutout.ONNX_FILES), 4)
-        self.assertTrue(all(len(digest) == 64 for digest in cutout_setup.ONNX_HASHES.values()))
+        files = newest("cutout", "windows").files
+        self.assertEqual(len(files), 4)
+        self.assertTrue(all(size > 0 and len(digest) == 64 for _, size, digest in files))
 
     def test_windows_installs_the_onnx_build_in_its_own_folder(self) -> None:
         with patch.object(places, "WINDOWS", True):
             self.assertTrue(cutout_setup.supported())
             self.assertEqual(cutout.backend(), "onnx")
             self.assertEqual(cutout_setup.root_for(Path("data")).name, "sam2.1-tiny-onnx-v1")
-            build = cutout_setup._build()
-        self.assertEqual(build["model"], "onnx-community/sam2.1-hiera-tiny-ONNX")
-        self.assertIn("onnxruntime-directml==1.24.4", build["packages"])
+            release = cutout_release.release_for()
+        self.assertEqual(release.repository, "onnx-community/sam2.1-hiera-tiny-ONNX")
+        self.assertIn("onnxruntime-directml==1.24.4", release.packages)
         self.assertEqual(
-            build["url"]("vision_encoder.onnx"),
-            f"https://huggingface.co/onnx-community/sam2.1-hiera-tiny-ONNX/resolve/{cutout.ONNX_REVISION}"
+            release.url("vision_encoder.onnx"),
+            f"https://huggingface.co/onnx-community/sam2.1-hiera-tiny-ONNX/resolve/{release.revision}"
             "/onnx/vision_encoder.onnx",
         )
 
@@ -40,7 +42,15 @@ class WindowsCutoutSetupTests(unittest.TestCase):
             self.assertTrue(cutout_setup.supported())
             self.assertEqual(cutout.backend(), "coreml")
             self.assertEqual(cutout_setup.root_for(Path("data")).name, "sam2.1-tiny-coreml-v1")
-            self.assertEqual(cutout_setup._build()["receipt"], cutout_setup.RECEIPT)
+            # As installs made before this list existed wrote it, so they are still taken for ready.
+            self.assertEqual(
+                cutout_release.release_for().receipt,
+                {
+                    "model": "apple/coreml-sam2.1-tiny",
+                    "revision": "39ae0a8a83e5e6cd196e804bf7cccc5f8171f306",
+                    "runtime": ["coremltools==9.0", "numpy==2.2.6", "pillow==12.3.0"],
+                },
+            )
 
     def test_other_systems_are_told_cutout_is_not_supported(self) -> None:
         with patch.object(places, "WINDOWS", False), patch.object(sys, "platform", "linux"):
@@ -66,15 +76,14 @@ class WindowsCutoutSetupTests(unittest.TestCase):
         """The whole install with a stand-in model: downloaded from the onnx folder, checked against its
         digest, then found ready the next time."""
         contents = {"vision_encoder.onnx": b"encoder", "prompt_encoder_mask_decoder.onnx": b"decoder"}
-        files = {name: len(data) for name, data in contents.items()}
-        hashes = {name: hashlib.sha256(data).hexdigest() for name, data in contents.items()}
+        files = tuple((name, len(data), hashlib.sha256(data).hexdigest()) for name, data in contents.items())
         asked = []
 
         def download(request, timeout):
             asked.append(request.full_url)
             return io.BytesIO(contents[request.full_url.rsplit("/", 1)[1]])
 
-        def build_runtime(destination, cancel):
+        def build_runtime(destination, cancel, packages):
             # A runtime made on the Python running now, as venv makes one.
             python = places.venv_python(destination)
             python.parent.mkdir(parents=True)
@@ -85,8 +94,7 @@ class WindowsCutoutSetupTests(unittest.TestCase):
         with (
             tempfile.TemporaryDirectory() as directory,
             patch.object(places, "WINDOWS", True),
-            patch.object(cutout_setup, "ONNX_FILES", files),
-            patch.object(cutout_setup, "ONNX_HASHES", hashes),
+            using(replace(newest("cutout", "windows"), files=files)),
             patch.object(cutout_setup, "_build_runtime", build_runtime),
             patch("urllib.request.urlopen", download),
         ):
@@ -106,9 +114,8 @@ class WindowsCutoutSetupTests(unittest.TestCase):
         with (
             tempfile.TemporaryDirectory() as directory,
             patch.object(places, "WINDOWS", True),
-            patch.object(cutout_setup, "ONNX_FILES", {"vision_encoder.onnx": 3}),
-            patch.object(cutout_setup, "ONNX_HASHES", {"vision_encoder.onnx": "0" * 64}),
-            patch.object(cutout_setup, "_build_runtime", lambda destination, cancel: None),
+            using(replace(newest("cutout", "windows"), files=(("vision_encoder.onnx", 3, "0" * 64),))),
+            patch.object(cutout_setup, "_build_runtime", lambda destination, cancel, packages: None),
             patch("urllib.request.urlopen", lambda request, timeout: io.BytesIO(b"bad")),
         ):
             with self.assertRaises(Exception) as raised:
@@ -140,6 +147,54 @@ class WindowsCutoutSetupTests(unittest.TestCase):
         self.assertEqual(seen["timeout"], 180)
 
 
+class QuestionsTests(unittest.TestCase):
+    def test_one_body_is_asked_about_twice_in_its_own_part_of_the_picture_looked_at_once(self) -> None:
+        import numpy as np
+        from PIL import Image
+
+        from clipen.editing import cutout_worker
+
+        looks, asked = [], []
+
+        class Fake:
+            def __init__(self, _model):
+                pass
+
+            def look(self, picture):
+                looks.append(picture.size)
+                return "seen"
+
+            def masks(self, picture, box, points, labels, seen=None):
+                asked.append((seen, box, len(points), labels))
+                odds = np.full((1, 1, 3, 256, 256), -2.0, np.float32)
+                odds[0, 0, 1, 64:192, 64:192] = 3.0
+                return np.float32([[[0.2, 0.9, 0.4]]]), odds
+
+        def run(command, cancel, timeout):
+            with patch.object(cutout_worker, "Sam", Fake), patch.object(cutout_worker.sys, "argv", ["w", command[-1]]):
+                cutout_worker.main()
+
+        with (
+            tempfile.TemporaryDirectory() as directory,
+            patch.object(places, "WINDOWS", False),
+            patch.object(cutout_setup, "verified_runtime", lambda root: (Path("python"), Path("model"))),
+            patch("clipen.finishing.audio.run_process", run),
+        ):
+            picture = Path(directory) / "a.png"
+            Image.new("RGB", (640, 360)).save(picture)
+            one = {"picture": str(picture), "crop": [100, 50, 300, 250], "box": [0.2, 0.2, 0.4, 0.6]}
+            one |= {"include": [[0.3, 0.4]], "exclude": [[0.45, 0.5]]}
+            both = [{**one, "again": True}, {**one, "again": False}]
+            made = cutout.run_ask(Path(directory), both, Path(directory) / "answers.npz", threading.Event())
+        self.assertEqual(looks, [(200, 200)] * 2)
+        self.assertEqual([a[0] for a in asked], ["seen"] * 3)
+        self.assertAlmostEqual(asked[0][1][0], (0.2 * 640 - 100) / 200)
+        self.assertAlmostEqual(asked[1][1][0], 0.25 - 0.03)
+        self.assertEqual([a[3][-1] for a in asked], [0, 0, 0])
+        self.assertEqual((made[0]["crop"], made[0]["odds"].shape), ([100, 50, 300, 250], (3, 256, 256)))
+        self.assertEqual((float(made[1]["odds"][1, 100, 100]), float(made[1]["odds"][1, 10, 10])), (3.0, -2.0))
+
+
 class OnnxWorkerTests(unittest.TestCase):
     """Run with the cutout runtime's numpy and Pillow; ONNX Runtime itself is a stand-in."""
 
@@ -150,7 +205,7 @@ class OnnxWorkerTests(unittest.TestCase):
         except ImportError:
             self.skipTest("numpy lives in the separately installed cutout runtime")
 
-    def fake_runtime(self, failing_device=None):
+    def fake_runtime(self, failing_device=None, size=1024, maps=3):
         import numpy as np
 
         calls = []
@@ -161,12 +216,18 @@ class OnnxWorkerTests(unittest.TestCase):
                 self.device = "dml" if providers[0] == "DmlExecutionProvider" else "cpu"
                 calls.append(("open", self.name, self.device))
 
+            def get_inputs(self):
+                if "vision_encoder" in self.name:
+                    return [types.SimpleNamespace(name="pixel_values", shape=["batch", 3, size, size])]
+                named = [f"image_embeddings.{n}" for n in reversed(range(maps))]
+                return [types.SimpleNamespace(name=name, shape=[]) for name in ("input_points", *named)]
+
             def run(self, _names, feeds):
                 calls.append(("run", self.name, self.device, {k: getattr(v, "shape", None) for k, v in feeds.items()}))
                 if self.device == failing_device:
                     raise RuntimeError("device lost")
-                if self.name == "vision_encoder.onnx":
-                    return [np.zeros((1, 32, 256, 256)), np.zeros((1, 64, 128, 128)), np.zeros((1, 256, 64, 64))]
+                if "vision_encoder" in self.name:
+                    return [np.zeros((1, n + 1, 1, 1)) for n in range(maps)]
                 masks = np.full((1, 1, 3, 256, 256), -1.0, np.float32)
                 masks[0, 0, :, 64:192, 64:192] = 1.0
                 return [np.array([[[0.5, 0.9, 0.7]]], np.float32), masks, None]
@@ -179,13 +240,15 @@ class OnnxWorkerTests(unittest.TestCase):
         )
         return module, calls
 
-    def run_worker(self, module, include=()):
+    def run_worker(self, module, include=(), prefix=""):
         from PIL import Image
 
         from clipen.editing import cutout_worker
 
         with tempfile.TemporaryDirectory() as directory, patch.dict(sys.modules, {"onnxruntime": module}):
             root = Path(directory)
+            for name in ("vision_encoder.onnx", "vision_encoder.onnx_data", "prompt_encoder_mask_decoder.onnx"):
+                (root / f"{prefix}{name}").write_bytes(b"model")
             source = root / "frame.png"
             Image.new("RGB", (64, 48), (200, 80, 40)).save(source)
             request = root / "request.json"
@@ -223,6 +286,17 @@ class OnnxWorkerTests(unittest.TestCase):
         self.assertEqual(decoder["input_points"], (1, 1, 1, 2))
         self.assertEqual(decoder["input_labels"], (1, 1, 1))
         self.assertEqual(decoder["input_boxes"], (1, 1, 4))
+        encoder = next(call[3] for call in runs if call[1] == "vision_encoder.onnx")
+        self.assertEqual(encoder["pixel_values"], (1, 3, 1024, 1024))
+
+    def test_the_next_version_of_the_family_is_run_as_its_own_files_describe_it(self) -> None:
+        module, calls = self.fake_runtime(size=512, maps=4)
+        result, _ = self.run_worker(module, include=[(0.5, 0.5)], prefix="sam9_")
+        self.assertIsNotNone(result["bbox"])
+        encoder = next(call[3] for call in calls if call[:2] == ("run", "sam9_vision_encoder.onnx"))
+        decoder = next(call[3] for call in calls if call[:2] == ("run", "sam9_prompt_encoder_mask_decoder.onnx"))
+        self.assertEqual(encoder["pixel_values"], (1, 3, 512, 512))
+        self.assertEqual([decoder[f"image_embeddings.{n}"][1] for n in range(4)], [1, 2, 3, 4])
 
     def test_a_graphics_card_that_fails_hands_over_to_the_processor(self) -> None:
         module, calls = self.fake_runtime(failing_device="dml")

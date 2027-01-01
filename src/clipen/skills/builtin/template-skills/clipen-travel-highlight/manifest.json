@@ -1,22 +1,9 @@
 {
   "skill_id": "clipen-travel-highlight",
-  "version": "1.11.0",
+  "version": "3.0.0",
   "name": "旅遊精華",
   "template_id": "travel-highlight",
-  "visual_style_id": "tpl-travel-highlight",
-  "font_style_id": "cinematic-tw",
-  "editing_skills": [
-    "sky-backdrop-replace",
-    "behind-the-subject",
-    "portal-zoom-through",
-    "wipe-behind-passer",
-    "peel-subject-sticker",
-    "subject-across-cut",
-    "clone-multiply-entry",
-    "echo-trail-clone",
-    "letterbox-cinema",
-    "beat-punch-ramp",
-    "whip-pan-blur",
-    "film-reel-cut"
-  ]
+  "visual_style_id": "open",
+  "font_style_id": "default",
+  "speech": "under_music"
 }

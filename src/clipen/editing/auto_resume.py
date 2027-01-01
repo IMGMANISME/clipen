@@ -21,7 +21,10 @@ from dataclasses import dataclass
 from datetime import datetime
 from typing import Callable
 
+from clipen import usage_data
 from clipen.projects import ProjectError
+
+from . import one_film
 
 # How often the plan's usage is looked at again when nobody knows when it resets.
 CHECK_SECONDS = 10 * 60
@@ -63,6 +66,8 @@ class _Plan:
     exact: bool = False
     attempted_at: float | None = None
     error: str | None = None
+    # The account whose usage this was worked out from.
+    whose: str | None = None
 
 
 def _epoch(value: str | None) -> float | None:
@@ -94,22 +99,40 @@ class AutoResume:
         self._stop = threading.Event()
         self._thread: threading.Thread | None = None
 
+    def use(self, provider_id: str, account: Callable[[], dict] | None) -> None:
+        """Another AI edits from now on: only drafts of its own are carried on, by its own usage."""
+        with self._lock:
+            self.provider_id, self._account = provider_id, account
+            self._plans.clear()
+
     # The person's choice, kept with the run so it outlives the page and Clipen itself.
     def enabled(self, project_id: str, run_id: str) -> bool:
         with self.repository.projects.connect(project_id) as db:
             row = db.execute(
-                "SELECT json_extract(payload_json,'$.enabled') AS enabled FROM edit_agent_events WHERE run_id=? AND event_type=? ORDER BY sequence DESC LIMIT 1",
+                "SELECT json_extract(payload_json,'$.enabled') AS enabled,json_extract(payload_json,'$.whose') AS whose FROM edit_agent_events WHERE run_id=? AND event_type=? ORDER BY sequence DESC LIMIT 1",
                 (run_id, EVENT),
             ).fetchone()
         # Off until the person turns it on, so nobody's usage is spent without their say.
-        return row is not None and bool(row["enabled"])
+        # What they turned on was for the account that was signed in then: with another one they press for it.
+        return row is not None and bool(row["enabled"]) and not self._other(row["whose"])
 
     def set_enabled(self, project_id: str, run_id: str, enabled: object) -> dict | None:
         if not isinstance(enabled, bool):
             raise ProjectError("auto_resume_invalid", "自動繼續的設定格式不正確。", status_code=422)
         self.repository.get(project_id, run_id)
-        self.repository.record_run_event(project_id, run_id, EVENT, {"enabled": enabled})
+        who = self._whose()
+        self.repository.record_run_event(project_id, run_id, EVENT, {"enabled": enabled, **({"whose": who} if enabled and who else {})})
+        if enabled:
+            usage_data.used("auto_resume")
         return self.plan(project_id)
+
+    def _whose(self) -> str | None:
+        """The account the AI's program is signed in to, as last seen (providers/whose.py)."""
+        ask = getattr(self._account, "whose", None)
+        return ask() if ask else None
+
+    def _other(self, who: str | None) -> bool:
+        return bool(who and (now := self._whose()) and now != who)
 
     def _waiting(self, project_id: str):
         run = self.repository.latest(project_id)
@@ -117,6 +140,8 @@ class AutoResume:
             return None
         if run.provider != self.provider_id or self.repository.production_session(project_id, run.run_id) is None:
             return None
+        if not one_film.is_one(self.repository, project_id, run.run_id):
+            return None  # Only a film one conversation made can be gone on with.
         return run
 
     def _quota(self) -> object:
@@ -130,13 +155,13 @@ class AutoResume:
     def _plan_for(self, project_id: str, run, now: float) -> _Plan:
         key = (project_id, run.run_id)
         plan = self._plans.get(key)
-        if plan is None or plan.failed_at != run.completed_at:
-            # A new stop: look at the plan's usage at once.
+        if plan is None or plan.failed_at != run.completed_at or self._other(plan.whose):
+            # A new stop, or another account: look at the plan's usage at once.
             last = plan.attempted_at if plan else None
-            settled = (_epoch(run.completed_at) or now) + SETTLE_SECONDS
+            settled = 0 if plan is not None and self._other(plan.whose) else (_epoch(run.completed_at) or now) + SETTLE_SECONDS
             stopped = _epoch(run.completed_at) or now
             plan = _Plan(
-                failed_at=run.completed_at or "", next_check=max(now, settled), since=stopped, attempted_at=last
+                failed_at=run.completed_at or "", next_check=max(now, settled), since=stopped, attempted_at=last, whose=self._whose()
             )
             self._plans[key] = plan
         return plan
@@ -167,6 +192,7 @@ class AutoResume:
 
     def _look(self, plan: _Plan, now: float) -> None:
         quota = self._quota()
+        plan.whose = self._whose() or plan.whose
         kind, at = reset_time(quota, now)
         if kind == "ready":
             plan.resume_at, plan.exact, plan.next_check = now, False, now

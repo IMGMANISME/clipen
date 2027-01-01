@@ -1,39 +1,10 @@
 """Lifting one object out of a frame of the film, as a transparent picture a graphic can use."""
 
 import json
-from pathlib import Path
 
 from clipen import places
+from clipen.local_models import choice
 from clipen.projects import ProjectError
-
-# On a Mac: SAM 2.1 tiny as Apple converted it for Core ML, run on the GPU.
-MODEL = "apple/coreml-sam2.1-tiny"
-REVISION = "39ae0a8a83e5e6cd196e804bf7cccc5f8171f306"
-_PARTS = {
-    "ImageEncoder": (154372, 67069504),
-    "PromptEncoder": (20618, 2101056),
-    "MaskDecoder": (75167, 10222400),
-}
-# Each Core ML package is a folder: its manifest, the network and the weights.
-FILES = {
-    name: size
-    for part, (network, weights) in _PARTS.items()
-    for name, size in (
-        (f"SAM2_1Tiny{part}FLOAT16.mlpackage/Manifest.json", 617),
-        (f"SAM2_1Tiny{part}FLOAT16.mlpackage/Data/com.apple.CoreML/model.mlmodel", network),
-        (f"SAM2_1Tiny{part}FLOAT16.mlpackage/Data/com.apple.CoreML/weights/weight.bin", weights),
-    )
-}
-# On Windows: the same model exported for ONNX Runtime, which Clipen used on the Mac before Core ML; the
-# masks of the two matched (98-99.9% overlap).
-ONNX_MODEL = "onnx-community/sam2.1-hiera-tiny-ONNX"
-ONNX_REVISION = "b9034919d2d898944252ac8984061e0efa48ed21"
-ONNX_FILES = {
-    "vision_encoder.onnx": 354238,
-    "vision_encoder.onnx_data": 134084864,
-    "prompt_encoder_mask_decoder.onnx": 213114,
-    "prompt_encoder_mask_decoder.onnx_data": 20958208,
-}
 
 
 def backend():
@@ -41,12 +12,19 @@ def backend():
     return "onnx" if places.WINDOWS else "coreml"
 
 
+def model_in_use(data_root):
+    """The model a cutout is made with now, kept with the cutout; None where none is set up."""
+    from .cutout_setup import release_for
+
+    return None if data_root is None else release_for(data_root).release_id
+
+
 def _seconds_per_frame():
     # ONNX Runtime is slower than Core ML on a Mac's GPU, all the more on a processor alone.
     return 12 if backend() == "onnx" else 4
 
 
-def run_cutout(data_root, picture, box, output, cancel, *, include=(), exclude=()):
+def run_cutout(data_root, picture, box, output, cancel, *, include=(), exclude=(), release=None):
     """The object inside box (fractions of the frame: x0, y0, x1, y1) as an RGBA PNG the size of the frame,
     with how sure the model is and where the object ended up. Optional include/exclude points ([x, y]
     fractions) keep missed parts (e.g. an outstretched arm) or drop background blobs inside the box."""
@@ -59,6 +37,7 @@ def run_cutout(data_root, picture, box, output, cancel, *, include=(), exclude=(
         timeout=120 if backend() == "coreml" else 180,
         include=include,
         exclude=exclude,
+        release=release,
     )
     if not output.is_file():
         raise ProjectError("cutout_invalid", "無法讀取去背結果。", status_code=409)
@@ -87,12 +66,29 @@ def run_follow(data_root, pictures, box, outputs, cancel, *, include=(), exclude
     return result
 
 
-def _run(data_root, files, box, output, cancel, timeout, *, include=(), exclude=()):
+def run_ask(data_root, asked, output, cancel):
+    """Questions about single bodies ({picture, crop, box, include, exclude, again}, as painting.lead puts them), each
+    answered with {crop, scores, odds}: three candidates, 256 places across."""
+    import numpy as np
+
+    _run(data_root, {"asked": asked, "output": str(output)}, (), output, cancel, 60 + _seconds_per_frame() * len(asked))
+    if not output.is_file():
+        raise ProjectError("cutout_invalid", "無法讀取去背結果。", status_code=409)
+    with np.load(output, allow_pickle=False) as made:
+        return [
+            {"crop": one["crop"], "scores": made[f"scores{n}"], "odds": made[f"odds{n}"].astype(np.float32) / 16}
+            for n, one in enumerate(asked)
+        ]
+
+
+def _run(data_root, files, box, output, cancel, timeout, *, include=(), exclude=(), release=None):
     if data_root is None:
         raise ProjectError("cutout_unavailable", "本機去背環境尚未設定。", status_code=409)
-    from .cutout_setup import root_for, verified_runtime
+    from .cutout_setup import release_for, verified_runtime
 
-    binding = verified_runtime(root_for(data_root))
+    # The model in use, unless one is being tried before it is.
+    release = release or release_for(data_root)
+    binding = verified_runtime(choice.root(data_root, release))
     if binding is None:
         raise ProjectError(
             "cutout_unavailable", "還沒有本機去背模型，先用 prepare_local_cutout 準備。", status_code=409
@@ -104,7 +100,7 @@ def _run(data_root, files, box, output, cancel, timeout, *, include=(), exclude=
 
     request = output.with_suffix(".request.json")
     report = output.with_suffix(".report.json")
-    payload = {"model": str(model), "backend": backend(), **files, "box": list(box), "report": str(report)}
+    payload = {"model": str(model), "backend": release.backend, **files, "box": list(box), "report": str(report)}
     if include:
         payload["include"] = [list(point) for point in include]
     if exclude:
@@ -113,7 +109,7 @@ def _run(data_root, files, box, output, cancel, timeout, *, include=(), exclude=
     try:
         run_process(
             # -X utf8: a Windows Python reads and writes text in the system's code page unless told otherwise.
-            [str(python), "-X", "utf8", str(Path(__file__).with_name("cutout_worker.py")), str(request)],
+            [str(python), "-X", "utf8", str(release.worker), str(request)],
             cancel,
             timeout=timeout,
         )

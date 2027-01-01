@@ -21,25 +21,40 @@ const paths = {
   music: 'M9 18V5l11-2v13M9 18a3 3 0 1 1-6 0 3 3 0 0 1 6 0Zm11-2a3 3 0 1 1-6 0 3 3 0 0 1 6 0Z',
   history: 'M3 12a9 9 0 1 0 3-6.7M3 4v5h5M12 7v5l3 2',
   more: 'M5 12h.01M12 12h.01M19 12h.01',
+  clock: 'M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18ZM12 7v5l3 2',
   refresh: 'M20 12a8 8 0 1 1-2.6-5.9M20 4v5h-5',
   keyboard: 'M3 6h18v12H3zM7 10h.01M11 10h.01M15 10h.01M7 14h10',
   warning: 'M12 3 2 20h20L12 3Zm0 7v5m0 3h.01',
   minus: 'M5 12h14',
+  none: 'M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18ZM5.6 5.6l12.8 12.8',
+  undo: 'M9 14 4 9l5-5M4 9h10a6 6 0 0 1 0 12h-3',
+  chevron: 'm9 6 6 6-6 6',
   fit: 'M3 5v14M21 5v14M6 12h4M8 9l3 3-3 3M18 12h-4M16 9l-3 3 3 3',
   next: 'M5 5v14l10-7L5 5Zm14 0v14',
   stop: 'M6 6h12v12H6z',
+  previous: 'M19 5v14L9 12l10-7ZM5 5v14',
+  speaker: 'M4 9v6h4l5 4V5L8 9H4Zm12.5-.5a5 5 0 0 1 0 7M19 6a9 9 0 0 1 0 12',
+  muted: 'M4 9v6h4l5 4V5L8 9H4Zm13 1 5 5m0-5-5 5',
+  expand: 'M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5',
+  shrink: 'M9 4v5H4M15 4v5h5M9 20v-5H4M15 20v-5h5',
+  cover: 'M3 5h18v14H3zM3 16l5-5 4 4 3-3 6 5M15.5 9h.01',
   star: 'm12 3 2.8 5.7 6.2.9-4.5 4.4 1.1 6.2L12 17.3l-5.6 2.9 1.1-6.2L3 9.6l6.2-.9L12 3Z',
   copy: 'M9 9h10v10H9zM5 15H4a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1h10a1 1 0 0 1 1 1v1',
   trash: 'M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3',
+  gear: 'M12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6Zm7.4 0a1.65 1.65 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.65 1.65 0 0 0-2.8 1.2V21a2 2 0 1 1-4 0v-.1a1.65 1.65 0 0 0-2.8-1.2l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.65 1.65 0 0 0-1.2-2.8H3a2 2 0 1 1 0-4h.1a1.65 1.65 0 0 0 1.2-2.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.65 1.65 0 0 0 2.8-1.2V3a2 2 0 1 1 4 0v.1a1.65 1.65 0 0 0 2.8 1.2l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.65 1.65 0 0 0 1.2 2.8h.2a2 2 0 1 1 0 4h-.1a1.65 1.65 0 0 0-1.4 1.1Z',
+  search: 'M11 18a7 7 0 1 0 0-14 7 7 0 0 0 0 14Zm5-2 5 5',
+  up: 'M12 20V5m-6 6 6-6 6 6',
   sort: 'M4 7h12M4 12h9M4 17h6M18 7v10m0 0-3-3m3 3 3-3',
   lock: 'M5 11h14v10H5zM8 11V7a4 4 0 0 1 8 0v4',
   screen: 'M3 4h18v12H3zM8 20h8M12 16v4',
   slip: 'M4 5v14M20 5v14M8 12h8M10 9l-3 3 3 3M14 9l3 3-3 3',
   sliders: 'M4 6h9m4 0h3M4 12h3m4 0h9M4 18h11m4 0h1M15 4v4M9 10v4M17 16v4',
+  chart: 'M5 20v-6M12 20V5M19 20v-10',
+  server: 'M4 4h16v7H4zM4 13h16v7H4zM8 7.5h.01M8 16.5h.01',
 }
 export type StudioIconName = keyof typeof paths
 export function StudioIcon({ name, size = 18, style }: { name: StudioIconName; size?: number; style?: CSSProperties }) {
-  return <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={name === 'more' ? 3 : 1.5} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" style={style}>
+  return <svg width={`${size / 16}rem`} height={`${size / 16}rem`} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={name === 'more' ? 3 : 1.5} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" style={style}>
     {/* Every line icon draws at 1.5px whatever its size; the card's … menu keeps its heavier dots. */}
     <path d={paths[name]} vectorEffect={name === 'more' ? undefined : 'non-scaling-stroke'} /></svg>
 }

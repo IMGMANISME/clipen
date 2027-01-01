@@ -16,7 +16,7 @@ type Props = {
   hold?: number
 } & (
   /** A graphic as the person's changes leave it, which they can drag. */
-  | { component: ComponentDraft; onMove: (x: number, y: number) => void; limits: { x: number[]; y: number[] }; caption?: undefined }
+  | { component: ComponentDraft; /** Drawn with the brush: each change is drawn again, place and all. */ drawn?: boolean; onMove: (x: number, y: number) => void; limits: { x: number[]; y: number[] }; caption?: undefined }
   /** A caption as its design draws it: watched, not moved. */
   | { caption: string; captionDraft?: { text: string; delivery: string; emphasis: string[] }; component?: undefined; onMove?: undefined; limits?: undefined }
 )
@@ -25,13 +25,16 @@ type Props = {
 const AIM_WAIT_MS = 4000
 // The page is reloaded only once typing pauses this long; a move never reloads it.
 const SETTLE_MS = 250
+// What the brush drew takes the computer longer, so it waits until the person has let go.
+const DRAWN_SETTLE_MS = 700
 // How often the player asks whether the film without its text is ready, while the server makes it.
 const CUT_POLL_MS = 1500
 
-/** The draft as the page address carries it: base64url JSON, without the place, which moves the frame instead. */
-function encode(component: ComponentDraft) {
+/** The draft as the page address carries it: base64url JSON, without the place, which moves the frame
+ * instead; what the brush drew is drawn for its place, in the light there. */
+function encode(component: ComponentDraft, placed = false) {
   const { x: _x, y: _y, ...rest } = component
-  const bytes = new TextEncoder().encode(JSON.stringify(rest))
+  const bytes = new TextEncoder().encode(JSON.stringify(placed ? component : rest))
   return btoa(String.fromCharCode(...bytes)).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '')
 }
 
@@ -44,9 +47,10 @@ export function LiveFrame(props: Props) {
   const fps = timeline.frame_rate.num / timeline.frame_rate.den
   const { width, height } = timeline.canvas
   const base = `/api/projects/${encodeURIComponent(projectId)}/production/${encodeURIComponent(runId)}/live`
+  const drawn = 'drawn' in props && Boolean(props.drawn)
   const draft = 'captionDraft' in props && props.captionDraft ? `&draft=${encode(props.captionDraft as unknown as ComponentDraft)}` : ''
   const wanted = caption ? `${base}/caption?revision=${encodeURIComponent(revisionId)}&item=${encodeURIComponent(caption)}${draft}`
-    : `${base}/page?revision=${encodeURIComponent(revisionId)}&draft=${encode(component!)}`
+    : `${base}/page?revision=${encodeURIComponent(revisionId)}&draft=${encode(component!, drawn)}`
   // The film without its text: playing, being made by the server (a still shows meanwhile), or not to be had.
   const [cutState, setCutState] = useState<{ revision: string; state: 'live' | 'preparing' | 'failed'; progress: number }>({ revision: revisionId, state: 'live', progress: 0 })
   const now = cutState.revision === revisionId ? cutState : { revision: revisionId, state: 'live' as const, progress: 0 }
@@ -54,6 +58,9 @@ export function LiveFrame(props: Props) {
   const [attempt, setAttempt] = useState(0)
   // Two frames: the one showing, and the next one loading behind it until it is ready.
   const [pages, setPages] = useState<{ shown: string; next: string }>({ shown: '', next: wanted })
+  // The change whose first single frame is on screen.
+  const [soon, setSoon] = useState('')
+  const [moment, setMoment] = useState(at + Math.floor(duration / 2))
   const [box, setBox] = useState<Box | null>(null)
   // What the button shows follows the player itself: it starts on its own (unless held on a frame), and stops
   // at the film's end as the main player does.
@@ -74,9 +81,13 @@ export function LiveFrame(props: Props) {
 
   useEffect(() => {
     if (wanted === pages.next || wanted === pages.shown) return
-    const timer = window.setTimeout(() => setPages((last) => ({ ...last, next: wanted })), SETTLE_MS)
+    const timer = window.setTimeout(() => {
+      const now = Math.round((playhead.current ?? 0) * fps)
+      setMoment(cut.current?.paused && now >= at && now < at + duration ? now : at + Math.floor(duration / 2))
+      setPages((last) => ({ ...last, next: wanted }))
+    }, drawn ? DRAWN_SETTLE_MS : SETTLE_MS)
     return () => window.clearTimeout(timer)
-  }, [wanted, pages])
+  }, [wanted, pages, drawn, at, duration, fps])
 
   // The page's picture is the size of the film; it is shrunk to the player's width.
   useEffect(() => {
@@ -155,8 +166,8 @@ export function LiveFrame(props: Props) {
   if (now.state !== 'live') return <div className="rv-live-fallback"><StillFrame projectId={projectId} csrf={props.csrf} runId={runId} revisionId={revisionId} timeline={timeline} frame={props.frame}
     {...(component ? { component, onMove, limits } : {})} />
     <div className="rv-motion-badge" role="status"><span>{now.state === 'preparing'
-      ? t(`正在準備動態預覽（${Math.round(now.progress * 100)}%），先顯示靜態畫面`, `Getting the live preview ready (${Math.round(now.progress * 100)}%); this is a still for now`)
-      : t('動態預覽沒辦法準備好，先顯示靜態畫面', 'The live preview could not be made, so this is a still')}</span></div></div>
+      ? t(`準備中 ${Math.round(now.progress * 100)}%`, `Getting ready ${Math.round(now.progress * 100)}%`)
+      : t('只能看靜態', 'Still only')}</span></div></div>
 
   function down(event: PointerEvent<HTMLDivElement>) {
     event.currentTarget.setPointerCapture(event.pointerId)
@@ -176,21 +187,27 @@ export function LiveFrame(props: Props) {
     onMove(clamp(x + delta[0], limits.x), clamp(y + delta[1], limits.y))
   }
   const ratio = width / height
+  const redrawing = drawn && Boolean(pages.next)
+  // One frame of a change first, then all of them: the computer draws them one after another.
+  const loading = [pages.shown, redrawing && pages.shown && soon !== pages.next ? '' : pages.next].filter(Boolean)
   return <div className="rv-live" ref={surface} style={{ aspectRatio: `${width}/${height}`, width: `min(100%, calc(var(--review-frame-height, max(300px, 100vh - 350px)) * ${ratio}))` }}>
     <video key={attempt} ref={cut} src={`${base}/cut?revision=${encodeURIComponent(revisionId)}`} muted playsInline autoPlay={hold === undefined} preload="auto"
       onLoadedMetadata={(e) => { e.currentTarget.currentTime = hold !== undefined ? hold / fps : resumeAt(playhead.current, at, duration, fps) }} onPlay={() => setPlaying(true)} onPause={() => setPlaying(false)} onEnded={() => setPlaying(false)}
       onError={() => setCutState({ revision: revisionId, state: attempt < 2 ? 'preparing' : 'failed', progress: 0 })} aria-label={t('畫面效果即時預覽', 'The graphic, live')} />
     <div className="rv-live-page" style={{ width, height, transform: `scale(${scale})` }}>
-      {[pages.shown, pages.next].filter(Boolean).map((src) => <iframe key={src} ref={(element) => { frames.current[src] = element }} src={src} title={t('畫面效果設計', 'Graphic design')}
+      {loading.map((src) => <iframe key={src} ref={(element) => { frames.current[src] = element }} src={src} title={t('畫面效果設計', 'Graphic design')}
         sandbox="allow-scripts" referrerPolicy="no-referrer" tabIndex={-1} scrolling="no"
         style={{ width, height, left: anchored ? 0 : x * width, top: anchored ? 0 : y * height, opacity: src === pages.shown ? 1 : 0 }} />)}
     </div>
-    {box && onMove && <div className="rv-grab" role="slider" tabIndex={0} aria-label={t('畫面效果位置，拖曳或用方向鍵移動', 'Graphic position; drag or use the arrow keys')}
+    {/* One frame of the change is there long before all of them are. */}
+    {redrawing && pages.shown && <div className={`rv-live-soon${playing && soon === pages.next ? ' is-behind' : ''}`} aria-hidden="true"><StillFrame projectId={projectId} csrf={csrf} runId={runId} revisionId={revisionId} timeline={timeline}
+      frame={moment} component={component} onShown={() => setSoon(pages.next)} /></div>}
+    {box && onMove && !(redrawing && soon === pages.next && !playing) && <div className="rv-grab" role="slider" tabIndex={0} aria-label={t('畫面效果位置，拖曳或用方向鍵移動', 'Graphic position; drag or use the arrow keys')}
       aria-valuetext={t(`水平 ${Math.round(x * 100)}%，垂直 ${Math.round(y * 100)}%`, `${Math.round(x * 100)}% across, ${Math.round(y * 100)}% down`)}
       style={{ left: `${(box.x + (anchored ? 0 : x)) * 100}%`, top: `${(box.y + (anchored ? 0 : y)) * 100}%`, width: `${box.width * 100}%`, height: `${box.height * 100}%` }}
       onPointerDown={down} onPointerMove={move} onPointerUp={() => { drag.current = null }} onPointerCancel={() => { drag.current = null }} onKeyDown={nudge} />}
     <div className="rv-motion-badge" role="status">
-      <span>{pages.next && !pages.shown ? t('正在載入…', 'Loading…') : caption ? t('即時預覽 · 只顯示這句字幕，其他字幕與畫面效果暫時隱藏', 'Live · this caption only; others are hidden for now') : t('即時預覽 · 只顯示這個畫面效果，字幕與其他畫面效果暫時隱藏', 'Live · this graphic only; captions and others are hidden for now')}</span>
+      <span>{redrawing ? t('重畫中…', 'Drawing again…') : pages.next && !pages.shown ? t('正在載入…', 'Loading…') : t('只看這個', 'This one only')}</span>
       <button type="button" onClick={() => { const video = cut.current; if (video) void (video.paused ? video.play().catch(() => undefined) : video.pause()) }}>{playing ? t('暫停', 'Pause') : t('播放', 'Play')}</button>
     </div>
   </div>

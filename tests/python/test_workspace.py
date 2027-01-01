@@ -1,9 +1,12 @@
+import sqlite3
 import tempfile
 import unittest
+import uuid
 from pathlib import Path
 from unittest import mock
 
-from clipen.projects import ProjectRepository
+from clipen.projects import ProjectError, ProjectRepository
+from clipen.projects.storage import LEFT_ALONE
 from clipen.workspace import (
     WorkspaceError,
     inspect_workspace_projects,
@@ -132,19 +135,60 @@ class WorkspaceTests(unittest.TestCase):
             self.assertEqual(modes, ["ro", "rw"])
             self.assertEqual(database.read_bytes(), before)
 
-    def test_inspection_rejects_corrupt_project_without_modifying_it(self) -> None:
+    def test_a_damaged_project_keeps_nobody_from_the_others_and_is_left_as_it_is(self) -> None:
         with tempfile.TemporaryDirectory() as temporary:
             workspace = prepare_workspace(Path(temporary))
+            self.addCleanup(LEFT_ALONE.clear)
+            whole = ProjectRepository(workspace.projects_root).create_project(str(uuid.uuid4()), "好的").project_id
             project_id = "prj_" + "a" * 32
             project = workspace.projects_root / project_id
             project.mkdir()
             database = project / "project.sqlite3"
             database.write_bytes(b"not sqlite")
 
-            with self.assertRaisesRegex(WorkspaceError, project_id):
-                inspect_workspace_projects(workspace)
+            found = inspect_workspace_projects(workspace)
+            self.assertEqual((found.project_count, found.left_alone), (1, (project_id,)))
+            projects = ProjectRepository(workspace.projects_root)
+            there, unreadable = projects.read_projects()
+            self.assertEqual([one.project_id for one in there], [whole])
+            self.assertEqual([(one["project_id"], one["code"]) for one in unreadable], [(project_id, "storage_corrupt")])
 
             self.assertEqual(database.read_bytes(), b"not sqlite")
+            self.assertEqual(sorted(p.name for p in project.iterdir()), ["project.sqlite3"])
+
+    def test_a_project_is_not_taken_for_damaged_because_the_disk_is_full_or_it_is_in_use(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            workspace = prepare_workspace(Path(temporary))
+            self.addCleanup(LEFT_ALONE.clear)
+            one = ProjectRepository(workspace.projects_root).create_project(str(uuid.uuid4()), "好的").project_id
+            with mock.patch("clipen.workspace._read_project", side_effect=sqlite3.OperationalError("disk I/O error")):
+                with mock.patch("clipen.trouble.of_the_disk", return_value="disk_full"):
+                    self.assertEqual(inspect_workspace_projects(workspace).left_alone, ())
+                self.assertEqual(inspect_workspace_projects(workspace).left_alone, (one,))
+            held = sqlite3.connect(workspace.projects_root / one / "project.sqlite3", isolation_level=None)
+            held.execute("BEGIN EXCLUSIVE")
+            with mock.patch("clipen.workspace.sqlite3.connect", lambda *a, **k: sqlite3.dbapi2.connect(*a, **{**k, "timeout": 0.05})):
+                self.assertEqual(inspect_workspace_projects(workspace).left_alone, ())
+            held.close()
+
+    def test_a_project_only_partly_damaged_or_of_a_newer_version_is_never_opened(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            workspace = prepare_workspace(Path(temporary))
+            self.addCleanup(LEFT_ALONE.clear)
+            newer = ProjectRepository(workspace.projects_root).create_project(str(uuid.uuid4()), "新版做的").project_id
+            database = workspace.projects_root / newer / "project.sqlite3"
+            connection = sqlite3.connect(database)
+            connection.execute("PRAGMA user_version = 999")
+            connection.close()
+            before = database.read_bytes()
+
+            self.assertEqual(inspect_workspace_projects(workspace).left_alone, (newer,))
+            projects = ProjectRepository(workspace.projects_root)
+            with self.assertRaises(ProjectError) as said:
+                projects.get_project(newer)
+            self.assertEqual(said.exception.code, "migration_required")
+            self.assertEqual(projects.list_projects(), ())
+            self.assertEqual(database.read_bytes(), before)
 
     def test_existing_unrecognized_clipen_directory_is_not_adopted(self) -> None:
         with tempfile.TemporaryDirectory() as temporary:

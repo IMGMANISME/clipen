@@ -13,20 +13,33 @@ import os
 import wave
 from pathlib import Path
 
+from clipen.analysis.model_config import AUTO
 from clipen.media.handles import ffmpeg_input, passed
 from clipen.projects import ProjectError
 
 FOLDER = "cards"
 STEP = 0.5  # seconds between the frames compared for change
 _SMALL = (32, 18)  # size the frames are compared at
-TILE = (160, 90)
+TILE = (320, 180)
 _CHANGE = 0.04  # mean grey difference that counts as the picture changing
+
+
 # Loudness is told against the footage's own usual level: action cameras record quietly, phones loudly.
 _LOUDER = 12  # dB above the usual level that counts as loud: on test footage, about 4% of the seconds (cheers, shows)
+
+
 _LOUD_RUN = 1  # seconds
+
+
 _QUIETER = 20  # dB below the usual level that counts as near silent ...
+
+
 _SILENT = -50  # ... and never louder than this dBFS
+
+
 _QUIET_RUN = 3  # seconds
+
+
 # Seconds of audio given to the recogniser at once: about 20 s of work, the longest the AI waits
 # for the model when it asks for speech while the footage is being transcribed.
 _SPEECH_CHUNK = 3 * 60
@@ -51,6 +64,12 @@ def read_card(projects, project_id, version_id, stream_index):
     if not _safe(about) or not _safe(strip):
         return None
     try:
+        from PIL import Image
+
+        with Image.open(strip) as image:
+            if image.height != TILE[1]:
+                # Made when the pages showed smaller pictures: made again.
+                return None
         facts = json.loads(about.read_text())
         levels = facts["levels"]
         return {
@@ -62,11 +81,15 @@ def read_card(projects, project_id, version_id, stream_index):
 
 
 def read_speech(projects, project_id, version_id, stream_index, language=None):
-    """[(start, end, text, unsure)] recognised in one stream's sound, [] when nobody speaks, None when not done.
+    """[(start, end, text, unsure, language)] recognised in one stream's sound, [] when nobody speaks, None when not done.
 
-    unsure marks a line the recogniser may have misheard.
+    unsure marks a line the recogniser may have misheard; language is what the line is in, None in footage listened
+    to when Clipen took everything for the person's own language. A listen that told languages apart comes first.
     """
-    found = sorted(folder(projects, project_id).glob(name(version_id, stream_index) + ".speech-*.json"))
+    found = sorted(
+        folder(projects, project_id).glob(name(version_id, stream_index) + ".speech-*.json"),
+        key=lambda path: (not path.name.endswith(f".speech-{AUTO}.json"), path.name),
+    )
     if language is not None:
         found = [p for p in found if p.name.endswith(f".speech-{language}.json")]
     for path in found:
@@ -74,7 +97,13 @@ def read_speech(projects, project_id, version_id, stream_index, language=None):
             continue
         try:
             return [
-                (float(line[0]), float(line[1]), str(line[2]), bool(line[3]) if len(line) > 3 else False)
+                (
+                    float(line[0]),
+                    float(line[1]),
+                    str(line[2]),
+                    bool(line[3]) if len(line) > 3 else False,
+                    str(line[4]) if len(line) > 4 and line[4] else None,
+                )
                 for line in json.loads(path.read_text())["segments"]
             ]
         except (OSError, ValueError, KeyError, TypeError):
@@ -266,8 +295,8 @@ def build_card(proxy, seconds, wav, destination, cancel):
     atomic_json(destination.with_suffix(".json"), {"times": [t for t, _ in tiles], "levels": loudness})
 
 
-def transcribe(adapter, wav, destination, language, cancel):
-    """Recognise one source's speech, a few minutes at a time, and keep it as [(start, end, text, unsure)]."""
+def transcribe(adapter, wav, destination, cancel, language=AUTO):
+    """Recognise one source's speech, a few minutes at a time, and keep it as [(start, end, text, unsure, language)]."""
     from clipen.analysis.audio import inspect_normalized_audio
     from clipen.analysis.transcription import unsure
 
@@ -304,6 +333,7 @@ def transcribe(adapter, wav, destination, language, cancel):
                             round(offset + segment.end_sample / rate, 2),
                             text,
                             unsure(segment.word_confidence),
+                            segment.language,
                         ]
                     )
     atomic_json(destination.with_name(destination.name + f".speech-{language}.json"), {"segments": segments})
@@ -343,21 +373,3 @@ def extract_wav(media, project_id, version_id, output, cancel):
 def wav_output(stream_index, output):
     """ffmpeg output options for the recording the card and the speech recogniser read."""
     return ["-map", f"0:{stream_index}", "-vn", "-ac", "1", "-ar", "16000", "-c:a", "pcm_s16le", str(output)]
-
-
-def recognised(tools):
-    """Each video source whose speech was recognised in the background: (source row, [(start, end, text, unsure)])."""
-    from clipen.i18n import english
-
-    projects = tools.repository.projects
-    language = "en" if english() else "zh"
-    found = []
-    for row in tools._source_rows():
-        if row["kind"] != "video":
-            continue
-        speech = read_speech(projects, tools.project_id, row["version_id"], row["stream_index"], language)
-        if speech is None:
-            speech = read_speech(projects, tools.project_id, row["version_id"], row["stream_index"])
-        if speech is not None:
-            found.append((row, speech))
-    return found

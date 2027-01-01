@@ -15,7 +15,9 @@ export function fileSize(bytes: number): string {
   return `${megabytes >= 10 ? Math.round(megabytes) : megabytes.toFixed(1)} MB`
 }
 
-/** An estimate shown as the range it may land in: real files vary with how much the picture moves. */
-export function sizeRange(bytes: number): string {
-  return t(`約 ${fileSize(bytes * 0.7)}–${fileSize(bytes * 1.3)}`, `about ${fileSize(bytes * 0.7)}–${fileSize(bytes * 1.3)}`)
+/** Two sizes as one range, the unit said once when both share it: 15–19 MB. */
+export function sizeRange(least: number, most: number): string {
+  const [low, unit] = fileSize(least).split(' ')
+  const high = fileSize(most)
+  return high.endsWith(` ${unit}`) ? `${low}–${high}` : `${low} ${unit}–${high}`
 }

@@ -15,9 +15,6 @@ class MediaTimeTests(unittest.TestCase):
         self.assertEqual(SourceSpan.from_storage(span.to_storage()), span)
         self.assertEqual(span.duration_pts, 180_000)
 
-    def test_time_base_preserves_the_source_representation(self) -> None:
-        self.assertNotEqual(Rational(60_000, 2_002), Rational(30_000, 1_001))
-
     def test_rejects_invalid_time_contracts(self) -> None:
         with self.assertRaises(ValueError):
             SourceSpan("av_" + "a" * 32, 0, "20", "20", Rational(1, 1_000))

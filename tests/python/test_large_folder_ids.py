@@ -90,7 +90,7 @@ class UnexpectedErrorTests(unittest.TestCase):
             log = Path(folder) / "logs" / "server-errors.log"
 
             class BrokenWorkspace:
-                def list_projects(self):
+                def read_projects(self):
                     raise OverflowError("Python int too large to convert to SQLite INTEGER")
 
             authority = LocalSessionAuthority()

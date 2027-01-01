@@ -1,10 +1,11 @@
-"""Offline word alignment on Windows: Qwen3-ForcedAligner on PyTorch, in the speech recognizer's runtime.
+"""Offline word alignment on Windows: the Qwen aligners on PyTorch, in the speech recognizer's runtime.
 
 Run by the speech runtime's own Python with one request file (model folder, 16 kHz mono WAV, text, language,
 device, output). It writes the words with their start and end in seconds, as the Mac's MLX worker does.
 Beside qwen_torch.py, which loads the model the way the speech worker does.
 """
 
+import importlib
 import importlib.util
 import json
 import os
@@ -20,23 +21,35 @@ os.environ["TRANSFORMERS_OFFLINE"] = "1"
 _LANGUAGES = {"zh": "Chinese", "en": "English", "ja": "Japanese"}
 
 
-def _text_processor():
+def _text_processor(model_type: str):
     """qwen-asr's text side of the aligner (word splitting and timestamp repair), without the modules it
     imports for Japanese (nagisa) and for decoding audio (librosa), which this worker does not use."""
+    import pkgutil
+
+    import model_config
     import qwen_torch
 
     # Transformers first: it checks at import which packages are installed, and a stand-in without a
     # module spec makes that check fail (ValueError: librosa.__spec__ is None).
-    qwen_torch._transformers_backend()
+    qwen_torch._transformers_backend(model_type)
     for name in ("nagisa", "librosa"):
         if importlib.util.find_spec(name) is None:
             sys.modules.setdefault(name, types.ModuleType(name))
-    from qwen_asr.inference.qwen3_forced_aligner import Qwen3ForceAlignProcessor
+    from qwen_asr import inference
 
-    return Qwen3ForceAlignProcessor()
+    # Each generation has its own module (qwen3_forced_aligner beside qwen3_asr): the one of this model's.
+    family = model_type.split("_")[0]
+    for module in pkgutil.iter_modules(inference.__path__):
+        if module.name.startswith(family) and module.name.endswith("forced_aligner"):
+            aligner = importlib.import_module(f"qwen_asr.inference.{module.name}")
+            for name in dir(aligner):
+                if name.endswith("ForceAlignProcessor"):
+                    return getattr(aligner, name)()
+    raise model_config.Unsupported(f"the installed qwen-asr does not align with {model_type}")
 
 
 def align(request: dict) -> list[dict]:
+    import model_config
     import numpy as np
     import qwen_torch
     import soundfile
@@ -54,8 +67,12 @@ def align(request: dict) -> list[dict]:
     if rate != 16_000 or audio.shape[1] != 1:
         raise SystemExit("alignment audio must be 16 kHz mono")
     audio = np.ascontiguousarray(audio[:, 0])
-    processor = _text_processor()
-    runtime = qwen_torch.load(request["model"], request["device"])
+    try:
+        model_type = model_config.read(request["model"], (request["language"],)).model_type
+        processor = _text_processor(model_type)
+        runtime = qwen_torch.load(request["model"], request["device"], model_type)
+    except model_config.Unsupported as error:
+        raise SystemExit(f"alignment_model_unsupported: {error}") from error
     words, prompt = processor.encode_timestamp(request["text"], language)
     inputs = runtime.processor(text=[prompt], audio=[audio], return_tensors="pt", padding=True)
     inputs = inputs.to(runtime.device).to(runtime.dtype)

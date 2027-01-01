@@ -39,6 +39,7 @@ async def asgi_request(
     headers: dict[str, str] | None = None,
     *,
     body: bytes = b"",
+    query: bytes = b"",
 ) -> ASGIResponse:
     header_items = {
         "host": "localhost:4200",
@@ -52,7 +53,7 @@ async def asgi_request(
         "scheme": "http",
         "path": path,
         "raw_path": path.encode("ascii"),
-        "query_string": b"",
+        "query_string": query,
         "root_path": "",
         "headers": [(key.lower().encode("ascii"), value.encode("latin-1")) for key, value in header_items.items()],
         "client": ("127.0.0.1", 50000),
@@ -170,6 +171,55 @@ class ControllerAppTests(unittest.TestCase):
         self.assertEqual(payload["model"]["name"], "GPT-5.6-Sol")
         self.assertEqual(payload["quota"]["plan"], "plus")
 
+    def test_only_the_desktop_app_offers_the_other_ais(self) -> None:
+        path = "/api/provider/choices/claude"
+        self.assertEqual(self.request("GET", path).status, 401)
+        cookie = (self.connect().header("set-cookie") or "").split(";", 1)[0]
+        self.assertEqual(self.request("GET", path, {"cookie": cookie}).status, 404)
+        asked = []
+        self.app = create_app(
+            ControllerConfig(self.static_root),
+            self.provider,
+            self.authority,
+            provider_choices=lambda provider_id: asked.append(provider_id) or {"provider": {"id": provider_id}},
+        )
+        self.assertEqual(self.request("GET", path, {"cookie": cookie}).json(), {"provider": {"id": "claude"}})
+        self.assertEqual(self.request("GET", "/api/provider/choices/other", {"cookie": cookie}).status, 404)
+        self.assertEqual(asked, ["claude"])
+
+    def test_a_level_is_only_taken_when_the_model_has_it_and_is_the_models_name_where_that_says_it(self) -> None:
+        from clipen.providers.model_selection import model_lock, selected_effort, selected_model
+
+        cookie = (self.connect().header("set-cookie") or "").split(";", 1)[0]
+        csrf = self.request("GET", "/api/status", {"cookie": cookie}).json()["session"]["csrf_token"]
+        headers = {"cookie": cookie, "origin": "http://localhost:4200", "sec-fetch-site": "same-origin", "content-type": "application/json"}
+
+        def choose(provider_id, account, value, token=csrf):
+            app = create_app(
+                ControllerConfig(self.static_root),
+                ProviderStatus(provider_id, ProviderState.READY, "ready", provider_id=provider_id),
+                self.authority,
+                provider_account=lambda: account,
+                provider_model_root=self.static_root,
+            )
+            sent = {**headers, "x-clipen-csrf": token}
+            return asyncio.run(asgi_request(app, "POST", "/api/provider/commands/choose-effort", headers=sent, body=json.dumps({"effort": value}).encode())).status
+
+        codex = {"efforts": ["low", "high"]}
+        self.assertEqual(choose("codex", codex, "high", token="other"), 403)
+        self.assertEqual(choose("codex", codex, "high"), 204)
+        self.assertEqual(selected_effort(self.static_root, "codex"), "high")
+        self.assertEqual(choose("codex", codex, "max"), 400)
+        with model_lock(self.static_root):
+            self.assertEqual(choose("codex", codex, "low"), 409)
+        self.assertEqual(selected_effort(self.static_root, "codex"), "high")
+        self.assertEqual(choose("codex", codex, None), 204)
+        self.assertIsNone(selected_effort(self.static_root, "codex"))
+        named = {"efforts": ["medium", "high"], "effort_models": {"medium": "gemini-4-medium", "high": "gemini-4-high"}}
+        self.assertEqual(choose("antigravity", named, "high"), 204)
+        self.assertEqual(selected_model(self.static_root, "antigravity"), "gemini-4-high")
+        self.assertEqual(choose("antigravity", named, None), 400)
+
     def test_model_selection_is_session_protected_and_persists_for_each_provider(self) -> None:
         from clipen.providers.model_selection import model_lock, selected_model
 
@@ -218,6 +268,60 @@ class ControllerAppTests(unittest.TestCase):
         self.assertEqual(choose(None).status, 204)
         self.assertIsNone(selected_model(self.static_root, "claude"))
         self.assertEqual(selected_model(self.static_root, "codex"), "gpt-5.6-sol")
+
+    def test_another_ai_takes_over_with_the_page_open(self) -> None:
+        cookie = (self.connect().header("set-cookie") or "").split(";", 1)[0]
+        csrf = self.request("GET", "/api/status", {"cookie": cookie}).json()["session"]["csrf_token"]
+        headers = {
+            "cookie": cookie,
+            "origin": "http://localhost:4200",
+            "sec-fetch-site": "same-origin",
+            "content-type": "application/json",
+        }
+        asked, answer = [], {}
+
+        def switch(provider_id, model):
+            asked.append((provider_id, model))
+            if answer["now"] is None:
+                return None
+            if answer["now"] == "busy":
+                raise BlockingIOError
+            status = ProviderStatus(provider_id, ProviderState.READY, "ready", provider_id=provider_id)
+            return status, lambda: {"models": [{"id": "theirs", "name": "theirs"}]}
+
+        def app(**more):
+            self.app = create_app(
+                ControllerConfig(self.static_root),
+                ProviderStatus("codex", ProviderState.READY, "ready", provider_id="codex"),
+                self.authority,
+                provider_account=lambda: {"models": [{"id": "ours", "name": "ours"}]},
+                provider_model_root=self.static_root,
+                **more,
+            )
+
+        def change(provider_id, model=None, *, token=csrf):
+            body = json.dumps({"provider": provider_id, "model": model}).encode()
+            path = "/api/provider/commands/switch"
+            return asyncio.run(asgi_request(self.app, "POST", path, {**headers, "x-clipen-csrf": token}, body=body))
+
+        def current():
+            return self.request("GET", "/api/status", {"cookie": cookie}).json()["provider"]["id"]
+
+        app(switch_ai=switch)
+        self.assertEqual(change("claude", token="invalid").status, 403)
+        self.assertEqual(change("nobody").status, 400)
+        self.assertEqual(asked, [])
+        for now in (None, "busy"):
+            answer["now"] = now
+            self.assertEqual(change("claude").json(), {"switched": False})
+            self.assertEqual(current(), "codex")
+        answer["now"] = "ready"
+        self.assertEqual(change("claude", "theirs").json(), {"switched": True})
+        self.assertEqual(asked[-1], ("claude", "theirs"))
+        self.assertEqual(current(), "claude")
+        # Only the desktop app has it.
+        app()
+        self.assertEqual(change("claude").status, 404)
 
     def test_the_screen_setting_is_session_protected_and_saved(self) -> None:
         from clipen import i18n

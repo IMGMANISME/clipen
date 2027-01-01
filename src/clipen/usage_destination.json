@@ -1,0 +1,10 @@
+{
+  "url": "https://www.clipen.app/usage",
+  "notice": 1,
+  "name": "Cloudflare",
+  "through": "Vercel",
+  "where": {"zh": "歐盟", "en": "the EU"},
+  "keeps": {"zh": "最多一年", "en": "for a year at most"},
+  "deletes": {"zh": "紀錄馬上刪，備份約 7 天後清掉", "en": "Records go at once, their backup after about 7 days"},
+  "contact": "wayne20020620@gmail.com"
+}

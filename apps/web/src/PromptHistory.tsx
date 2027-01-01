@@ -1,47 +1,64 @@
 import { intl, t } from './i18n'
-import { useEffect, useId, useState } from 'react'
+import { useEffect, useState } from 'react'
 import { getProductionPrompts, saveProductionPrompt } from './api'
 import type { SavedPrompt } from './api'
+import { Pop } from './Pop'
+import { StudioIcon } from './StudioIcon'
+import { IconButton } from './Tip'
 
 type Kind = 'production' | 'refinement'
+
+/** Beside a request: what was asked before, here and in the other projects, and keeping this one. */
 export function PromptHistory({ projectId, csrf, kind, text, onUse, disabled }: { projectId: string; csrf: string; kind: Kind; text: string; onUse: (text: string) => void; disabled: boolean }) {
-  const id = useId()
-  const [open, setOpen] = useState(false)
-  const [workspace, setWorkspace] = useState(false)
-  const [entries, setEntries] = useState<SavedPrompt[]>([])
-  const [total, setTotal] = useState(0)
-  const [busy, setBusy] = useState(false)
-  const [error, setError] = useState('')
-  const [message, setMessage] = useState('')
-  const [refresh, setRefresh] = useState(0)
-  useEffect(() => {
-    if (!open) return
-    let disposed = false
-    void getProductionPrompts(workspace ? undefined : projectId).then((value) => {
-      if (!disposed) { setEntries(value.prompts); setTotal(value.total); setError('') }
-    }).catch((e) => { if (!disposed) setError(String(e)) })
-    return () => { disposed = true }
-  }, [open, workspace, projectId, refresh, disabled])
+  const [kept, setKept] = useState<string | null>(null)
+  const [failed, setFailed] = useState(false)
+  const now = text.trim()
   async function save() {
-    setBusy(true); setError(''); setMessage('')
-    try { await saveProductionPrompt(csrf, projectId, kind, text); setMessage(t('需求已儲存在作品中，可隨時帶入。', 'Saved with this project. Use it again any time.')); setRefresh((v) => v + 1) }
-    catch (e) { setError(e instanceof Error ? e.message : t('無法儲存需求。', 'Could not save the request.')) }
-    finally { setBusy(false) }
+    setFailed(false)
+    try { await saveProductionPrompt(csrf, projectId, kind, text); setKept(now) } catch { setFailed(true) }
   }
+  return <>
+    <Pop end width={340} className="button ghost icon-btn" label={t('以前寫過的', 'Earlier requests')} tip={t('以前寫過的', 'Earlier requests')} disabled={disabled} panelClass="ask-history" face={<StudioIcon name="history" size={16} />}>
+      {(close) => <Earlier projectId={projectId} onUse={(entry) => { onUse(entry); close() }} />}
+    </Pop>
+    <IconButton tone="ghost" icon={kept === now && now ? 'check' : 'star'} disabled={disabled || !now} onClick={() => void save()}
+      label={failed ? t('沒存到，再按一次', 'Not saved; press again') : kept === now && now ? t('已存', 'Saved') : t('存起來', 'Save this request')} />
+  </>
+}
+
+function Earlier({ projectId, onUse }: { projectId: string; onUse: (text: string) => void }) {
+  const [entries, setEntries] = useState<SavedPrompt[] | null>(null)
+  const [read, setRead] = useState(0)
+  const [total, setTotal] = useState(0)
+  const [error, setError] = useState('')
+  const [busy, setBusy] = useState(false)
+  useEffect(() => {
+    let disposed = false
+    // This project's come first, then the others'.
+    void Promise.all([getProductionPrompts(projectId), getProductionPrompts()]).then(([here, all]) => {
+      if (disposed) return
+      const known = new Set(here.prompts.map((one) => one.prompt_id))
+      setEntries([...here.prompts, ...all.prompts.filter((one) => !known.has(one.prompt_id))]); setTotal(all.total); setRead(all.prompts.length)
+    }).catch((caught) => { if (!disposed) { setEntries([]); setError(caught instanceof Error ? caught.message : String(caught)) } })
+    return () => { disposed = true }
+  }, [projectId])
   async function more() {
+    if (!entries) return
     setBusy(true)
-    try { const next = await getProductionPrompts(workspace ? undefined : projectId, entries.length); setEntries((rows) => [...rows, ...next.prompts]); setTotal(next.total) }
-    catch (e) { setError(String(e)) }
-    finally { setBusy(false) }
+    try {
+      const next = await getProductionPrompts(undefined, read)
+      const known = new Set(entries.map((one) => one.prompt_id))
+      setEntries([...entries, ...next.prompts.filter((one) => !known.has(one.prompt_id))]); setTotal(next.total); setRead(read + next.prompts.length)
+    } catch (caught) { setError(caught instanceof Error ? caught.message : String(caught)) } finally { setBusy(false) }
   }
-  return <div className="prompt-history">
-    <div className="workbench-tabs"><button type="button" className="button ghost" disabled={disabled || busy || !text.trim()} onClick={() => void save()}>{t('儲存這段需求', 'Save this request')}</button></div>
-    {message && <p role="status">{message}</p>}{error && <p role="alert" className="inline-message error">{error}</p>}
-    <details open={open} onToggle={(e) => setOpen(e.currentTarget.open)}><summary>{t('用以前寫過的需求', 'Use an earlier request')}</summary>
-      <label className="consent-check" htmlFor={`${id}-scope`}><input id={`${id}-scope`} type="checkbox" disabled={busy} checked={workspace} onChange={(e) => setWorkspace(e.target.checked)} />{t('包含此工作區其他作品', 'Include other projects in this folder')}</label>
-      {!entries.length && <p>{t('目前沒有已儲存的需求。', 'No saved requests yet.')}</p>}
-      <ol>{entries.map((entry) => <li key={`${entry.project_id}:${entry.prompt_id}`}><div><strong>{entry.kind === 'production' ? t('影片製作', 'New film') : t('AI 修訂', 'AI revision')}</strong><span>{entry.project_name} · {new Date(entry.created_at).toLocaleString(intl)}</span></div><p>{entry.text}</p>{Boolean(entry.references?.items.length) && <details><summary>{t(`本次參考註記（${entry.references!.items.length} 筆）`, `Notes sent with it (${entry.references!.items.length})`)}</summary><ul>{entry.references!.items.map((note) => <li key={note.reference_id}>{note.note}{note.kind === 'audio' ? ` · ${note.source_gain_db} dB${note.fill_music ? t(' · 配樂補滿', ' · music fills in') : ''}` : ''}</li>)}</ul><p>{t('帶入需求只會複製文字；片段註記請確認目前影片中的範圍。', 'Using a request copies only its text; check where its notes fall in the current film.')}</p></details>}<button type="button" className="button secondary" disabled={disabled} onClick={() => { onUse(entry.text); setMessage(t('已帶入需求，可先修改文字再送出。', 'Request copied in. Edit it before you send it.')) }}>{t('帶入需求', 'Use this')}</button></li>)}</ol>
-      {entries.length < total && <button type="button" className="button ghost" disabled={busy} onClick={() => void more()}>{t('載入更早的需求', 'Load earlier requests')}</button>}
-    </details>
-  </div>
+  const seen = new Set<string>()
+  const shown = (entries ?? []).filter((one) => !seen.has(one.text) && Boolean(seen.add(one.text)))
+  return <>
+    <h3>{t('以前寫過的', 'Earlier requests')}</h3>
+    {error && <p role="alert">{error}</p>}
+    {!entries ? <p role="status">{t('讀取中…', 'Loading…')}</p> : !shown.length && !error && <p>{t('還沒有', 'None yet')}</p>}
+    {shown.length > 0 && <ol>{shown.map((entry) => <li key={`${entry.project_id}:${entry.prompt_id}`}><button type="button" onClick={() => onUse(entry.text)}>
+      <span>{entry.text}</span><small>{entry.project_name} · {new Date(entry.created_at).toLocaleDateString(intl, { month: 'short', day: 'numeric' })}{Boolean(entry.references?.items.length) && <span data-tip={entry.references!.items.map((note) => note.note).filter(Boolean).join('\n')}>{t(` · 註記 ${entry.references!.items.length} 筆`, ` · ${entry.references!.items.length} notes`)}</span>}</small></button></li>)}</ol>}
+    {entries && read < total && <button type="button" className="button ghost" disabled={busy} onClick={() => void more()}>{t('更早的', 'Earlier')}</button>}
+  </>
 }

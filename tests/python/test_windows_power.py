@@ -51,7 +51,12 @@ class WindowsAwakeTests(unittest.TestCase):
         kernel = FakeKernel()
         continuous, system, display = 0x80000000, 0x1, 0x2
         with windows(kernel), patch.object(power.os, "name", "nt"):
-            awake = power.Awake(launch=power._execution_state, status=lambda: {"on_battery": False}, screen=lambda: "plugged_in", interval=0.01)
+            awake = power.Awake(
+                launch=power._execution_state,
+                status=lambda: {"on_battery": False},
+                screen=lambda: "plugged_in",
+                interval=0.01,
+            )
             with awake.held():
                 for _ in range(200):
                     if awake.screen_kept_on():
@@ -71,7 +76,12 @@ class WindowsAwakeTests(unittest.TestCase):
     def test_on_battery_the_screen_is_left_to_windows(self) -> None:
         kernel = FakeKernel()
         with windows(kernel), patch.object(power.os, "name", "nt"):
-            awake = power.Awake(launch=power._execution_state, status=lambda: {"on_battery": True}, screen=lambda: "plugged_in", interval=0.01)
+            awake = power.Awake(
+                launch=power._execution_state,
+                status=lambda: {"on_battery": True},
+                screen=lambda: "plugged_in",
+                interval=0.01,
+            )
             with awake.held():
                 for _ in range(100):
                     if kernel.states:

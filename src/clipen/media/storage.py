@@ -7,6 +7,7 @@ import json
 import sqlite3
 
 from clipen.places import read_id
+from clipen.projects import mounts
 from clipen.projects.models import (
     DirectoryRole,
     ProjectError,
@@ -122,19 +123,7 @@ class InventoryRepository:
                         "作品已在其他分頁更新，請重新載入最新內容。",
                         status_code=409,
                     )
-                rows = connection.execute(
-                    "SELECT role, canonical_path, device, inode, saved_at FROM project_directories WHERE role IN ('source', 'added') ORDER BY role"
-                ).fetchall()
-                roots = tuple(
-                    InventoryRoot(
-                        DirectoryRole(row["role"]),
-                        row["canonical_path"],
-                        read_id(row["device"]),
-                        read_id(row["inode"]),
-                        row["saved_at"],
-                    )
-                    for row in rows
-                )
+                roots = self._roots(connection)
                 if DirectoryRole.SOURCE not in {root.role for root in roots}:
                     raise ProjectError(
                         "source_required",
@@ -142,14 +131,15 @@ class InventoryRepository:
                         status_code=409,
                     )
                 incomplete = connection.execute(
-                    "SELECT run_id FROM inventory_runs WHERE state IN ('queued', 'running', 'cancelling') LIMIT 1"
-                ).fetchone()
-                if incomplete is not None:
-                    raise ProjectError(
-                        "inventory_busy",
-                        "已有一個素材檢查正在進行。",
-                        status_code=409,
-                    )
+                    "SELECT run_id FROM inventory_runs WHERE state IN ('queued', 'running', 'cancelling')"
+                ).fetchall()
+                for row in incomplete:
+                    going = self._read_run(connection, row["run_id"])
+                    if self._which(going.roots) == self._which(roots) and going.state is not InventoryState.CANCELLING:
+                        # What is asked for is being done already.
+                        connection.rollback()
+                        return going, False
+                    self._leave(connection, row["run_id"])
                 roots_json = json.dumps(
                     [root.to_storage() for root in roots],
                     ensure_ascii=False,
@@ -223,6 +213,15 @@ class InventoryRepository:
             row = connection.execute("SELECT run_id FROM inventory_runs ORDER BY created_at DESC LIMIT 1").fetchone()
             return None if row is None else self._read_run(connection, row["run_id"])
 
+    def latest_here(self, project_id: str) -> InventoryRun | None:
+        """The last check of the footage folder the project has now. What became of a check of another one is nothing to tell."""
+        run = self.latest_run(project_id)
+        if run is None:
+            return None
+        with self.projects.connect(project_id) as connection:
+            now = [root for root in self._roots(connection) if root.role is DirectoryRole.SOURCE]
+        return run if self._which(now) == self._which(root for root in run.roots if root.role is DirectoryRole.SOURCE) else None
+
     def list_items(
         self,
         project_id: str,
@@ -250,6 +249,19 @@ class InventoryRepository:
                 "SELECT COUNT(*) FROM inventory_items WHERE run_id = ?",
                 (normalized_run,),
             ).fetchone()[0]
+            counts = {"video": 0, "audio": 0, "image": 0, "unknown": 0, "ignored": 0, "hidden": 0}
+            for row in connection.execute(
+                "SELECT kind, status, (substr(display_name, 1, 2) = '._' OR display_name = '.DS_Store') AS hidden, "
+                "COUNT(*) AS n FROM inventory_items WHERE run_id = ? GROUP BY kind, status, hidden",
+                (normalized_run,),
+            ):
+                if row["status"] != ItemStatus.IGNORED.value:
+                    key = row["kind"] if row["kind"] in counts else "unknown"
+                elif row["hidden"]:
+                    key = "hidden"
+                else:
+                    key = "ignored"
+                counts[key] += row["n"]
             rows = connection.execute(
                 "SELECT i.asset_id, a.role, a.relative_path, i.display_name, i.kind, "
                 "i.status, i.issue_code, v.version_id, v.size_bytes, v.probe_status, "
@@ -257,10 +269,11 @@ class InventoryRepository:
                 "JOIN assets a ON a.asset_id = i.asset_id "
                 "LEFT JOIN asset_versions v ON v.version_id = i.version_id "
                 "WHERE i.run_id = ? "
-                "ORDER BY CASE i.status WHEN 'needs_attention' THEN 0 "
+                "ORDER BY CASE i.status WHEN 'needs_attention' THEN ? "
                 "WHEN 'usable' THEN 1 ELSE 2 END, i.display_name COLLATE NOCASE, i.asset_id "
                 "LIMIT ? OFFSET ?",
-                (normalized_run, limit, offset),
+                # What needs a look stands first once the check is over; till then nothing moves that is already on the page.
+                (normalized_run, 0 if run.completed_at else 1, limit, offset),
             ).fetchall()
             version_ids = [row["version_id"] for row in rows if row["version_id"]]
             streams_by_version: dict[str, list[MediaStream]] = {}
@@ -302,12 +315,66 @@ class InventoryRepository:
                         None if row["probe_status"] is None else ProbeStatus(row["probe_status"]),
                         None if row["probe_json"] is None else json.loads(row["probe_json"]),
                         tuple(streams_by_version.get(row["version_id"], ())),
+                        row["version_id"],
                     )
                     for row in rows
                 )
-                return InventoryPage(items, total, offset, limit)
+                return InventoryPage(items, total, offset, limit, counts)
             except (json.JSONDecodeError, TypeError, ValueError) as error:
                 raise ProjectError("storage_corrupt", "Clipen 無法讀取素材清單。", status_code=500) from error
+
+    @staticmethod
+    def _leave(connection: sqlite3.Connection, run_id: str) -> None:
+        """Over at once, whatever its worker is still reading: nothing it finds from here on is taken (stage_items, publish)."""
+        now = utc_now()
+        connection.execute(
+            "UPDATE inventory_runs SET state = 'cancelled', phase = 'cancelled', error_code = NULL, "
+            "started_at = COALESCE(started_at, ?), completed_at = ? WHERE run_id = ?",
+            (now, now, run_id),
+        )
+
+    def leave_others(self, project_id: str) -> tuple[str, ...]:
+        """Ends every check of footage the project no longer has, and tells which: the person chose another folder, or none."""
+        validate_project_id(project_id)
+        with self.projects.connect(project_id) as connection:
+            try:
+                connection.execute("BEGIN IMMEDIATE")
+                roots = self._roots(connection)
+                rows = connection.execute("SELECT run_id FROM inventory_runs WHERE state IN ('queued', 'running', 'cancelling')").fetchall()
+                left = tuple(row["run_id"] for row in rows if self._which(self._read_run(connection, row["run_id"]).roots) != self._which(roots))
+                for run_id in left:
+                    self._leave(connection, run_id)
+                connection.commit()
+                return left
+            except sqlite3.Error as error:
+                connection.rollback()
+                raise ProjectError("storage_failed", "Clipen 無法取消素材檢查。", status_code=500) from error
+
+    def incomplete(self, project_id: str) -> set[str]:
+        with self.projects.connect(project_id) as connection:
+            return {row["run_id"] for row in connection.execute("SELECT run_id FROM inventory_runs WHERE state IN ('queued', 'running', 'cancelling')")}
+
+    @staticmethod
+    def _roots(connection: sqlite3.Connection) -> tuple[InventoryRoot, ...]:
+        """The folders of footage the project has now."""
+        rows = connection.execute(
+            "SELECT role, canonical_path, device, inode, saved_at FROM project_directories WHERE role IN ('source', 'added') ORDER BY role"
+        ).fetchall()
+        return tuple(
+            InventoryRoot(
+                DirectoryRole(row["role"]),
+                mounts.now(connection, row["role"], row["canonical_path"], read_id(row["inode"])),
+                read_id(row["device"]),
+                read_id(row["inode"]),
+                row["saved_at"],
+            )
+            for row in rows
+        )
+
+    @staticmethod
+    def _which(roots) -> list:
+        """What the folders are told by, wherever their disks stand now."""
+        return [(root.role, root.inode, root.saved_at) for root in roots]
 
     def request_cancel(self, project_id: str, run_id: object) -> InventoryRun:
         """Idempotently request cancellation without reviving terminal work."""
@@ -402,20 +469,8 @@ class InventoryRepository:
                         "這次素材檢查目前不能完成。",
                         status_code=409,
                     )
-                root_rows = connection.execute(
-                    "SELECT role, canonical_path, device, inode, saved_at FROM project_directories WHERE role IN ('source', 'added') ORDER BY role"
-                ).fetchall()
-                current_roots = tuple(
-                    InventoryRoot(
-                        DirectoryRole(row["role"]),
-                        row["canonical_path"],
-                        read_id(row["device"]),
-                        read_id(row["inode"]),
-                        row["saved_at"],
-                    )
-                    for row in root_rows
-                )
-                if current_roots != current.roots:
+                current_roots = self._roots(connection)
+                if self._which(current_roots) != self._which(current.roots):
                     raise ProjectError(
                         "inventory_input_changed",
                         "素材位置已更新，請重新檢查素材。",
@@ -574,7 +629,9 @@ class InventoryRepository:
                 "INSERT INTO asset_versions "
                 "(version_id, asset_id, size_bytes, mtime_ns, fingerprint, "
                 "probe_status, probe_json, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?) "
-                "ON CONFLICT(version_id) DO NOTHING",
+                # A file an earlier Clipen could not read, and this one can.
+                "ON CONFLICT(version_id) DO UPDATE SET probe_status=excluded.probe_status, probe_json=excluded.probe_json "
+                "WHERE asset_versions.probe_status<>'ready' AND excluded.probe_status='ready'",
                 (
                     version_id,
                     asset_id,
@@ -604,6 +661,18 @@ class InventoryRepository:
                         ),
                     ),
                 )
+                if candidate.kind is AssetKind.IMAGE:
+                    # An earlier Clipen had the size of a photo as it lies in its file, or of one tile of it.
+                    connection.execute(
+                        "UPDATE media_streams SET codec=?, details_json=? WHERE version_id=? AND stream_index=? AND details_json<>?",
+                        (
+                            stream.codec,
+                            (told := json.dumps(stream.details, sort_keys=True, separators=(",", ":"))),
+                            version_id,
+                            stream.stream_index,
+                            told,
+                        ),
+                    )
                 # Enrich legacy probe rows with newly understood disposition flags.
                 # Do not replace the immutable source version or its time mapping.
                 flags = {

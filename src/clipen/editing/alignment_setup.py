@@ -12,24 +12,10 @@ import uuid
 import venv
 from pathlib import Path
 
+from clipen.local_models import choice
+from clipen.local_models.catalog import Release, find, newest
 from clipen.projects import ProjectError
 
-from .alignment import FILES, MODEL, REVISION, WINDOWS_FILES, WINDOWS_MODEL, WINDOWS_REVISION
-
-HASHES = {
-    "chat_template.json": "75a8cfca24f00de72d796fbfed6858fc9614ef3dabd8696684cc3bc03a9c58ff",
-    "config.json": "8dc126e1a4ac001acb02f3a9ca6277c8a20a25485fde293bc99eeab3aedc604d",
-    "generation_config.json": "948d089b23bca1d214e768d59c4438365665f52ec6d33678f4062206b3fbbb8c",
-    "merges.txt": "8831e4f1a044471340f7c0a83d7bd71306a5b867e95fd870f74d0c5308a904d5",
-    "model.safetensors": "be19ef8ac4326d032e7673342930b14c2df30bd68c1632493b0f563e30829f91",
-    "model.safetensors.index.json": "766eb50873855eeb4d95ab92def358cfd173bfc8c7aabd8635ababa1edf6db79",
-    "preprocessor_config.json": "45e120a4eda2c20c5d7f2ea9354e63536bf35e27aa573fb7cdf78017b378770d",
-    "tokenizer_config.json": "3ab80063f8511deb9566e6ad438d17b7a6277fcffd52d92854112f19d36bd81c",
-    "vocab.json": "ca10d7e9fb3ed18575dd1e277a2579c16d108e32f27439684afa0e10b1440910",
-}
-RECEIPT = {"model": MODEL, "revision": REVISION, "runtime": "mlx-audio-0.6.0"}
-# On Windows the aligner runs in the speech recognizer's own PyTorch runtime; only its model is added.
-WINDOWS_RECEIPT = {"model": WINDOWS_MODEL, "revision": WINDOWS_REVISION, "runtime": "speech-recognizer-torch"}
 WINDOWS = os.name == "nt"
 # Japanese text is split into words by nagisa before it is aligned; the speech runtime does not carry it, so
 # it is installed beside the aligner, apart from the runtime, and put on the path only for Japanese.
@@ -37,24 +23,51 @@ JAPANESE_PACKAGES = ("nagisa==0.2.11", "DyNet38==2.2", "six==1.17.0")
 JAPANESE_RECEIPT = {"packages": list(JAPANESE_PACKAGES)}
 
 
+def target():
+    return "windows" if WINDOWS else "mac"
+
+
+def release_for(data_root=None) -> Release | None:
+    """The aligner in use, or the one to set up; None when the list has none for this computer."""
+    if data_root is None:
+        return newest("alignment", target())
+    return choice.active(Path(data_root), "alignment", target())
+
+
+def _release_at(root) -> Release | None:
+    """The aligner a folder is for: folders carry their release's id."""
+    return find("alignment", Path(root).name) or release_for()
+
+
 def root_for(data_root):
-    if WINDOWS:
-        return Path(data_root) / "alignment" / "qwen3-forcedaligner-0.6b-torch-v1"
-    return Path(data_root) / "alignment" / "qwen3-0.6b-8bit-v1"
+    release = release_for(data_root)
+    return Path(data_root) / "alignment" / (release.release_id if release else "unlisted")
+
+
+def worker_for(model, device) -> Path:
+    """The script that runs an installed aligner."""
+    release = find("alignment", Path(model).parent.name)
+    if release is None:
+        release = newest("alignment", "mac" if device == "metal" else "windows")
+    if release is None:
+        raise ProjectError("alignment_unavailable", "缺少固定版本的本機字詞對齊環境。", status_code=409)
+    return release.worker
 
 
 def alignment_supported():
     """Whether this computer can align words at all: an Apple-silicon Mac, or Windows once the aligner is pinned."""
     if WINDOWS:
-        return bool(WINDOWS_FILES)
+        return release_for() is not None
     return sys.platform == "darwin" and platform.machine() == "arm64"
 
 
-def alignment_binding(data_root):
-    """What runs the aligner here: a Python, the model folder, and the device it runs on; None when not set up."""
+def alignment_binding(data_root, release=None):
+    """What runs the aligner here: a Python, the model folder, and the device it runs on; None when not set up.
+    `release` asks about one that is not in use yet."""
     if WINDOWS:
-        return _windows_binding(data_root)
-    binding = verified_runtime(root_for(data_root))
+        return _windows_binding(data_root, release)
+    root = root_for(data_root) if release is None else choice.root(data_root, release)
+    binding = verified_runtime(root)
     return (*binding, "metal") if binding else None
 
 
@@ -73,24 +86,25 @@ def _model_intact(model, files):
     return True
 
 
-def _windows_binding(data_root):
+def _windows_binding(data_root, aligner=None):
     from clipen.asr_release import installed_windows_release, release_root, runtime_python_path
 
     release = installed_windows_release(Path(data_root))
-    root = root_for(data_root)
+    aligner = aligner or release_for(data_root)
+    if release is None or aligner is None:
+        return None
+    root = choice.root(data_root, aligner)
     receipt = root / "ready.json"
     model = root / "model"
     if (
-        release is None
-        or not WINDOWS_FILES
-        or any(p.is_symlink() for p in (root.parent, root, model, receipt))
+        any(p.is_symlink() for p in (root.parent, root, model, receipt))
         or not receipt.is_file()
         or receipt.stat().st_size > 4096
     ):
         return None
     try:
-        if json.loads(receipt.read_text(encoding="utf-8")) != WINDOWS_RECEIPT or not _model_intact(
-            model, WINDOWS_FILES
+        if json.loads(receipt.read_text(encoding="utf-8")) != aligner.receipt or not _model_intact(
+            model, aligner.files
         ):
             return None
     except (OSError, ValueError):
@@ -170,7 +184,7 @@ def verified_runtime(root):
     return binding if binding and built_here(Path(root) / "runtime") else None
 
 
-def _build_runtime(destination, cancel):
+def _build_runtime(destination, cancel, packages=None):
     from clipen.finishing.audio import run_process
 
     venv.EnvBuilder(with_pip=True).create(destination)
@@ -182,11 +196,23 @@ def _build_runtime(destination, cancel):
             "install",
             "--disable-pip-version-check",
             "--no-cache-dir",
-            "mlx-audio==0.6.0",
+            *(release_for().packages if packages is None else packages),
         ],
         cancel,
         timeout=900,
     )
+
+
+def _whole_model(root, release):
+    """The model an install holds is the pinned one, whatever became of the packages that run it."""
+    root = Path(root)
+    receipt = root / "ready.json"
+    if any(p.is_symlink() for p in (root.parent, root, root / "model", root / "runtime", receipt)) or not receipt.is_file():
+        return False
+    try:
+        return receipt.stat().st_size <= 4096 and json.loads(receipt.read_text()) == release.receipt and _model_intact(root / "model", release.files)
+    except (OSError, ValueError):
+        return False
 
 
 def _verified(root):
@@ -194,31 +220,33 @@ def _verified(root):
     receipt = root / "ready.json"
     model = root / "model"
     python = root / "runtime/bin/python"
+    release = _release_at(root)
     if (
-        any(p.is_symlink() for p in (root.parent, root, model, root / "runtime", root / "runtime/bin", receipt))
+        release is None
+        or any(p.is_symlink() for p in (root.parent, root, model, root / "runtime", root / "runtime/bin", receipt))
         or not receipt.is_file()
         or receipt.stat().st_size > 4096
         or not python.is_file()
     ):
         return None
     try:
-        if json.loads(receipt.read_text()) != RECEIPT:
+        if json.loads(receipt.read_text()) != release.receipt:
             return None
-        if not _model_intact(model, [(name, size, HASHES[name]) for name, size in FILES.items()]):
+        if not _model_intact(model, release.files):
             return None
         return python, model
     except (OSError, ValueError):
         return None
 
 
-def _download(model, repository, revision, files, cancel, deadline, progress):
+def _download(model, release, cancel, deadline, progress):
     """Fetch each pinned file into model, checked against its size and SHA-256 as it arrives."""
-    total = sum(size for _, size, _ in files)
+    total = release.model_bytes
     completed = 0
-    for name, size, digest in files:
+    for name, size, digest in release.files:
         path = model / name
         request = urllib.request.Request(
-            f"https://huggingface.co/{repository}/resolve/{revision}/{name}",
+            release.url(name),
             headers={"User-Agent": "Clipen-local-alignment/1"},
         )
         value = hashlib.sha256()
@@ -240,13 +268,14 @@ def _download(model, repository, revision, files, cancel, deadline, progress):
         completed += size
 
 
-def _install_windows(data_root, cancel, progress):
+def _install_windows(data_root, cancel, progress, release=None):
     """Windows: add the pinned aligner model beside the speech recognizer, whose runtime runs it."""
     from clipen import file_lock
 
     from .production_media import atomic_json
 
-    if not WINDOWS_FILES:
+    release = release or release_for(data_root)
+    if release is None:
         raise ProjectError(
             "alignment_unpinned", "這個版本的 Windows 字詞對齊模型還沒有鎖定版本，暫時無法安裝。", status_code=409
         )
@@ -256,7 +285,7 @@ def _install_windows(data_root, cancel, progress):
         raise ProjectError(
             "alignment_needs_speech", "請先完成本機語音辨識設定；字詞對齊會用同一套程式。", status_code=409
         )
-    root = root_for(data_root)
+    root = choice.root(data_root, release)
     if root.parent.is_symlink() or root.is_symlink():
         raise ProjectError("storage_unsafe", "模型安裝路徑不安全。", status_code=409)
     root.parent.mkdir(mode=0o700, exist_ok=True, parents=True)
@@ -270,28 +299,28 @@ def _install_windows(data_root, cancel, progress):
             if time.monotonic() > deadline:
                 raise ProjectError("alignment_setup_timeout", "模型準備逾時。", status_code=409)
             cancel.wait(0.2)
-        if binding := _windows_binding(data_root):
+        if binding := _windows_binding(data_root, release):
             # The aligner is ready; Japanese word splitting, added later, may still be missing.
             _install_japanese(data_root, binding[0], cancel)
-            return {"ready": True, "model": WINDOWS_MODEL, "revision": WINDOWS_REVISION, "reused": True}
+            return {"ready": True, "model": release.repository, "revision": release.revision, "reused": True}
         if root.exists():
             raise ProjectError(
                 "alignment_install_invalid", "現有對齊環境未通過驗證，請修復該本機環境。", status_code=409
             )
-        needed = sum(size for _, size, _ in WINDOWS_FILES)
+        needed = release.model_bytes
         if shutil.disk_usage(root.parent).free < needed + 512 * 1024**2:
             raise ProjectError("alignment_disk_space", "準備對齊模型需要額外約 2.3 GB 可用空間。", status_code=409)
         staging = root.parent / (".setup-" + uuid.uuid4().hex)
         staging.mkdir(mode=0o700)
         (staging / "model").mkdir(mode=0o700)
-        _download(staging / "model", WINDOWS_MODEL, WINDOWS_REVISION, WINDOWS_FILES, cancel, deadline, progress)
-        atomic_json(staging / "ready.json", WINDOWS_RECEIPT)
+        _download(staging / "model", release, cancel, deadline, progress)
+        atomic_json(staging / "ready.json", release.receipt)
         os.rename(staging, root)
         staging = None
-        binding = _windows_binding(data_root)
+        binding = _windows_binding(data_root, release)
         if binding:
             _install_japanese(data_root, binding[0], cancel)
-        return {"ready": True, "model": WINDOWS_MODEL, "revision": WINDOWS_REVISION, "reused": False}
+        return {"ready": True, "model": release.repository, "revision": release.revision, "reused": False}
     finally:
         if staging is not None:
             shutil.rmtree(staging, ignore_errors=True)
@@ -302,9 +331,10 @@ def _install_windows(data_root, cancel, progress):
         os.close(fd)
 
 
-def install_runtime(data_root, cancel, progress=lambda _: None):
+def install_runtime(data_root, cancel, progress=lambda _: None, *, release=None):
+    """Set up the aligner in use, or `release`, a newer one, beside it."""
     if data_root is not None and WINDOWS:
-        return _install_windows(data_root, cancel, progress)
+        return _install_windows(data_root, cancel, progress, release)
     if sys.platform != "darwin" or platform.machine() != "arm64":
         raise ProjectError("alignment_platform_unsupported", "本機對齊目前支援 Apple Silicon Mac。", status_code=409)
     if data_root is None:
@@ -313,7 +343,10 @@ def install_runtime(data_root, cancel, progress=lambda _: None):
 
     from .production_media import atomic_json
 
-    root = root_for(data_root)
+    release = release or release_for(data_root)
+    if release is None:
+        raise ProjectError("alignment_unavailable", "缺少固定版本的本機字詞對齊環境。", status_code=409)
+    root = choice.root(data_root, release)
     if root.parent.is_symlink() or root.is_symlink():
         raise ProjectError("storage_unsafe", "模型安裝路徑不安全。", status_code=409)
     root.parent.mkdir(mode=0o700, exist_ok=True, parents=True)
@@ -333,45 +366,38 @@ def install_runtime(data_root, cancel, progress=lambda _: None):
             except BlockingIOError:
                 cancel.wait(0.2)
         if verified_runtime(root):
-            return {"ready": True, "model": MODEL, "revision": REVISION, "reused": True}
-        if _verified(root):
-            # Intact, but built on another Python (an older Clipen used the person's own): rebuild only
-            # the runtime on Clipen's, and keep the downloaded model.
+            return {"ready": True, "model": release.repository, "revision": release.revision, "reused": True}
+        if _verified(root) or _whole_model(root, release):
+            # Intact, but built on another Python (an older Clipen used the person's own), or its packages were
+            # taken away as damaged: rebuild only the runtime on Clipen's, and keep the downloaded model.
             progress({"phase": "runtime"})
             staging = root.parent / (".setup-" + uuid.uuid4().hex)
             staging.mkdir(mode=0o700)
-            _build_runtime(staging / "runtime", cancel)
+            _build_runtime(staging / "runtime", cancel, release.packages)
             retired = root.parent / (".setup-" + uuid.uuid4().hex)
-            os.replace(root / "runtime", retired)
+            if (root / "runtime").exists():
+                os.replace(root / "runtime", retired)
             os.replace(staging / "runtime", root / "runtime")
             shutil.rmtree(retired, ignore_errors=True)
-            return {"ready": True, "model": MODEL, "revision": REVISION, "reused": True}
+            return {"ready": True, "model": release.repository, "revision": release.revision, "reused": True}
         if root.exists():
             # An invalid prior environment is preserved for diagnosis. Never
             # silently delete an existing user installation during a retry.
             raise ProjectError(
                 "alignment_install_invalid", "現有對齊環境未通過驗證，請修復該本機環境。", status_code=409
             )
-        if shutil.disk_usage(root.parent).free < sum(FILES.values()) + 1024**3:
+        if shutil.disk_usage(root.parent).free < release.model_bytes + 1024**3:
             raise ProjectError("alignment_disk_space", "準備對齊模型需要額外約 2.3 GB 可用空間。", status_code=409)
         staging = root.parent / (".setup-" + uuid.uuid4().hex)
         staging.mkdir(mode=0o700)
         (staging / "model").mkdir(mode=0o700)
         progress({"phase": "runtime"})
-        _build_runtime(staging / "runtime", cancel)
-        _download(
-            staging / "model",
-            MODEL,
-            REVISION,
-            [(name, size, HASHES[name]) for name, size in FILES.items()],
-            cancel,
-            deadline,
-            progress,
-        )
-        atomic_json(staging / "ready.json", RECEIPT)
+        _build_runtime(staging / "runtime", cancel, release.packages)
+        _download(staging / "model", release, cancel, deadline, progress)
+        atomic_json(staging / "ready.json", release.receipt)
         os.rename(staging, root)
         staging = None
-        return {"ready": True, "model": MODEL, "revision": REVISION, "reused": False}
+        return {"ready": True, "model": release.repository, "revision": release.revision, "reused": False}
     finally:
         if staging is not None:
             shutil.rmtree(staging, ignore_errors=True)

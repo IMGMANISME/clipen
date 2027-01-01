@@ -9,6 +9,8 @@ from typing import Any, Mapping
 
 from clipen import places
 
+from . import mounts
+
 _PROJECT_ID = re.compile(r"prj_[0-9a-f]{32}\Z")
 _REQUEST_ID = re.compile(r"[A-Za-z0-9][A-Za-z0-9._:-]{7,127}\Z")
 
@@ -123,6 +125,8 @@ class DirectoryReference:
             "display_path": self.display_path,
             "display_name": self.display_name,
             "availability": self.availability.value,
+            # Only while it is away: a folder that is missing on a disk that is there is another matter.
+            "disk": mounts.name_of(self.canonical_path) if self.availability is DirectoryAvailability.OFFLINE and mounts.is_away(self.canonical_path) else None,
         }
 
     @classmethod

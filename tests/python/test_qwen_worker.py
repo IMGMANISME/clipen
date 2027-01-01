@@ -4,6 +4,7 @@ import tempfile
 import types
 import unittest
 from pathlib import Path
+from unittest import mock
 from unittest.mock import patch
 
 from clipen.analysis import qwen_worker
@@ -37,7 +38,7 @@ class QwenWorkerTests(unittest.TestCase):
 
     def test_enhancement_disagreement_remains_reviewable(self) -> None:
         original = {"text": "我們去玩尼莫", "accepted": True, "score": 0.72}
-        enhanced = {"text": "我們去吃檸檬", "accepted": True, "score": 0.9}
+        enhanced = {"text": "我們去吃檸檬", "accepted": True, "score": 0.9, "weak": []}
 
         selected = qwen_worker._choose_candidate(original, enhanced)
 
@@ -78,9 +79,9 @@ class QwenWorkerTests(unittest.TestCase):
         # The first window is clean; the weak second window's enhanced reading disagrees.
         readings = iter(
             [
-                {"text": "今天去淺草", "accepted": True, "score": 0.93},
-                {"text": "我們去玩尼莫", "accepted": True, "score": 0.9},
-                {"text": "我們去吃檸檬", "accepted": True, "score": 0.9},
+                {"text": "今天去淺草", "accepted": True, "score": 0.93, "weak": []},
+                {"text": "我們去玩尼莫", "accepted": True, "score": 0.9, "weak": []},
+                {"text": "我們去吃檸檬", "accepted": True, "score": 0.9, "weak": []},
             ]
         )
         clean = {"needs_enhancement": False, "active_ratio": 0.5}
@@ -169,15 +170,66 @@ class QwenWorkerTests(unittest.TestCase):
         self.assertFalse(qwen_worker._audible_from_rms([0.001] * 50, 16_000))
         self.assertTrue(qwen_worker._audible_from_rms([0.02] * 10 + [0.0] * 40, 16_000))
 
-    def test_model_contract_rejects_extra_file(self) -> None:
-        with tempfile.TemporaryDirectory() as directory:
-            root = Path(directory)
-            for name in qwen_worker._MODEL_FILES:
-                (root / name).write_bytes(b"model")
-            (root / "unexpected.bin").write_bytes(b"unexpected")
+    def test_the_language_is_told_from_what_the_model_says_it_hears(self) -> None:
+        from clipen.analysis import model_config
 
-            with self.assertRaisesRegex(ValueError, "model"):
-                qwen_worker._model_files(root)
+        pieces = ["language", " Japanese", "<asr_text>", "いただきます"]
+        decode = lambda tokens: "".join(pieces[t] for t in tokens)
+        self.assertEqual(model_config.told_apart(decode, [0, 1, 2, 3], [1.0, 0.5, 1.0, 0.9]), ("ja", 0.5, 3))
+        pieces[1] = " None"
+        self.assertEqual(model_config.told_apart(decode, [0, 1, 2], [1.0] * 3), ("", 1.0, 3))
+        pieces[1] = " Korean"
+        self.assertEqual(model_config.told_apart(decode, [0, 1, 2, 3], [1.0] * 4)[0], model_config.OTHER)
+        # A text that never says a language is kept whole, in a language nobody knows.
+        self.assertEqual(model_config.told_apart(decode, [3], [1.0]), (model_config.OTHER, 0.0, 0))
+        self.assertEqual([model_config.language_code(n) for n in ("Cantonese", "English,Chinese")], ["zh", "en"])
+
+    def test_a_stretch_whose_language_is_a_guess_or_unknown_waits_for_review(self) -> None:
+        def heard(language, sure, text="いただきますと言った"):
+            with mock.patch.object(
+                qwen_worker, "_transcribe", lambda *_: (text, [0.97] * 8, True, language, sure, [])
+            ), mock.patch.object(qwen_worker, "_language", "auto"):
+                return qwen_worker._candidate(None, lambda text: "〔" + text + "〕", None)
+
+        certain = heard("ja", 0.99)
+        # Only Chinese is rewritten in Traditional characters.
+        self.assertEqual((certain["text"], certain["language"]), ("いただきますと言った", "ja"))
+        self.assertGreater(certain["score"], 0.9)
+        self.assertEqual(heard("zh", 0.99, "我们开动了")["text"], "〔我们开动了〕")
+        for doubted in (heard("ja", 0.6), heard("und", 0.99)):
+            self.assertTrue(doubted["accepted"])
+            self.assertLess(doubted["score"], 0.65)
+        # "language None" is the model saying that nobody speaks.
+        self.assertFalse(heard("", 1.0)["accepted"])
+
+    def test_the_model_says_what_it_is_and_what_it_can_do(self) -> None:
+        import json
+
+        from clipen.analysis import model_config
+
+        def model(config, sound=None) -> Path:
+            root = Path(tempfile.mkdtemp(dir=self.folder))
+            (root / "config.json").write_text(json.dumps(config), encoding="utf-8")
+            if sound is not None:
+                (root / "preprocessor_config.json").write_text(json.dumps(sound), encoding="utf-8")
+            return root
+
+        with tempfile.TemporaryDirectory() as self.folder:
+            both = ["Chinese", "English", "Klingon"]
+            for kind in ("qwen3_asr", "qwen4_asr"):
+                read = model_config.read(model({"model_type": kind, "support_languages": both}), ("zh", "en"))
+                self.assertEqual(read.model_type, kind)
+            # A list written another way says nothing either way; one without Chinese says no.
+            model_config.read(model({"model_type": "qwen3_asr", "support_languages": ["cmn"]}), ("zh", "en"))
+            for config, sound in (
+                ({"model_type": "qwen4_asr", "support_languages": ["English"]}, None),
+                ({"model_type": "qwen4_asr"}, {"sampling_rate": 24_000}),
+                ({}, None),
+                ([], None),
+                ({"model_type": "../elsewhere"}, None),
+            ):
+                with self.assertRaises(model_config.Unsupported):
+                    model_config.read(model(config, sound), ("zh", "en"))
 
     def test_serving_bounds_mlx_cache_and_releases_it_after_each_request(self) -> None:
         calls: list[object] = []

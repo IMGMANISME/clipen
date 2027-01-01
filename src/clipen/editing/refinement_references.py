@@ -130,7 +130,9 @@ def restore_round(intent):
     if not isinstance(pending, list) or not pending:
         return False
     state = references(intent)
-    by_id = {item["reference_id"]: dict(item) for item in state["items"] if isinstance(item, dict) and "reference_id" in item}
+    by_id = {
+        item["reference_id"]: dict(item) for item in state["items"] if isinstance(item, dict) and "reference_id" in item
+    }
     restored = []
     seen = set()
     for item in pending:
@@ -247,6 +249,46 @@ def update(
         return result
 
 
+def follow(repository, project_id, run_id, timeline, items):
+    """The notes that wait to be sent, on the same shots of a film that is another file now. items: {the item of a shot: what it is now,
+    or None where it is gone}. A note on a shot that is gone keeps its words and has no place."""
+    clips = {i.item_id: i for t in timeline.tracks if t.kind is TrackKind.VIDEO for i in t.items}
+    fps = Fraction(timeline.frame_rate.numerator, timeline.frame_rate.denominator)
+    with repository.projects.connect(project_id) as db:
+        db.execute("BEGIN IMMEDIATE")
+        row = db.execute("SELECT intent_json FROM production_sessions WHERE run_id=?", (run_id,)).fetchone()
+        intent = json.loads(row["intent_json"]) if row else {}
+        state, changed = references(intent), False
+        made = []
+        for item in state["items"]:
+            clip = clips.get(items.get(item["item_id"]) or "")
+            if clip is None:
+                made.append(item)
+                continue
+            long = clip.duration_frames
+            start = min(item["start_offset_frames"], long - 1)
+            length = min(item["duration_frames"], long - start)
+            if item["start_offset_frames"] == 0 and item["duration_frames"] == item["clip_duration_frames"]:
+                length = long  # It is about all of its shot.
+            made.append(
+                {
+                    **item,
+                    "item_id": clip.item_id,
+                    "start_offset_frames": start,
+                    "duration_frames": length,
+                    "at_offset_frames": min(max(item.get("at_offset_frames", start), start), start + length - 1),
+                    "clip_source": clip.source.to_payload(),
+                    "clip_duration_frames": long,
+                    "source_range": {**clip.source.span.to_storage(), "start_pts": str(math.floor(source_pts(clip, fps, start))), "end_pts": str(math.ceil(source_pts(clip, fps, start + length)))},
+                }
+            )
+            changed = True
+        if changed:
+            intent["user_references"] = {"version": state["version"] + 1, "items": made}
+            db.execute("UPDATE production_sessions SET intent_json=? WHERE run_id=?", (encoded(intent), run_id))
+        db.commit()
+
+
 def normalize(value, revision):
     required = {"reference_id", "kind", "item_id", "start_offset_frames", "duration_frames", "note"}
     if not isinstance(value, dict) or not required <= value.keys() or value.keys() - required - _OPTIONAL:
@@ -330,7 +372,10 @@ def normalize(value, revision):
             or not isinstance(value.get("fill_music", True), bool)
         ):
             raise ProjectError("reference_invalid", "原音音量需介於 -60 至 0 dB。", status_code=422)
-        item.update(source_gain_db=gain, fill_music=value.get("fill_music", True))
+        item["source_gain_db"] = gain
+        # Not said for a film without music.
+        if "fill_music" in value:
+            item["fill_music"] = value["fill_music"]
         layer = value.get("audio_layer_id")
         if layer:
             if not isinstance(layer, str) or not any(

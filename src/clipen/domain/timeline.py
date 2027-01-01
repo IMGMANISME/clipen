@@ -356,6 +356,10 @@ class EditTimeline:
                         source.duration_pts * source.time_base.numerator * self.frame_rate.numerator,
                         source.time_base.denominator * self.frame_rate.denominator,
                     )
+                    # A shot played faster or slower uses that much more or less footage.
+                    for effect in item.effects:
+                        if effect.effect_id == "video.speed":
+                            source_frames /= Fraction(str(effect.parameters["rate"]))
                     if abs(source_frames - item.duration_frames) > 1:
                         raise ValueError("media source duration does not match timeline duration")
         if any(marker.frame > self.duration_frames for marker in self.markers):

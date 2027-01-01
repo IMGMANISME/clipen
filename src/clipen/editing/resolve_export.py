@@ -22,11 +22,13 @@ from datetime import datetime
 from fractions import Fraction
 from pathlib import Path
 
+from clipen import post
 from clipen.domain import MediaClip, Track, TrackKind
+from clipen.painting import painted_items
 from clipen.projects import ProjectError
 
 # Effects that change which pixels or frames appear, so the shot is rendered as is.
-BURNED = frozenset({"video.mosaic", "video.speed_ramp"})
+BURNED = frozenset({"video.mosaic", "video.speed_ramp", "video.speed", "video.motion"})
 _FRAMING = frozenset({"video.punch_in", "video.reframe", "video.slow_push"})
 _UNSAFE_NAME = re.compile(r"[\x00-\x1f/:\\]+")
 
@@ -254,15 +256,13 @@ def _is_caption(track, item, styles) -> bool:
 def export_folder(repository, project_id: str) -> Path:
     """「Clipen 匯出」inside the footage folder: the App Store Resolve reads only folders the user opens,
     so one 'Locate' on the footage folder lets it find the footage and the package together."""
+    from clipen.media import whence
     from clipen.media.discovery import EXPORT_FOLDER
-    from clipen.projects import DirectoryRole
 
-    source = next(
-        (d for d in repository.projects.get_project(project_id).directories if d.role is DirectoryRole.SOURCE), None
-    )
-    if source is None or not Path(source.canonical_path).is_dir():
+    source, away = whence.source_folder(repository.projects, project_id)
+    if source is None or away or not source.is_dir():
         raise ProjectError("resolve_source_offline", "找不到毛片資料夾，請確認外接硬碟已連接。", status_code=409)
-    folder = Path(source.canonical_path) / EXPORT_FOLDER
+    folder = source / EXPORT_FOLDER
     folder.mkdir(exist_ok=True)
     return folder
 
@@ -289,6 +289,57 @@ def export_resolve(
         raise
 
 
+def _done_after(media, project_id, timeline, styles, cancel):
+    """The film's picture with what was done to it after the cut, and the numbers of the shots that shows in."""
+    if not post.used(timeline):
+        return None, frozenset()
+    from clipen.post.recipe import Recipe
+    from clipen.rendering.renderer import FfmpegPreviewRenderer, PreviewRenderError
+
+    renderer = FfmpegPreviewRenderer(media, quality="high")
+    try:
+        cut = renderer.keep_cut(project_id, timeline, cancel, lambda _: None)
+    except PreviewRenderError as error:
+        raise ProjectError("resolve_render_failed", f"後製畫面無法輸出（{error.code}）。", status_code=500) from error
+    if cut is None:
+        raise ProjectError("resolve_render_failed", "後製畫面無法輸出。", status_code=500)
+    return cut, frozenset(Recipe(renderer, project_id, timeline, styles, cancel).posted)
+
+
+def _with_picture(output, whole, timeline, item, cancel):
+    """The shot's own file with the finished film's picture in it; its sound stays as it was filmed."""
+    from clipen.finishing.audio import patience, run_process
+
+    first, last = item.start_frame, item.start_frame + item.duration_frames
+    rate = f"{timeline.frame_rate.numerator}/{timeline.frame_rate.denominator}"
+    made = output.with_name(f".{output.name}")
+    command = ["ffmpeg", "-v", "error", "-nostdin", "-y", "-i", str(whole), "-i", str(output)]
+    command += ["-filter_complex", f"[0:v:0]trim=start_frame={first}:end_frame={last},setpts=N/({rate}*TB)[v]"]
+    command += [
+        "-map",
+        "[v]",
+        "-map",
+        "1:a?",
+        "-r",
+        rate,
+        "-c:v",
+        "prores_ks",
+        "-profile:v",
+        "3",
+        "-pix_fmt",
+        "yuv422p10le",
+        "-c:a",
+        "copy",
+        str(made),
+    ]
+    run_process(
+        command,
+        cancel,
+        timeout=patience(float(item.duration_frames * timeline.frame_rate.denominator / timeline.frame_rate.numerator)),
+    )
+    os.replace(made, output)
+
+
 def _write(repository, project_id, package, name, timeline, video, cancel):
     from clipen.finishing.audio import open_asset
     from clipen.media.preview import MediaPreviewRepository
@@ -304,6 +355,8 @@ def _write(repository, project_id, package, name, timeline, video, cancel):
     probes: dict[Path, dict] = {}
     burned = 0
 
+    whole, posted = _done_after(media, project_id, timeline, styles, cancel)
+
     # 1. Shots on the main storyline.
     cursor = 0
     for index, item in enumerate(sorted(video.items, key=lambda i: i.start_frame), 1):
@@ -313,7 +366,8 @@ def _write(repository, project_id, package, name, timeline, video, cancel):
             build.gap(cursor, item.start_frame - cursor)
         duration = build.time(item.duration_frames)
         clock = f"{int(build.time(item.start_frame) // 60)}:{int(build.time(item.start_frame) % 60):02d}"
-        if any(e.effect_id in BURNED for e in item.effects):
+        in_film = video.items.index(item) in posted
+        if in_film or any(e.effect_id in BURNED for e in item.effects):
             directory = package / "已處理片段"
             directory.mkdir(exist_ok=True)
             output = directory / f"{index:03d} {clock.replace(':', 'm')}s.mov"
@@ -332,6 +386,8 @@ def _write(repository, project_id, package, name, timeline, video, cancel):
                 raise ProjectError(
                     "resolve_render_failed", f"{clock} 的片段無法輸出（{error.code}）。", status_code=500
                 ) from error
+            if in_film:
+                _with_picture(output, whole, timeline, item, cancel)
             info = probe(output)
             has_audio = any(s.get("codec_type") == "audio" for s in info["streams"].values())
             ref = build.asset(
@@ -346,9 +402,15 @@ def _write(repository, project_id, package, name, timeline, video, cancel):
             burned += 1
             what = "、".join(
                 label
-                for effect, label in (("video.mosaic", "馬賽克"), ("video.speed_ramp", "變速"))
+                for effect, label in (
+                    ("video.mosaic", "馬賽克"),
+                    ("video.speed_ramp", "變速"),
+                    ("video.speed", "變速"),
+                    ("video.motion", "鏡頭移動"),
+                )
                 if any(e.effect_id == effect for e in item.effects)
             )
+            what = "、".join(v for v in (what, "後製效果和畫進畫面的字" if in_film else "") if v)
             notes.append(
                 f"{clock} 的鏡頭已先輸出成 ProRes（含{what}與構圖），放在「已處理片段」；原始素材不會出現在時間軸上。"
             )
@@ -427,7 +489,7 @@ def _write(repository, project_id, package, name, timeline, video, cancel):
         if policy and policy["mode"] == "dialogue":
             build.marker(clip, start, 0, "Clipen 對白處理", "高通 85 Hz、低通 11 kHz、輕微壓縮；請在 Fairlight 重做。")
         grade = next((e.parameters for e in item.effects if e.effect_id == "video.grade"), None)
-        if grade:
+        if grade and not in_film:
             build.marker(
                 clip,
                 start,
@@ -436,9 +498,13 @@ def _write(repository, project_id, package, name, timeline, video, cancel):
                 f"對比 {float(grade['contrast']):.2f}、飽和度 {float(grade['saturation']):.2f}、亮度 {float(grade['brightness']):+.2f}；請在調色頁重調。",
             )
             notes.append(f"{clock} 的鏡頭有調色，數值記在標記裡。")
-        for effect in item.effects:
+        # A shot taken out of the finished picture already has these in it.
+        for effect in () if in_film else item.effects:
             p = effect.parameters
-            if effect.effect_id == "video.transition" and p.get("kind") != "none":
+            if effect.effect_id == "video.transition" and p.get("kind") == "dissolve":
+                build.marker(clip, start, 0, "Clipen 轉場：溶接", f"共 {p['duration_frames']} 格，前後兩個鏡頭各一半。")
+                notes.append(f"{clock} 有溶接轉場，請在 Resolve 加上 Cross Dissolve。")
+            elif effect.effect_id == "video.transition" and p.get("kind") != "none":
                 color = "白" if p["kind"] == "dip_white" else "黑"
                 build.marker(
                     clip,
@@ -476,10 +542,17 @@ def _write(repository, project_id, package, name, timeline, video, cancel):
 
     # 2. Components and titles as transparent stills; captions as an editable SRT.
     captions, overlays = [], []
+    painted = [*painted_items(timeline), *post.drawn_items(timeline)]
+    if own := painted_items(timeline):
+        notes.append(
+            f"AI 自己畫的畫面 {len(own)} 段還不能帶進 Resolve，這些地方是原本的剪點；要那幾段請用 Clipen 匯出的影片。"
+        )
     for track in timeline.tracks:
         if track.kind is not TrackKind.TITLE:
             continue
         for item in track.items:
+            if item in painted:
+                continue
             (captions if _is_caption(track, item, styles) else overlays).append((track, item))
     rendered, editable = [], 0
     if overlays:

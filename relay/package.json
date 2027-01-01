@@ -1,0 +1,7 @@
+{
+  "name": "clipen-usage-relay",
+  "private": true,
+  "type": "module",
+  "engines": { "node": ">=22.13" },
+  "scripts": { "test": "node --test tests/*.test.mjs", "set-up": "node setup.mjs", "report": "node report.mjs" }
+}

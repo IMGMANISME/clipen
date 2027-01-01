@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import errno
 import hashlib
 import json
 import os
@@ -16,13 +17,13 @@ import threading
 import time
 import venv
 from collections import deque
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from enum import Enum
 from pathlib import Path
 from typing import Callable
-from urllib.error import HTTPError, URLError
-from urllib.request import Request, urlopen
+from urllib.request import urlopen
 
+from clipen import errorlog
 from clipen.asr_release import (
     ASR_SOFTWARE_LICENSE,
     ASR_SOFTWARE_LICENSE_URL,
@@ -39,7 +40,6 @@ from clipen.asr_release import (
     NOTICE_VERSION,
     SUPERSEDED_RELEASE_IDS,
     WINDOWS_CPU_RELEASE,
-    WINDOWS_GPU_RELEASE,
     AsrRelease,
     choose_release,
     device_choice,
@@ -47,19 +47,39 @@ from clipen.asr_release import (
     runtime_python_path,
     this_release,
 )
+from clipen.fetch import FetchError, digest_of, fetch, patiently, trouble
 from clipen.i18n import tr
+from clipen.intact import broken_packages, has_python, required
+from clipen.local_models import choice
+from clipen.local_models.catalog import releases
 from clipen.places import venv_python
 from clipen.power import awake
 
-from .transcription import LocalModelSnapshot, Qwen3ASRAdapter
+from .transcription import LocalModelSnapshot, LocalSpeechAdapter
 
 # The largest single model file: Qwen3-ASR 1.7B in bfloat16, for Windows, is over 4 GB.
 _MAX_DOWNLOAD_BYTES = 8 * 1024**3
 _INSTALL_FREE_SPACE_MARGIN = 512 * 1024**2
-_INSTALL_TIMEOUT_SECONDS = 60 * 60
+# pip gives up by itself when nothing arrives; this only ends one that hangs.
+_INSTALL_TIMEOUT_SECONDS = 6 * 60 * 60
 _MAX_CAPTURE_BYTES = 4 * 1024 * 1024
+_PARTIAL_PREFIX = ".partial-"
+_RUNTIME_DONE = "runtime.done"
+_FETCH_CODES = {
+    "offline": "asr_offline",
+    "server": "asr_download_failed",
+    "invalid": "asr_download_verification_failed",
+    "disk": "asr_disk_full",
+    "cancelled": "cancelled",
+}
+_FAILED_MESSAGES = {
+    "asr_offline": "網路斷了，還沒準備好。已經下載的都留著，再試一次會從斷掉的地方接著下載。",
+    "asr_disk_full": "硬碟空間不夠，還沒準備好。清出一些空間再試一次，已經下載的都留著。",
+}
 _STAGING_NAME = re.compile(r"\.staging-[0-9a-f]{32}\Z")
 _READ_SIZE = 1024 * 1024
+# The version Clipen's own runtime uses too; the one Python brings cannot go on with a large package that broke off.
+PIP = "pip==26.2.1"
 
 
 # Windows programs, pip's network and temporary files among them, need these from the person's environment.
@@ -140,7 +160,7 @@ class ASRSetupStatus:
                 "license": {
                     "software": release.software_license if release else ASR_SOFTWARE_LICENSE,
                     "software_url": release.software_license_url if release else ASR_SOFTWARE_LICENSE_URL,
-                    "model": MODEL_LICENSE,
+                    "model": release.model_license if release else MODEL_LICENSE,
                     "model_url": f"https://huggingface.co/{model_repository}" if release else MODEL_LICENSE_URL,
                     "notice": release.license_notice if release else LICENSE_NOTICE,
                 },
@@ -176,6 +196,7 @@ class ASRSetupManager:
         release: AsrRelease | None = None,
         trial: Callable[[Path, Path, threading.Event], None] | None = None,
         fallback: AsrRelease | None = None,
+        beside: bool = False,
     ) -> None:
         self.data_root = self._secure_directory(Path(data_root))
         self.root = self._secure_directory(self.data_root / "asr")
@@ -190,11 +211,14 @@ class ASRSetupManager:
         # On the graphics card the model is tried once after the install; if the card fails, "auto" moves to the
         # processor's recognizer (fallback) and installs that instead.
         self._trial = trial or self._run_trial
+        # A newer model put beside the one in use to be compared with it: nothing is cleared away for it, and a card
+        # that cannot run it leaves the one in use as it is.
+        self._beside = beside
         # Why the card failed its trial in this install, when the processor's recognizer was installed instead.
         self.gpu_fallback_reason: str | None = None
         self._fallback = fallback or (
-            WINDOWS_CPU_RELEASE
-            if self._release_info.backend == "torch" and self._release_info.device == "cuda"
+            choice.active(self.data_root, "speech", "windows-cpu") or WINDOWS_CPU_RELEASE
+            if self._release_info.backend == "torch" and self._release_info.device == "cuda" and not beside
             else None
         )
         assert self._release_info is not None
@@ -294,7 +318,16 @@ class ASRSetupManager:
             if self._worker is not None and self._worker.is_alive():
                 raise ASRSetupError("asr_setup_busy")
         try:
-            if shutil.disk_usage(self.root).free < self._release_info.installed_bytes + _INSTALL_FREE_SPACE_MARGIN:
+            # What an unfinished or damaged install already holds is not needed a second time.
+            held = sum(
+                path.stat().st_size
+                for folder in (self.release, self.root / f"{_PARTIAL_PREFIX}{self._release_info.release_id}")
+                if folder.is_dir() and not folder.is_symlink()
+                for path in folder.rglob("*")
+                if path.is_file() and not path.is_symlink()
+            )
+            needed = max(0, self._release_info.installed_bytes - held) + _INSTALL_FREE_SPACE_MARGIN
+            if shutil.disk_usage(self.root).free < needed:
                 raise ASRSetupError("asr_disk_space_insufficient")
         except OSError as error:
             raise ASRSetupError("asr_disk_space_unavailable") from error
@@ -362,20 +395,21 @@ class ASRSetupManager:
             self._status = status
             return status
 
-    def adapter_factory(self) -> Callable[[], Qwen3ASRAdapter] | None:
+    def adapter_factory(self) -> Callable[[], LocalSpeechAdapter] | None:
         binding = self.runtime_binding()
         return None if binding is None else binding[0]
 
     def runtime_binding(
         self,
-    ) -> tuple[Callable[[], Qwen3ASRAdapter], dict[str, object]] | None:
+    ) -> tuple[Callable[[], LocalSpeechAdapter], dict[str, object]] | None:
         if self.status().state is not ASRSetupState.READY:
             return None
         runtime_python, snapshot = self._read_release()
         return (
-            lambda **options: Qwen3ASRAdapter(
+            lambda **options: LocalSpeechAdapter(
                 runtime_python,
                 snapshot,
+                worker=self._release_info.worker,
                 backend=self._release_info.backend,
                 device=self._release_info.device,
                 **options,
@@ -427,17 +461,22 @@ class ASRSetupManager:
             self._status = status
 
     def _install_once(self) -> ASRSetupStatus | None:
-        """Install the chosen release; None when the graphics card failed its trial and the fallback was chosen."""
-        staging = self.root / f".staging-{secrets.token_hex(16)}"
+        """Install the chosen release; None when the graphics card failed its trial and the fallback was chosen.
+
+        What an install that did not finish had already put together stays in `partial`, checked again before it is
+        used, so the next one only fetches what is still missing."""
+        partial = self.root / f"{_PARTIAL_PREFIX}{self._release_info.release_id}"
         status: ASRSetupStatus | None
         try:
-            if self.release.exists():
-                raise ASRSetupError("asr_release_conflict")
-            staging.mkdir(mode=0o700)
-            runtime = staging / "runtime"
-            model = staging / "model"
-            model.mkdir(mode=0o700)
-            self._runtime_installer(runtime, self.requirements, self._cancel)
+            self._take_up(partial)
+            runtime = partial / "runtime"
+            model = partial / "model"
+            model.mkdir(mode=0o700, exist_ok=True)
+            if not self._runtime_is_done(partial):
+                self._discard(runtime)
+                self._runtime_installer(runtime, self.requirements, self._cancel)
+                (partial / _RUNTIME_DONE).write_text(self._hash_file(self.requirements), encoding="utf-8")
+            self._discard(partial / "pip-cache")
             model_total = sum(item[1] for item in self._model_files)
             model_completed = 0
             self._set_progress(
@@ -450,9 +489,15 @@ class ASRSetupManager:
             for filename, url, size, digest in self._model_downloads:
                 self._active_model_download = (model_completed, model_total)
                 self._active_download_phase = "model"
-                self._downloader(url, model / filename, size, digest, self._cancel)
+                if not self._have(model / filename, size, digest):
+                    self._discard(model / filename)
+                    self._downloader(url, model / filename, size, digest, self._cancel)
                 model_completed += size
                 self._set_model_download_progress(model_completed, model_total)
+            wanted = {item[0] for item in self._model_files}
+            for extra in model.iterdir():
+                if extra.name not in wanted:
+                    self._discard(extra)
             self._set_progress(
                 "verifying",
                 "正在驗證安裝內容…",
@@ -463,7 +508,7 @@ class ASRSetupManager:
             receipt = {
                 "schema": 3,
                 "release_id": self._release_info.release_id,
-                "notice_version": NOTICE_VERSION,
+                "notice_version": self._release_info.notice_version,
                 "model_id": self._release_info.model_id,
                 "model_revision": self._model_revision,
                 "model_manifest_sha256": manifest,
@@ -471,11 +516,12 @@ class ASRSetupManager:
                 "runtime_python": runtime_python_path(self._release_info),
                 "model_path": "model",
             }
-            self._write_receipt(staging / "receipt.json", receipt)
+            self._write_receipt(partial / "receipt.json", receipt)
             # The card is tried before the install is put in place, so a card that fails leaves nothing behind.
             if self._release_info.device == "cuda":
-                self._try_graphics_card(staging / runtime_python_path(self._release_info), model)
-            os.replace(staging, self.release)
+                self._try_graphics_card(partial / runtime_python_path(self._release_info), model)
+            (partial / _RUNTIME_DONE).unlink(missing_ok=True)
+            os.replace(partial, self.release)
             self._read_release()
             self._remove_superseded_releases()
             status = ASRSetupStatus(
@@ -487,6 +533,7 @@ class ASRSetupManager:
             )
         except _GraphicsCardFailed as failure:
             try:
+                self._remove_tree(partial, missing_ok=True)
                 self._move_to_fallback(failure.code)
                 status = None
             except ASRSetupError as error:
@@ -495,27 +542,65 @@ class ASRSetupManager:
             status = ASRSetupStatus(
                 ASRSetupState.SETUP_REQUIRED if error.code == "cancelled" else ASRSetupState.FAILED,
                 "cancelled" if error.code == "cancelled" else "install_failed",
-                "安裝已取消。" if error.code == "cancelled" else "本機語音辨識安裝失敗。",
+                "安裝已取消。"
+                if error.code == "cancelled"
+                else _FAILED_MESSAGES.get(error.code, "本機語音辨識安裝失敗。"),
                 None if error.code == "cancelled" else error.code,
             )
-        except Exception:
+        except Exception as error:
+            errorlog.note("speech setup", error)
+            full = isinstance(error, OSError) and error.errno == errno.ENOSPC
             status = ASRSetupStatus(
                 ASRSetupState.FAILED,
                 "install_failed",
-                "本機語音辨識安裝失敗。",
-                "asr_setup_internal_error",
+                _FAILED_MESSAGES["asr_disk_full"] if full else "本機語音辨識安裝失敗。",
+                "asr_disk_full" if full else "asr_setup_internal_error",
             )
-        finally:
-            try:
-                self._remove_tree(staging, missing_ok=True)
-            except ASRSetupError:
-                status = ASRSetupStatus(
-                    ASRSetupState.FAILED,
-                    "cleanup_failed",
-                    "本機語音辨識安裝失敗，且暫存內容無法安全清除。",
-                    "asr_setup_cleanup_failed",
-                )
         return status
+
+    def _take_up(self, partial: Path) -> None:
+        """Start from what an unfinished install left, or from an installed release that is no longer whole."""
+        if self.release.is_symlink() or partial.is_symlink():
+            raise ASRSetupError("asr_release_conflict")
+        if self.release.is_dir():
+            self._remove_tree(partial, missing_ok=True)
+            os.replace(self.release, partial)
+            runtime = partial / "runtime"
+            try:
+                receipt = json.loads((partial / "receipt.json").read_text(encoding="utf-8"))
+                same = receipt["requirements_sha256"] == self._hash_file(self.requirements)
+            except (OSError, ValueError, KeyError, TypeError):
+                same = False
+            if same and has_python(runtime) and not broken_packages(runtime, required(self.requirements))[1]:
+                (partial / _RUNTIME_DONE).write_text(self._hash_file(self.requirements), encoding="utf-8")
+        elif self.release.exists():
+            raise ASRSetupError("asr_release_conflict")
+        partial.mkdir(mode=0o700, exist_ok=True)
+        (partial / "receipt.json").unlink(missing_ok=True)
+
+    def _runtime_is_done(self, partial: Path) -> bool:
+        try:
+            done = (partial / _RUNTIME_DONE).read_text(encoding="utf-8")
+        except (OSError, UnicodeError):
+            return False
+        return done == self._hash_file(self.requirements) and has_python(partial / "runtime")
+
+    @staticmethod
+    def _have(path: Path, size: int, digest: str) -> bool:
+        return (
+            not path.is_symlink()
+            and path.is_file()
+            and path.stat().st_size == size
+            and digest_of(path) == digest
+        )
+
+    @staticmethod
+    def _discard(path: Path) -> None:
+        """Remove something inside the unfinished install; a link is only unlinked, never followed."""
+        if path.is_symlink() or path.is_file():
+            path.unlink()
+        elif path.is_dir():
+            shutil.rmtree(path)
 
     def _try_graphics_card(self, runtime_python: Path, model: Path) -> None:
         """Recognise one second on the graphics card. If it cannot, "auto" moves to the processor; a person who
@@ -536,10 +621,9 @@ class ASRSetupManager:
             raise _GraphicsCardFailed(reason[:200]) from error
 
     def _run_trial(self, runtime_python: Path, model: Path, cancel: threading.Event) -> None:
-        worker = Path(__file__).with_name("qwen_worker.py")
         command = (
             str(runtime_python),
-            str(worker),
+            str(self._release_info.worker),
             "--trial",
             "--backend",
             self._release_info.backend,
@@ -624,7 +708,7 @@ class ASRSetupManager:
             # floor. Upstream metadata currently declares Python 3.13+.
             "--ignore-requires-python",
             f"--progress-bar={'raw' if self._supports_raw_progress(python) else 'off'}",
-            "--no-cache-dir",
+            *self._pip_downloads(destination),
             "-r",
             str(requirements),
         )
@@ -654,13 +738,37 @@ class ASRSetupManager:
                     progress_percent=39,
                 )
 
-        self._run(command, cancel, report)
+        self._run_pip((str(python), "-m", "pip", "install", *self._pip_downloads(destination)[:2], PIP), cancel)
+        self._run_pip(command, cancel, report)
         self._set_progress(
             "installing_dependencies",
             "語音辨識套件安裝完成。",
             1,
             progress_percent=40,
         )
+
+    @staticmethod
+    def _pip_downloads(destination: Path) -> tuple[str, ...]:
+        """Packages that arrived are kept beside the runtime until all of them are in, for a try that has to start
+        again; a large one that breaks off is gone on with."""
+        return ("--cache-dir", str(destination.parent / "pip-cache"), "--resume-retries", "20")
+
+    def _run_pip(
+        self, command: tuple[str, ...], cancel: threading.Event, output_handler: Callable[[str], None] | None = None
+    ) -> None:
+        def work() -> None:
+            try:
+                self._run(command, cancel, output_handler)
+            except ASRSetupError as error:
+                reason = trouble("\n".join(self.diagnostic_lines()))
+                if error.code == "asr_runtime_install_failed" and reason is not None:
+                    raise FetchError(reason) from error
+                raise
+
+        try:
+            patiently(work, cancelled=cancel.is_set, waiting=self._set_waiting)
+        except FetchError as error:
+            raise ASRSetupError(_FETCH_CODES[error.kind]) from error
 
     @staticmethod
     def _supports_raw_progress(python: Path) -> bool:
@@ -749,46 +857,42 @@ class ASRSetupManager:
         expected_sha256: str,
         cancel: threading.Event,
     ) -> None:
-        digest = hashlib.sha256()
-        total = 0
-        request = Request(url, headers={"User-Agent": "Clipen/0.0"})
+        def progress(done: int) -> None:
+            base, model_total = getattr(self, "_active_model_download", (0, expected_size))
+            if getattr(self, "_active_download_phase", "model") == "runtime":
+                self._set_progress(
+                    "downloading_runtime",
+                    "正在下載固定版本的語音辨識程式…",
+                    1,
+                    progress_percent=40 + int(min(base + done, model_total) / max(1, model_total) * 2),
+                    detail_completed_bytes=base + done,
+                    detail_total_bytes=model_total,
+                )
+            else:
+                self._set_model_download_progress(base + done, model_total)
+
+        if expected_size > _MAX_DOWNLOAD_BYTES:
+            raise ASRSetupError("asr_download_too_large")
         try:
-            with urlopen(request, timeout=30) as response, destination.open("xb") as output:
-                while True:
-                    if cancel.is_set():
-                        raise ASRSetupError("cancelled")
-                    block = response.read(1024 * 1024)
-                    if not block:
-                        break
-                    total += len(block)
-                    if total > min(_MAX_DOWNLOAD_BYTES, expected_size):
-                        raise ASRSetupError("asr_download_too_large")
-                    digest.update(block)
-                    output.write(block)
-                    base, model_total = getattr(self, "_active_model_download", (0, expected_size))
-                    if getattr(self, "_active_download_phase", "model") == "runtime":
-                        self._set_progress(
-                            "downloading_runtime",
-                            "正在下載固定版本的語音辨識程式…",
-                            1,
-                            progress_percent=40 + int(min(base + total, model_total) / max(1, model_total) * 2),
-                            detail_completed_bytes=base + total,
-                            detail_total_bytes=model_total,
-                        )
-                    else:
-                        self._set_model_download_progress(base + total, model_total)
-                output.flush()
-                os.fsync(output.fileno())
-        except ASRSetupError:
-            destination.unlink(missing_ok=True)
-            raise
-        except (OSError, HTTPError, URLError) as error:
-            destination.unlink(missing_ok=True)
-            raise ASRSetupError("asr_download_failed") from error
-        if total != expected_size or digest.hexdigest() != expected_sha256:
-            destination.unlink(missing_ok=True)
-            raise ASRSetupError("asr_download_verification_failed")
+            fetch(
+                url,
+                destination,
+                expected_size,
+                expected_sha256,
+                cancelled=cancel.is_set,
+                progress=progress,
+                waiting=self._set_waiting,
+                open_url=urlopen,
+            )
+        except FetchError as error:
+            raise ASRSetupError(_FETCH_CODES[error.kind]) from error
         os.chmod(destination, 0o600)
+
+    def _set_waiting(self, waits: bool) -> None:
+        """The internet is gone for now: say so, keeping how far the install is."""
+        if waits:
+            with self._lock:
+                self._status = replace(self._status, phase="waiting", message="網路斷了，接上就會自動繼續…")
 
     def _run(
         self,
@@ -884,7 +988,7 @@ class ASRSetupManager:
         required = {
             "schema": 3,
             "release_id": self._release_info.release_id,
-            "notice_version": NOTICE_VERSION,
+            "notice_version": self._release_info.notice_version,
             "model_id": self._release_info.model_id,
             "model_revision": self._model_revision,
             "runtime_python": runtime_python_path(self._release_info),
@@ -949,7 +1053,6 @@ class ASRSetupManager:
             if (
                 path.is_symlink()
                 or not stat.S_ISREG(info.st_mode)
-                or info.st_nlink != 1
                 or info.st_size != expected_size
             ):
                 raise ASRSetupError("asr_model_invalid")
@@ -1027,16 +1130,22 @@ class ASRSetupManager:
 
     def _remove_release(self) -> None:
         self._remove_tree(self.release, missing_ok=True)
+        self._remove_tree(self.root / f"{_PARTIAL_PREFIX}{self._release_info.release_id}", missing_ok=True)
 
     def _remove_superseded_releases(self) -> None:
-        # On Windows the card's and the processor's recognizers replace each other when the choice changes.
-        alternates = (WINDOWS_GPU_RELEASE.release_id, WINDOWS_CPU_RELEASE.release_id)
-        for release_id in SUPERSEDED_RELEASE_IDS + (alternates if self._release_info.backend == "torch" else ()):
+        if self._beside:
+            return
+        # On Windows the card's and the processor's recognizers replace each other when the choice changes. Another
+        # version of the same kind is not touched here: local_models.choice keeps it to go back to, then clears it.
+        other = {"windows-gpu": "windows-cpu", "windows-cpu": "windows-gpu"}.get(self._release_info.target)
+        alternates = tuple(release.release_id for release in releases("speech", other)) if other else ()
+        for release_id in SUPERSEDED_RELEASE_IDS + alternates:
             candidate = self.root / release_id
             if candidate == self.release:
                 continue
             try:
                 self._remove_tree(candidate, missing_ok=True)
+                self._remove_tree(self.root / f"{_PARTIAL_PREFIX}{release_id}", missing_ok=True)
             except ASRSetupError as error:
                 with self._lock:
                     self._diagnostic_lines = (f"superseded ASR cleanup failed: {release_id}: {error.code}",)

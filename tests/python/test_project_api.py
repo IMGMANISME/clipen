@@ -1,12 +1,11 @@
 import asyncio
 import json
+import os
 import tempfile
 import time
 import unittest
 from pathlib import Path
 
-from clipen.analysis import PreparationRepository
-from clipen.annotations import AnnotationRepository
 from clipen.controller import (
     ControllerConfig,
     LocalSessionAuthority,
@@ -48,77 +47,6 @@ class ApiProbe:
             {"duration_seconds": "1.0", "format_names": ["mov"]},
             (MediaStream(0, "video", "h264", {"width": 320, "height": 180}),),
         )
-
-
-class ApiPreparationCoordinator:
-    def __init__(self, repository: PreparationRepository) -> None:
-        self.repository = repository
-
-    def start(
-        self,
-        project_id,
-        request_id,
-        expected_revision,
-        scope_id,
-        language="zh",
-        vocabulary=(),
-    ):
-        return self.repository.create_run_with_status(
-            project_id,
-            request_id,
-            expected_revision,
-            scope_id,
-            recipe={"id": "test", "language": language, "vocabulary": vocabulary},
-            model={"id": "test"},
-        )[0]
-
-    def cancel(self, project_id, run_id):
-        return self.repository.request_cancel(project_id, run_id)
-
-    def resume(self, project_id, run_id, request_id):
-        return self.repository.resume_interrupted(project_id, run_id, request_id)[0]
-
-
-class ApiAnalysisRuntime:
-    def __init__(self, repository: PreparationRepository) -> None:
-        self.repository = repository
-        self.state = "setup_required"
-
-    def coordinator(self):
-        return None
-
-    def public_status(self):
-        return {
-            "state": self.state,
-            "phase": "not_installed" if self.state == "setup_required" else self.state,
-            "message": "test ASR setup",
-            "error_code": None,
-            "completed_units": 0,
-            "total_units": 3,
-            "notice": {
-                "version": "asr-qwen3-1.7b-confidence-v1",
-                "download_bytes": 1_200_000_000,
-                "installed_bytes": 1_700_000_000,
-                "install_location": "/managed/asr",
-                "model": {
-                    "name": "Fun-ASR Nano 高可信辨識",
-                    "source": "https://example.invalid/model",
-                    "revision": "fixed",
-                    "model_bytes": 481_307_858,
-                },
-                "license": {
-                    "software": "MIT",
-                    "software_url": "https://example.invalid/software-license",
-                    "model": "Apache-2.0",
-                    "model_url": "https://example.invalid/model-license",
-                    "notice": "fixed model notice",
-                },
-                "removable": True,
-            },
-        }
-
-    def remove(self):
-        self.state = "setup_required"
 
 
 async def request_app(
@@ -189,9 +117,6 @@ class ProjectApiTests(unittest.TestCase):
             self.inventory_repository,
             probe_factory=lambda: ApiProbe(),
         )
-        self.preparation_repository = PreparationRepository(self.workspace.repository)
-        self.preparations = ApiPreparationCoordinator(self.preparation_repository)
-        self.annotations = AnnotationRepository(self.workspace.repository)
         self.media_previews = MediaPreviewRepository(self.workspace.repository)
         self.app = create_app(
             ControllerConfig(self.static),
@@ -199,8 +124,6 @@ class ProjectApiTests(unittest.TestCase):
             self.authority,
             self.workspace,
             self.inventories,
-            self.preparations,
-            annotations=self.annotations,
             media_previews=self.media_previews,
         )
         self.cookie, self.csrf = self._connect()
@@ -249,11 +172,11 @@ class ProjectApiTests(unittest.TestCase):
     def json_body(body: bytes) -> dict:
         return json.loads(body.decode("utf-8"))
 
-    def create_project(self):
+    def create_project(self, request_id=None):
         status, _, body = self._request(
             "POST",
             "/api/commands/create-project",
-            {"request_id": "request-api-create", "name": "咖啡教學"},
+            {"request_id": request_id or "request-api-create", "name": "咖啡教學"},
             headers=self.mutation_headers(),
         )
         self.assertEqual(status, 201)
@@ -319,55 +242,6 @@ class ProjectApiTests(unittest.TestCase):
         )
         self.assertEqual(status, 200)
         self.assertEqual(self.json_body(body)["project"], {**updated, "standing": standing})
-
-    def test_material_annotation_api_supports_items_without_audio_and_requires_csrf(self) -> None:
-        project = self.create_project()
-        version_id = "av_" + "a" * 32
-        with self.workspace.repository.connect(project["project_id"]) as database:
-            database.execute(
-                "INSERT INTO assets VALUES(?,?,?,'still.jpg','2026-10-14T00:00:00Z')",
-                ("asset_" + "b" * 32, project["project_id"], "source"),
-            )
-            database.execute(
-                "INSERT INTO asset_versions VALUES(?,?,1,1,?,'ready','{}','2026-10-14T00:00:00Z')",
-                (version_id, "asset_" + "b" * 32, "c" * 64),
-            )
-        path = f"/api/projects/{project['project_id']}/annotations/{version_id}/-1"
-        status, _, body = self._request("GET", path, headers={"cookie": self.cookie})
-        self.assertEqual(status, 200)
-        self.assertEqual(self.json_body(body)["annotation"]["material"]["revision"], 0)
-
-        payload = {
-            "request_id": "request-api-annotation-save",
-            "version_id": version_id,
-            "stream_index": -1,
-            "expected_material_revision": 0,
-            "expected_transcript_revision": 0,
-            "material": {
-                "people": ["小明"],
-                "location": "淺草",
-                "trip_day": 1,
-                "day_part": "morning",
-                "note": "開場建立地點",
-                "usage": "must_use",
-            },
-            "transcript": None,
-        }
-        denied, _, _ = self._request(
-            "POST",
-            f"/api/projects/{project['project_id']}/annotation/commands/save",
-            payload,
-            headers={"content-type": "application/json", "cookie": self.cookie},
-        )
-        self.assertEqual(denied, 403)
-        saved, _, body = self._request(
-            "POST",
-            f"/api/projects/{project['project_id']}/annotation/commands/save",
-            payload,
-            headers=self.mutation_headers(),
-        )
-        self.assertEqual(saved, 200)
-        self.assertEqual(self.json_body(body)["annotation"]["material"]["location"], "淺草")
 
     def test_media_preview_is_authenticated_read_only_and_supports_ranges(self) -> None:
         project = self.create_project()
@@ -500,6 +374,26 @@ class ProjectApiTests(unittest.TestCase):
         status, _, body = self._request("GET", "/api/projects", headers={"cookie": self.cookie})
         self.assertEqual(status, 200)
         self.assertEqual(self.json_body(body)["projects"], [])
+
+    def test_a_project_sharing_a_file_with_another_can_be_deleted_and_the_other_keeps_it(self) -> None:
+        first, second = self.create_project(), self.create_project("request-api-create-second")
+        root = self.root / "managed" / "projects"
+        kept = root / first["project_id"] / "shared.mp4"
+        kept.write_bytes(b"stand-in")
+        os.link(kept, root / second["project_id"] / "shared.mp4")
+        status, _, body = self._request(
+            "POST",
+            f"/api/projects/{second['project_id']}/commands/delete",
+            {
+                "request_id": "request-api-delete-shared",
+                "expected_revision": second["revision"],
+                "confirmation_name": second["name"],
+            },
+            headers=self.mutation_headers(),
+        )
+        self.assertEqual(status, 200, body)
+        self.assertFalse((root / second["project_id"]).exists())
+        self.assertEqual(kept.read_bytes(), b"stand-in")
 
     def test_stale_revision_and_request_reuse_return_conflicts(self) -> None:
         project = self.create_project()
@@ -647,155 +541,6 @@ class ProjectApiTests(unittest.TestCase):
             self.json_body(first[2])["inventory"]["state"],
             InventoryState.CANCELLED.value,
         )
-
-    def test_analysis_preflight_start_and_cancel_are_sanitized(self) -> None:
-        project = self.save_source(self.create_project())
-        started = self._request(
-            "POST",
-            f"/api/projects/{project['project_id']}/commands/start-inventory",
-            {
-                "request_id": "request-api-analysis-inventory",
-                "expected_revision": project["revision"],
-            },
-            headers=self.mutation_headers(),
-        )
-        self.assertEqual(started[0], 202)
-        deadline = time.monotonic() + 3
-        while time.monotonic() < deadline:
-            status, _, _ = self._request(
-                "GET",
-                f"/api/projects/{project['project_id']}/inventory",
-                headers={"cookie": self.cookie},
-            )
-            self.assertEqual(status, 200)
-            current = self.inventory_repository.current_run(project["project_id"])
-            if current is not None:
-                break
-            time.sleep(0.01)
-        else:
-            self.fail("inventory did not finish before analysis preflight")
-
-        status, _, body = self._request(
-            "GET",
-            f"/api/projects/{project['project_id']}/analysis",
-            headers={"cookie": self.cookie},
-        )
-        self.assertEqual(status, 200)
-        analysis = self.json_body(body)
-        self.assertEqual(analysis["runtime"]["state"], "ready")
-        self.assertEqual(analysis["scope"]["counts"]["no_audio"], 1)
-        self.assertNotIn(str(self.source), body.decode("utf-8"))
-
-        status, _, body = self._request(
-            "POST",
-            f"/api/projects/{project['project_id']}/commands/start-analysis",
-            {
-                "request_id": "request-api-analysis-start",
-                "expected_revision": project["revision"],
-                "scope_id": analysis["scope"]["scope_id"],
-                "language": "ja",
-                "vocabulary": ["浅草", "スカイツリー"],
-            },
-            headers=self.mutation_headers(),
-        )
-        self.assertEqual(status, 202)
-        run = self.json_body(body)["analysis"]
-        self.assertEqual(run["state"], "queued")
-        self.assertEqual(
-            self.preparation_repository.recipe(project["project_id"], run["run_id"]),
-            {
-                "id": "test",
-                "language": "ja",
-                "vocabulary": ["浅草", "スカイツリー"],
-            },
-        )
-
-        results_path = f"/api/projects/{project['project_id']}/analyses/{run['run_id']}/results"
-        unauthorized, _, _ = self._request("GET", results_path)
-        self.assertEqual(unauthorized, 401)
-        result_status, _, result_body = self._request("GET", results_path, headers={"cookie": self.cookie})
-        self.assertEqual(result_status, 200)
-        results = self.json_body(result_body)["results"]
-        self.assertEqual(results["total"], 1)
-        self.assertEqual(results["items"][0]["display_name"], "clip.mov")
-        self.assertEqual(results["items"][0]["status"], "no_audio")
-        self.assertNotIn(str(self.source), result_body.decode("utf-8"))
-        invalid_status, _, invalid_body = self._request(
-            "GET",
-            f"{results_path}?offset=-1",
-            headers={"cookie": self.cookie},
-        )
-        self.assertEqual(invalid_status, 422)
-        self.assertEqual(self.json_body(invalid_body)["error"]["code"], "pagination_invalid")
-
-        event_status, event_headers, _ = self._request(
-            "GET",
-            f"/api/projects/{project['project_id']}/analyses/{run['run_id']}/events",
-            headers={"cookie": self.cookie},
-        )
-        self.assertEqual(event_status, 200)
-        self.assertTrue(event_headers["content-type"].startswith("text/event-stream"))
-        status, _, body = self._request(
-            "POST",
-            f"/api/projects/{project['project_id']}/analyses/{run['run_id']}/commands/cancel",
-            {},
-            headers=self.mutation_headers(),
-        )
-        self.assertEqual(status, 200)
-        self.assertEqual(self.json_body(body)["analysis"]["state"], "cancelled")
-
-    def test_analysis_status_explains_optional_runtime_setup(self) -> None:
-        app = create_app(
-            ControllerConfig(self.static),
-            ProviderStatus("Codex", ProviderState.READY, "AI 已連接"),
-            self.authority,
-            self.workspace,
-            self.inventories,
-            preparation_repository=self.preparation_repository,
-        )
-        self.app = app
-        status, _, body = self._request(
-            "GET",
-            f"/api/projects/{self.create_project()['project_id']}/analysis",
-            headers={"cookie": self.cookie},
-        )
-        self.assertEqual(status, 200)
-        self.assertEqual(self.json_body(body)["runtime"]["state"], "setup_required")
-
-    def test_managed_asr_removal_requires_csrf_and_stays_recoverable(self) -> None:
-        runtime = ApiAnalysisRuntime(self.preparation_repository)
-        runtime.state = "ready"
-        self.app = create_app(
-            ControllerConfig(self.static),
-            ProviderStatus("Codex", ProviderState.READY, "AI 已連接"),
-            self.authority,
-            self.workspace,
-            self.inventories,
-            preparation_repository=self.preparation_repository,
-            analysis_runtime=runtime,
-        )
-        status, _, body = self._request(
-            "POST",
-            "/api/system/commands/remove-asr",
-            {},
-            headers={
-                "cookie": self.cookie,
-                "content-type": "application/json",
-                "origin": "http://localhost:4200",
-                "sec-fetch-site": "same-origin",
-            },
-        )
-        self.assertEqual(status, 403)
-        self.assertEqual(self.json_body(body)["error"]["code"], "csrf_failed")
-
-        status, _, body = self._request(
-            "POST",
-            "/api/system/commands/remove-asr",
-            {},
-            headers=self.mutation_headers(),
-        )
-        self.assertEqual(status, 200)
-        self.assertEqual(self.json_body(body)["runtime"]["state"], "setup_required")
 
 
 if __name__ == "__main__":

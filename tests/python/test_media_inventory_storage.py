@@ -279,6 +279,43 @@ class MediaInventoryStorageTests(unittest.TestCase):
                     )
                 self.assertEqual(invalid.exception.code, "pagination_invalid")
 
+    def test_every_page_counts_the_whole_run_by_kind(self) -> None:
+        """The items load a page at a time; the media bin's totals must cover the whole folder."""
+        from dataclasses import replace
+
+        running = self.start()
+        video = self.usable_video()
+        audio = replace(video, relative_path="sound/voice.m4a", kind=AssetKind.AUDIO, fingerprint="c" * 64)
+
+        def skipped(path: str) -> AssetCandidate:
+            return AssetCandidate(
+                DirectoryRole.SOURCE,
+                path,
+                AssetKind.UNKNOWN,
+                ItemStatus.IGNORED,
+                "non_media",
+                None,
+                None,
+                None,
+                None,
+            )
+
+        candidates = (
+            *(replace(video, relative_path=f"camera/A{n:03}.mov", fingerprint=f"{n:064x}") for n in range(3)),
+            audio,
+            skipped("camera/notes.txt"),
+            skipped("camera/._A000.mov"),
+            skipped("camera/.DS_Store"),
+        )
+        self.inventories.stage_items(self.project.project_id, running.run_id, candidates)
+        published = self.inventories.publish(self.project.project_id, running.run_id)
+        expected = {"video": 3, "audio": 1, "image": 0, "unknown": 0, "ignored": 1, "hidden": 2}
+        for offset in (0, 2, 6):
+            with self.subTest(offset=offset):
+                page = self.inventories.list_items(self.project.project_id, published.run_id, offset=offset, limit=2)
+                self.assertEqual(page.total, 7)
+                self.assertEqual(page.to_public()["counts"], expected)
+
     def test_failed_run_does_not_replace_the_last_successful_inventory(self) -> None:
         first = self.start("request-inventory-first")
         self.inventories.stage_items(self.project.project_id, first.run_id, (self.usable_video(),))
@@ -368,13 +405,13 @@ class MediaInventoryStorageTests(unittest.TestCase):
             "request-inventory-busy-a",
             self.project.revision,
         )
-        with self.assertRaises(ProjectError) as busy:
-            self.inventories.create_run(
-                self.project.project_id,
-                "request-inventory-busy-b",
-                self.project.revision,
-            )
-        self.assertEqual(busy.exception.code, "inventory_busy")
+        # The same footage asked for once more is the check that is going on, not a second one and not an error.
+        again, created = self.inventories.create_run_with_status(
+            self.project.project_id,
+            "request-inventory-busy-b",
+            self.project.revision,
+        )
+        self.assertEqual((again.run_id, created), (first.run_id, False))
 
         self.inventories.transition(
             self.project.project_id,

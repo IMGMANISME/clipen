@@ -119,9 +119,7 @@ class CoverSourceTests(unittest.TestCase):
     def test_asset_thumb_cuts_and_caches_video_thumbnail(self):
         media = clip(self.f.root / "thumb_src.mp4", 2, "0x336699")
         with self.f.projects.connect(self.project) as database:
-            row = database.execute(
-                "SELECT asset_id FROM inventory_items WHERE kind='video' LIMIT 1"
-            ).fetchone()
+            row = database.execute("SELECT asset_id FROM inventory_items WHERE kind='video' LIMIT 1").fetchone()
         self.assertIsNotNone(row)
         asset_id = row["asset_id"]
         with patch("clipen.media.MediaPreviewRepository.locate", return_value=(media, {})):
@@ -133,6 +131,53 @@ class CoverSourceTests(unittest.TestCase):
         with self.assertRaises(ProjectError) as caught:
             self.covers.asset_thumb(self.project, "../escape")
         self.assertEqual(caught.exception.code, "cover_unavailable")
+
+    def test_footage_still_is_cut_at_its_moment_once(self):
+        media = clip(self.f.root / "still_src.mp4", 2, "0x336699")
+        with self.f.projects.connect(self.project) as database:
+            version = database.execute("SELECT version_id FROM inventory_items WHERE kind='video' LIMIT 1").fetchone()[
+                0
+            ]
+        with patch("clipen.media.MediaPreviewRepository.locate", return_value=(media, {})):
+            first = self.covers.footage_still(self.project, version, 1.04, 240)
+            self.assertEqual(first.read_bytes()[:2], b"\xff\xd8")
+            with patch("clipen.rendering.cover.subprocess.run") as run:
+                self.assertEqual(self.covers.footage_still(self.project, version, 1.0, 240), first)
+            run.assert_not_called()
+            # Past the end of the clip its first frame stands in, and another size is another still.
+            self.assertTrue(self.covers.footage_still(self.project, version, 60, 960).is_file())
+            for at, width in ((-1, 240), (1, 100), (float("nan"), 240)):
+                with self.assertRaises(ProjectError):
+                    self.covers.footage_still(self.project, version, at, width)
+        for unknown in ("av_" + "0" * 32, "../escape"):
+            with self.assertRaises(ProjectError) as caught:
+                self.covers.footage_still(self.project, unknown, 1, 240)
+            self.assertEqual(caught.exception.code, "cover_unavailable")
+
+    def test_hdr_footage_is_shown_in_ordinary_colours(self):
+        media = clip(self.f.root / "hdr_src.mp4", 2, "0x336699")
+        with self.f.projects.connect(self.project) as database:
+            version = database.execute("SELECT version_id FROM inventory_items WHERE kind='video' LIMIT 1").fetchone()[
+                0
+            ]
+        streams = {0: {"kind": "video", "color_transfer": "arib-std-b67", "color_range": "tv"}}
+        with patch("clipen.media.MediaPreviewRepository.locate", return_value=(media, streams)):
+            with patch.object(
+                ProjectCoverRepository, "_cut", autospec=True, side_effect=ProjectCoverRepository._cut
+            ) as cut:
+                self.assertTrue(self.covers.footage_still(self.project, version, 1, 240).is_file())
+        self.assertIn("colorchannelmixer", cut.call_args.kwargs["colours"])
+
+    def test_old_stills_make_room_for_new_ones(self):
+        media = clip(self.f.root / "many_src.mp4", 2, "0x336699")
+        with self.f.projects.connect(self.project) as database:
+            version = database.execute("SELECT version_id FROM inventory_items WHERE kind='video' LIMIT 1").fetchone()[
+                0
+            ]
+        with patch("clipen.media.MediaPreviewRepository.locate", return_value=(media, {})):
+            with patch("clipen.rendering.cover._STILLS_KEPT", 2):
+                stills = [self.covers.footage_still(self.project, version, at / 10, 240) for at in range(4)]
+        self.assertEqual([still.exists() for still in stills], [False, False, True, True])
 
 
 class CoverApiTests(unittest.TestCase):
@@ -170,6 +215,13 @@ class CoverApiTests(unittest.TestCase):
             missing = ProjectError("cover_unavailable", "這個作品還沒有可用的封面。", status_code=404)
             with patch("clipen.rendering.ProjectCoverRepository.cover", side_effect=missing):
                 self.assertEqual(request(path, {"cookie": cookie})[0], 404)
+            # A still of the footage at a moment, for the page to show while the AI works.
+            path = f"/api/projects/{'prj_' + '1' * 32}/media/{'av_' + '2' * 32}/still"
+            self.assertEqual(request(path)[0], 401)
+            with patch("clipen.rendering.ProjectCoverRepository.footage_still", return_value=still) as cut:
+                status, headers, body = request(path, {"cookie": cookie})
+            self.assertEqual((status, headers["content-type"], body), (200, "image/jpeg", b"\xff\xd8still"))
+            self.assertEqual(cut.call_args.args, ("prj_" + "1" * 32, "av_" + "2" * 32, 1.0, 960))
 
 
 if __name__ == "__main__":

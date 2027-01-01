@@ -5,18 +5,20 @@ import unittest
 from dataclasses import replace
 
 import test_skill_production as fixtures
+from old_films import OldFilmTools
 
 from clipen.domain import TrackKind
-from clipen.editing import EditAgentRepository, EditAgentTools
+from clipen.editing import EditAgentRepository
 from clipen.editing.prompt_history import history
 from clipen.editing.refinement_references import public_state, update
-from clipen.editing.workbench import state, tools_for
+from clipen.editing.workbench import state
 from clipen.projects import ProjectError
 
 
 def edit(repository, project, run, name, arguments, expected, mutation_id):
-    # Stand-in for an AI revision made between review rounds.
-    tools = tools_for(repository, project, run)
+    # Stand-in for another version made between review rounds.
+    tools = OldFilmTools(repository, project, run)
+    tools._user_edit = True
     try:
         return tools.call(name, {**arguments, "expected_revision_id": expected, "mutation_id": mutation_id}).payload
     finally:
@@ -200,6 +202,14 @@ class RefinementReferenceTests(unittest.TestCase):
         self.assertIsNone(stale["current_range"])
         self.assertEqual(stale["source_range"], moved["source_range"])
 
+    def test_a_sound_note_speaks_of_the_music_only_where_there_is_some(self):
+        from clipen.editing.refinement_references import normalize
+
+        revision = self.current()
+        said = normalize(self.note(kind="audio", source_gain_db=-6), revision)
+        self.assertEqual((said["source_gain_db"], "fill_music" in said), (-6, False))
+        self.assertIs(normalize(self.note(kind="audio", fill_music=False), revision)["fill_music"], False)
+
     def test_refinement_freezes_refs_for_agent_and_prompt_history(self):
         self.save()
         self.save(
@@ -232,16 +242,13 @@ class RefinementReferenceTests(unittest.TestCase):
         self.repository.request_refinement(
             self.project, self.run, "refine-with-refs", before.revision_id, "依註記修訂", expected_references_version=3
         )
-        tools = EditAgentTools(self.repository, self.project, self.run)
-        tools.activate()
+        tools = OldFilmTools(self.repository, self.project, self.run)
+        self.repository.activate(self.project, self.run)
         try:
-            intent = tools.call("get_edit_status", {}).payload["intent"]
+            intent = self.repository.production_session(self.project, self.run)["intent"]
             snapshot = intent["latest_revision_request"]["references"]
             self.assertEqual(len(snapshot["items"]), 3)
-            # The AI gets what it acts on, not the fields Clipen keeps to find the shot again.
-            self.assertNotIn("clip_source", snapshot["items"][0])
             self.assertIn("source_range", snapshot["items"][0])
-            self.assertNotIn("user_references", intent)
             self.assertEqual(snapshot["items"][2]["source_gain_db"], -18)
             tools.call(
                 "set_source_audio",

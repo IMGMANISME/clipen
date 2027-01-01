@@ -1,0 +1,7 @@
+The marks of the AIs in Clipen say which AI a thing belongs to. They belong to their owners. Clipen is not made, endorsed or
+sponsored by any of them.
+
+Codex        OpenAI     from the npm package @openai/codex 0.180.0
+Claude       Anthropic  from the npm package @anthropic-ai/claude-code 2.0.1
+Antigravity  Google     from the npm package @lobehub/icons-static-svg 1.107.0, unchanged. A collection by LobeHub under the MIT
+                        License, not a file taken from Google; that license covers their file, not Google's rights in the mark.

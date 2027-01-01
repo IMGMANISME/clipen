@@ -1,15 +1,23 @@
 import { StrictMode } from 'react'
 import { createRoot } from 'react-dom/client'
 import './index.css'
+import './motion.css'
 import App from './App.tsx'
+import { noteUncaught, PageBroke } from './PageBroke'
+import { Silence } from './Silence'
 import { applyFavicon } from './brand'
 import { TipLayer } from './Tip'
+import { startMotion } from './motion'
 
 applyFavicon()
 
-createRoot(document.getElementById('root')!).render(
+const root = document.getElementById('root')!
+startMotion(root)
+noteUncaught()
+createRoot(root).render(
   <StrictMode>
-    <App />
+    <PageBroke><App /></PageBroke>
     <TipLayer />
+    <Silence />
   </StrictMode>,
 )

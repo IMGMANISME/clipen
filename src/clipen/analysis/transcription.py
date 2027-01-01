@@ -24,7 +24,8 @@ from .resources import local_analysis_slot
 
 _MODEL_ID = re.compile(r"[a-z][a-z0-9_.-]{0,127}\Z")
 _SHA256 = re.compile(r"[0-9a-f]{64}\Z")
-_LANGUAGE = re.compile(r"[a-z]{2,3}(?:-[A-Z]{2})?\Z")
+# "auto" asks the recogniser to tell the language from the sound; each segment then says its own ("und": another).
+_LANGUAGE = re.compile(r"(?:auto|[a-z]{2,3}(?:-[A-Z]{2})?)\Z")
 _MAX_CAPTURE_BYTES = 1024 * 1024
 _MAX_RESULT_BYTES = 32 * 1024 * 1024
 _MAX_SEGMENTS = 100_000
@@ -89,10 +90,15 @@ class TranscriptSegment:
     text: str
     no_speech_probability: str | None
     words: tuple[TranscriptWord, ...]
+    language: str | None = None
+    # The words the model hesitated at, as written in text.
+    weak: tuple[str, ...] = ()
 
     def __post_init__(self) -> None:
         if self.start_sample < 0 or self.end_sample <= self.start_sample:
             raise ValueError("transcript segment range is invalid")
+        if self.language is not None and _LANGUAGE.fullmatch(self.language) is None:
+            raise ValueError("transcript segment language is invalid")
         _validate_text(self.text, 64 * 1024, "transcript segment")
         if self.no_speech_probability is not None:
             probability = _decimal(
@@ -148,7 +154,7 @@ class TranscriptionResult:
             return False
         confidences = [segment.word_confidence for segment in self.segments]
         if all(confidence is None for confidence in confidences):
-            # Keep compatibility with older stored transcripts. Current Qwen3
+            # Keep compatibility with older stored transcripts. Current
             # results always carry a phrase-level confidence value.
             return any(segment.text.strip() == "[音訊不清楚]" for segment in self.segments)
         return any(confidence is not None and unsure(confidence) for confidence in confidences)
@@ -394,6 +400,10 @@ class _PersistentASRWorkerAdapter:
         ).start()
         ready = self._wait_for_response(process, cancel)
         version = ready.get(self._readiness_key)
+        if ready.get("code") == "asr_model_unsupported":
+            # The worker says so itself: it cannot read this model's configuration.
+            self._stop_server()
+            raise TranscriptionError("asr_model_unsupported")
         if ready.get("type") != "ready" or not isinstance(version, str) or not 1 <= len(version) <= 80:
             self._stop_server()
             raise TranscriptionError("asr_runtime_unsupported")
@@ -603,8 +613,8 @@ class _PersistentASRWorkerAdapter:
             return self._verified_model_path
 
 
-class Qwen3ASRAdapter(_PersistentASRWorkerAdapter):
-    """Managed Qwen3-ASR worker with token-confidence gating."""
+class LocalSpeechAdapter(_PersistentASRWorkerAdapter):
+    """The speech recognition set up on this computer, whichever model it is: `worker` is the script of its family."""
 
     def __init__(
         self,
@@ -613,6 +623,7 @@ class Qwen3ASRAdapter(_PersistentASRWorkerAdapter):
         *,
         timeout_seconds: float = 6 * 60 * 60,
         background: bool = False,
+        worker: Path | None = None,
         backend: str = "mlx",
         device: str = "metal",
     ) -> None:
@@ -622,8 +633,8 @@ class Qwen3ASRAdapter(_PersistentASRWorkerAdapter):
             python_executable,
             model,
             timeout_seconds=timeout_seconds,
-            worker=Path(__file__).with_name("qwen_worker.py"),
-            readiness_key="qwen3_asr_runtime",
+            worker=worker or Path(__file__).with_name("qwen_worker.py"),
+            readiness_key="speech_runtime",
             # The Mac's worker is started exactly as before; PyTorch on Windows says how it runs.
             worker_arguments=() if backend == "mlx" else ("--backend", backend, "--device", device),
             background=background,
@@ -644,7 +655,7 @@ def hash_model_directory(path: Path, *, maximum_bytes: int = 8 * 1024**3) -> str
         if candidate.is_dir():
             continue
         info = os.lstat(candidate)
-        if not stat.S_ISREG(info.st_mode) or info.st_nlink != 1:
+        if not stat.S_ISREG(info.st_mode):
             raise TranscriptionError("asr_model_unsafe")
         relative = candidate.relative_to(resolved).as_posix()
         if len(relative) > 1024 or files >= 10_000:
@@ -680,7 +691,7 @@ def _model_directory_signature(path: Path) -> str:
         if candidate.is_dir():
             continue
         info = os.lstat(candidate)
-        if not stat.S_ISREG(info.st_mode) or info.st_nlink != 1 or files >= 10_000:
+        if not stat.S_ISREG(info.st_mode) or files >= 10_000:
             raise TranscriptionError("asr_model_unsafe")
         files += 1
         relative = candidate.relative_to(resolved).as_posix()
@@ -720,7 +731,6 @@ def _verify_expected_model_files(path: Path, expected_files: tuple[tuple[str, in
         relative = candidate.relative_to(resolved).as_posix()
         if (
             not stat.S_ISREG(info.st_mode)
-            or info.st_nlink != 1
             or relative not in expected
             or info.st_size != expected[relative]
         ):
@@ -758,7 +768,7 @@ def _parse_result(path: Path, frame_count: int, sample_rate: int) -> Transcripti
     word_count = 0
     try:
         for raw in raw_segments:
-            if not isinstance(raw, dict) or set(raw) != {
+            if not isinstance(raw, dict) or set(raw) - {"language", "weak"} != {
                 "start",
                 "end",
                 "text",
@@ -818,6 +828,8 @@ def _parse_result(path: Path, frame_count: int, sample_rate: int) -> Transcripti
                     raw["text"],
                     no_speech_probability,
                     tuple(words),
+                    raw.get("language"),
+                    tuple(str(word)[:80] for word in raw.get("weak", ())[:12]),
                 )
             )
         segments = _drop_repetition_loops(segments)

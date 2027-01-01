@@ -22,10 +22,6 @@ PAGE = '<p data-clipen-text="title">{text}</p>'
 BOX = (20, 20, 140, 60)
 
 
-# The real Chrome run, for a test that needs a page actually read.
-REAL_RUN = custom_components._run
-
-
 def _draw(job, timeout, cancel=None):
     if job.get("pages"):
         # Captions: each page draws its frames and, like an honest design, shows the words it was given.
@@ -66,7 +62,7 @@ def place(
     y=0.0,
     evidence="",
     summary="畫面效果",
-    **_older,
+    extra=None,
 ):
     """A graphic the AI designed, with its title marked so people can change it."""
     skill = tools._skill_value()
@@ -84,6 +80,7 @@ def place(
         "x": x,
         "y": y,
         "fields": {"texts": [{"key": "title", "label": "標題", "value": text}], "colors": []},
+        **(extra or {}),
     }
     return _store(tools, profile, element_id, shot, start_offset_frames, duration_frames, text, summary)
 
@@ -122,7 +119,7 @@ CAPTION_PAGE = '<p class="caption" data-clipen-caption></p>'
 
 def design_captions(tools, html=CAPTION_PAGE, entry_frames=4, exit_frames=3):
     """A caption design stored the way set_caption_design stores one, without Chrome checking it."""
-    from clipen.editing.caption_design import PREFIX, _path
+    from clipen.editing.caption_design import _path
 
     design = {
         "kind": "caption_design",
@@ -131,7 +128,7 @@ def design_captions(tools, html=CAPTION_PAGE, entry_frames=4, exit_frames=3):
         "entry_frames": entry_frames,
         "exit_frames": exit_frames,
     }
-    design_id = PREFIX + digest(design)[:24]
+    design_id = "agent.captions." + digest(design)[:24]
     styles = load_text_styles(tools.repository.projects, tools.project_id)
     styles[design_id] = design
     atomic_json(text_style_path(tools.repository.projects, tools.project_id), styles)

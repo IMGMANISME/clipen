@@ -1,0 +1,232 @@
+{
+  "schema": 1,
+  "retired": {
+    "speech": ["mlx-whisper-small-v1", "mlx-whisper-large-v3-turbo-v1", "funasr-nano-consensus-v1"],
+    "cutout": ["sam2.1-hiera-tiny-v1"]
+  },
+  "releases": [
+    {
+      "id": "qwen3-asr-1.7b-confidence-v1",
+      "job": "speech",
+      "target": "mac",
+      "family": "qwen-asr",
+      "backend": "mlx",
+      "device": "metal",
+      "model": {
+        "id": "qwen3-asr-1.7b-int8",
+        "name": "Qwen3-ASR 1.7B（Int8）",
+        "repository": "appautomaton/qwen3-asr-1.7b-int8-mlx",
+        "revision": "a27b3ef0cd9c8115e13baa55b1be8992b3589756",
+        "license": "Apache-2.0",
+        "files": [
+          ["chat_template.json", 1161, "75a8cfca24f00de72d796fbfed6858fc9614ef3dabd8696684cc3bc03a9c58ff"],
+          ["config.json", 5849, "5e35ceadb80a954a4790152ab45a91366d2a5c84ae6e42a3d3efb810df3b3374"],
+          ["generation_config.json", 142, "1da527824d81e07118facff437e03f2e24a23311e3bdeb2368973fe77e5f275c"],
+          ["merges.txt", 1671853, "8831e4f1a044471340f7c0a83d7bd71306a5b867e95fd870f74d0c5308a904d5"],
+          ["model.safetensors", 2506670749, "8a9aca31c5715d080f7d891dbac08146aeddf8c34cd53e46cf24d665dcd33786"],
+          ["preprocessor_config.json", 330, "45e120a4eda2c20c5d7f2ea9354e63536bf35e27aa573fb7cdf78017b378770d"],
+          ["tokenizer_config.json", 12487, "4942d005604266809309cabc9f4e9cb89ce855d59b14681fdc0e1cc62ea26c4c"],
+          ["vocab.json", 2776833, "ca10d7e9fb3ed18575dd1e277a2579c16d108e32f27439684afa0e10b1440910"]
+        ]
+      },
+      "runtime": {
+        "name": "MLX Speech",
+        "requirements": "asr-runtime.txt",
+        "license": "MIT",
+        "license_url": "https://github.com/appautomaton/mlx-speech/blob/main/LICENSE",
+        "download_bytes": 260000000,
+        "installed_bytes": 420000000
+      },
+      "notice": "Qwen3-ASR 模型採 Apache-2.0，MLX Speech 執行程式採 MIT；Clipen 只下載固定版本，不會把模型檔收進 Repo。",
+      "notice_version": "asr-qwen3-1.7b-confidence-v1"
+    },
+    {
+      "id": "qwen3-asr-1.7b-torch-cuda-v1",
+      "job": "speech",
+      "target": "windows-gpu",
+      "family": "qwen-asr",
+      "backend": "torch",
+      "device": "cuda",
+      "model": {
+        "id": "qwen3-asr-1.7b",
+        "name": "Qwen3-ASR 1.7B",
+        "repository": "Qwen/Qwen3-ASR-1.7B",
+        "revision": "7278e1e70fe206f11671096ffdd38061171dd6e5",
+        "license": "Apache-2.0",
+        "files": [
+          ["chat_template.json", 1161, "75a8cfca24f00de72d796fbfed6858fc9614ef3dabd8696684cc3bc03a9c58ff"],
+          ["config.json", 6194, "2e74a751548b8ad7d7526d29365ad8144c345d8b412b1152d25dc6698452712f"],
+          ["generation_config.json", 142, "1da527824d81e07118facff437e03f2e24a23311e3bdeb2368973fe77e5f275c"],
+          ["merges.txt", 1671853, "8831e4f1a044471340f7c0a83d7bd71306a5b867e95fd870f74d0c5308a904d5"],
+          ["model-00001-of-00002.safetensors", 4220320824, "a4cd1f1a04d90b757dc7f7dd26254e69a013b19e80efe590a83c6a3bde8608d6"],
+          ["model-00002-of-00002.safetensors", 478200688, "6e0b9d9e09e2e0238e7ef3cc8a484ab387e91b90f1900bedf88bc92d7929ccfc"],
+          ["model.safetensors.index.json", 64821, "f994739fe38e5210b9e3e8ce6c6307315e2ceac3cb630e7b7414d69dce520f60"],
+          ["preprocessor_config.json", 330, "45e120a4eda2c20c5d7f2ea9354e63536bf35e27aa573fb7cdf78017b378770d"],
+          ["tokenizer_config.json", 12487, "4942d005604266809309cabc9f4e9cb89ce855d59b14681fdc0e1cc62ea26c4c"],
+          ["vocab.json", 2776833, "ca10d7e9fb3ed18575dd1e277a2579c16d108e32f27439684afa0e10b1440910"]
+        ]
+      },
+      "runtime": {
+        "name": "PyTorch",
+        "requirements": "asr-runtime-windows-cuda.txt",
+        "license": "BSD-3-Clause",
+        "license_url": "https://github.com/pytorch/pytorch/blob/main/LICENSE",
+        "download_bytes": 3200000000,
+        "installed_bytes": 4000000000
+      },
+      "notice": "Qwen3-ASR 模型採 Apache-2.0，PyTorch 採 BSD-3-Clause，Transformers 與 qwen-asr 採 Apache-2.0；Clipen 只下載固定版本。",
+      "notice_version": "asr-qwen3-1.7b-confidence-v1"
+    },
+    {
+      "id": "qwen3-asr-0.6b-torch-cpu-v1",
+      "job": "speech",
+      "target": "windows-cpu",
+      "family": "qwen-asr",
+      "backend": "torch",
+      "device": "cpu",
+      "model": {
+        "id": "qwen3-asr-0.6b",
+        "name": "Qwen3-ASR 0.6B",
+        "repository": "Qwen/Qwen3-ASR-0.6B",
+        "revision": "5eb144179a02acc5e5ba31e748d22b0cf3e303b0",
+        "license": "Apache-2.0",
+        "files": [
+          ["chat_template.json", 1161, "75a8cfca24f00de72d796fbfed6858fc9614ef3dabd8696684cc3bc03a9c58ff"],
+          ["config.json", 6193, "76d3ae4601ce939830b2517f4a6cadb86cc51316c3900af6b020b051c21a478c"],
+          ["generation_config.json", 142, "1da527824d81e07118facff437e03f2e24a23311e3bdeb2368973fe77e5f275c"],
+          ["merges.txt", 1671853, "8831e4f1a044471340f7c0a83d7bd71306a5b867e95fd870f74d0c5308a904d5"],
+          ["model.safetensors", 1876091704, "79d6cbd4c98c7bbffe9db2edac07f56cd6637d0d5944b27f6c2b8353840323ea"],
+          ["preprocessor_config.json", 330, "45e120a4eda2c20c5d7f2ea9354e63536bf35e27aa573fb7cdf78017b378770d"],
+          ["tokenizer_config.json", 12487, "4942d005604266809309cabc9f4e9cb89ce855d59b14681fdc0e1cc62ea26c4c"],
+          ["vocab.json", 2776833, "ca10d7e9fb3ed18575dd1e277a2579c16d108e32f27439684afa0e10b1440910"]
+        ]
+      },
+      "runtime": {
+        "name": "PyTorch",
+        "requirements": "asr-runtime-windows-cpu.txt",
+        "license": "BSD-3-Clause",
+        "license_url": "https://github.com/pytorch/pytorch/blob/main/LICENSE",
+        "download_bytes": 300000000,
+        "installed_bytes": 1000000000
+      },
+      "notice": "Qwen3-ASR 模型採 Apache-2.0，PyTorch 採 BSD-3-Clause，Transformers 與 qwen-asr 採 Apache-2.0；Clipen 只下載固定版本。",
+      "notice_version": "asr-qwen3-1.7b-confidence-v1"
+    },
+    {
+      "id": "qwen3-0.6b-8bit-v1",
+      "job": "alignment",
+      "target": "mac",
+      "family": "qwen-aligner",
+      "backend": "mlx",
+      "device": "metal",
+      "model": {
+        "id": "qwen3-forcedaligner-0.6b-8bit",
+        "name": "Qwen3-ForcedAligner 0.6B（8bit）",
+        "repository": "mlx-community/Qwen3-ForcedAligner-0.6B-8bit",
+        "revision": "0e1a68e91d815300c7c9754b2a7639378b23db15",
+        "license": "Apache-2.0",
+        "files": [
+          ["chat_template.json", 1161, "75a8cfca24f00de72d796fbfed6858fc9614ef3dabd8696684cc3bc03a9c58ff"],
+          ["config.json", 6940, "8dc126e1a4ac001acb02f3a9ca6277c8a20a25485fde293bc99eeab3aedc604d"],
+          ["generation_config.json", 115, "948d089b23bca1d214e768d59c4438365665f52ec6d33678f4062206b3fbbb8c"],
+          ["merges.txt", 1671853, "8831e4f1a044471340f7c0a83d7bd71306a5b867e95fd870f74d0c5308a904d5"],
+          ["model.safetensors", 1271924386, "be19ef8ac4326d032e7673342930b14c2df30bd68c1632493b0f563e30829f91"],
+          ["model.safetensors.index.json", 79108, "766eb50873855eeb4d95ab92def358cfd173bfc8c7aabd8635ababa1edf6db79"],
+          ["preprocessor_config.json", 330, "45e120a4eda2c20c5d7f2ea9354e63536bf35e27aa573fb7cdf78017b378770d"],
+          ["tokenizer_config.json", 12666, "3ab80063f8511deb9566e6ad438d17b7a6277fcffd52d92854112f19d36bd81c"],
+          ["vocab.json", 2776833, "ca10d7e9fb3ed18575dd1e277a2579c16d108e32f27439684afa0e10b1440910"]
+        ]
+      },
+      "runtime": {
+        "name": "MLX Audio",
+        "packages": ["mlx-audio==0.6.0"],
+        "receipt": "mlx-audio-0.6.0"
+      }
+    },
+    {
+      "id": "qwen3-forcedaligner-0.6b-torch-v1",
+      "job": "alignment",
+      "target": "windows",
+      "family": "qwen-aligner",
+      "backend": "torch",
+      "model": {
+        "id": "qwen3-forcedaligner-0.6b",
+        "name": "Qwen3-ForcedAligner 0.6B",
+        "repository": "Qwen/Qwen3-ForcedAligner-0.6B",
+        "revision": "c7cbfc2048c462b0d63a45797104fc9db3ad62b7",
+        "license": "Apache-2.0",
+        "files": [
+          ["chat_template.json", 1161, "75a8cfca24f00de72d796fbfed6858fc9614ef3dabd8696684cc3bc03a9c58ff"],
+          ["config.json", 5982, "d616c65d46c4b90bdc651b0a0963ea932732241140f337f9bb6b0335a9c8ef09"],
+          ["generation_config.json", 115, "948d089b23bca1d214e768d59c4438365665f52ec6d33678f4062206b3fbbb8c"],
+          ["merges.txt", 1671853, "8831e4f1a044471340f7c0a83d7bd71306a5b867e95fd870f74d0c5308a904d5"],
+          ["model.safetensors", 1835544544, "47831d0e82f96b20e9034dba01a075ee06436654719f6a68289e49f1b65ce0e7"],
+          ["preprocessor_config.json", 330, "45e120a4eda2c20c5d7f2ea9354e63536bf35e27aa573fb7cdf78017b378770d"],
+          ["tokenizer_config.json", 12666, "3ab80063f8511deb9566e6ad438d17b7a6277fcffd52d92854112f19d36bd81c"],
+          ["vocab.json", 2776833, "ca10d7e9fb3ed18575dd1e277a2579c16d108e32f27439684afa0e10b1440910"]
+        ]
+      },
+      "runtime": {
+        "name": "PyTorch",
+        "shared_with": "speech",
+        "receipt": "speech-recognizer-torch"
+      }
+    },
+    {
+      "id": "sam2.1-tiny-coreml-v1",
+      "job": "cutout",
+      "target": "mac",
+      "family": "sam",
+      "backend": "coreml",
+      "model": {
+        "id": "sam2.1-tiny",
+        "name": "SAM 2.1 tiny",
+        "repository": "apple/coreml-sam2.1-tiny",
+        "revision": "39ae0a8a83e5e6cd196e804bf7cccc5f8171f306",
+        "license": "Apache-2.0",
+        "files": [
+          ["SAM2_1TinyImageEncoderFLOAT16.mlpackage/Manifest.json", 617, "dd72aa75e3f2f92d0653696bf4d8350d87690d92b116b34912fe640f2b116e08"],
+          ["SAM2_1TinyImageEncoderFLOAT16.mlpackage/Data/com.apple.CoreML/model.mlmodel", 154372, "6cbc50301ee3ff4a9366083f9647e1f06762759542d8dd0fac394ebc3682cce7"],
+          ["SAM2_1TinyImageEncoderFLOAT16.mlpackage/Data/com.apple.CoreML/weights/weight.bin", 67069504, "eab96eb8ff35720c79eedc0cac2a4ef32d685f9c994c39736027078528c48a97"],
+          ["SAM2_1TinyPromptEncoderFLOAT16.mlpackage/Manifest.json", 617, "0c0f9b80f0445017dac52f81e93aeb50b9c2c9918708c882df4a65671fda2bd4"],
+          ["SAM2_1TinyPromptEncoderFLOAT16.mlpackage/Data/com.apple.CoreML/model.mlmodel", 20618, "3a83c167d8bd63e80f86349a78c2ab0527ce97eca1f848a4ce57fe5351241fa3"],
+          ["SAM2_1TinyPromptEncoderFLOAT16.mlpackage/Data/com.apple.CoreML/weights/weight.bin", 2101056, "af466cf28ef8838f409c2bfd8cc0049b9efbf9db335d60a57dbfc5160af883f2"],
+          ["SAM2_1TinyMaskDecoderFLOAT16.mlpackage/Manifest.json", 617, "dc6121b61ac560498080d55f9d5fb293cdb305f942a85adb5b71dc8e9d14a8aa"],
+          ["SAM2_1TinyMaskDecoderFLOAT16.mlpackage/Data/com.apple.CoreML/model.mlmodel", 75167, "4601f302d4c6936e15de3a22089c2afe1fa009ef703f82147ff829b4be677577"],
+          ["SAM2_1TinyMaskDecoderFLOAT16.mlpackage/Data/com.apple.CoreML/weights/weight.bin", 10222400, "f5a8635981199fa1199007ed6798c61a326288548b74553b3c2ddb932fcdc8de"]
+        ]
+      },
+      "runtime": {
+        "name": "Core ML",
+        "packages": ["coremltools==9.0", "numpy==2.2.6", "pillow==12.3.0"],
+        "receipt": ["coremltools==9.0", "numpy==2.2.6", "pillow==12.3.0"]
+      }
+    },
+    {
+      "id": "sam2.1-tiny-onnx-v1",
+      "job": "cutout",
+      "target": "windows",
+      "family": "sam",
+      "backend": "onnx",
+      "model": {
+        "id": "sam2.1-tiny",
+        "name": "SAM 2.1 tiny",
+        "repository": "onnx-community/sam2.1-hiera-tiny-ONNX",
+        "revision": "b9034919d2d898944252ac8984061e0efa48ed21",
+        "folder": "onnx/",
+        "license": "Apache-2.0",
+        "files": [
+          ["vision_encoder.onnx", 354238, "4f30aacd3aaefbca81a0b7fe4c1fc96345570ea0a6f80ced599493d1b3be2e8c"],
+          ["vision_encoder.onnx_data", 134084864, "e83df9866a5afe68ea7f0f721f18f65137fc3acbf0da1c74e946d363e09c69cc"],
+          ["prompt_encoder_mask_decoder.onnx", 213114, "874414704c5d686db7d206a35f6e15d26563d50c8c4468fccc6739bd7e491dcf"],
+          ["prompt_encoder_mask_decoder.onnx_data", 20958208, "e9874d900dd4134ed60eab1e97910327c2419e0b2954485d8fd6e7f1a1470f47"]
+        ]
+      },
+      "runtime": {
+        "name": "ONNX Runtime",
+        "packages": ["onnxruntime-directml==1.24.4", "numpy==2.2.6", "pillow==12.3.0"],
+        "receipt": ["onnxruntime-directml==1.24.4", "numpy==2.2.6", "pillow==12.3.0"]
+      }
+    }
+  ]
+}

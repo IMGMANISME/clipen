@@ -31,7 +31,7 @@ _VIDEO_EXTENSIONS = frozenset(
     }
 )
 _AUDIO_EXTENSIONS = frozenset({".aac", ".aif", ".aiff", ".flac", ".m4a", ".mp3", ".ogg", ".opus", ".wav"})
-_IMAGE_EXTENSIONS = frozenset({".bmp", ".heic", ".heif", ".jpeg", ".jpg", ".png", ".tif", ".tiff", ".webp"})
+_IMAGE_EXTENSIONS = frozenset({".apng", ".bmp", ".gif", ".heic", ".heif", ".jpeg", ".jpg", ".png", ".svg", ".tif", ".tiff", ".webp"})
 _SYSTEM_NAMES = frozenset({".DS_Store", "Thumbs.db", "desktop.ini"})
 # Clipen writes Resolve packages here, beside the footage; they are not footage.
 EXPORT_FOLDER = "Clipen 匯出"

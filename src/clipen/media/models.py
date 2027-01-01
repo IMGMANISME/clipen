@@ -257,6 +257,7 @@ class InventoryItem:
     probe_status: ProbeStatus | None
     probe: Mapping[str, object] | None = None
     streams: tuple[MediaStream, ...] = ()
+    version_id: str | None = None
 
     def __post_init__(self) -> None:
         if not re.fullmatch(r"ast_[0-9a-f]{32}", self.asset_id):
@@ -282,6 +283,7 @@ class InventoryItem:
     def to_public(self) -> dict[str, object]:
         return {
             "asset_id": self.asset_id,
+            "version_id": self.version_id,
             "role": self.role.value,
             "relative_path": self.relative_path,
             "display_name": self.display_name,
@@ -309,6 +311,9 @@ class InventoryPage:
     total: int
     offset: int
     limit: int
+    # Every item of the run, not only this page's: media by kind, skipped files, and the macOS hidden
+    # files (._*, .DS_Store) among them. The media bin's totals come from here.
+    counts: Mapping[str, int] | None = None
 
     def __post_init__(self) -> None:
         if self.total < 0 or self.offset < 0 or not 1 <= self.limit <= 200:
@@ -324,6 +329,7 @@ class InventoryPage:
             "offset": self.offset,
             "limit": self.limit,
             "next_offset": next_offset if next_offset < self.total else None,
+            **({"counts": dict(self.counts)} if self.counts is not None else {}),
         }
 
 

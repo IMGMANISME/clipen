@@ -42,9 +42,10 @@ def _closing_message(value: str | None) -> str | None:
     return text if len(text) <= 2000 else text[:1999].rstrip() + "…"
 
 
-# Film renders one revision request may make: one after the change, and one more for a real problem it shows.
-# Each takes minutes and a full re-check; graphics are checked on their own sheets while being made.
-REVISION_RENDERS = 2
+# Calls and previews are counted, never cut off: the AI works until the film is right. Only the stages of a film an
+# earlier version began still share these between them.
+FILM_TOOL_CALLS = 240
+FILM_RENDERS = 8
 
 
 class EditAgentRepository:
@@ -66,7 +67,7 @@ class EditAgentRepository:
         """Start an AI production session; there are no runs without one."""
         validate_project_id(project_id)
         request = validate_request_id(request_id)
-        from .program_direction import FULL_PRODUCTION_REQUIREMENTS, PROGRAM_DIRECTION, validate_direction
+        from .program_direction import PROGRAM_DIRECTION, validate_direction
 
         if not isinstance(production, dict) or (
             not {"skill_id", "intent"} <= set(production)
@@ -81,6 +82,11 @@ class EditAgentRepository:
                 "template_id",
                 "aspect_ratio",
                 "editing_skill_ids",
+                "review_sample",
+                "captions",
+                "caption_language",
+                "no_music",
+                "brief_overruled",
             }
         ):
             raise ProjectError("production_input_invalid", "請選擇剪輯樣板並填寫影片需求。", status_code=422)
@@ -92,21 +98,14 @@ class EditAgentRepository:
         template = None
         template_supplied = "template_id" in production
         font_supplied = "font_style_id" in production or template_supplied
-        if "template_id" not in production:
-            inferred = next(
-                (t for t in skill.get("templates", []) if t["visual_style_id"] == production.get("visual_style_id")),
-                None,
-            )
-            if inferred is not None:
-                production = {**production, "template_id": inferred["template_id"]}
+        if not isinstance(production.get("review_sample", False), bool):
+            raise ProjectError("production_input_invalid", "要不要先看樣片的設定格式不正確。", status_code=422)
         if "template_id" in production:
             template = next(
                 (t for t in skill.get("templates", []) if t["template_id"] == production["template_id"]), None
             )
             if template is None:
                 raise ProjectError("template_unavailable", "找不到這套影片模板。", status_code=422)
-            if production.get("visual_style_id", template["visual_style_id"]) != template["visual_style_id"]:
-                raise ProjectError("template_conflict", "畫面風格與選擇的模板不一致，請重新選擇。", status_code=422)
             production = {
                 **production,
                 "visual_style_id": template["visual_style_id"],
@@ -131,11 +130,17 @@ class EditAgentRepository:
         aspect = checked(production.get("aspect_ratio", (template or {}).get("aspect_ratio", DEFAULT_ASPECT)))
         # No length from the person or the template leaves the film's length to the Skill's default range.
         target = production.get("target_duration_seconds", skill.get("default_duration_seconds"))
-        if target is not None and (isinstance(target, bool) or not isinstance(target, int) or not 30 <= target <= 1200):
-            raise ProjectError("production_input_invalid", "預計片長必須為 30 到 1200 秒。", status_code=422)
+        if target is not None and (isinstance(target, bool) or not isinstance(target, int) or not 10 <= target <= 1200):
+            raise ProjectError("production_input_invalid", "預計片長必須為 10 到 1200 秒。", status_code=422)
+        from .request_settings import checked as settled_settings
         from .workbench import music_choice
 
-        selected_music = music_choice(self, project_id, production.get("music_asset_id"))
+        settled = settled_settings(production)
+        selected_music = (
+            {"mode": "none"}
+            if settled.get("no_music")
+            else music_choice(self, project_id, production.get("music_asset_id"))
+        )
         supplied_style = "visual_style_id" in production
         selected = chosen_visual_style(skill, production.get("visual_style_id"))["visual_style_id"]
         skill["selected_visual_style_id"] = selected
@@ -151,9 +156,10 @@ class EditAgentRepository:
             **({"music_asset_id": production["music_asset_id"]} if "music_asset_id" in production else {}),
             **({"aspect_ratio": aspect} if "aspect_ratio" in production else {}),
             **({"editing_skill_ids": production["editing_skill_ids"]} if production.get("editing_skill_ids") else {}),
+            **({"review_sample": True} if production.get("review_sample") else {}),
+            **settled,
         }
-        creative_direction = {**PROGRAM_DIRECTION, "production_requirements": FULL_PRODUCTION_REQUIREMENTS}
-        creative_direction = validate_direction(creative_direction)
+        creative_direction = validate_direction(PROGRAM_DIRECTION)
         if isinstance(max_tool_calls, bool) or not 1 <= max_tool_calls <= 500:
             raise ValueError("max_tool_calls is invalid")
         if isinstance(max_preview_renders, bool) or not 0 <= max_preview_renders <= 20:
@@ -207,8 +213,8 @@ class EditAgentRepository:
 
                 sources = source_rows(self.projects, project_id)
                 inventory = database.execute("SELECT run_id FROM current_inventory WHERE slot=1").fetchone()
-                if inventory is None or not any(s["kind"] == "video" for s in sources):
-                    raise ProjectError("inventory_required", "請先檢查素材，至少需要一段可用影片。", status_code=409)
+                if inventory is None or not any(s["kind"] in ("video", "image") for s in sources):
+                    raise ProjectError("inventory_required", "請先檢查素材，至少需要一段影片或一張照片。", status_code=409)
                 timeline = EditTimeline(
                     make_id("production_", run_id),
                     project_id,
@@ -265,6 +271,10 @@ class EditAgentRepository:
                                 **({"target_duration_seconds": target} if target is not None else {}),
                                 "aspect_ratio": aspect,
                                 "music_choice": selected_music,
+                                # Settled with the person before the film began: not the AI's to change.
+                                **{k: settled[k] for k in ("captions", "caption_language", "brief_overruled") if k in settled},
+                                # The person sees a short sample and says yes before the whole film is made.
+                                **({"review_sample": True} if production.get("review_sample") else {}),
                                 # The AI writes in the language of the person who asked; a Chinese brief stays
                                 # Traditional Chinese even when the Mac UI is set to English (e.g. en-TW).
                                 **({"language": "en"} if english() and not _has_cjk(production["intent"]) else {}),
@@ -324,61 +334,6 @@ class EditAgentRepository:
             ).fetchone()
         return {} if row is None else json.loads(row["payload_json"]).get("creative_direction", {})
 
-    def set_target_duration(
-        self, project_id, run_id, expected_revision_id, *, target_duration_seconds, request_excerpt, summary
-    ):
-        """Reconcile a later user duration request without rewriting the film."""
-        normalized = self._validate_run_id(run_id)
-        if (
-            isinstance(target_duration_seconds, bool)
-            or not isinstance(target_duration_seconds, int)
-            or not 30 <= target_duration_seconds <= 1200
-        ):
-            raise ProjectError("production_input_invalid", "預計片長必須為 30 到 1200 秒。", status_code=422)
-        excerpt = bounded_text(request_excerpt, "使用者要求引文", 500)
-        summary = bounded_text(summary, "修改說明", 500)
-        with self.projects.connect(project_id) as db:
-            db.execute("BEGIN IMMEDIATE")
-            run = self._read_run(db, normalized)
-            if run.current_revision_id != expected_revision_id:
-                raise ProjectError("revision_conflict", "影片已更新，請重新讀取後修改。", status_code=409)
-            if run.state != "running":
-                raise ProjectError("edit_agent_not_running", "AI 製作目前未在執行。", status_code=409)
-            row = db.execute("SELECT intent_json FROM production_sessions WHERE run_id=?", (normalized,)).fetchone()
-            if row is None:
-                raise ProjectError("production_required", "這個版本不支援持續修訂。", status_code=422)
-            intent = json.loads(row["intent_json"])
-            request = intent.get("latest_revision_request", {})
-            if request.get("authority") != "user" or excerpt not in request.get("instruction", ""):
-                raise ProjectError(
-                    "duration_request_required",
-                    "請引用使用者本輪修改片長的原文；不能自行降低交付目標。",
-                    status_code=422,
-                )
-            previous = intent.get("target_duration_seconds", 60)
-            intent["target_duration_seconds"] = target_duration_seconds
-            db.execute("UPDATE production_sessions SET intent_json=? WHERE run_id=?", (encoded(intent), normalized))
-            result = {
-                "revision_id": run.current_revision_id,
-                "previous_target_duration_seconds": previous,
-                "target_duration_seconds": target_duration_seconds,
-                "request_excerpt": excerpt,
-            }
-            self._append_event(
-                db,
-                normalized,
-                "production_duration_updated",
-                {
-                    **result,
-                    "authority": "model",
-                    "instruction": request["instruction"],
-                    "request_created_at": request.get("created_at"),
-                    "summary": summary,
-                },
-                utc_now(),
-            )
-            db.commit()
-            return result
 
     def request_refinement(
         self,
@@ -392,6 +347,7 @@ class EditAgentRepository:
         provider=None,
         editing_skill_ids=None,
         scope=None,
+        draw_again=None,
     ):
         from .production_media import source_rows
         from .refinement_references import for_ai, hand_over, references
@@ -415,6 +371,7 @@ class EditAgentRepository:
                 **({"provider": provider} if provider is not None else {}),
                 **({"editing_skill_ids": editing_skill_ids} if editing_skill_ids is not None else {}),
                 **({"scope": scope} if scope is not None else {}),
+                **({"draw_again": draw_again["names"]} if draw_again else {}),
             }
         )
         # Footage checked since the film began (added later, or new in the footage folder) joins it now.
@@ -433,6 +390,12 @@ class EditAgentRepository:
                 or db.execute("SELECT 1 FROM edit_agent_runs WHERE state IN ('queued','running')").fetchone()
             ):
                 raise ProjectError("edit_agent_busy", "請先停止目前的 AI 製作。", status_code=409)
+            if run.error_code in self.WAITS:
+                raise ProjectError(
+                    "waiting_for_person",
+                    "這支影片還沒做完，正在等你看樣片或回答問題；請先在那裡回覆，AI 才會繼續。",
+                    status_code=409,
+                )
             if run.current_revision_id != expected_revision_id:
                 raise ProjectError("revision_conflict", "影片已更新，請重新讀取後提出修改。", status_code=409)
             session = db.execute(
@@ -462,6 +425,8 @@ class EditAgentRepository:
                 fps = base_timeline.frame_rate.numerator / base_timeline.frame_rate.denominator
                 # Only these parts of the film may change this round; saves that reach outside them are refused.
                 intent["latest_revision_request"]["scope"] = normalize_scope(scope, base_timeline.duration_frames, fps)
+            if draw_again:
+                intent["latest_revision_request"]["draw_again"] = draw_again
             if places:
                 intent["latest_revision_request"]["known_places"] = places
             # Footage the film has not had yet is granted, kept beside every source it already uses,
@@ -498,6 +463,9 @@ class EditAgentRepository:
             hand_over(intent, preserve_for_retry=True)
             if choice is not None:
                 intent["music_choice"] = choice
+            from .request_settings import follow_revision
+
+            follow_revision(intent, new_music=choice is not None)
             # A revision is written in the language of whoever asked for it; Chinese instructions or notes stay zh-TW.
             note_texts = [
                 item.get("note", "") for item in (reference_snapshot.get("items") or ()) if isinstance(item, dict)
@@ -520,10 +488,10 @@ class EditAgentRepository:
 
                 if not isinstance(editing_skill_ids, list):
                     raise ProjectError("editing_skills_invalid", "剪輯 Skill 要以清單指定。", status_code=422)
-                current = with_editing_skills(current, editing_skill_ids)
                 from clipen.skills.catalog import editing_skills
 
                 before = {e["skill_id"] for e in editing_skills(frozen)}
+                current = with_editing_skills(current, editing_skill_ids)
                 intent["latest_revision_request"]["editing_skills"] = [
                     {**e, "added": e["skill_id"] not in before} for e in editing_skills(current)
                 ]
@@ -556,15 +524,15 @@ class EditAgentRepository:
             )
             # A revision is a new request from the user, so the AI Clipen runs with
             # now may take over the draft; it spends its own quota from a fresh budget.
-            # Resuming an interrupted attempt never switches (see resume_stopped).
+            # An interrupted attempt that goes on switches only where they said so (see resume_stopped).
             if provider is not None and provider != run.provider:
                 self._append_event(
                     db, normalized, "provider_switched", {"from": run.provider, "to": provider}, utc_now()
                 )
                 db.execute("UPDATE edit_agent_runs SET provider=? WHERE run_id=?", (provider, normalized))
             db.execute(
-                "UPDATE edit_agent_runs SET state='queued',phase='ready',tool_calls=0,preview_renders=0,max_tool_calls=500,max_preview_renders=?,error_code=NULL,provider_attempt_id=NULL,usage_json=NULL,completed_at=NULL WHERE run_id=?",
-                (REVISION_RENDERS, normalized),
+                "UPDATE edit_agent_runs SET state='queued',phase='ready',tool_calls=0,preview_renders=0,max_tool_calls=?,max_preview_renders=?,error_code=NULL,provider_attempt_id=NULL,usage_json=NULL,completed_at=NULL WHERE run_id=?",
+                (FILM_TOOL_CALLS, FILM_RENDERS, normalized),
             )
             db.execute(
                 "INSERT INTO edit_agent_command_receipts VALUES(?,?,?,?,?)",
@@ -614,16 +582,36 @@ class EditAgentRepository:
         return by_hand(stored[left], stored[current_revision_id], load_text_styles(self.projects, project_id), touched)
 
     # Stops that leave a valid draft and say nothing about the draft itself: the
-    # wall clock ran out, the provider account hit its usage limit, or the
+    # wall clock ran out, the internet dropped, the provider account hit its usage limit, or the
     # provider ended its turn early. Resuming continues the same revision and
     # budget once the user asks again. A draft blocked by delivery checks needs
     # a revision request instead, since the same instructions hit the same checks.
     # A login that expired mid-run is the same: sign in again, then continue.
+    # So is one asked of another AI than its own: nothing ran, and it continues once its own AI is back or another is given it.
+    # And one a fault of Clipen's own stopped: a later version of Clipen may well carry it on.
     RESUMABLE_ERRORS = frozenset(
-        {"provider_timed_out", "provider_usage_limit", "provider_stopped_early", "provider_authentication_required"}
+        {
+            "provider_timed_out",
+            "provider_usage_limit",
+            "provider_stopped_early",
+            "provider_protocol_error",
+            "provider_authentication_required",
+            "provider_network_error",
+            "provider_model_unavailable",
+            "provider_mismatch",
+            "clipen_error",
+            "footage_gone",
+            "footage_folder_gone",
+            "footage_missing",
+            "workspace_gone",
+            "workspace_moved",
+            "disk_full",
+            "disk_readonly",
+        }
     )
 
-    def resume_stopped(self, project_id: str, run_id: object) -> AgentRun:
+    def resume_stopped(self, project_id: str, run_id: object, *, provider: str | None = None) -> AgentRun:
+        """provider: the AI that goes on with it from here, where the person handed it to another one; else it stays with its own."""
         normalized = self._validate_run_id(run_id)
         with self.projects.connect(project_id) as db:
             db.execute("BEGIN IMMEDIATE")
@@ -636,16 +624,20 @@ class EditAgentRepository:
             # Closing Clipen mid-run keeps the draft; it continues like any other stopped attempt.
             stopped = run.state == "failed" and run.error_code in self.RESUMABLE_ERRORS
             closed = run.state == "interrupted" and run.error_code == "controller_stopped"
+            if run.state == "cancelled":
+                from .one_film import only_to_be_made
+
+                # A change that was stopped goes on from what is done of it; the film before it is there either way.
+                asked = db.execute("SELECT 1 FROM edit_agent_events WHERE run_id=? AND event_type='refinement_requested'", (normalized,)).fetchone()
+                closed = bool(asked) or only_to_be_made(self.projects, project_id, normalized)
             if not (stopped or closed):
                 raise ProjectError(
                     "edit_agent_resume_invalid",
-                    "只能接續因 AI 逾時、額度不足、登入過期、提早結束或 Clipen 關閉而停止的工作。",
+                    "只能接續因 AI 逾時、斷網、額度不足、登入過期、提早結束或 Clipen 關閉而停止的工作。",
                     status_code=409,
                 )
             if not db.execute("SELECT 1 FROM production_sessions WHERE run_id=?", (normalized,)).fetchone():
                 raise ProjectError("edit_agent_resume_invalid", "這份工作不支援接續製作。", status_code=409)
-            if run.tool_calls >= run.max_tool_calls or run.preview_renders >= run.max_preview_renders:
-                raise ProjectError("edit_agent_budget_exhausted", "這份工作的操作或預覽次數已用完。", status_code=409)
             # The run row only keeps the latest attempt's usage; keep what the
             # stopped attempt already spent in the append-only event log.
             previous_usage = db.execute(
@@ -666,19 +658,39 @@ class EditAgentRepository:
                 "UPDATE edit_agent_runs SET state='queued',phase='queued',error_code=NULL,provider_attempt_id=NULL,usage_json=NULL,completed_at=NULL WHERE run_id=?",
                 (normalized,),
             )
+            if provider is not None and provider != run.provider:
+                # Told before the round begins: what it takes is the new one's.
+                self._append_event(db, normalized, "provider_switched", {"from": run.provider, "to": provider}, utc_now())
+                db.execute("UPDATE edit_agent_runs SET provider=? WHERE run_id=?", (provider, normalized))
             result = self._read_run(db, normalized)
             db.commit()
             return result
 
-    def first_cut_turn_completed(self, project_id: str, run_id: str) -> bool:
+    # What a run waits for the person to say, by the error code that marks the pause.
+    WAITS = {"waiting_sample": "sample", "waiting_question": "question"}
+
+
+    def person_replies(self, project_id: str, run_id: str) -> list[dict]:
+        """What the person answered while this film was made, oldest first, each with what it answers."""
         with self.projects.connect(project_id) as db:
-            return (
-                db.execute(
-                    "SELECT 1 FROM edit_agent_events WHERE run_id=? AND event_type='first_cut_turn_completed' LIMIT 1",
-                    (run_id,),
-                ).fetchone()
-                is not None
-            )
+            rows = db.execute(
+                "SELECT event_type,payload_json FROM edit_agent_events WHERE run_id=? AND event_type IN "
+                "('waiting_for_person','sample_approved','sample_change_requested','person_answered') ORDER BY sequence",
+                (run_id,),
+            ).fetchall()
+        replies, asked = [], {}
+        for row in rows:
+            payload = json.loads(row["payload_json"])
+            if row["event_type"] == "waiting_for_person":
+                asked = payload
+            elif row["event_type"] == "person_answered":
+                replies.append({"question": asked.get("question", ""), "answer": payload["text"]})
+            elif row["event_type"] == "sample_approved":
+                replies.append({"about": "sample", "approved": True})
+            else:
+                replies.append({"about": "sample", "change": payload["change"]})
+        return replies
+
 
     def record_run_event(self, project_id: str, run_id: str, event_type: str, payload: object = None) -> None:
         with self.projects.connect(project_id) as db:
@@ -697,33 +709,6 @@ class EditAgentRepository:
         with self.projects.connect(project_id) as db:
             self._append_event(db, run_id, "cut_turn_started", {}, utc_now())
 
-    def in_cut_turn(self, project_id: str, run_id: str) -> bool:
-        """True while the provider screens the footage or cuts a new film."""
-        return self.new_film_stage(project_id, run_id) in {"screen", "cut"}
-
-    def new_film_stage(self, project_id: str, run_id: str) -> str | None:
-        """Where a new film's turns are: "screen", "cut", "effects" (plan and designers) or "finish"; None for
-        other runs."""
-        with self.projects.connect(project_id) as db:
-            kinds = {
-                row[0]
-                for row in db.execute(
-                    "SELECT DISTINCT event_type FROM edit_agent_events WHERE run_id=? "
-                    "AND event_type IN ('cut_turn_started','footage_screened','first_cut_turn_completed',"
-                    "'design_turns_finished')",
-                    (run_id,),
-                )
-            }
-        if "cut_turn_started" not in kinds:
-            return None
-        if "first_cut_turn_completed" not in kinds:
-            return "cut" if "footage_screened" in kinds else "screen"
-        return "finish" if "design_turns_finished" in kinds else "effects"
-
-    def record_first_cut_turn(self, project_id: str, run_id: str) -> None:
-        with self.projects.connect(project_id) as db:
-            self._append_event(db, run_id, "first_cut_turn_completed", {}, utc_now())
-
     def record_machine_sleep(self, project_id: str, run_id: object, periods) -> None:
         """Note each time the Mac slept during an attempt, so a stall is not blamed on the AI."""
         from datetime import datetime, timezone
@@ -741,23 +726,7 @@ class EditAgentRepository:
                 )
             db.commit()
 
-    def delivery_blockers(self, project_id: str, run_id: object) -> tuple[str, ...] | None:
-        """Issue codes from the latest delivery check of the current revision; None when it was never checked."""
-        normalized = self._validate_run_id(run_id)
-        with self.projects.connect(project_id) as db:
-            run = self._read_run(db, normalized)
-            rows = db.execute(
-                "SELECT payload_json FROM edit_agent_events WHERE run_id=? AND event_type='sequence_validation' ORDER BY sequence DESC LIMIT 30",
-                (normalized,),
-            ).fetchall()
-        for row in rows:
-            value = json.loads(row["payload_json"])
-            if value["revision_id"] == run.current_revision_id:
-                if value["valid"]:
-                    return ()
-                codes = [issue["code"] for issue in value.get("issues", []) + value.get("delivery_issues", [])]
-                return tuple(dict.fromkeys(codes)) or ("sequence_invalid",)
-        return None
+
 
     def activate(self, project_id: str, run_id: object) -> AgentRun:
         normalized = self._validate_run_id(run_id)
@@ -782,7 +751,8 @@ class EditAgentRepository:
             database.commit()
             return result
 
-    def consume_tool_call(self, project_id: str, run_id: object, tool_name: str) -> AgentRun:
+    def consume_tool_call(self, project_id: str, run_id: object, tool_name: str, *, counted: bool = True) -> AgentRun:
+        """Record a tool call; one that runs inside another call is not counted again."""
         normalized = self._validate_run_id(run_id)
         bounded_text(tool_name, "工具名稱", 80)
         with self.projects.connect(project_id) as database:
@@ -791,23 +761,9 @@ class EditAgentRepository:
             if run.state != "running":
                 database.rollback()
                 raise ProjectError("edit_agent_not_running", "AI 剪輯工作並未執行。", status_code=409)
-            if run.tool_calls >= run.max_tool_calls:
-                now = utc_now()
-                database.execute(
-                    "UPDATE edit_agent_runs SET state='interrupted',phase='budget_exhausted',"
-                    "error_code='tool_budget_exhausted',completed_at=? WHERE run_id=?",
-                    (now, normalized),
-                )
-                self._append_event(database, normalized, "budget_exhausted", {}, now)
-                database.commit()
-                raise ProjectError(
-                    "tool_budget_exhausted",
-                    "這次 AI 剪輯已達工具呼叫上限。",
-                    status_code=409,
-                )
             database.execute(
-                "UPDATE edit_agent_runs SET tool_calls=tool_calls+1 WHERE run_id=?",
-                (normalized,),
+                "UPDATE edit_agent_runs SET tool_calls=tool_calls+? WHERE run_id=?",
+                (int(counted), normalized),
             )
             now = utc_now()
             self._append_event(database, normalized, "tool_called", {"tool": tool_name}, now)
@@ -820,6 +776,15 @@ class EditAgentRepository:
         with self.projects.connect(project_id) as database:
             run = self._read_run(database, normalized)
             return self._read_revision(database, run.current_revision_id)
+
+    def revision_of(self, project_id: str, run_id: object, revision_id: object) -> AgentRevision:
+        """A version of this film, whichever it is."""
+        normalized = self._validate_run_id(run_id)
+        with self.projects.connect(project_id) as database:
+            revision = self._read_revision(database, revision_id)
+        if revision.run_id != normalized:
+            raise ProjectError("edit_revision_not_found", "找不到剪輯修改版本。", status_code=404)
+        return revision
 
     def _check_request_scope(self, database, run_id, timeline):
         """An AI change round the person limited to parts of the film may not change anything outside them."""
@@ -840,9 +805,11 @@ class EditAgentRepository:
         *,
         expected_revision_id: str | None = None,
         allow_user_edit: bool = False,
+        whole: bool = False,
     ) -> tuple[AgentRevision, bool]:
+        """whole: a film made anew as one file; what of it stayed the same is seen in its shots, not in its clips."""
         normalized = self._validate_run_id(run_id)
-        normalized_summary = bounded_text(summary, "修改摘要", 500)
+        normalized_summary = bounded_text(summary, "修改摘要", 4_000)
         payload = timeline.to_payload()
         digest = hashlib.sha256(encoded(payload).encode("utf-8")).hexdigest()
         with self.projects.connect(project_id) as database:
@@ -862,7 +829,7 @@ class EditAgentRepository:
                 and database.execute("SELECT 1 FROM edit_agent_runs WHERE state IN ('queued','running')").fetchone()
             ):
                 raise ProjectError("edit_agent_busy", "AI 正在修改作品，請稍後再編輯。", status_code=409)
-            if not allow_user_edit:
+            if not allow_user_edit and not whole:
                 self._check_request_scope(database, normalized, timeline)
             existing = database.execute(
                 "SELECT revision_id FROM edit_agent_revisions WHERE run_id=? AND payload_digest=?",
@@ -915,31 +882,6 @@ class EditAgentRepository:
             database.commit()
             return result, True
 
-    def undo(self, project_id: str, run_id: object, *, expected_revision_id: str | None = None) -> AgentRevision:
-        normalized = self._validate_run_id(run_id)
-        with self.projects.connect(project_id) as database:
-            database.execute("BEGIN IMMEDIATE")
-            run = self._read_run(database, normalized)
-            if expected_revision_id is not None and expected_revision_id != run.current_revision_id:
-                raise ProjectError("revision_conflict", "作品版本已更新，請重新讀取。", status_code=409)
-            current = self._read_revision(database, run.current_revision_id)
-            if current.parent_revision_id is None:
-                database.rollback()
-                raise ProjectError("undo_unavailable", "目前已是最初版本。", status_code=409)
-            parent = self._read_revision(database, current.parent_revision_id)
-            database.execute(
-                "UPDATE edit_agent_runs SET current_revision_id=? WHERE run_id=?",
-                (parent.revision_id, normalized),
-            )
-            self._append_event(
-                database,
-                normalized,
-                "revision_selected",
-                {"revision_id": parent.revision_id},
-                utc_now(),
-            )
-            database.commit()
-            return parent
 
     def finish(
         self,
@@ -951,7 +893,7 @@ class EditAgentRepository:
         report: dict | None = None,
     ) -> AgentRun:
         normalized = self._validate_run_id(run_id)
-        normalized_summary = bounded_text(summary, "完成摘要", 1_000)
+        normalized_summary = bounded_text(summary, "完成摘要", 4_000)
         with self.projects.connect(project_id) as database:
             database.execute("BEGIN IMMEDIATE")
             run = self._read_run(database, normalized)
@@ -976,6 +918,7 @@ class EditAgentRepository:
             result = self._read_run(database, normalized)
             database.commit()
             return result
+
 
     def record_provider_outcome(
         self,

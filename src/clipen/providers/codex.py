@@ -24,6 +24,7 @@ from typing import Mapping
 from jsonschema import Draft202012Validator
 from jsonschema.exceptions import SchemaError, ValidationError
 
+from . import footage_guard, liveness
 from .errors import (
     CancellationToken,
     ProviderAuthenticationError,
@@ -34,8 +35,10 @@ from .errors import (
     ProviderTimedOut,
     ProviderUnavailable,
     ProviderUsageLimitError,
+    says_connection_lost,
+    says_offline,
 )
-from .model_selection import model_lock, selected_model
+from .model_selection import asked_of, model_lock, selected_effort, selected_model
 from .recovery import (
     AttemptReceiptError,
     AttemptReceiptStore,
@@ -50,9 +53,12 @@ from .windows import native_codex, terminate_tree
 
 _MAX_PROMPT_BYTES = 1_000_000
 _MAX_SCHEMA_BYTES = 1_000_000
-_MAX_CAPTURE_BYTES = 2_000_000
+# With tools of its own an attempt writes out every picture it was handed as well.
+_MAX_CAPTURE_BYTES = 64 * 1024 * 1024
 _MAX_RESULT_BYTES = 2_000_000
 _POLL_INTERVAL_SECONDS = 0.05
+# How long an AI's program may stay after the last of what it says.
+_LINGERS_SECONDS = 10
 _SAFE_IDENTIFIER = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]{0,127}")
 _PERMISSION_PROFILE = "clipen_attempt"
 _WINDOWS = os.name == "nt"
@@ -212,22 +218,81 @@ def exec_yield_config(binary: str | Path, environment: Mapping[str, str] | None 
     return ("-c", EXEC_YIELD_SETTING) if _EXEC_YIELD[key] else ()
 
 
-def model_config(
-    binary: str | Path, environment: Mapping[str, str] | None = None, *, model: str | None = None
+# Web search alone: what the AI could run or reach otherwise is switched off. Kept only as far as this Codex knows them.
+_WEB_SEARCH_SETTINGS = ('web_search="live"',)
+_SEARCH_ONLY_SETTINGS = ("features.shell_tool=false", "features.apps=false")
+# Codex searches the web unless told not to; an edit works from the project alone.
+_NO_WEB_SEARCH_SETTINGS = ('web_search="disabled"',)
+# A question with everything in it: nothing to run, no other AI to start and wait for, nowhere to look things up. Codex offers all
+# of that unless told not to, and an AI that takes it up answers minutes later.
+_QUESTION_SETTINGS = (*_SEARCH_ONLY_SETTINGS, *_NO_WEB_SEARCH_SETTINGS, "agents.enabled=false", "features.sleep_tool=false")
+_KNOWN_SETTINGS: dict[tuple[str, str], bool] = {}
+
+
+def known_settings(
+    binary: str | Path, settings: tuple[str, ...], environment: Mapping[str, str] | None = None
 ) -> tuple[str, ...]:
-    """`-c` overrides for the user's model and effort, kept only when this account supports them."""
-    configured, effort = codex_preferences(environment)
-    preferences = (model or configured, effort)
-    if preferences == (None, None):
+    """The `-c` overrides among these that this Codex understands (with --strict-config others stop it)."""
+
+    def understood(*some) -> bool | None:
+        """None: it did not answer at all."""
+        try:
+            command = (str(binary), *(part for one in some for part in ("-c", one)), "features", "list")
+            quiet = {"stdin": subprocess.DEVNULL, "stdout": subprocess.DEVNULL, "stderr": subprocess.DEVNULL}
+            return subprocess.run(command, env=_provider_environment(environment), timeout=20, check=False, **quiet).returncode == 0
+        except (OSError, subprocess.SubprocessError):
+            return None
+
+    key = lambda setting: (str(binary), setting)
+    if new := [one for one in settings if key(one) not in _KNOWN_SETTINGS]:
+        # Most often it knows them all, and is asked once.
+        every = understood(*new)
+        for one in new:
+            _KNOWN_SETTINGS[key(one)] = bool(every if every or every is None or len(new) == 1 else understood(one))
+    return tuple(part for one in settings if _KNOWN_SETTINGS[key(one)] for part in ("-c", one))
+
+
+def no_web_search(binary: str | Path, environment: Mapping[str, str] | None = None) -> tuple[str, ...]:
+    return known_settings(binary, _NO_WEB_SEARCH_SETTINGS, environment)
+
+
+def lighter(arguments: tuple[str, ...]) -> tuple[str, ...]:
+    """The same model at medium effort at most: looking things up needs no long thought, and costs less of the quota."""
+    heavy = {"high", "xhigh", "max", "ultra"}
+    made = []
+    for before, value in zip((None, *arguments), arguments):
+        name, _, set_to = value.partition("=")
+        if before == "--effort" and value in heavy:
+            value = "medium"
+        elif name == "model_reasoning_effort" and set_to.strip('"') in heavy:
+            value = f'{name}="medium"'
+        made.append(value)
+    return tuple(made)
+
+
+def model_config(
+    binary: str | Path,
+    environment: Mapping[str, str] | None = None,
+    *,
+    model: str | None = None,
+    effort: str | None = None,
+) -> tuple[str, ...]:
+    """`-c` overrides for the user's model and effort, kept only when this account supports them. model and effort:
+    those chosen in Clipen, which go before the ones in Codex's own settings."""
+    configured, own_effort = codex_preferences(environment)
+    preferences = (model or configured, own_effort)
+    if preferences == (None, None) and not effort:
         return ()
     from .account import available_models, resolve_codex_model
 
-    resolved = resolve_codex_model(preferences, available_models(binary, environment or os.environ))
+    models = available_models(binary, environment or os.environ)
+    resolved = resolve_codex_model(preferences, models, effort)
     applied_model = model or (resolved["id"] if resolved and resolved["apply_model"] else None)
     applied_effort = (
         resolved["effort"]
         if resolved and resolved["apply_effort"] and (model is None or resolved["id"] == model)
-        else None
+        # It could be had when it was chosen; a list that does not come now is no reason to drop it unsaid.
+        else (effort if not models else None)
     )
     return (
         *(("-c", f"model={json.dumps(applied_model)}") if applied_model else ()),
@@ -488,6 +553,16 @@ class CodexAttempt:
     prompt: str
     timeout_seconds: float = 300.0
     images: tuple[Path, ...] = ()
+    # The one thing an attempt may have beyond its inputs: the AI's own web search. Still no project, no files.
+    web_search: bool = False
+    # A small question with a plain answer: at most the medium effort of the same model, whatever is set.
+    light: bool = False
+    # The command line of one local MCP server, and the names of its tools: what this attempt may use, and nothing else.
+    # Its answers are what those tools were given; there is no other answer, and output_schema is not sent.
+    server: tuple[str, ...] = ()
+    server_tools: tuple[str, ...] = ()
+    # How long one of those tools may take.
+    server_seconds: int = 120
 
     def __post_init__(self) -> None:
         _bounded_identifier(self.attempt_id, "attempt_id")
@@ -528,6 +603,24 @@ class CodexAttempt:
         )
 
 
+# How an attempt's own server is called wherever a name is wanted.
+SERVER = "clipen"
+
+
+def _one_server(attempt: CodexAttempt) -> tuple[str, ...]:
+    """Codex settings for the one server of an attempt, as an edit has them (codex_editing.py)."""
+    command, *args = attempt.server
+    settings = (
+        f"command={_toml_string(command)}",
+        f"args={json.dumps(args, ensure_ascii=True)}",
+        "required=true",
+        f"tool_timeout_sec={attempt.server_seconds}",
+        'default_tools_approval_mode="approve"',
+        f"enabled_tools={json.dumps(list(attempt.server_tools))}",
+    )
+    return tuple(part for one in settings for part in ("-c", f"mcp_servers.{SERVER}.{one}"))
+
+
 @dataclass(frozen=True)
 class CodexAttemptResult:
     attempt_id: str
@@ -545,11 +638,27 @@ class CodexReconciliation:
     reason: str
 
 
+def _heard(stream, kept, signals) -> None:
+    """Reads what an AI's program says as it comes: what it is doing is known at once, and what is worth keeping is kept."""
+    with stream:
+        for line in stream:
+            try:
+                if signals.line(line):
+                    kept.write(line)
+                    kept.flush()
+            except ValueError:
+                return  # The file was closed: the attempt is over.
+        signals.ended()
+
+
 class CodexExecAdapter:
     """Run one ephemeral Codex attempt without loading project configuration."""
 
     provider_id = "codex"
+    asked: dict[str, str | None] | None = None
     display_name = "Codex"
+    # An attempt may be given one local server of tools (CodexAttempt.server).
+    takes_tools = True
 
     def __init__(
         self,
@@ -715,15 +824,33 @@ class CodexExecAdapter:
             "--color",
             "never",
             "--json",
-            "--output-schema",
-            str(schema),
+            *(self._alone_with(attempt) if attempt.server else ("--output-schema", str(schema))),
             "--output-last-message",
             str(resolved_output),
             *(part for image in attempt.images for part in ("--image", str(image.resolve()))),
-            *model_config(self._binary, self._environment, model=selected_model(self._attempt_root, "codex")),
+            *self._model_and_web(attempt),
             "--cd",
             str(workspace),
             "-",
+        )
+
+    def _alone_with(self, attempt: CodexAttempt) -> tuple[str, ...]:
+        """The attempt's own server and nothing else, waited for in one call as an edit waits (codex_editing.py)."""
+        return (*_one_server(attempt), *exec_yield_config(self._binary, self._environment), *no_web_search(self._binary, self._environment))
+
+    def _model_and_web(self, attempt: CodexAttempt) -> tuple[str, ...]:
+        root = self._attempt_root
+        model = model_config(self._binary, self._environment, model=selected_model(root, "codex"), effort=selected_effort(root, "codex"))
+        if not attempt.web_search:
+            alone = known_settings(self._binary, _QUESTION_SETTINGS, self._environment)
+            return (*alone, *(lighter(model) if attempt.light else model))
+        search = known_settings(self._binary, _WEB_SEARCH_SETTINGS, self._environment)
+        if not search:
+            raise ProviderUnavailable("this Codex cannot search the web")
+        return (
+            *search,
+            *known_settings(self._binary, _SEARCH_ONLY_SETTINGS, self._environment),
+            *lighter(model),
         )
 
     def execute(
@@ -768,6 +895,9 @@ class CodexExecAdapter:
             store.write(receipt)
 
         command = self.command(attempt, output_path)
+        if attempt.server:
+            # What made the film was started with this, whatever is chosen or set afterwards.
+            self.asked = asked_of(command)
         started = time.monotonic()
         returncode: int | None = None
         try:
@@ -786,7 +916,7 @@ class CodexExecAdapter:
             self._raise_for_failed_turn(stdout)
             if returncode != 0:
                 self._raise_for_exit(returncode, stderr)
-            result = self._validated_result(attempt, output_path, stdout)
+            result = self._result(attempt, output_path, stdout)
             if attempt.input_hash() != prompt_hash:
                 raise ProviderProtocolError("approved image snapshots changed during the attempt")
             receipt = replace(
@@ -849,7 +979,7 @@ class CodexExecAdapter:
                 ProviderAttemptState.RUNNING,
             }:
                 stdout = self._read_artifact(events_path, _MAX_CAPTURE_BYTES)
-                result = self._validated_result(attempt, output_path, stdout)
+                result = self._result(attempt, output_path, stdout)
                 output_hash = sha256_file(output_path, _MAX_RESULT_BYTES)
                 events_hash = sha256_file(events_path, _MAX_CAPTURE_BYTES)
                 if receipt.state is ProviderAttemptState.SUCCEEDED:
@@ -923,6 +1053,16 @@ class CodexExecAdapter:
                 "terminal_state_unverified",
             )
 
+    def _result(self, attempt: CodexAttempt, output_path: Path, stdout: bytes) -> CodexAttemptResult:
+        if not attempt.server:
+            return self._validated_result(attempt, output_path, stdout)
+        if output_path.is_symlink():
+            raise ProviderProtocolError("provider result path is unsafe")
+        if not output_path.exists():
+            output_path.write_text("{}", encoding="utf-8")
+        types, usage = self._events_and_usage(stdout)
+        return CodexAttemptResult(attempt.attempt_id, {}, types, None, usage)
+
     def _validated_result(self, attempt: CodexAttempt, output_path: Path, stdout: bytes) -> CodexAttemptResult:
         if not output_path.is_file() or output_path.is_symlink():
             raise ProviderProtocolError("Codex did not create the expected result file")
@@ -986,13 +1126,13 @@ class CodexExecAdapter:
     @staticmethod
     def _raise_for_exit(returncode: int, stderr: bytes) -> None:
         diagnostic = _decode_capture(stderr, "stderr").lower()
+        if says_offline(diagnostic):
+            raise ProviderNetworkError("Codex could not reach its service")
         if any(marker in diagnostic for marker in ("not logged in", "unauthorized", "login required")):
             raise ProviderAuthenticationError("Codex login is missing or no longer valid")
         if any(marker in diagnostic for marker in ("usage limit", "rate limit", "quota", "credits")):
             raise ProviderUsageLimitError("Codex account usage limit prevented this attempt")
-        if any(
-            marker in diagnostic for marker in ("connection failed", "network is unreachable", "could not resolve host")
-        ):
+        if says_connection_lost(diagnostic):
             raise ProviderNetworkError("Codex could not reach its service")
         if any(marker in diagnostic for marker in ("sandbox", "operation not permitted", "permission")):
             raise ProviderPermissionError("Codex permission confinement failed")
@@ -1028,19 +1168,28 @@ class CodexExecAdapter:
             ):
                 try:
                     process = subprocess.Popen(
-                        command,
+                        footage_guard.around(self.provider_id, command),
                         cwd=workspace,
                         env=self._environment,
                         stdin=prompt_stream,
-                        stdout=stdout_stream,
+                        stdout=subprocess.PIPE,
                         stderr=stderr_stream,
                         start_new_session=os.name == "posix",
                     )
                 except OSError as error:
                     raise ProviderUnavailable("Codex CLI could not be launched") from error
                 record_started(process.pid)
+                signals = liveness.listen(events_path)
+                hearing = threading.Thread(target=_heard, args=(process.stdout, stdout_stream, signals), name="clipen-ai-stream", daemon=True)
+                hearing.start()
 
+                answered = False
                 while process.poll() is None:
+                    if not attempt.server and signals.over_for() > _LINGERS_SECONDS:
+                        # It has said its last word and does not leave: what it answered is there, and nobody waits for its door.
+                        answered = True
+                        self._terminate(process)
+                        break
                     if cancel_token is not None and cancel_token.is_set():
                         self._terminate(process)
                         raise ProviderCancelled(f"Codex attempt {attempt.attempt_id} was cancelled")
@@ -1055,11 +1204,12 @@ class CodexExecAdapter:
                         raise ProviderProtocolError("Codex diagnostic output exceeded the capture limit")
                     time.sleep(_POLL_INTERVAL_SECONDS)
 
-                stdout_stream.flush()
+                # What it said last is still on its way; a program it left behind may hold the pipe open for ever.
+                hearing.join(10)
                 stderr_stream.flush()
             stdout = self._read_artifact(events_path, _MAX_CAPTURE_BYTES)
             stderr = self._read_artifact(diagnostics_path, _MAX_CAPTURE_BYTES)
-            return stdout, stderr, process.returncode
+            return stdout, stderr, 0 if answered else process.returncode
 
     @staticmethod
     def _events_and_usage(

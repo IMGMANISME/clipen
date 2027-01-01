@@ -70,6 +70,14 @@ class UpdateTests(unittest.TestCase):
         # Cached only briefly, so the reminder appears once the network is back.
         self.assertLessEqual(updates._cached[0] - updates.time.monotonic(), updates._RETRY_SECONDS)
 
+    def test_1_1_13_came_after_the_trials_called_1_1_90_to_1_1_115_and_all_before_1_2_0(self):
+        in_order = ["1.1.12", "1.1.90", "1.1.115", "1.1.13-rc.26", "1.1.13-rc.27", "1.1.13", "1.1.14", "1.2.0"]
+        self.assertEqual(sorted(reversed(in_order), key=updates._key), in_order)
+        with mock.patch.object(updates, "__version__", "1.1.13-rc.26"):
+            for published, offered in (("1.1.12", False), ("1.1.115", False), ("1.2.0", True)):
+                updates._cached = None
+                self.assertIs(self.check(lambda version=published: version)["update_available"], offered, published)
+
     def test_a_permanent_redirect_is_followed(self):
         # clipen.app sends readers to www.clipen.app with a 308, which Python 3.10 would stop at.
         from urllib.request import Request

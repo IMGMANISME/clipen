@@ -6,6 +6,7 @@ import threading
 import time
 import unittest
 from pathlib import Path
+from unittest import mock
 
 from clipen.providers import (
     CodexAttempt,
@@ -87,6 +88,11 @@ class CodexProviderTests(unittest.TestCase):
             ),
             encoding="utf-8",
         )
+
+        # What a stand-in for Codex makes of settings is asked of it where that is what is tested.
+        settings = mock.patch("clipen.providers.codex.known_settings", lambda *_: ())
+        settings.start()
+        self.addCleanup(settings.stop)
 
     def tearDown(self) -> None:
         self.temporary.cleanup()
@@ -276,6 +282,38 @@ class CodexProviderTests(unittest.TestCase):
         time.sleep(0.6)
         self.assertFalse(child_marker.exists())
 
+    def test_a_program_that_has_answered_and_does_not_leave_is_not_waited_for(self) -> None:
+        fake = self.fake_codex(SUCCESSFUL_FAKE + "\nsys.stdout.flush()\nimport time\ntime.sleep(60)\n")
+        began = time.monotonic()
+        with mock.patch("clipen.providers.codex._LINGERS_SECONDS", 0.2):
+            result = CodexExecAdapter(self.root, fake, environment={"PATH": "/usr/bin"}).execute(self.attempt())
+        self.assertEqual(result.payload, {"plan": "candidate"})
+        self.assertLess(time.monotonic() - began, 20)
+
+    def test_settings_are_asked_for_all_at_once_and_one_by_one_where_one_is_not_known(self) -> None:
+        from clipen.providers import codex
+
+        calls = []
+
+        def answered(command, **_):
+            calls.append(command[1:-2])
+            return mock.Mock(returncode="new=1" in command)
+
+        mock.patch.stopall()
+        with mock.patch.object(codex, "_KNOWN_SETTINGS", {}), mock.patch.object(codex.subprocess, "run", answered):
+            self.assertEqual(codex.known_settings("codex", ("a=1", "new=1", "b=1")), ("-c", "a=1", "-c", "b=1"))
+            self.assertEqual(len(calls), 4)
+            self.assertEqual(codex.known_settings("codex", ("a=1", "c=1", "d=1")), ("-c", "a=1", "-c", "c=1", "-c", "d=1"))
+            self.assertEqual(len(calls), 5)
+
+    def test_a_question_with_everything_in_it_is_asked_without_tools(self) -> None:
+        adapter = CodexExecAdapter(self.root, self.fake_codex(SUCCESSFUL_FAKE), environment={"PATH": "/usr/bin"})
+        with mock.patch("clipen.providers.codex.known_settings", lambda _, settings, __=None: tuple(part for one in settings for part in ("-c", one))):
+            adapter.execute(self.attempt())
+        arguments = json.loads((self.workspace / "observation.json").read_text(encoding="utf-8"))["arguments"]
+        for off in ("features.shell_tool=false", "features.apps=false", 'web_search="disabled"', "agents.enabled=false"):
+            self.assertIn(off, arguments)
+
     def test_cancel_token_terminates_the_attempt(self) -> None:
         fake = self.fake_codex(
             """
@@ -459,6 +497,8 @@ class CodexProviderTests(unittest.TestCase):
             ("not logged in", ProviderAuthenticationError),
             ("usage limit reached", ProviderUsageLimitError),
             ("connection failed", ProviderNetworkError),
+            ("stream disconnected before completion: error sending request", ProviderNetworkError),
+            ("failed to lookup address information; please check your login", ProviderNetworkError),
             ("sandbox operation not permitted", ProviderPermissionError),
         )
         for index, (diagnostic, expected) in enumerate(cases):

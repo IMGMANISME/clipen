@@ -6,8 +6,6 @@ from clipen.projects import ProjectError
 
 ASPECT_RATIOS = {"16:9": (16, 9), "9:16": (9, 16), "1:1": (1, 1), "4:5": (4, 5)}
 DEFAULT_ASPECT = "16:9"
-# The sizes a preview may use, by the length of its shorter side.
-SHORT_SIDES = (360, 720, 1080)
 
 
 def checked(aspect: object) -> str:

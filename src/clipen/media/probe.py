@@ -25,7 +25,8 @@ from .models import AssetKind, InventoryRoot, MediaStream
 
 _MAX_CAPTURE_BYTES = 4 * 1024 * 1024
 _MAX_STREAMS = 64
-_POLL_SECONDS = 0.05
+# Looked for more seldom the longer it takes: most files are told of within a few hundredths of a second.
+_POLL_SECONDS = (0.004, 0.05)
 _CODEC = re.compile(r"[A-Za-z0-9_.-]{1,80}\Z")
 _CAPTURE_TIME = re.compile(r"\d{4}-\d{2}-\d{2}[T ]\d{2}:\d{2}:\d{2}(?:\.\d{1,9})?(?:Z|[+-]\d{2}:?\d{2})?\Z")
 _ISO6709 = re.compile(r"([+-]\d{2,3}(?:\.\d+)?)([+-]\d{3}(?:\.\d+)?)(?:[+-]\d+(?:\.\d+)?)?/?\Z")
@@ -107,6 +108,8 @@ class FFprobeAdapter:
             if before.st_size != asset.size_bytes or before.st_mtime_ns != asset.mtime_ns:
                 raise MediaProbeError("changed")
             fingerprint = bounded_file_fingerprint(descriptor, before.st_size)
+            if asset.kind is AssetKind.IMAGE:
+                return _still(descriptor, before, fingerprint)
             command = (
                 self.executable,
                 "-v",
@@ -199,6 +202,7 @@ class FFprobeAdapter:
                 )
             except OSError as error:
                 raise MediaProbeError("probe_unavailable") from error
+            poll, longest = _POLL_SECONDS
             while process.poll() is None:
                 if cancel is not None and cancel.is_set():
                     _terminate(process)
@@ -212,7 +216,8 @@ class FFprobeAdapter:
                 ):
                     _terminate(process)
                     raise MediaProbeError("probe_output_too_large")
-                time.sleep(_POLL_SECONDS)
+                time.sleep(poll)
+                poll = min(longest, poll * 1.5)
             if (
                 os.fstat(stdout_file.fileno()).st_size > _MAX_CAPTURE_BYTES
                 or os.fstat(stderr_file.fileno()).st_size > _MAX_CAPTURE_BYTES
@@ -221,6 +226,24 @@ class FFprobeAdapter:
             stdout_file.seek(0)
             stderr_file.seek(0)
             return stdout_file.read(), stderr_file.read(), process.returncode
+
+
+def _still(descriptor: int, info: os.stat_result, fingerprint: str) -> MediaProbeResult:
+    """A photo is told of by whoever will read it for a film (stills.py): one that is usable here is one a film can show."""
+    from . import stills
+
+    with os.fdopen(os.dup(descriptor), "rb") as file:
+        try:
+            one = stills.told(file)
+        except (stills.NotRead, OSError) as error:
+            raise MediaProbeError(
+                "unreadable", fingerprint=fingerprint, size_bytes=info.st_size, mtime_ns=info.st_mtime_ns
+            ) from error
+    taken = {"capture_time": one.taken} if _CAPTURE_TIME.fullmatch(one.taken) else {}
+    streams = (MediaStream(0, "video", one.kind, {"width": one.width, "height": one.height}),)
+    return MediaProbeResult(
+        AssetKind.IMAGE, fingerprint, info.st_size, info.st_mtime_ns, {"format_names": [one.kind], **taken}, streams
+    )
 
 
 def bounded_file_fingerprint(descriptor: int, size: int) -> str:
@@ -258,6 +281,8 @@ def _parse_probe(raw: bytes, expected_kind: AssetKind) -> tuple[dict[str, object
             continue
         index = _integer(raw_stream.get("index"), minimum=0, maximum=4096)
         codec = raw_stream.get("codec_name")
+        if codec in (None, "none", "unknown"):
+            continue  # A track FFmpeg cannot read, such as an iPhone's spatial sound beside its ordinary one.
         if not isinstance(codec, str) or _CODEC.fullmatch(codec) is None:
             raise MediaProbeError("invalid_probe_output")
         details: dict[str, object] = {}

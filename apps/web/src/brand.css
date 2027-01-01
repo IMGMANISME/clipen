@@ -1,0 +1,22 @@
+/* The person's own typefaces and colours. */
+.brand { width: min(480px, calc(100vw - 32px)); }
+.brand h4 { margin: 18px 0 6px; font-size: var(--fs-aux); font-weight: 600; }
+.brand-says { margin: 4px 0 0; font-size: var(--fs-aux); color: var(--text-2); }
+.brand .rv-dialog-body .brand-wrong { margin: 10px 0 0; font-size: var(--fs-aux); color: var(--danger); }
+.brand > .rv-dialog-body { display: block; box-sizing: border-box; width: 100%; max-width: none; }
+.brand ul { display: grid; max-height: 240px; margin: 0 0 10px; padding: 0; overflow: auto; border-top: 1px solid var(--line); list-style: none; }
+.brand li { display: flex; align-items: center; gap: 10px; min-width: 0; min-height: 40px; border-bottom: 1px solid var(--line); font-size: var(--fs-aux); }
+.brand li > span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.brand li small { flex: none; color: var(--text-2); font-size: 13px; }
+.brand li > button { flex: none; }
+.brand ul.brand-colours { display: flex; flex-wrap: wrap; gap: 8px; border: 0; }
+.brand .brand-colours li { gap: 8px; min-height: 36px; padding: 0 2px 0 10px; border: 1px solid var(--line-strong); border-radius: 8px; }
+.brand .brand-colours li > span { flex: none; font-variant-numeric: tabular-nums; }
+.brand li > i, .brand-dots i { flex: none; box-sizing: border-box; border: 1px solid var(--line-strong); border-radius: 50%; }
+.brand li > i { width: 18px; height: 18px; }
+.brand-new { display: flex; align-items: center; gap: 8px; }
+.brand .rv-dialog-body .brand-new input[type='color'] { flex: none; box-sizing: border-box; width: 44px; height: 36px; padding: 3px; border: 1px solid var(--line-input); border-radius: 8px; background: var(--field); cursor: pointer; }
+.brand-has { display: inline-flex; align-items: center; gap: 10px; min-width: 0; }
+.brand-dots { display: inline-flex; gap: 4px; }
+.brand-dots i { width: 14px; height: 14px; }
+.set-row .prefs-switch:disabled { opacity: .5; cursor: default; }

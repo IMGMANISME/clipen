@@ -1,0 +1,24 @@
+{
+  "name": "clipen-usage",
+  "main": "src/index.js",
+  "compatibility_date": "2026-12-01",
+  "workers_dev": true,
+  "preview_urls": false,
+  "observability": { "enabled": false },
+  "triggers": { "crons": ["17 * * * *"] },
+  "d1_databases": [{ "binding": "DB", "database_name": "clipen-usage", "database_id": "" }],
+  "vars": {
+    "KEEP_DAYS": 330,
+    "MOST_A_DAY": 5000,
+    "MOST_EACH": 500,
+    "PLACE": {
+      "notice": 1,
+      "name": "Cloudflare",
+      "through": "Vercel",
+      "where": { "zh": "歐盟", "en": "the EU" },
+      "keeps": { "zh": "最多一年", "en": "for a year at most" },
+      "deletes": { "zh": "紀錄馬上刪，備份約 7 天後清掉", "en": "Records go at once, their backup after about 7 days" },
+      "contact": "wayne20020620@gmail.com"
+    }
+  }
+}

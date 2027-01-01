@@ -94,7 +94,9 @@ class UpdateTests(unittest.TestCase):
             with (
                 mock.patch.object(places, "WINDOWS", True),
                 mock.patch("clipen.bootstrap._latest_version", return_value="99.0.0"),
-                mock.patch("clipen.bootstrap.shutil.which", side_effect=lambda name: seen.append(name) or f"C:/nodejs/{name}"),
+                mock.patch(
+                    "clipen.bootstrap.shutil.which", side_effect=lambda name: seen.append(name) or f"C:/nodejs/{name}"
+                ),
                 mock.patch("clipen.bootstrap.subprocess.run", return_value=subprocess.CompletedProcess([], 0)) as run,
                 mock.patch("sys.stdout", io.StringIO()),
             ):
@@ -184,13 +186,19 @@ class InstallTests(unittest.TestCase):
         marker = self.data / "asr" / "gpu-unusable.json"
         marker.parent.mkdir(parents=True)
         marker.write_text("{}")
-        with mock.patch.object(bootstrap, "clipen_data_root", return_value=self.data), mock.patch("sys.stdout", io.StringIO()):
+        with (
+            mock.patch.object(bootstrap, "clipen_data_root", return_value=self.data),
+            mock.patch("sys.stdout", io.StringIO()),
+        ):
             self.assertEqual(bootstrap._speech(["speech", "cpu"]), 0)
             self.assertEqual(bootstrap.device_choice(self.data), "cpu")
             self.assertFalse(marker.exists())
             self.assertEqual(bootstrap._speech(["speech", "auto"]), 0)
             self.assertEqual(bootstrap.device_choice(self.data), "auto")
-        with mock.patch.object(bootstrap, "clipen_data_root", return_value=self.data), mock.patch("sys.stderr", io.StringIO()):
+        with (
+            mock.patch.object(bootstrap, "clipen_data_root", return_value=self.data),
+            mock.patch("sys.stderr", io.StringIO()),
+        ):
             self.assertEqual(bootstrap._speech(["speech", "fast"]), 2)
 
     def test_uninstall_leaves_what_it_runs_from_to_a_helper_that_waits_for_it(self) -> None:
@@ -213,7 +221,16 @@ class InstallTests(unittest.TestCase):
                 )
             )
         # Everything else goes now, the cutout model and the AI's working copies included.
-        for name in ("runtimes", "asr", "alignment", "cutout", "provider-attempts", "workspace-instances", "ffmpeg", "logs"):
+        for name in (
+            "runtimes",
+            "asr",
+            "alignment",
+            "cutout",
+            "provider-attempts",
+            "workspace-instances",
+            "ffmpeg",
+            "logs",
+        ):
             self.assertFalse((self.data / name).exists(), name)
         self.assertEqual(project.read_text(), "keep")
         self.assertNotIn(str(self.data / "bin"), self.fake.values["Path"][0])

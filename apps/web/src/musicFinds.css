@@ -1,0 +1,20 @@
+.music-finder { display: grid; gap: 10px; min-width: 0; }
+.music-finder label { font-size: var(--fs-body); font-weight: 600; }
+.music-finder input[type=text] { width: 100%; min-width: 0; }
+.music-finder small, .music-finder-words, .music-found-about, .music-pick-hint { margin: 0; font-size: var(--fs-aux); line-height: 1.6; color: var(--text-2); }
+.music-feelings { display: flex; flex-wrap: wrap; gap: 6px; }
+.music-feelings button { min-height: 32px; padding: 4px 12px; border: 1px solid var(--line); border-radius: 999px; background: var(--surface-2); color: var(--text); font: inherit; font-size: var(--fs-aux); cursor: pointer; }
+.music-feelings button:hover:not(:disabled) { border-color: var(--line-strong); }
+.music-feelings button[aria-pressed=true] { border-color: var(--accent-line); background: var(--accent-soft); }
+.music-feelings button:disabled { opacity: .5; cursor: default; }
+.music-feelings .is-more { border-style: dashed; background: none; color: var(--text-2); }
+.music-finder-go { display: flex; flex-wrap: wrap; gap: 8px 12px; align-items: center; }
+.music-finder-go p { margin: 0; font-size: var(--fs-aux); }
+.music-found li, .music-pick li { grid-template-columns: minmax(0, 1fr) auto; }
+.music-found .music-track-name, .music-found-about, .music-pick .music-track-name, .music-pick li p { grid-column: 1 / -1; min-width: 0; overflow-wrap: anywhere; }
+.music-found audio, .music-pick audio { width: 100%; max-width: none; min-width: 0; }
+.music-unconfirmed { color: var(--tone-18); font-weight: 600; }
+.music-found-about a { white-space: nowrap; }
+.music-elsewhere { display: grid; gap: 4px; margin: 0; font-size: var(--fs-aux); line-height: 1.6; color: var(--text-2); }
+.music-pick { display: grid; gap: 10px; }
+.music-pick p { margin: 0; }

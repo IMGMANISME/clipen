@@ -2,19 +2,12 @@
 
 import json
 
-from clipen.domain import EditTimeline, TextClip, TrackKind
+from clipen.domain import TextClip, TrackKind
+from clipen.painting import is_painting
 from clipen.rendering.custom_components import is_custom
 
 from .production_media import AgentAudioStore, load_text_styles
-
-# Sessions frozen before Skills declared what they need were held to all of it.
-LEGACY_DELIVERIES = ("captions", "editing", "graphics", "music", "transitions")
-
-
-def required_deliveries(tools):
-    """What this film must have before it is delivered: only what its Skills ask for."""
-    skill = tools._skill_value()
-    return set(skill["delivery"] if "delivery" in skill else LEGACY_DELIVERIES)
+from .whole_file import or_else
 
 
 def _custom_transitions(projects, project_id, timeline, videos, fps):
@@ -25,11 +18,13 @@ def _custom_transitions(projects, project_id, timeline, videos, fps):
     custom = []
     for item in titles:
         profile = styles.get(item.style_id, {})
+        if is_painting(profile):
+            shots = set(profile["painting"]["clips"].values())
+            custom.append((item, None, shots))
+            continue
         if not is_custom(profile):
             continue
-        sources = {
-            still.get("item_id") for still in (profile.get("stills") or {}).values() if isinstance(still, dict)
-        }
+        sources = {still.get("item_id") for still in (profile.get("stills") or {}).values() if isinstance(still, dict)}
         custom.append((item, profile.get("anchor_item_id"), sources))
 
     transitions = []
@@ -37,12 +32,12 @@ def _custom_transitions(projects, project_id, timeline, videos, fps):
         cut = incoming.start_frame
         if outgoing.start_frame + outgoing.duration_frames != cut:
             continue
-        # An anchored graphic carrying an outgoing plate over the cut is a
+        # A painted passage or an anchored graphic carrying the outgoing picture over the cut is a
         # transition. A title or light effect confined to one shot is not.
         for item, anchor, sources in custom:
             if (
                 item.start_frame <= cut < item.start_frame + item.duration_frames
-                and anchor in (outgoing.item_id, incoming.item_id)
+                and (anchor in (outgoing.item_id, incoming.item_id) or incoming.item_id in sources)
                 and outgoing.item_id in sources
             ):
                 transitions.append(
@@ -57,13 +52,37 @@ def _custom_transitions(projects, project_id, timeline, videos, fps):
     return transitions
 
 
+def _in_the_film(projects, project_id, videos, assets, fps):
+    """The songs inside a film made as one file (one_film.py), where they play in it."""
+    told = []
+    films = projects.root / project_id / projects.ADDED_FOOTAGE / ".films"
+    for version in dict.fromkeys(v.source.span.version_id for v in videos):
+        known = films / f"{version}.json"
+        if not known.is_file():
+            continue
+        for song in json.loads(known.read_text(encoding="utf-8"))["songs"]:
+            asset = assets.get(song["asset_id"], {})
+            made = asset.get("provenance", {})
+            told.append(
+                {
+                    **song,
+                    "name": asset.get("name", "未取得音訊來源"),
+                    "role": asset.get("role", "music"),
+                    "source_duration_seconds": asset.get("duration_seconds"),
+                    "duck": True,
+                    "licensed": all(made.get(k) for k in ("title", "creator", "source_url", "license_url", "license")) and made.get("license") != "unknown",
+                    "provenance": made,
+                }
+            )
+    return told
+
+
 def production_contents(projects, project_id, timeline):
     fps = timeline.frame_rate.numerator / timeline.frame_rate.denominator
     videos = [i for t in timeline.tracks if t.kind is TrackKind.VIDEO for i in t.items]
     directory = projects.root / project_id / "agent-audio"
-    assets = (
-        {a["asset_id"]: a for a in AgentAudioStore(projects, project_id).public_assets()} if directory.exists() else {}
-    )
+    # Songs whose records cannot be read lose their names here, not the film its page.
+    assets = or_else({}, lambda: {a["asset_id"]: a for a in AgentAudioStore(projects, project_id).public_assets()}) if directory.exists() else {}
     music = []
     transitions = []
     motion = []
@@ -94,11 +113,31 @@ def production_contents(projects, project_id, timeline):
                     )
             elif effect.effect_id == "video.transition" and n > 0 and effect.parameters["kind"] != "none":
                 transitions.append({"item_id": item.item_id, "at_seconds": item.start_frame / fps, **effect.parameters})
-            elif effect.effect_id in {"video.punch_in", "video.slow_push", "video.reframe", "video.speed_ramp"}:
+            elif effect.effect_id == "video.join" and n > 0:
+                p = effect.parameters
+                transitions.append(
+                    {
+                        "item_id": item.item_id,
+                        "at_seconds": item.start_frame / fps,
+                        "kind": "join",
+                        "duration_frames": round(float(p.get("seconds", 0.6)) * fps),
+                    }
+                )
+            elif effect.effect_id in {
+                "video.camera",
+                "video.punch_in",
+                "video.slow_push",
+                "video.reframe",
+                "video.speed_ramp",
+                "video.speed",
+                "video.motion",
+            }:
                 motion.append({"item_id": item.item_id, "effect_id": effect.effect_id})
+    music += _in_the_film(projects, project_id, videos, assets, fps)
     built_in_cuts = {transition["item_id"] for transition in transitions}
     transitions.extend(
-        transition for transition in _custom_transitions(projects, project_id, timeline, videos, fps)
+        transition
+        for transition in _custom_transitions(projects, project_id, timeline, videos, fps)
         if transition["item_id"] not in built_in_cuts
     )
     transitions.sort(key=lambda transition: transition["at_seconds"])
@@ -112,59 +151,3 @@ def production_contents(projects, project_id, timeline):
     }
 
 
-def requirement_issues(tools):
-    required = {name: True for name in required_deliveries(tools)}
-    contents = production_contents(tools.repository.projects, tools.project_id, tools._timeline())
-    issues = []
-    choice = tools._session_value()["intent"].get("music_choice")
-    if (
-        choice
-        and choice.get("mode") == "user"
-        and any(m["role"] == "music" and m.get("asset_id") != choice["asset_id"] for m in contents["music"])
-    ):
-        issues.append({"code": "user_music_mismatch", "message": "請使用使用者指定的配樂，不可替換成其他曲目。"})
-    if required.get("music") and not any(
-        m["role"] == "music"
-        and (m["licensed"] or (choice and m.get("asset_id") == choice["asset_id"]))
-        and m["duration_seconds"] > 0
-        and m["gain_db"] > -60
-        for m in contents["music"]
-    ):
-        issues.append(
-            {
-                "code": "production_music_required",
-                "message": "使用者要求配樂。請搜尋或選擇有作者、來源與授權的公開音樂，實際用 place_audio 放入並調整音量／人聲壓低；只有原音或讀取曲目清單不算完成。",
-            }
-        )
-    if required.get("transitions") and not contents["transitions"]:
-        issues.append(
-            {
-                "code": "production_transition_required",
-                "message": "請在有敘事用途的剪點安排轉場。可使用內建轉場，或讓自訂畫面效果把前一鏡的畫面帶過剪點。",
-            }
-        )
-    if required.get("editing"):
-        with tools.repository.projects.connect(tools.project_id) as db:
-            first = db.execute(
-                "SELECT payload_json FROM edit_agent_revisions WHERE run_id=? AND ordinal=0", (tools.run_id,)
-            ).fetchone()
-
-        def sequence(timeline):
-            return [
-                (i.source.span.to_storage(), i.duration_frames)
-                for t in timeline.tracks
-                if t.kind is TrackKind.VIDEO
-                for i in t.items
-            ]
-
-        if contents["cut_count"] < 1 or (
-            first
-            and sequence(EditTimeline.from_payload(json.loads(first["payload_json"]))) == sequence(tools._timeline())
-        ):
-            issues.append(
-                {
-                    "code": "production_editing_required",
-                    "message": "請實際選材、精剪及安排至少一個剪點，不能只在原版加字幕。",
-                }
-            )
-    return issues

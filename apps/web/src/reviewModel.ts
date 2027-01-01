@@ -9,8 +9,8 @@ export const kindLabel = localized(() => Object.fromEntries(noteKinds) as Record
 export const selfExplained: Kind[] = ['remove', 'keep']
 export const placeholders: Record<Kind, string> = localized(() => ({
   change: t('例如：這段字幕改成「第一次吃到」，晚一秒出現。', 'For example: change this caption to “first bite ever” and bring it in a second later.'),
-  remove: t('可以不填；或補充原因，例如：直式畫面，和前後接不起來。', 'Optional. Or say why, for example: it is vertical and does not cut with the shots around it.'),
-  keep: t('可以不填；例如：這段文字和時間都很好。', 'Optional. For example: the text and timing here are just right.'),
+  remove: t('可不填', 'Optional'),
+  keep: t('可不填', 'Optional'),
   highlight: t('例如：第一口之後的反應是笑點，請留鋪陳再強調。', 'For example: the reaction after the first bite is the joke; give it a build-up, then land it.'),
   location: t('例如：這裡是銀座的某某店，不是淺草。', 'For example: this is a shop in Ginza, not Asakusa.'),
   audio: t('例如：風聲太大，壓低原音，讓配樂接上；保留說話內容。', 'For example: the wind is loud. Turn the original sound down and let the music carry; keep what is said.'),
@@ -22,12 +22,6 @@ const CLIPEN_LINES = ['請依下面的審片注記', '審片注記', 'Change the
 const quoted = (kind: string, text: string) => t(`${kind}「${text}」`, `${kind} “${text}”`)
 
 type Target = { id: string; label: string; start: number; end: number; text?: boolean }
-
-// What the confirm dialog says goes to the AI; one note on its own takes "goes".
-export function handoffText(notes: number, words: boolean, name: string) {
-  return t(`${notes ? `${notes} 筆注記${words ? '和你的說明' : ''}` : '你的說明'}會交給 ${name}，從現在的影片繼續改。現在這版會留在修改紀錄裡，隨時可以回來。`,
-    `${notes ? `Your ${notes} ${plural(notes, 'note', 'notes')}${words ? ' and your words' : ''}` : 'Your words'} ${notes === 1 && !words ? 'goes' : 'go'} to ${name}, who carries on from the current film. This version stays in History; you can come back to it any time.`)
-}
 
 export function clock(seconds: number, precise = false) {
   const minutes = Math.floor(seconds / 60), rest = seconds - minutes * 60

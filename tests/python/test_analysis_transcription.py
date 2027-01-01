@@ -1,4 +1,6 @@
+import hashlib
 import json
+import os
 import stat
 import tempfile
 import threading
@@ -313,6 +315,25 @@ class TranscriptionAdapterTests(unittest.TestCase):
             adapter.transcribe(self.audio, output, cancel=cancel)
         self.assertEqual(context.exception.code, "cancelled")
         self.assertFalse(output.exists())
+
+    def test_a_model_shared_with_the_desktop_app_is_as_good(self) -> None:
+        """On Windows a model file can have a second name in the app's folder; every check of a model takes it for what it is."""
+        from clipen import asr_release
+        from clipen.analysis import qwen_worker
+        from clipen.analysis.setup import ASRSetupManager
+        from clipen.analysis.transcription import _model_directory_signature, _verify_expected_model_files
+
+        elsewhere = self.root / "app"
+        elsewhere.mkdir()
+        for path in list(self.model.iterdir()):
+            os.link(path, elsewhere / path.name)
+        self.assertEqual(hash_model_directory(self.model), self.snapshot.manifest_sha256)
+        _model_directory_signature(self.model)
+        _verify_expected_model_files(self.model, tuple((path.name, path.stat().st_size) for path in self.model.iterdir()))
+        qwen_worker._model_files(self.model)
+        weights = self.model / "weights.npz"
+        self.assertTrue(ASRSetupManager._have(weights, 7, hashlib.sha256(b"weights").hexdigest()))
+        self.assertTrue(asr_release.MODEL_FILES_MAY_HAVE_TWO_NAMES)
 
     def test_model_manifest_rejects_symlinked_files(self) -> None:
         target = self.root / "outside"

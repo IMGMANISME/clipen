@@ -1,16 +1,9 @@
 {
   "skill_id": "clipen-event-recap",
-  "version": "1.6.0",
+  "version": "3.0.0",
   "name": "活動紀錄",
   "template_id": "event-recap",
-  "visual_style_id": "tpl-event-recap",
-  "font_style_id": "ceremony-tw",
-  "editing_skills": [
-    "freeze-pop",
-    "out-of-frame",
-    "photo-shutter",
-    "film-reel-cut",
-    "letterbox-cinema",
-    "whip-pan-blur"
-  ]
+  "visual_style_id": "open",
+  "font_style_id": "default",
+  "speech": "heard"
 }

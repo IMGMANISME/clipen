@@ -31,4 +31,4 @@ export function autoLength(skills: ProductionSkill[], skillId: string, templateI
 }
 
 /** Quick lengths to pick from, in seconds. */
-export const LENGTH_CHOICES = [30, 45, 60, 90, 120, 180]
+export const LENGTH_CHOICES = [20, 30, 45, 60, 90, 120, 180]

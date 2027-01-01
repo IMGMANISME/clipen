@@ -69,6 +69,7 @@ def _graphic_change(before, after, styles, recut=False):
     if before.get("style_id") != after.get("style_id"):
         old, new = styles.get(before.get("style_id"), {}), styles.get(after.get("style_id"), {})
         old_look, new_look = old.get("look") or {}, new.get("look") or {}
+        design = lambda profile: profile.get("html") or profile.get("drawing")
         if new_look and old_look.get("look_id") != new_look.get("look_id") and old.get("html") == new.get("html"):
             return tr(
                 f"把{_name(after)}換成「{new_look['name']}」外觀", f"Gave {_name(after)} the “{new_look['name']}” look"
@@ -81,18 +82,23 @@ def _graphic_change(before, after, styles, recut=False):
                 old_look.get("fonts") != new_look.get("fonts"),
                 old_look.get("colors") != new_look.get("colors"),
             )
-        if old.get("html") != new.get("html") and new.get("html"):
+        if design(old) != design(new) and design(new):
             return tr(f"重新設計{_name(after)}", f"Redesigned {_name(after)}")
-        if old.get("edits") != new.get("edits") and new.get("html"):
+        if old.get("edits") != new.get("edits") and design(new):
             before_edits, after_edits = old.get("edits") or {}, new.get("edits") or {}
-            words = (before_edits.get("texts") or {}) != (after_edits.get("texts") or {})
-            colours = (before_edits.get("colors") or {}) != (after_edits.get("colors") or {})
+            named = {
+                "texts": tr("文字", "text"),
+                "fonts": tr("字型", "typeface"),
+                "sizes": tr("大小", "size"),
+                "colors": tr("顏色", "colours"),
+            }
+            changed = [
+                word for kind, word in named.items() if (before_edits.get(kind) or {}) != (after_edits.get(kind) or {})
+            ]
             what = (
-                tr("文字和顏色", "text and colours")
-                if words and colours
-                else tr("文字", "text")
-                if words
-                else tr("顏色", "colours")
+                tr("、", ", ").join(changed[:-1]) + tr("和", " and ") + changed[-1]
+                if len(changed) > 1
+                else (changed or [named["colors"]])[0]
             )
             return tr(f"改了{_name(after)}的{what}", f"Changed the {what} of {_name(after)}")
         if (old.get("x"), old.get("y")) != (new.get("x"), new.get("y")) and old and new:
@@ -123,8 +129,8 @@ def _graphic_change(before, after, styles, recut=False):
     return None
 
 
-def describe(before, after, styles=None):
-    """Short sentences, most noticeable first. Empty when the pictures are the same."""
+def describe(before, after, styles=None, effects=frozenset()):
+    """effects: the added sounds that are sound effects and no song. Short sentences, most noticeable first. Empty when the pictures are the same."""
     styles = styles or {}
     changes = []
     old_cut, new_cut = _media(before, "video"), _media(after, "video")
@@ -144,7 +150,7 @@ def describe(before, after, styles=None):
     ]:
         changes.append(tr("調整畫面效果或轉場", "Adjusted effects or transitions"))
 
-    def music(cut):
+    def music(cut, of_effects=False):
         return sorted(
             {
                 layer.get("asset_id")
@@ -152,6 +158,7 @@ def describe(before, after, styles=None):
                 for e in i.get("effects", [])
                 if e.get("effect_id") == "audio.layers"
                 for layer in e.get("parameters", {}).get("layers", [])
+                if (layer.get("asset_id") in effects) == of_effects
             }
             - {None}
         )
@@ -169,6 +176,8 @@ def describe(before, after, styles=None):
     # A new cut moves the music with it; only a different song, or new levels on the same cut, is news.
     if music(old_cut) != music(new_cut):
         changes.append(tr("換了配樂", "Changed the music"))
+    elif music(old_cut, True) != music(new_cut, True):
+        changes.append(tr("換了音效", "Changed the sound effects"))
     elif not changes and (
         sound(old_cut) != sound(new_cut)
         or [e for i in old_cut for e in i.get("effects", []) if e.get("effect_id") == "audio.layers"]
@@ -216,7 +225,9 @@ def describe(before, after, styles=None):
 def summary(changes, limit=2):
     if not changes:
         return None
-    shown = tr("、", ", ").join(changes[:limit])
+    said = changes[:limit]
+    # Each is a sentence of its own; in one line only the first keeps its capital.
+    shown = tr("、".join(said), ", ".join(said[:1] + [one[:1].lower() + one[1:] for one in said[1:]]))
     more = len(changes) - limit
     return shown + (tr(f"，還有 {more} 處", f", and {more} more") if more > 0 else "")
 

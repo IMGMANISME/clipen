@@ -9,6 +9,16 @@ from pathlib import Path
 
 WINDOWS = os.name == "nt"
 
+# The desktop app marks its own copy of the program with this file. A file, not an environment variable: the
+# AI's tools start Clipen again through a filtered environment, and must still find the same data folder.
+_DESKTOP_MARKER = ".clipen-desktop"
+_PROGRAM_ROOT = Path(__file__).resolve().parents[2]
+
+
+def desktop_app() -> bool:
+    """Whether this copy of Clipen belongs to the desktop app, rather than npm or a source checkout."""
+    return (_PROGRAM_ROOT / _DESKTOP_MARKER).is_file()
+
 
 def absolute(path: str) -> bool:
     """Whether a stored folder path is absolute on this system: /… on macOS, C:\\… or \\server\\share on Windows."""
@@ -20,7 +30,17 @@ def absolute(path: str) -> bool:
 
 
 def data_root() -> Path:
-    """Clipen's own folder: its runtime, models, settings and logs. Projects live beside the footage."""
+    """Clipen's own folder: its runtime, models, settings and logs. Projects live beside the footage.
+
+    The desktop app keeps its program in <its folder>/app/<version>, so its folder is found from there. It
+    shares nothing with a Clipen installed from npm: setting up, updating or removing one never touches the other."""
+    if desktop_app():
+        return _PROGRAM_ROOT.parents[1]
+    return npm_data_root()
+
+
+def npm_data_root() -> Path:
+    """The folder of a Clipen installed from npm or run from source, which the desktop app imports projects from."""
     if sys.platform == "darwin":
         return Path.home() / "Library" / "Application Support" / "Clipen"
     if WINDOWS:
@@ -35,6 +55,8 @@ def browser_cache(home: Path) -> Path:
     selected = os.environ.get("PLAYWRIGHT_BROWSERS_PATH")
     if selected and selected != "0":
         return Path(selected)
+    if desktop_app():
+        return data_root() / "browsers"
     if sys.platform == "darwin":
         return home / "Library" / "Caches" / "ms-playwright"
     if WINDOWS:
@@ -67,6 +89,15 @@ def npx() -> str:
     """How to type npx here: npx.cmd on Windows, which PowerShell runs under its default settings; there,
     plain npx finds npx.ps1, which PowerShell refuses to run unless the person loosens its policy."""
     return "npx.cmd" if WINDOWS else "npx"
+
+
+def again() -> str:
+    """What to do when files of Clipen itself are gone, for the end of a message."""
+    from clipen.i18n import tr
+
+    if desktop_app():
+        return tr("請重新下載 Clipen，再安裝一次。", "Download Clipen and install it again.")
+    return tr(f"請重新安裝：{npx()} @clipen/clipen-cli", f"Install it again: {npx()} @clipen/clipen-cli")
 
 
 def system_language() -> str | None:
@@ -187,3 +218,27 @@ def _select_in_open_window(path: Path) -> bool:
             shell32.ILFree(item)
         if initialized:
             ole32.CoUninitialize()
+
+
+if desktop_app():
+    # Playwright looks only in its environment, and every Clipen process that draws with it imports this first.
+    os.environ.setdefault("PLAYWRIGHT_BROWSERS_PATH", str(browser_cache(Path.home())))
+
+
+def usual_program_folders(home: Path | None = None) -> list[str]:
+    """Where the AI programs' own installers put them. A terminal opened before one was installed does not have its
+    folder on the PATH yet. The desktop app looks in the same places (desktop/app/environment.cjs)."""
+    home = home or Path.home()
+    if WINDOWS:
+        local = Path(os.environ.get("LOCALAPPDATA") or home / "AppData" / "Local")
+        roaming = Path(os.environ.get("APPDATA") or home / "AppData" / "Roaming")
+        found = [home / ".local" / "bin", local / "Programs" / "OpenAI" / "Codex" / "bin", local / "agy" / "bin", roaming / "npm", local / "Microsoft" / "WinGet" / "Links"]
+    else:
+        found = [Path("/opt/homebrew/bin"), Path("/usr/local/bin"), home / ".local" / "bin", home / ".claude" / "local", home / ".npm-global" / "bin", home / ".volta" / "bin", home / ".bun" / "bin"]
+    return [str(folder) for folder in found]
+
+
+def with_usual_program_folders(path: str) -> str:
+    """That PATH, its own order first, with the usual folders it lacks after it."""
+    there = [entry for entry in path.split(os.pathsep) if entry]
+    return os.pathsep.join([*there, *(folder for folder in usual_program_folders() if folder not in there)])

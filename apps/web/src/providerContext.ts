@@ -1,7 +1,14 @@
 import { createContext, useContext } from 'react'
 
 /** The AI provider this Clipen session was started with (`clipen codex`, `clipen claude`, `clipen antigravity`). */
-type ProviderInfo = { name: string; id?: string }
+type ProviderInfo = {
+  name: string
+  id?: string
+  /** Whether it can be used, as last looked at. */
+  ready?: boolean
+  /** Look again now, such as when an AI has just said that nobody is signed in. */
+  look?: () => Promise<void>
+}
 
 export const ProviderContext = createContext<ProviderInfo>({ name: 'Codex' })
 

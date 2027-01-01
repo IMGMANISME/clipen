@@ -1,108 +1,117 @@
-# 怎麼做畫面效果
+# 網頁做的字幕和字圖
 
-畫面效果是你用 add_custom_component 寫成的網頁，疊在影片上播放；Clipen 沒有內建模板。
-要做哪些畫面效果、長什麼樣子，依選用的樣板、剪輯 Skill 與使用者的要求；本文件只說明怎麼畫、怎麼檢查。
+網頁現在只用在兩個地方：**字幕**（set_caption_design，見最後的「字幕的頁面」），和**以前的片裡用網頁做的字圖**，用 update_custom_component 改它。
+網頁看不到底下在播的毛片，所以新的片名、地名、重點字、地圖和資訊卡都用畫筆，見 components/letters.md。舊片上的那一個要整個重新設計時，也用畫筆畫新的，再把舊的拿掉。
 
-## 四類畫面效果
-
-「畫面效果」是總稱。規劃、檢查和跟使用者說明時，依序判斷它屬於哪一類，符合前面的就不往下看：
-1. **轉場**：跨過剪接點，把兩鏡接起來。例如形狀揭開、物件放大穿過去、大字蓋滿畫面再揭開下一鏡。
-2. **文字**：主角是字。片名、地名、章節字、數字、資訊卡、反應字；藏在主體後面的字也是文字。
-3. **圖像**：畫出來的圖，不是字。地圖路線、圖表、貼紙、圖示。
-4. **特效**：改變實拍畫面本身，沒有字。去背讓物件跳出、飄雪、閃粉、定格、畫面分割、光影。
-字幕（說話的字）另外算，不是畫面效果。動畫、動態說的是任何一類怎麼動，不是一類。
-add_custom_component 的 category 填它屬於哪一類（transition、text、picture、effect）。交片前量可見度時，轉場、圖像和特效要明顯改變畫面才算數，比文字嚴格。
+**網頁裡的毛片是停住的圖。** 跨過剪接點用定格來接，人會停在半空、兩顆疊成半透明、去背的邊會露出來；工具會退回。
+要動到影片本身（一顆鏡頭變成下一顆、讓拍到的東西動起來、把畫面拆開重組）用 write_painting，見 components/paint.md。推拉搖移用 move_shot，快慢用 set_shot_speed，整顆調色用 set_color_grade。
 
 ## 頁面與時間
 
-- 頁面就是整個畫面（window.clipen.width × height，16:9 是 1920×1080、9:16 是 1080×1920）。只製作畫面效果本身，其餘透明。尺寸用 vw／vh 或依 window.clipen 計算。
-- 時間由 Clipen 控制：CSS 動畫與 Web Animations 會逐格精準播放；用程式畫時定義 `window.clipenFrame = (frame, seconds) => {...}`（可以是 async），在裡面畫出那一格。requestAnimationFrame、計時器與真實時鐘不會前進。第 0 格是畫面效果出現的第一格，window.clipen 也提供 fps 與 durationFrames。
-- 緩動用 CSS 的 cubic-bezier 或 Web Animations 的 easing 設定；同一個頁面可以有多段動畫，用 animation-delay 錯開。
-- 一個畫面效果就是一次出現，最多 20 秒，好讓使用者能在時間軸上單獨移動、修改或刪除。畫面效果可以跨過剪接點，但要在影片結束前結束；滿版蓋過剪接點的畫面效果就是你自己設計的轉場（set_transition 只有淡入淡出）。
-- 沒有網路：圖片與圖形內嵌（data: URL、inline SVG），或使用下面的定格畫面。
-- 頁面是另外畫成透明圖片、再疊到影片上的：頁面碰不到底下的影片。`mix-blend-mode`、`backdrop-filter` 只會跟頁面裡自己的內容（包括定格）作用，不能把底下的影片變黑白、變模糊或調色；底下沒有頁面內容的地方，混合模式等於一般疊色。要改變影片本身的樣子，用定格當材料，在定格上套 `filter`。
-- CSS 3D 翻轉時，不要在 `transform-style: preserve-3d` 的元素上設 `opacity` 或 `filter`：它會被壓平，翻過 90° 後看到的是左右相反的正面，背面不會出現。要淡出就淡它外層的元素。
-- 技術檢查：能載入、不出錯、每格 10 秒內畫完、確實畫出東西、2 MB 以內。
+- 頁面就是整個畫面（window.clipen.width × height，16:9 是 1920×1080、9:16 是 1080×1920），沒畫的地方透明。
+- 時間由 Clipen 控制：CSS 動畫與 Web Animations 逐格播放；自己畫時定義 `window.clipenFrame = (frame, seconds) => {...}`（可以是 async）。requestAnimationFrame、計時器和真實時鐘不會前進。第 0 格是出現的第一格，另有 fps 與 durationFrames。
+- 一個畫面效果是一次出現，最多 20 秒，可以跨過剪接點，要在片尾前結束。
+- 沒有網路：圖用 inline SVG、data: URL 或下面的定格。每格 10 秒內畫完，2 MB 以內。
+- `transform-style: preserve-3d` 的元素不要設 opacity 或 filter，會被壓平；淡出設在外層。
+- 大的 SVG 遮罩用 `maskUnits="userSpaceOnUse"`；挖洞用 `mask-composite: exclude`。
+- 逐格位置差太大會像跳過去：給多一點格數、加緩動，或沿移動方向加模糊。
 
-## 跟畫面縫在一起
+## 跟底下的影片怎麼混（blend）
 
-畫面效果跟畫面的關係可以拆成下面幾個面向，每一項都是可以控制的東西；用不用、用哪幾項，依 Skill 與使用者的要求。
-規劃畫面效果時，材料不只有文字與自己畫的圖形，還有畫面本身：片中的任何一格，以及那一格裡的任何一個物件（人、建築、招牌、食物、交通工具）。
+- `normal` 蓋在上面。
+- `paint` 換成你的顏色，留住底下的紋理、顆粒和影子的邊。整塊都在暗處時，自己選暗一點的顏色。
+- `multiply` 只會變暗：墨水、影子、壓暗一角。`screen` 只會變亮：光、霧、反光。
+- `overlay`、`soft_light` 染色，保留明暗。
+- `blur` 你畫的地方影片變糊，越不透明越糊：讓焦點移動，或讓背景退開。
 
-- **材料**：畫面效果的材料可以是畫面本身。add_custom_component 的 stills 取片中某個鏡頭的一格（item_id、offset_frames），頁面用 `https://clipen.local/stills/<key>.jpg` 讀取，放在 `<img>` 或 CSS 的 `url()`。這一格就是片中看到的樣子（已套用裁切、推近、變速、調色與馬賽克），滿版放在同一刻時跟底下的影片重合；之後讓它移動、翻轉、縮放、裁切或破開，看起來就是畫面本身在動。畫面裡的形狀與顏色也可以借來用（圓形的物件變成圓形遮幅、場景的主色變成畫面效果的顏色）。
-- **取出物件**：stills 加上 cutout 的 box（畫面比例的 x0, y0, x1, y1），Clipen 會把框裡的任何物件去背，成為跟畫面一樣大的透明圖 `https://clipen.local/stills/<key>.png`，物件留在原本的位置。**去背不只用來取人**——食物（漢堡、拉麵碗、飲料杯）、交通工具（電車、汽車、船）、建築地標（高塔、球體、招牌）、商品小物都一樣可以取，而且硬體物件的輪廓往往更俐落；一支片有多處去背時，盡量混搭物件與人物，不要每次都只去背人。第一次用前要先用 prepare_local_cutout 準備本機模型。
-  - 取出的物件跟其他圖層一樣可以安排，例如：在原位放大或彈出（食物、產品、地標、人物）、在剪接點把前一鏡的物件留到下一鏡、放進另一個畫面裡、讓文字或圖形藏在建築／車輛／食物／人後面（物件疊在最上層）。
-  - 只取一格時，之後的影片會繼續動，物件不會跟著（固定機位的靜止地標、招牌或桌上食物用單格去背即可，速度快且完全不閃）。主體或鏡頭在動時，cutout 加上 follow_frames，Clipen 會從那一格起逐格跟著物件取出（每格約一秒），不用自己寫逐格程式：
-    - `<img data-clipen-follow="key">`：每一格顯示物件在那一格的樣子。滿版放在文字後面（頁面裡較後面的元素），文字就在物件後面。
-    - `data-clipen-pin="key"`：任何元素每一格移到物件上，位置由 `data-clipen-anchor`（center、top、bottom、left、right，或 top-left 這類組合）決定，已平滑不抖；元素的左上角對到那一點，要置中用 transform。同時提供 `--follow-x/y/w/h`（像素），可以讓大小跟著物件。
-    - 物件不在的格兩者都會隱藏。其他用法可以讀 window.clipen.follow[key]（first、count、bboxes）：畫面效果第 frame 格對應的是第 `n = frame - first` 張（`0 ≤ n < count`），那一格物件的圖是 `https://clipen.local/stills/<key>/<n>.png`、位置是 `bboxes[n]`；物件跟丟的格 `bboxes[n]` 是 null，要跳過。直接拿 frame 當索引，畫面效果不是從跟拍第一格開始時就會整段錯位。物件離開畫面或被擋住時，工具回報 lost_frames。
-    - 跟拍只能在同一個鏡頭裡：offset_frames 加 follow_frames 不能超過那個鏡頭的長度。要用某個鏡頭裡的物件，畫面效果的那段時間，那個鏡頭就要在時間軸上播。
-  - 物件在哪一格最完整、最清楚，就取那一格；只拍到一部分的物件，取出來常看不出是什麼。
-  - **框住整個物件（人物含伸出的手臂與背包、食物含碗或包裝紙、車子含車頂與輪胎）**。工具回報模型的分數、物件實際的範圍（bbox）與分成幾塊，並附上帶 0.2 座標網格的去背檢查圖：
-    - 多帶了背景雜塊（門、陰影、路面、牆邊）時，**不要把 box 縮窄把物件切斷**；從去背檢查圖的座標網格讀出雜塊的 `[x, y]` 填進 `cutout.exclude`（最多 8 點）重取。
-    - 少了某個部位（例如手臂、背包，或複合形狀如漢堡麵包＋包裝紙、車身＋車頂只取到一半）時，從網格讀出缺少部位的 `[x, y]` 填進 `cutout.include`（最多 8 點）重取。
-    - 真的修不乾淨再換一格，不要留殘缺或帶大片背景的貼紙。
-- **位置與角度**：畫面效果可以放在畫面裡的某個平面上（牆、招牌、路面、窗、桌面），用 CSS 3D（perspective 加 rotateX／rotateY）照那個平面的透視擺；平面的位置與傾斜可以從 inspect_cut 或 sample_source 的畫面量。
-- **運動**：鏡頭或主體在動時，畫面效果可以照同方向、同速度移動；依 inspect_cut 不同時間點的位置寫關鍵格，或用跟著物件取出時回報的每格位置（bboxes）。
-  - 量的是字要貼住的那個東西：字要看起來在塔後面、架子上、招牌旁，就量那座塔、那個架子、那塊招牌。同一鏡裡近的東西比遠的動得多，量了別的點，字會用另一個速度走。
-  - 那個東西取得出來時，cutout 加 follow_frames 再配 `data-clipen-pin`，位置是工具在原尺寸逐格量的。從檢查圖或縮圖上目測座標寫關鍵格，誤差會跟著放大倍率變大，也容易把移動量算少。
-  - 量到的位置照原樣用：畫面比例乘上頁面的寬高就是像素，不要再乘一個係數或加補償，否則字只走了物件的一部分距離。
-  - bboxes 是物件看得到的外框，不是物件上固定的一點。物件碰到畫面邊緣、被擋住一部分，或 box 框了大半個畫面時，外框被畫面切掉，跟著它走會少走或走錯方向。
-  - 鏡頭推近、拉遠或物件靠近時，東西會變大變小；`data-clipen-pin` 只移動位置。要跟著縮放，用 `--follow-w` 除以字出現那一格的寬度當倍率，或在同一個平面量兩個點，用兩點距離的變化當倍率。
-  - 鏡頭不是等速移動時，三個時間點的線性插值會在中間偏掉；用逐格的 bboxes，或量得更密。
-  - 新增或更新後，在多格對照的第一、中間、最後一格比對字的一角和那個東西的距離；距離變了就是沒跟上。
-- **層次**：頁面透明的地方會露出正在播的影片，遮罩、挖洞或局部覆蓋可以讓影片從畫面效果裡透出來。要讓畫面效果看起來在某個東西後面，可以把那個東西取出來（見「取出物件」）疊在畫面效果上面；它在那段時間會移動時，用 follow_frames 逐格取出，或沿著畫面裡不會動的邊界（窗框、建築邊緣、地平線）遮。
-- **光與質感**：亮度、色溫、陰影方向、顆粒與模糊接近那一鏡時，畫面效果比較不像浮在畫面上。SVG 濾鏡（例如 feTurbulence、feDisplacementMap）、CSS 漸層與 filter 可以畫出紋理、不規則邊緣與光影。模糊是給畫上去的物件、紋理和定格用的；要讀的字邊緣保持清楚，不套 `filter: blur()`，陰影和光暈也收小，字融進畫面靠顏色、亮度、透視和遮擋。觀眾多半在手機上看，糊掉的字會被當成畫質差。
-- **時間**：畫面效果可以對齊剪接點、動作發生的那一格或音樂的拍點；跨過剪接點的畫面效果可以接起前後兩鏡。
-- **配合剪輯工具**：set_clip_effect 的 video.punch_in（推近）、video.speed_ramp（變速）套用整個片段；要只在某一刻生效，先用 split_clip 切開。
+整頁一個純色或漸層，加上 blend，就能讓一顆鏡頭的光、顏色或清晰度隨時間改變。
+頁面裡的 `mix-blend-mode`、`backdrop-filter` 只對頁面自己的內容有用，碰不到影片。
 
-### 先選對做法
+## 貼在畫面上（holds）
 
-近似的做法在檢查圖上常看似過關，在成片裡卻會穿幫。先依畫面選做法：
+鏡頭會動，字就要跟著那個地方動。你在一格裡標出那個地方，Clipen 在電腦上逐格算出它去了哪裡。
 
-- **沿著物件換景，就用物件的真實輪廓**：前景掃過、從煙或蒸氣裡換景、物件被帶走時，遮罩用那個物件去背出來的形狀（會動時逐格去背），不用圓形、方形或柔邊橢圓去近似。
-- **格線不切過動作**：兩個畫面同時在一格裡時，交界不要切過正在動作的手、工具或臉。
-- **加上去的東西讓開人**：放大圖、標籤和字不擋住臉和手；擋到時換位置、縮小，或把人取出來疊在上面。
-- **看得見才算數**：亮度、範圍和時間要讓觀眾在正常速度看出變化；一小片淡光或兩三格的閃動，等於沒有做；一閃而過也一樣，觀眾要有時間看清楚它改變了什麼。
+holds 每一項：`key`、`item_id`、`offset_frames`（標記的那一格，選清楚、沒被擋住的）、`on` 和 `points`（畫面比例 0–1）。
 
-### 換手看不出來
+| on | 標什麼 | 用在 |
+|---|---|---|
+| surface | 平面上圍一圈的點 | 牆、地、桌面、招牌、窗 |
+| line | 看得見的邊上兩點 | 地平線、屋頂線、欄杆 |
+| point | 一個有細節的點 | 塔尖、把手 |
+| thing | 框住它的兩個角 | 整個一起動的東西：車、杯子、人 |
+| scene | 不用點 | 只是要跟著整個場景走 |
 
-用定格接上影片，或從定格回到影片時：
-- offset_frames 取畫面效果開始蓋住影片的那一格，定格滿版放（`object-fit: cover`、不留邊），從那一格之後才開始變化。
-- 要回到影片時，定格最後要回到跟那一格影片相同的位置與大小。
-- 新增或更新後，看回傳的多格對照裡換手前後那幾格有沒有跳動或色差。
+surface 可以再加：
+- `face`：一張平的紙放在那個面上，看起來的四個角（從紙的左上角開始順時針）。
+- `behind: true`：站在或經過那個面前面的東西會擋住你畫的。
 
-### 動作的連續
+頁面裡用三個屬性：
+- `data-clipen-on="key"`：這一層照標記那一格的整個畫面來畫，之後跟著那個地方走。
+- `data-clipen-face="key"`：這個元素當成正面看的平紙來排版（自己訂寬高），Clipen 把它放進四個角，透視自動對。
+- `data-clipen-behind="key"`：包在最外層，前面的東西會擋住裡面的內容。key 可以是 behind 的 hold，也可以是跟拍的去背（follow_frames）。
 
-- 動畫是逐格畫的：每格移動的距離越大，看起來越像跳過去。大範圍的移動可以給較多格數，或加上緩動、沿移動方向的動態模糊。
-- 多格對照看得到每一格的位置，可以用來檢查移動是不是連續。
+```html
+<!-- holds: [{"key":"spot","item_id":"#3","offset_frames":12,"on":"surface","points":[…],"face":[…],"behind":true}]，blend: "paint" -->
+<div data-clipen-behind="spot">
+  <div data-clipen-face="spot" style="width:1500px;height:420px">
+    <div data-clipen-text="words" data-clipen-label="文字">…</div>
+  </div>
+</div>
+```
 
-## 字幕的頁面
+- 面標得準，透視就準：找本來是長方形的東西（磚縫、窗框、桌邊、地磚）對四個角。紙的寬高比照那塊地方真實的比例，字才不會被壓扁。
+- 標有紋理的地方。全白的牆、天空、水面沒有東西可以跟，改標旁邊跟它一起動的邊或物件。
+- 先定好這顆的速度、移動和構圖再標；之後改過，validate_sequence 會說 component_hold_moved，再給一次 holds 就好。
+- 回傳的格線圖會畫出它在每個時間點去了哪裡，格線有黏在那個面上才算對。跟丟時會說是哪一格，照著換一格標或縮短。
+- 自己寫程式時讀 window.clipen.hold[key]（first、count、matrices）。
 
-- set_caption_design 寫一個字幕網頁：放一個 data-clipen-caption 元素，Clipen 會把每句字幕放進去，重點字包成 `<em>`；`<html>` 的 data-delivery 是 dialogue、punchline 或 quiet，可以為三種語氣設計不同樣子。
-- 深色圓角底框、短橫線、小色塊標籤是最常見、最像 App 介面的做法；先想這支片的畫面和風格適合什麼樣的字，不要直接套用。
-- 預設只畫開頭 entry_frames、結尾 exit_frames（各 0–60 格）和中間一張靜止畫面；需要全程動時設 throughout: true（輸出較慢）。
-- 一支片可以有好幾套字幕設計：apply_to_existing: false 不改既有字幕，replace_subtitles 每句可用 design_id 指定。換設計會套用到用它的所有字幕。
+## 拿畫面本身當材料（stills）
+
+- `stills` 取片中某顆鏡頭的一格（item_id、offset_frames），用 `https://clipen.local/stills/<key>.jpg` 讀，跟片中看到的一模一樣。
+- 從影片換成定格（或換回去）要看不出來：定格取效果開始的那一格，滿版不留邊，從那一格之後才開始變；換回去時停在同一格的同一個位置與大小。
+- 加 `cutout` 的 box，框裡的東西會去背成 `<key>.png`，留在原來的位置。人、食物、車、建築都可以。第一次用前先 prepare_local_cutout。
+  - 框住整個東西（含伸出去的手、碗、車輪），選它最完整的那一格。
+  - 帶到背景雜塊：在檢查圖上讀出座標放進 exclude；少了一塊：放進 include（各最多 8 點）。修不乾淨就換一格，不要留殘缺的邊。
+- 東西或鏡頭在動時加 `follow_frames`，逐格去背（每格約一秒，選真的需要的長度）：
+  - `<img data-clipen-follow="key">` 每格顯示它當時的樣子；放在字後面的元素裡，字就在它後面。
+  - `data-clipen-pin="key"` 讓元素跟著它走，`data-clipen-anchor` 選對準哪裡（center、top、bottom-left…），另有 `--follow-x/y/w/h`。
+  - 自己寫程式時讀 window.clipen.follow[key]：第 frame 格對應第 `n = frame - first` 張（0 ≤ n < count），跟丟的格 bboxes[n] 是 null。bbox 是看得見的外框，被擋住或出畫面時會變，要貼住一個固定的地方用 holds。
+  - 只能在同一顆鏡頭裡，鏡頭固定、東西不動時一格就夠。
+- 遮罩的邊用那個東西真的輪廓，不要用直線或圓去湊；不要切過正在動作的手和臉。
 
 ## 字型
 
-- 字型用名稱即可：Clipen 內附字型（中文手寫 Clipen Chenyu、楷書筆意 Clipen Iansui；日文 Yusei Magic、Yomogi、Zen Kurenaido、Hachi Maru Pop、Dela Gothic One、RocknRoll One、Zen Maru Gothic；英文 Bebas Neue、Anton、Caveat、Playfair Display），或先用 get_font 取得任何 Google Fonts 開源字型。確認字型有你要顯示的每個字，繁體中文要選有繁體字的字型。
-- Clipen 內附與 get_font 取得的字型在 Mac 和 Windows 都能重現；只在 Mac 才有的系統字型（例如蘋方）換到別台電腦可能會不同。
+- 內附：中文手寫 Clipen Chenyu、楷書 Clipen Iansui；日文 Yusei Magic、Yomogi、Zen Kurenaido、Hachi Maru Pop、Dela Gothic One、RocknRoll One、Zen Maru Gothic；英文 Bebas Neue、Anton、Caveat、Playfair Display。其他 Google Fonts 開源字型用 get_font 取得。
+- 日文字型缺很多繁體常用字（你、說、嗎、吧）。缺一個字，整句就會換成別的字型；繁體標題選字齊的，先確認。
+- 粗細不夠時加一圈同色、約 0.03em 的 `-webkit-text-stroke`；太粗筆畫會糊在一起。
+- 要讀的字邊緣保持清楚，不套 blur。
+- 會變的數字加 `font-variant-numeric: tabular-nums`。
 
-## 外觀與可編輯的地方
+## 可以改的地方
 
-- set_component_look 存一組字型與顏色，頁面用 `var(--look-font-鍵名)` 與 `var(--look-鍵名)` 使用，之後用 look_id 套用；改外觀時，用到它的畫面效果會一起重畫。
-- 標出使用者可以改的地方：主要文字放在 `data-clipen-text="鍵名"` 的元素裡，並用 `data-clipen-label` 寫上使用者看得懂的名字（例如「標題」「副標」），元素內只放純文字；主要顏色寫成 `:root` 上的 `--clipen-名稱` 變數再用 `var()` 套用，並加一行 `--clipen-label-名稱: "粉紅"` 寫上顏色的名字。編輯面板會直接顯示這些名字，不要讓使用者看到 title、ink 這類代號。要逐字拆開做動畫時，在 DOMContentLoaded 之後依元素目前的文字拆。每個畫面效果都要標。
-- 共用的是字型、顏色與動態的變數，不是外形：每個畫面效果仍是自足的頁面。
+- 每一段看得到的字都放在 `data-clipen-text="鍵名"` 的元素裡，加 `data-clipen-label` 寫使用者看得懂的名字，元素內只放純文字。要逐字拆開時，DOMContentLoaded 之後依目前的文字拆。
+- 主要顏色寫成 `:root` 的 `--clipen-名稱`，再加 `--clipen-label-名稱: "牆上的字色"`。
+- 同一種用途的字用 set_component_look 共用字型與顏色，頁面用 `var(--look-font-鍵名)`、`var(--look-鍵名)`。同一種用途，版型、大小、位置和進出場也一樣：第一個做好、跟其他種類擺在一起看過以後，用 repeat_custom_component 把它用到別的地方，只給字（words，用 data-clipen-text 的鍵名）、鏡頭和時間；貼著畫面的再給那一顆的 holds。所以第一個就要標好鍵名，字數多一點少一點時版面也要站得住。改設計時 update_custom_component 加 everywhere，用過的地方一起改，各自的字留著。
+- category 填它是哪一種，給使用者看的名稱也照這個分（轉場、文字、圖像、特效）：跨過剪接點的字或圖是 transition，主角是字的是 text，畫出來的圖是 picture，改變實拍本身的是 effect。
 
-## 看結果與修改
+## 字幕的頁面
 
-- 新增或更新畫面效果時，工具會回傳兩張圖：停在畫面上的樣子，以及從進場到退場的多格對照。
-- 擺之前可以用 sample_source、inspect_cut 或 inspect_preview 看這一鏡（見 references/footage.md）。
-- 用 update_custom_component 修改，remove_program_component 刪除，list_program_components 看片中已有的畫面效果、外觀與可用字型。
-- 碰撞提醒與 design_notes 是輔助，不能代替你看圖的判斷。
-- 平台事實：9:16 的上下約 10% 常被平台介面蓋住，底部通常是字幕的位置。
+set_caption_design 寫一個字幕網頁，放一個 `data-clipen-caption` 元素，Clipen 把每句放進去，重點字包成 `<em>`；`<html>` 的 data-delivery 是 dialogue、punchline 或 quiet。
+- 直接顯示放進去的字，不藏、不換、不放自己的對照表。
+- 要在最亮、最亂的畫面上都讀得到。字幕負責被讀懂，樣子跟這支片的其他字是同一家。
+- 預設只畫進場、退場（entry_frames、exit_frames）和中間一張；要全程動才設 throughout（輸出較慢）。
+- 一支片可以有幾套：apply_to_existing: false 不動既有字幕，replace_subtitles 每句用 design_id 指定。
+- 9:16 的上下約 10% 常被平台介面蓋住。
 
-## 舊作品的畫面效果
+## 看結果
 
-較早的作品可能有已停用內建模板做的畫面效果（list_program_components 的 designed_freely 為 false）。它們不會出現在影片裡，也不能修改；用 remove_program_component 刪掉，需要時再設計新的。
+- 新增或更新會回傳兩張圖：停住的樣子，和從頭到尾的多格對照。照這幾題看，不對就改：
+  - 中間每一格都站得住嗎？沿著真實東西走的邊，有沒有一直貼在它的輪廓上？
+  - 該待在某個東西或某個地方的，鏡頭動的時候有沒有滑開？
+  - 有沒有殘影、重複的東西、黑邊或空白、去背破掉的邊、突然跳成整個畫面？
+  - 字有沒有擋到臉和手？該在人或東西後面的，真的在後面嗎？
+  - 它是這個畫面裡的東西（角度、光、顆粒、前面有什麼），還是像貼紙貼在上面？
+  - 用正常速度播，字讀得完嗎？字的邊緣清楚嗎？
+- 動作對拍時，讓動作最高點那一格落在拍上，不是動作開始那一格。
+- 用 update_custom_component 修，remove_program_component 刪。
+- list_program_components 的 designed_freely 為 false 的是舊版模板做的，不會出現在影片裡，刪掉就好。

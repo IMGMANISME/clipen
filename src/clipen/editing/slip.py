@@ -7,6 +7,7 @@ from math import floor
 
 from clipen.domain import TextClip
 from clipen.projects import ProjectError
+from clipen.rendering.pace import rate
 
 # Picture treatment drawn for particular moments of the footage cannot follow it to other moments.
 _PINNED_TO_MOMENTS = frozenset({"video.mosaic"})
@@ -27,13 +28,14 @@ def room(tools, item):
         ),
         None,
     )
-    if row is None:
+    if row is None or row.get("made"):
+        # A shot of a film made as one file has nothing before or after it but the shots beside it.
         return 0, 0
     timeline = tools._timeline()
     unit = Fraction(span.time_base.numerator, span.time_base.denominator)
     fps = Fraction(timeline.frame_rate.numerator, timeline.frame_rate.denominator)
-    earlier = floor((int(span.start_pts) - int(row["start_pts"])) * unit * fps)
-    later = floor((int(row["end_pts"]) - int(span.end_pts)) * unit * fps)
+    earlier = floor((int(span.start_pts) - int(row["start_pts"])) * unit * fps / rate(item))
+    later = floor((int(row["end_pts"]) - int(span.end_pts)) * unit * fps / rate(item))
     return max(0, earlier), max(0, later)
 
 
@@ -57,7 +59,7 @@ def slipped(tools, item_id, frames):
         )
     span = item.source.span
     unit = Fraction(span.time_base.numerator, span.time_base.denominator)
-    shift = round(Fraction(frames) / fps / unit)
+    shift = round(Fraction(frames) / fps * rate(item) / unit)
     moved_span = replace(span, start_pts=str(int(span.start_pts) + shift), end_pts=str(int(span.end_pts) + shift))
     removed_effects = [e.effect_id for e in item.effects if e.effect_id in _PINNED_TO_MOMENTS]
     shot = replace(

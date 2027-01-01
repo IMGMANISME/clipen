@@ -1,15 +1,40 @@
-"""Offline subprocess for the separately installed cutout model: SAM 2.1 tiny, as Apple converted it for
-Core ML on a Mac, or as exported for ONNX Runtime on Windows."""
+"""Offline subprocess for the separately installed cutout model: a Segment Anything (SAM) model, as Apple converted
+it for Core ML on a Mac, or as exported for ONNX Runtime on Windows. What differs from one version of the family to the
+next, its file names and the size of the picture it looks at, is read from the model."""
 
 import json
 import sys
 from collections import deque
 from pathlib import Path
 
+# The picture a SAM model looks at, when the model does not say.
 SIZE = 1024
-# How the ONNX export wants a picture's colours: ImageNet's mean and spread.
+# How the ONNX exports want a picture's colours, when the model does not say: ImageNet's mean and spread.
 MEAN = (0.485, 0.456, 0.406)
 STD = (0.229, 0.224, 0.225)
+
+
+def only(folder, pattern):
+    """The one file or folder of a model that is this part of it, whatever version its name carries."""
+    found = sorted(Path(folder).glob(pattern))
+    if len(found) != 1:
+        raise ValueError(f"cutout model unsupported: {len(found)} files are {pattern}")
+    return str(found[0])
+
+
+def side(value):
+    """A picture size a model gave, or the family's usual one."""
+    return value if isinstance(value, int) and 64 <= value <= 4096 else SIZE
+
+
+def colours(folder):
+    """The mean and spread the model was made with, from its preprocessor_config.json when it brings one."""
+    try:
+        said = json.loads((Path(folder) / "preprocessor_config.json").read_text(encoding="utf-8"))
+        mean, std = (tuple(float(v) for v in said[key]) for key in ("image_mean", "image_std"))
+        return (mean, std) if len(mean) == len(std) == 3 and all(std) else (MEAN, STD)
+    except (OSError, ValueError, KeyError, TypeError):
+        return MEAN, STD
 
 
 def kept(mask, exclude=()):
@@ -240,7 +265,7 @@ def save(picture, output, single):
 
 
 class Sam:
-    """SAM 2.1 tiny as Apple converted it for Core ML. On the GPU a frame takes about 0.12 s on an M2 Pro,
+    """SAM as Apple converted it for Core ML. On the GPU a frame takes SAM 2.1 tiny about 0.12 s on an M2 Pro,
     against 0.83 s for the same model on ONNX Runtime's CPU; the Neural Engine was slower (0.17 s) and the
     masks match the ONNX ones (98-99.9% overlap)."""
 
@@ -249,25 +274,35 @@ class Sam:
 
         def load(part):
             return coremltools.models.MLModel(
-                str(Path(folder) / f"SAM2_1Tiny{part}FLOAT16.mlpackage"),
+                only(folder, f"*{part}*.mlpackage"),
                 compute_units=coremltools.ComputeUnit.CPU_AND_GPU,
             )
 
         self.encoder, self.prompts, self.decoder = load("ImageEncoder"), load("PromptEncoder"), load("MaskDecoder")
+        try:
+            self.size = side(int(self.encoder.get_spec().description.input[0].type.imageType.width))
+        except Exception:  # noqa: BLE001 - a description written another way leaves the family's usual size.
+            self.size = SIZE
 
-    def masks(self, picture, box, points, labels):
+    def look(self, picture):
+        """A picture looked at once; what is asked about it afterwards is quick."""
+        from PIL import Image
+
+        return self.encoder.predict({"image": picture.resize((self.size, self.size), Image.BILINEAR)})
+
+    def masks(self, picture, box, points, labels, seen=None):
         """Each candidate's score and 256x256 mask logits, shaped (1, 1, 3) and (1, 1, 3, 256, 256): the
         object inside box (fractions), with points (fractions) labelled 1 to keep and 0 to leave out."""
         import numpy as np
-        from PIL import Image
 
-        image = self.encoder.predict({"image": picture.resize((SIZE, SIZE), Image.BILINEAR)})
+        size = self.size
+        image = self.look(picture) if seen is None else seen
         x0, y0, x1, y1 = box
         # SAM gives a box to the prompt encoder as its two corners, labelled 2 and 3.
         corners = [(x0, y0), (x1, y1)]
         prompt = self.prompts.predict(
             {
-                "points": np.array([[[x * SIZE, y * SIZE] for x, y in (*points, *corners)]], np.float32),
+                "points": np.array([[[x * size, y * size] for x, y in (*points, *corners)]], np.float32),
                 "labels": np.array([[*labels, 2, 3]], np.float32),
             }
         )
@@ -286,12 +321,13 @@ class Sam:
 
 
 class OnnxSam:
-    """SAM 2.1 tiny on ONNX Runtime, for Windows: on the graphics card through DirectML where it runs,
+    """SAM on ONNX Runtime, for Windows: on the graphics card through DirectML where it runs,
     otherwise on the processor. Clipen ran this export on the Mac before Core ML, at about 0.83 s a frame
     on an M2 Pro's processor."""
 
     def __init__(self, folder):
         self.folder = Path(folder)
+        self.mean, self.std = colours(folder)
         self.device = None
         self._open("dml")
 
@@ -309,10 +345,10 @@ class OnnxSam:
             device = "cpu"
         try:
             self.encoder = onnxruntime.InferenceSession(
-                str(self.folder / "vision_encoder.onnx"), options, providers=providers
+                only(self.folder, "*vision_encoder*.onnx"), options, providers=providers
             )
             self.decoder = onnxruntime.InferenceSession(
-                str(self.folder / "prompt_encoder_mask_decoder.onnx"), options, providers=providers
+                only(self.folder, "*mask_decoder*.onnx"), options, providers=providers
             )
         except Exception as error:  # noqa: BLE001 - any graphics-card failure falls back to the processor.
             if device == "cpu":
@@ -320,12 +356,26 @@ class OnnxSam:
             print(f"cutout: the graphics card could not load the model ({error}); using the processor", file=sys.stderr)
             return self._open("cpu")
         self.device = device
+        shape = self.encoder.get_inputs()[0].shape
+        self.size = side(shape[-1] if shape else None)
+        # The encoder's maps the decoder asks for, each named with its place: image_embeddings.0 and so on.
+        asked = [one.name for one in self.decoder.get_inputs()]
+        self.maps = {name: int(name.rsplit(".", 1)[1]) for name in asked if name.startswith("image_embeddings.")}
         print(f"cutout: running on {'the graphics card' if device == 'dml' else 'the processor'}", file=sys.stderr)
 
-    def masks(self, picture, box, points, labels):
+    def look(self, picture):
+        import numpy as np
+        from PIL import Image
+
+        size = self.size
+        pixels = np.asarray(picture.resize((size, size), Image.BILINEAR), dtype=np.float32) / 255
+        pixels = ((pixels - self.mean) / self.std).transpose(2, 0, 1)[None].astype(np.float32)
+        return self.encoder.run(None, {"pixel_values": pixels})
+
+    def masks(self, picture, box, points, labels, seen=None):
         """Each candidate's score and 256x256 mask logits, as Sam.masks gives them."""
         try:
-            return self._masks(picture, box, points, labels)
+            return self._masks(picture, box, points, labels, seen)
         except Exception as error:  # noqa: BLE001 - a graphics card that loads the model can still fail to run it.
             if self.device == "cpu":
                 raise
@@ -333,39 +383,91 @@ class OnnxSam:
             self._open("cpu")
             return self._masks(picture, box, points, labels)
 
-    def _masks(self, picture, box, points, labels):
+    def _masks(self, picture, box, points, labels, seen=None):
         import numpy as np
-        from PIL import Image
 
-        pixels = np.asarray(picture.resize((SIZE, SIZE), Image.BILINEAR), dtype=np.float32) / 255
-        pixels = ((pixels - MEAN) / STD).transpose(2, 0, 1)[None].astype(np.float32)
-        embeddings = self.encoder.run(None, {"pixel_values": pixels})
+        size = self.size
+        embeddings = self.look(picture) if seen is None else seen
         x0, y0, x1, y1 = box
         count = len(points)
         scores, masks, _ = self.decoder.run(
             None,
             {
-                "input_points": np.array([[x * SIZE, y * SIZE] for x, y in points], np.float32).reshape(1, 1, count, 2),
+                "input_points": np.array([[x * size, y * size] for x, y in points], np.float32).reshape(1, 1, count, 2),
                 "input_labels": np.array(labels, np.int64).reshape(1, 1, count),
-                "input_boxes": np.array([[[x0 * SIZE, y0 * SIZE, x1 * SIZE, y1 * SIZE]]], np.float32),
-                "image_embeddings.0": embeddings[0],
-                "image_embeddings.1": embeddings[1],
-                "image_embeddings.2": embeddings[2],
+                "input_boxes": np.array([[[x0 * size, y0 * size, x1 * size, y1 * size]]], np.float32),
+                **{name: embeddings[place] for name, place in self.maps.items()},
             },
         )
         return np.asarray(scores, np.float32), np.asarray(masks, np.float32)
 
 
-def main():
+def answered(sam, picture, one):
+    """What the model says of one body in the part of a picture that holds it: (scores, mask logits). Asked again about
+    what it found itself, with points spread over that, it takes in an arm or a shoe it left out the first time."""
+    import numpy as np
+
+    left, top, right, bottom = one["crop"]
+    width, height = right - left, bottom - top
+    whole = picture.size
+    within = lambda p: ((p[0] * whole[0] - left) / width, (p[1] * whole[1] - top) / height)
+    part = picture.crop((left, top, right, bottom))
+    box = [min(1.0, max(0.0, v)) for v in (*within(one["box"][:2]), *within(one["box"][2:]))]
+    keep, leave = [within(p) for p in one["include"]], [within(p) for p in one["exclude"]]
+    try:
+        seen = sam.look(part)
+        scores, masks = sam.masks(part, box, [*keep, *leave], [1] * len(keep) + [0] * len(leave), seen)
+    except Exception:  # noqa: BLE001 - OnnxSam goes on without the graphics card, and has to look again by itself.
+        if not isinstance(sam, OnnxSam):
+            raise
+        scores, masks = sam.masks(part, box, [*keep, *leave], [1] * len(keep) + [0] * len(leave))
+        seen = None
+    found = masks[0, 0, int(scores[0, 0].argmax())] > 0
+    if one.get("again") and found.sum() >= 30:
+        rows, columns = np.nonzero(found)
+        h, w = found.shape
+        box = [columns.min() / w - 0.03, rows.min() / h - 0.03, (columns.max() + 1) / w + 0.03]
+        box = [min(1.0, max(0.0, float(v))) for v in (*box, (rows.max() + 1) / h + 0.03)]
+        keep = inside_points(found)
+        scores, masks = sam.masks(part, box, [*keep, *leave], [1] * len(keep) + [0] * len(leave), seen)
+    return scores[0, 0], masks[0, 0]
+
+
+def answer_all(sam, request):
+    """Every question of a request, answered in one file: for each the scores and the logits, in sixteenths."""
     import numpy as np
     from PIL import Image
 
+    made, name, picture = {}, None, None
+    for n, one in enumerate(request["asked"]):
+        if one["picture"] != name:
+            name = one["picture"]
+            picture = Image.open(name).convert("RGB")
+        scores, masks = answered(sam, picture, one)
+        made[f"scores{n}"] = np.asarray(scores, np.float32)
+        made[f"odds{n}"] = np.clip(np.round(masks * 16), -127, 127).astype(np.int8)
+    np.savez(request["output"], **made)
+
+
+def main():
     import time
+
+    import numpy as np
+    from PIL import Image
 
     started = time.perf_counter()
     request = json.loads(Path(sys.argv[1]).read_text(encoding="utf-8"))
     sam = (OnnxSam if request.get("backend") == "onnx" else Sam)(request["model"])
     loaded = time.perf_counter()
+    if "asked" in request:
+        answer_all(sam, request)
+        print(
+            f"cutout timing: load {loaded - started:.2f} s; {len(request['asked'])} questions in"
+            f" {time.perf_counter() - loaded:.2f} s",
+            file=sys.stderr,
+        )
+        Path(request["report"]).write_text(json.dumps({"answered": len(request["asked"])}), encoding="utf-8")
+        return
     inference = 0.0
     # One picture, or a run of consecutive frames where each frame is prompted with where the object
     # was in the frame before, so the cutout follows it as it moves.

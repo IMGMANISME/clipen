@@ -21,6 +21,9 @@ import time
 from contextlib import contextmanager
 from pathlib import Path
 
+from clipen.painting import lettering
+
+from . import blending
 from .custom_render import STILL_ORIGIN
 from .titles import TitleRenderError
 
@@ -51,6 +54,10 @@ def still_files(profile):
         files[key] = str(still_root() / still["file"])
         for n, file in enumerate((still.get("follow") or {}).get("files", ())):
             files[f"{key}/{n}"] = str(still_root() / file)
+    for key, held in (profile.get("holds") or {}).items():
+        for n, file in enumerate(held.get("front") or ()):
+            if file:
+                files[f"{key}/{n}"] = str(still_root() / file)
     return files
 
 
@@ -82,6 +89,24 @@ def follow_info(timeline, item, profile):
                 "first": shot.start_frame + still["offset_frames"] - item.start_frame,
                 "count": len(follow["files"]),
                 "bboxes": follow["bboxes"],
+            }
+    return info
+
+
+def hold_info(timeline, item, profile):
+    """For each held place, the graphic's frame its first matrix is for, and where it is in every frame, as the page
+    reads it from window.clipen.hold."""
+    shots = {i.item_id: i for t in timeline.tracks for i in t.items} if profile.get("holds") else {}
+    info = {}
+    for key, held in (profile.get("holds") or {}).items():
+        shot = shots.get(held["item_id"])
+        if shot is not None:
+            info[key] = {
+                "first": shot.start_frame + held["from_frame"] - item.start_frame,
+                "count": len(held["matrices"]),
+                "matrices": held["matrices"],
+                **({"corners": held["face"]} if held.get("face") else {}),
+                **({"front": [bool(file) for file in held["front"]]} if held.get("front") else {}),
             }
     return info
 
@@ -223,7 +248,16 @@ def covered(family):
     """The characters a carried font draws, read from its cmap table."""
     from importlib.resources import files
 
-    data = files("clipen.rendering").joinpath("fonts", BUNDLED[family]["file"]).read_bytes()
+    return characters(files("clipen.rendering").joinpath("fonts", BUNDLED[family]["file"]).read_bytes())
+
+
+@functools.lru_cache(maxsize=64)
+def covered_by(path):
+    """The characters a font file draws, as covered does for the carried ones."""
+    return characters(Path(path).read_bytes())
+
+
+def characters(data):
     tables = {
         data[12 + 16 * i : 16 + 16 * i]: struct.unpack(">I", data[20 + 16 * i : 24 + 16 * i])[0]
         for i in range(struct.unpack(">H", data[4:6])[0])
@@ -338,7 +372,7 @@ def page_css(look):
     return carried + faces_css() + look_css(look)
 
 
-def _key(profile, timeline, duration, follow=None):
+def _key(profile, timeline, duration, follow=None, hold=None):
     width, height, scale = _page(timeline)
     material = json.dumps(
         [
@@ -356,6 +390,7 @@ def _key(profile, timeline, duration, follow=None):
             "one-face-2",
             *([{key: still["file"] for key, still in profile["stills"].items()}] if profile.get("stills") else []),
             *([still_files(profile), follow] if follow else []),
+            *([still_files(profile), hold] if hold else []),
             *([{"shift": _shift(timeline, profile)}] if _shift(timeline, profile) else []),
         ],
         ensure_ascii=False,
@@ -448,7 +483,7 @@ def sweep_cache(now=None):
     return freed
 
 
-def _sweep_now_and_then():
+def sweep_now_and_then():
     """Sweeps the cache in the background at most once an hour, so drawing frames never waits for it."""
     now = time.monotonic()
     with _sweep_guard:
@@ -466,13 +501,19 @@ class CustomRenderError(TitleRenderError):
 
 def frames(timeline, item, profile, wanted, cancel=None):
     """Paths of the requested relative frames, drawing the missing ones in one Chrome run."""
+    if lettering.is_lettering(profile):
+        return lettering.frames(timeline, item, profile, wanted, cancel)
+    if "caption" in profile:
+        from clipen.post import captions as lines
+
+        return lines.frames(timeline, item, profile, wanted)
     duration = item.duration_frames
     wanted = sorted({min(max(0, int(n)), duration - 1) for n in wanted})
-    follow = follow_info(timeline, item, profile)
-    key = _key(profile, timeline, duration, follow)
+    follow, hold = follow_info(timeline, item, profile), hold_info(timeline, item, profile)
+    key = _key(profile, timeline, duration, follow, hold)
     folder = cache_root() / key
     paths = {n: folder / f"f{n:05d}.png" for n in wanted}
-    _sweep_now_and_then()
+    sweep_now_and_then()
     with _lock(key):
         _use(folder)
         missing = [n for n, path in paths.items() if not path.is_file()]
@@ -487,6 +528,7 @@ def frames(timeline, item, profile, wanted, cancel=None):
                 "fps": _fps(timeline),
                 "duration": duration,
                 "frames": missing,
+                "words_frame": _resting_frame(item),
                 "out": str(folder),
                 "frame_timeout": FRAME_TIMEOUT_SECONDS,
                 "edits": _edits(profile),
@@ -495,48 +537,45 @@ def frames(timeline, item, profile, wanted, cancel=None):
                 "face_rules": face_rules(profile),
                 "stills": present_stills(profile),
                 "follow": follow,
+                "hold": hold,
                 "shift": _shift(timeline, profile),
             }
             _run(job, timeout=30 + FRAME_TIMEOUT_SECONDS + len(missing) * FRAME_BUDGET_SECONDS, cancel=cancel)
     return paths
 
 
-def fields(timeline, item, profile):
-    """The words and colours the page marked as editable, with the values the design gives them."""
-    plain = {key: value for key, value in profile.items() if key != "edits"}
-    follow = follow_info(timeline, item, profile)
-    key = _key(plain, timeline, item.duration_frames, follow)
-    folder = cache_root() / key
-    path = folder / "fields.json"
-    _sweep_now_and_then()
-    with _lock(key):
-        _use(folder)
-        if not path.is_file():
-            folder.mkdir(parents=True, exist_ok=True)
-            _run(
-                {
-                    "html": profile["html"],
-                    "width": timeline.width,
-                    "height": timeline.height,
-                    "fps": _fps(timeline),
-                    "duration": item.duration_frames,
-                    "frames": [],
-                    "out": str(folder),
-                    "frame_timeout": FRAME_TIMEOUT_SECONDS,
-                    "describe": True,
-                    "look": page_css(profile.get("look")),
-                    "stills": present_stills(profile),
-                    "follow": follow,
-                },
-                timeout=30 + FRAME_TIMEOUT_SECONDS,
-            )
-    found = json.loads(path.read_text(encoding="utf-8"))
-    # Bounded so a page cannot flood the review panel.
-    return {
-        "texts": [f for f in found.get("texts", []) if isinstance(f.get("key"), str)][:12],
-        "colors": [f for f in found.get("colors", []) if isinstance(f.get("key"), str)][:8],
-        "fonts": [f for f in found.get("fonts", []) if isinstance(f, str)][:20],
-    }
+# Each run is a browser drawing on the processor, so half of them leaves room for the film's own encoding.
+DRAWING_RUNS = max(1, min(4, (os.cpu_count() or 2) // 2))
+
+
+def draw_together(timeline, graphics, cancel=None, progress=None):
+    """Every frame of many graphics, several drawn at once: a list of paths for each (item, profile), one a frame."""
+    from concurrent.futures import ThreadPoolExecutor, as_completed
+
+    size = getattr(_design, "size", None)
+
+    def one(item, profile):
+        _design.size = size
+        try:
+            drawn = frames(timeline, item, profile, range(item.duration_frames), cancel)
+            return [drawn[n] for n in range(item.duration_frames)]
+        finally:
+            _design.size = None
+
+    if not graphics:
+        return []
+    with ThreadPoolExecutor(min(DRAWING_RUNS, len(graphics))) as pool:
+        jobs = [pool.submit(one, item, profile) for item, profile in graphics]
+        try:
+            for count, job in enumerate(as_completed(jobs), 1):
+                job.result()
+                if progress:
+                    progress(count)
+        except BaseException:
+            for job in jobs:
+                job.cancel()
+            raise
+        return [job.result() for job in jobs]
 
 
 def _run(job, timeout, cancel=None):
@@ -597,7 +636,7 @@ def _image(path):
 
 def anchored(profile):
     """A design showing pieces of the film moves inside its page, so those pieces stay in place."""
-    return bool(profile.get("stills"))
+    return bool(profile.get("stills") or profile.get("holds") or lettering.is_lettering(profile))
 
 
 def _shift(timeline, profile):
@@ -637,6 +676,13 @@ def draw(draw_, timeline, item, profile, relative_frame=None):
     picture = _image(frames(timeline, item, profile, [frame])[frame])
     dx, dy = _offset(timeline, profile)
     target = draw_._image
+    if target.mode == "RGB" and blending.blend_of(profile) != "normal":
+        from PIL import Image
+
+        page = Image.new("RGBA", target.size, (0, 0, 0, 0))
+        page.paste(picture, (dx, dy))
+        target.paste(blending.over(target, page, blending.blend_of(profile)))
+        return picture.getchannel("A").getbbox()
     # Crop whatever a move pushed off the picture; alpha_composite takes no negative offsets.
     left, top = max(0, -dx), max(0, -dy)
     right, bottom = min(picture.width, timeline.width - dx), min(picture.height, timeline.height - dy)
@@ -664,9 +710,12 @@ def changes(timeline, item, profile, cancel=None):
 
 def check(timeline, item, profile):
     """Technical checks only: the page loads, runs and draws something at the start, middle and end."""
-    if not isinstance(profile.get("html"), str) or not profile["html"].strip():
+    if lettering.is_lettering(profile):
+        for _, family, gone in lettering.lacking(profile):
+            raise CustomRenderError("custom_component_letters_missing", f"{FONT_CHOICES.get(family, family)}\n{gone}")
+    elif not isinstance(profile.get("html"), str) or not profile["html"].strip():
         raise CustomRenderError("custom_component_html_missing")
-    if len(profile["html"].encode()) > MAX_HTML_BYTES:
+    elif len(profile["html"].encode()) > MAX_HTML_BYTES:
         raise CustomRenderError("custom_component_html_too_large")
     sample = sorted({0, _resting_frame(item), item.duration_frames - 1})
     paths = frames(timeline, item, profile, sample)
@@ -768,6 +817,8 @@ _LIVE_STILLS = """
 
 def live_page(timeline, item, profile):
     """The design as a page the person's browser plays, with the same clock, words, colours and look as the film."""
+    if lettering.is_lettering(profile):
+        return lettering.live_page(timeline, item, profile)
     from .custom_render import _PRELUDE, _SEEK
 
     def safe(value):
@@ -780,6 +831,7 @@ def live_page(timeline, item, profile):
         "fps": _fps(timeline),
         "durationFrames": item.duration_frames,
         "follow": follow_info(timeline, item, profile),
+        "hold": hold_info(timeline, item, profile),
         "anchored": anchored(profile),
     }
     prelude = (
@@ -821,12 +873,6 @@ def live_page(timeline, item, profile):
     return page.replace("https://clipen.local/fonts/", LIVE_FONTS)
 
 
-# Captions: a page the AI designs, filled with each caption's words. By default it moves only while it
-# enters and leaves and holds still between, so a caption costs a handful of frames; a design may
-# instead move throughout, at the cost of drawing every frame.
-SAMPLE_CAPTION = {"text": "這是一句字幕的樣子", "emphasis": ["字幕"], "delivery": "dialogue"}
-
-
 def caption_html(text, emphasis):
     """The caption's words for the page, escaped, with its emphasised words marked as <em>."""
     import html
@@ -850,6 +896,10 @@ def caption_html(text, emphasis):
 
 def caption_profile(design, text, emphasis=(), delivery="dialogue"):
     """A caption drawn by its design, as a free design is: the whole page, never moved."""
+    if design.get("drawn") is not None:
+        from clipen.post import captions as lines
+
+        return lines.page(design, text, emphasis, delivery)
     return {
         "component_id": CUSTOM,
         "html": design["html"],
@@ -891,6 +941,8 @@ def _shown_frame(design, duration):
 
 def caption_shown(timeline, item, design, profile):
     """The text a drawn caption's page showed, or None when it has not been drawn since Clipen started reading it."""
+    if design.get("drawn") is not None:
+        return item.text
     page = caption_profile(design, item.text, profile.get("emphasis", ()), profile.get("delivery", "dialogue"))
     path = cache_root() / _key(page, timeline, item.duration_frames) / SHOWN_FILE
     try:
@@ -905,8 +957,10 @@ def draw_captions(timeline, captions, cancel=None, progress=None):
     captions is a list of (item, design, profile); frames already drawn are kept."""
     from concurrent.futures import ThreadPoolExecutor
 
-    _sweep_now_and_then()
+    sweep_now_and_then()
     pages = {}
+    # Lines set like the film's other words need no browser: they are drawn when they are asked for.
+    captions = [one for one in captions if one[1].get("drawn") is None]
     for item, design, profile in captions:
         page = caption_profile(design, item.text, profile.get("emphasis", ()), profile.get("delivery", "dialogue"))
         duration = item.duration_frames

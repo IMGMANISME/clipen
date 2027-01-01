@@ -1,20 +1,15 @@
 {
   "skill_id": "clipen-travel-program",
-  "version": "1.7.0",
+  "version": "3.0.0",
   "name": "人物與體驗旅遊節目",
   "template_id": "travel-program",
-  "visual_style_id": "tpl-travel-program",
-  "font_style_id": "cinematic-tw",
-  "editing_skills": [
-    "behind-the-subject",
-    "freeze-pop",
-    "surface-track-text",
-    "route-map-trace",
-    "chapter-timeline-bar",
-    "letterbox-cinema",
-    "chat-bubble-pop"
-  ],
+  "visual_style_id": "open",
+  "font_style_id": "default",
+  "speech": "heard",
   "duration_seconds": {
-    "16:9": [120, 240]
+    "16:9": [
+      120,
+      240
+    ]
   }
 }

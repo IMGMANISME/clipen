@@ -1,25 +1,27 @@
 {
   "skill_id": "clipen-food-review",
-  "version": "1.8.0",
+  "version": "3.0.0",
   "name": "美食探店",
   "template_id": "food-review",
-  "visual_style_id": "tpl-food-review",
-  "font_style_id": "rounded-tw",
-  "editing_skills": [
-    "freeze-pop",
-    "pin-callout",
-    "split-collage",
-    "spotlight-magnifier",
-    "counter-verdict-card",
-    "color-splash-focus",
-    "price-receipt-list",
-    "sticker-bounce-burst",
-    "peel-subject-sticker"
-  ],
+  "visual_style_id": "open",
+  "font_style_id": "default",
+  "speech": "heard",
   "duration_seconds": {
-    "16:9": [45, 60],
-    "9:16": [45, 60],
-    "4:5": [45, 60],
-    "1:1": [45, 60]
+    "16:9": [
+      45,
+      60
+    ],
+    "9:16": [
+      45,
+      60
+    ],
+    "4:5": [
+      45,
+      60
+    ],
+    "1:1": [
+      45,
+      60
+    ]
   }
 }

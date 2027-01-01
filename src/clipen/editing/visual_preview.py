@@ -14,12 +14,17 @@ from pathlib import Path
 
 from PIL import Image, ImageDraw, ImageFont
 
-from clipen.domain import EffectRequest, TrackKind
+from clipen import post
+from clipen.domain import EffectRequest, Track, TrackKind
 from clipen.finishing.audio import run_process
 from clipen.media import MediaPreviewRepository
 from clipen.media.handles import ffmpeg_input, passed
+from clipen.painting import is_painting, lettering
 from clipen.projects import ProjectError
+from clipen.rendering import blending, hdr
+from clipen.rendering.camera import standing
 from clipen.rendering.hardware import encoder as hardware_encoder
+from clipen.rendering.pace import footage_seconds, points
 from clipen.rendering.production_effects import grade_filters
 from clipen.rendering.renderer import FfmpegPreviewRenderer
 from clipen.rendering.titles import TitleCardRenderer, TitleRenderError
@@ -27,19 +32,30 @@ from clipen.rendering.titles import TitleCardRenderer, TitleRenderError
 from .production_media import load_text_styles
 
 
-def frame(repository, project_id, run_id, expected_revision_id, frame_number, component=None, slip=None, without=None):
+def frame(
+    repository,
+    project_id,
+    run_id,
+    expected_revision_id,
+    frame_number,
+    component=None,
+    slip=None,
+    without=None,
+    join=None,
+):
     """One still of the current version.
 
     component ({element_id, ...unsaved settings}) draws that graphic as the person's changes would
     leave it, and the result says where it sits so the page can let them drag it. slip ({item_id,
-    frames}) shows a shot slipped in its footage before the person saves it. without leaves one graphic
+    frames}) shows a shot slipped in its footage before the person saves it. join ({item_id, settings}) shows how that shot
+    becomes the next with settings that are not saved yet. without leaves one graphic
     out, for the picture under that graphic while the AI redraws it."""
     revision = repository.current_revision(project_id, run_id)
     timeline = revision.timeline
     if revision.revision_id != expected_revision_id:
         # Following the AI while it edits shows the step it just saved, a moment behind its latest;
         # an earlier step of the same run can be looked at, never changed.
-        if component is not None or slip is not None:
+        if component is not None or slip is not None or join is not None:
             raise ProjectError("revision_conflict", "影片已更新，正在重新讀取編輯畫面。", status_code=409)
         with repository.projects.connect(project_id) as db:
             if (
@@ -58,6 +74,12 @@ def frame(repository, project_id, run_id, expected_revision_id, frame_number, co
         from .workbench import tools_for
 
         timeline, _ = slipped(tools_for(repository, project_id, run_id), slip["item_id"], slip["frames"])
+    if join is not None:
+        if not isinstance(join, dict) or set(join) != {"item_id", "settings"} or not isinstance(join["settings"], dict):
+            raise ProjectError("frame_invalid", "接法的設定無效。", status_code=422)
+        from .workbench import tools_for
+
+        timeline = tools_for(repository, project_id, run_id)._join_tried(join["item_id"], join["settings"])
     if (
         isinstance(frame_number, bool)
         or not isinstance(frame_number, int)
@@ -85,6 +107,27 @@ def frame(repository, project_id, run_id, expected_revision_id, frame_number, co
     )
     if clip is None:
         raise ProjectError("frame_invalid", "這個時間沒有畫面片段。", status_code=422)
+    if draft is not None and post.is_drawn(draft):
+        # On a track of its own just above where it was: dragged along, it may pass over others that are not saved so.
+        tracks = []
+        for track in timeline.tracks:
+            mine = any(i.item_id == draft.item_id for i in track.items)
+            tracks.append(
+                replace(track, items=tuple(i for i in track.items if i.item_id != draft.item_id)) if mine else track
+            )
+            if mine:
+                tracks.append(Track(f"{track.track_id}-draft", track.kind, (draft,)))
+        timeline = replace(timeline, tracks=tuple(tracks))
+    if post.used(timeline):
+        media = MediaPreviewRepository(repository.projects)
+        lettering.remember(media)
+        drawn = _posted(FfmpegPreviewRenderer(media), project_id, timeline, styles, frame_number, draft, without)
+        if drawn is not None:
+            image, box = drawn
+            items = [i for i in items if not post.is_drawn(i)]
+            return _with_words(
+                image, box, timeline, items, styles, frame_number, None if box else draft, profile, revision, clip
+            )
     fps = Fraction(timeline.frame_rate.numerator, timeline.frame_rate.denominator)
     relative = frame_number - clip.start_frame
     span = clip.source.span
@@ -106,10 +149,13 @@ def frame(repository, project_id, run_id, expected_revision_id, frame_number, co
                 else float(duration) * 0.6 + (t - first - middle) * outside
             )
         )
+    if curve := points(clip):
+        elapsed = Fraction(str(round(footage_seconds(curve, float(clip.duration_frames / fps), float(elapsed)), 6)))
     seconds = int(span.start_pts) * unit + min(
         max(Fraction(0), elapsed), max(Fraction(0), duration - Fraction(1, 1) / fps)
     )
     media = MediaPreviewRepository(repository.projects)
+    lettering.remember(media)
     source = media.open(project_id, span.version_id)
     try:
         if span.stream_index not in source.video_stream_indices:
@@ -123,38 +169,43 @@ def frame(repository, project_id, run_id, expected_revision_id, frame_number, co
                 )
                 effects.append(EffectRequest("video.punch_in", {"scale": scale, "center_x": 0.5, "center_y": 0.5}))
             else:
-                effects.append(effect)
+                effects.append(standing(effect, relative, clip.duration_frames))
         still_clip = replace(clip, effects=tuple(effects))
-        filters = FfmpegPreviewRenderer.fill_filter(clip, timeline)
-        filters += FfmpegPreviewRenderer._video_effect_filters(still_clip, timeline) + grade_filters(clip)
+        filters = FfmpegPreviewRenderer.framed(clip, still_clip, timeline, hdr.of(source, span.stream_index))
+        filters += grade_filters(clip)
         with tempfile.TemporaryDirectory(prefix="clipen-edit-frame-") as temporary:
             output = Path(temporary) / "source.png"
-            run_process(
-                [
-                    "ffmpeg",
-                    "-v",
-                    "error",
-                    "-nostdin",
-                    "-seek_timestamp",
-                    "1",
-                    "-ss",
-                    f"{float(seconds):.9f}",
-                    "-i",
-                    ffmpeg_input(source.descriptor),
-                    "-map",
-                    f"0:{span.stream_index}",
-                    "-frames:v",
-                    "1",
-                    "-vf",
-                    filters,
-                    "-threads",
-                    "1",
-                    str(output),
-                ],
-                threading.Event(),
-                pass_fds=passed((source.descriptor,)),
-                timeout=30,
-            )
+            # The last frames of a film can be missing from its file: then the last there is.
+            for back in (0, 0.15):
+                run_process(
+                    [
+                        "ffmpeg",
+                        "-v",
+                        "error",
+                        "-nostdin",
+                        "-seek_timestamp",
+                        "1",
+                        "-ss",
+                        # A frame may stand a tick of the clock before its time, and the last one has none after it.
+                        f"{max(0.0, float(seconds) - 0.001 - back):.9f}",
+                        "-i",
+                        ffmpeg_input(source.descriptor),
+                        "-map",
+                        f"0:{span.stream_index}",
+                        "-frames:v",
+                        "1",
+                        "-vf",
+                        filters,
+                        "-threads",
+                        "1",
+                        str(output),
+                    ],
+                    threading.Event(),
+                    pass_fds=passed((source.descriptor,)),
+                    timeout=30,
+                )
+                if output.is_file():
+                    break
             with Image.open(output) as pixels:
                 image = pixels.convert("RGBA")
     finally:
@@ -176,6 +227,59 @@ def frame(repository, project_id, run_id, expected_revision_id, frame_number, co
                 Image.Resampling.BOX,
             ).resize((width, height), Image.Resampling.NEAREST)
             image.paste(pixels, (x, y))
+    for item in items:
+        # A passage the AI painted is the picture while it lasts, under everything laid over it.
+        if (
+            is_painting(styles.get(item.style_id, {}))
+            and item.start_frame <= frame_number < item.start_frame + item.duration_frames
+        ):
+            from clipen.painting.film import item_frames
+
+            place = frame_number - item.start_frame
+            painted = item_frames(
+                FfmpegPreviewRenderer(media), project_id, timeline, item, styles[item.style_id], wanted=[place]
+            )
+            with Image.open(painted[0]) as pixels:
+                image = pixels.convert("RGBA")
+    return _with_words(image, None, timeline, items, styles, frame_number, draft, profile, revision, clip)
+
+
+def _posted(renderer, project_id, timeline, styles, frame_number, draft, without):
+    """A frame of a shot something was done to after the cut, and where the drawn thing being changed is in it."""
+    import cv2
+
+    from clipen.post import drawn as shapes
+    from clipen.post.engine import Film
+    from clipen.post.recipe import Recipe, fonts
+    from clipen.post.ways import Unclear
+
+    recipe = Recipe(renderer, project_id, timeline, styles)
+    recipe.things = [one for one in recipe.things if one[0].item_id != without]
+    n = recipe._shot_under(frame_number)
+    if n not in recipe.posted:
+        return None
+    scale = min(1.0, 960 / max(timeline.width, timeline.height))
+    try:
+        said, clips = recipe.film(n, scale)
+        at = frame_number - recipe.items[n].start_frame
+        recipe.ready(said, clips, [at])
+        shapes.fonts(fonts())
+        film = Film(said, scale)
+        picture = film.frame(at)
+        place = (
+            film.bounds(styles[draft.style_id].get("name") or draft.item_id, at)
+            if draft is not None and post.is_drawn(draft)
+            else None
+        )
+    except Unclear as error:
+        raise ProjectError("post_unclear", f"這一格畫不出來：{error}", status_code=422) from error
+    picture = cv2.resize(picture, (timeline.width, timeline.height), interpolation=cv2.INTER_LINEAR)
+    image = Image.fromarray(cv2.cvtColor(picture, cv2.COLOR_BGR2RGB)).convert("RGBA")
+    return image, dict(zip(("x", "y", "width", "height"), place)) if place else None
+
+
+def _with_words(image, box, timeline, items, styles, frame_number, draft, profile, revision, clip):
+    """The picture with everything that lies over it, as the page asks for it."""
     font = TitleCardRenderer._font_path()
     if font is None:
         raise ProjectError("preview_title_font_missing", "找不到預覽字型。", status_code=422)
@@ -185,11 +289,23 @@ def frame(repository, project_id, run_id, expected_revision_id, frame_number, co
     try:
         for item in items:
             if item.start_frame <= frame_number < item.start_frame + item.duration_frames:
+                if blending.blend_of(styles.get(item.style_id, {})) != "normal":
+                    # It meets the picture under it, with everything drawn so far.
+                    image = Image.alpha_composite(image, overlay).convert("RGB")
+                    renderer._draw_card(
+                        ImageDraw.Draw(image), ImageFont, font, timeline, item, frame_number - item.start_frame
+                    )
+                    image, overlay = image.convert("RGBA"), Image.new("RGBA", image.size, (0, 0, 0, 0))
+                    draw = ImageDraw.Draw(overlay)
+                    continue
                 renderer._draw_card(draw, ImageFont, font, timeline, item, frame_number - item.start_frame)
     except TitleRenderError as error:
         raise ProjectError(error.code, "文字超出版面或無法顯示，請縮短文字或調整位置。", status_code=422) from error
-    box = None
-    if draft is not None and draft.start_frame <= frame_number < draft.start_frame + draft.duration_frames:
+    if (
+        draft is not None
+        and not post.is_drawn(draft)
+        and draft.start_frame <= frame_number < draft.start_frame + draft.duration_frames
+    ):
         from clipen.rendering.program_components import component_bounds
 
         left, top, right, bottom = component_bounds(draw, font, timeline, draft, profile)[0]
@@ -219,6 +335,7 @@ def live_page(repository, project_id, run_id, expected_revision_id, component):
 
     from .workbench import tools_for
 
+    lettering.remember(MediaPreviewRepository(repository.projects))
     revision = repository.current_revision(project_id, run_id)
     if revision.revision_id != expected_revision_id:
         raise ProjectError("revision_conflict", "影片已更新，正在重新讀取編輯畫面。", status_code=409)
@@ -235,145 +352,6 @@ def live_page(repository, project_id, run_id, expected_revision_id, component):
         style_ids={i.style_id for t in revision.timeline.tracks for i in t.items if getattr(i, "style_id", None)},
     )
     return custom_components.live_page(revision.timeline, draft, profile)
-
-
-def _drafted(repository, project_id, run_id, revision_id, element_id):
-    """The graphic as the AI's step saved it (revision_id and element_id) or as it is writing it now
-    (neither): its page and look, how long it shows, and where it starts in the film."""
-    from clipen.providers import drafting
-
-    from . import component_looks
-    from .workbench import tools_for
-
-    def saved(timeline, wanted):
-        item = next(
-            (i for t in timeline.tracks if t.kind is TrackKind.TITLE for i in t.items if i.item_id == wanted), None
-        )
-        profile = load_text_styles(repository.projects, project_id).get(getattr(item, "style_id", ""), {})
-        return (item, profile) if profile.get("component_id") == "custom" else (None, {})
-
-    if revision_id is not None:
-        with repository.projects.connect(project_id) as db:
-            if (
-                db.execute(
-                    "SELECT 1 FROM edit_agent_revisions WHERE revision_id=? AND run_id=?", (revision_id, run_id)
-                ).fetchone()
-                is None
-            ):
-                raise ProjectError("revision_conflict", "影片已更新，正在重新讀取編輯畫面。", status_code=409)
-            timeline = repository._read_revision(db, revision_id).timeline
-        item, profile = saved(timeline, element_id)
-        if item is None:
-            raise ProjectError("component_not_found", "找不到這個畫面效果。", status_code=404)
-        return (
-            {
-                "source": "saved",
-                "element_id": element_id,
-                "name": item.text,
-                "start_frame": item.start_frame,
-                "duration_frames": item.duration_frames,
-            },
-            timeline,
-            profile,
-        )
-    call = drafting.current(run_id)
-    revision = repository.current_revision(project_id, run_id)
-    timeline = revision.timeline
-    arguments = (call or {}).get("arguments") or {}
-    if call is None or not isinstance(arguments.get("html"), str):
-        return {"source": None, "streams": drafting.streams(run_id)}, timeline, None
-    tools = tools_for(repository, project_id, run_id)
-    previous_item, previous = (
-        saved(timeline, arguments.get("element_id")) if call["tool"] == "update_custom_component" else (None, {})
-    )
-    shots = {i.item_id: i for t in timeline.tracks if t.kind is TrackKind.VIDEO for i in t.items}
-    shot = shots.get(arguments.get("item_id") or previous.get("anchor_item_id"))
-    offset = arguments.get("start_offset_frames", previous.get("start_offset_frames", 0))
-    fps = timeline.frame_rate.numerator / timeline.frame_rate.denominator
-    duration = arguments.get("duration_frames") or getattr(previous_item, "duration_frames", None) or round(3 * fps)
-    look_id = arguments.get("look_id") or (previous.get("look") or {}).get("look_id")
-    profile = {
-        "component_id": "custom",
-        "html": arguments["html"],
-        "look": component_looks.current(tools).get(look_id) if look_id else None,
-        "x": previous.get("x", 0),
-        "y": previous.get("y", 0),
-    }
-    state = {
-        "source": "live",
-        "revision_id": revision.revision_id,
-        "call_id": call["call_id"],
-        "tool": call["tool"],
-        "done": call["done"],
-        "element_id": arguments.get("element_id"),
-        "name": arguments.get("name") or getattr(previous_item, "text", ""),
-        "start_frame": None if shot is None or not isinstance(offset, int) else shot.start_frame + offset,
-        "duration_frames": duration if isinstance(duration, int) else round(3 * fps),
-    }
-    return state, timeline, profile
-
-
-def drafting_state(repository, project_id, run_id, revision_id=None, element_id=None):
-    """What the review page needs to draw a graphic as the AI writes it: where and how long it
-    shows, where it sits, how much of its page exists, and the places to cut it so each cut shows
-    one more visible thing."""
-    state, _, profile = _drafted(repository, project_id, run_id, revision_id, element_id)
-    if profile is None:
-        return state
-    html = profile["html"]
-    return {**state, "x": profile.get("x", 0), "y": profile.get("y", 0), "length": len(html), "stops": _stops(html)}
-
-
-# A page cut more finely than this is drawn in fewer, larger steps.
-_MOST_STOPS = 400
-
-
-def _stops(html):
-    """Where to cut a page so each cut draws one more thing: each element as it opens (with everything
-    before it, such as the styles, which draw nothing by themselves) and each letter of its words.
-    Tag names and attributes, closing tags and scripts add nothing to see, so no cut falls inside them."""
-    lower, size = html.lower(), len(html)
-    stops, at = [], 0
-    while at < size:
-        if html[at] != "<":
-            if not html[at].isspace() and stops:
-                stops.append(at + 1)
-            at += 1
-            continue
-        end = html.find(">", at)
-        if end < 0:
-            break
-        name = lower[at + 1 : end].split(None, 1)[0].rstrip("/") if end > at + 1 else ""
-        at = end + 1
-        if name in ("style", "script", "title"):
-            close = lower.find("</" + name, at)
-            at = size if close < 0 else close
-        elif name and not name.startswith(("/", "!", "html", "head", "body", "meta", "link")):
-            stops.append(at)
-    if len(stops) > _MOST_STOPS:
-        stride = len(stops) / _MOST_STOPS
-        stops = [stops[int(index * stride)] for index in range(_MOST_STOPS)] + [stops[-1]]
-    return stops
-
-
-def drafting_page(repository, project_id, run_id, revision_id=None, element_id=None, upto=None):
-    """The graphic's page as far as the AI has written it, or its saved page cut at upto characters,
-    to play over a still of the film. A browser draws a page cut part way as far as it goes."""
-    from types import SimpleNamespace
-
-    from clipen.rendering import custom_components
-
-    state, timeline, profile = _drafted(repository, project_id, run_id, revision_id, element_id)
-    if profile is None:
-        raise ProjectError("drafting_missing", "AI 現在沒有在製作畫面效果。", status_code=404)
-    html = profile["html"] if upto is None else profile["html"][: max(0, upto)]
-    # A tag cut part way would show as text.
-    if html.rfind("<") > html.rfind(">"):
-        html = html[: html.rfind("<")]
-    # Where the graphic starts places a followed cutout's frames in it; a graphic the AI has not placed on a
-    # shot yet has no followed cutout either.
-    item = SimpleNamespace(start_frame=state.get("start_frame") or 0, duration_frames=state["duration_frames"])
-    return custom_components.live_page(timeline, item, {**profile, "html": html or " "})
 
 
 def caption_page(repository, project_id, run_id, expected_revision_id, item_id, draft=None):
@@ -407,6 +385,10 @@ def caption_page(repository, project_id, run_id, expected_revision_id, item_id, 
     page = custom_components.caption_profile(
         design, item.text, profile.get("emphasis", ()), profile.get("delivery", "dialogue")
     )
+    if "caption" in page:
+        from clipen.post import captions as lines
+
+        page = lines.live(revision.timeline, item, page)
     return custom_components.live_page(revision.timeline, item, page)
 
 

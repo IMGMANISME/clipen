@@ -5,6 +5,7 @@ Pages stay offline: Clipen downloads the font file itself, checks it is openly l
 https://clipen.local/fonts/fetched/<folder>/<file> like the fonts it carries.
 """
 
+import hashlib
 import json
 import os
 import re
@@ -18,7 +19,13 @@ MAX_FONT_BYTES = 40_000_000
 
 
 class FontUnavailable(RuntimeError):
-    pass
+    offline = False
+
+
+def _offline():
+    error = FontUnavailable("連不上 Google Fonts，請確認網路後再試。")
+    error.offline = True
+    return error
 
 
 def root():
@@ -59,7 +66,7 @@ def _get(url, urlopen):
             return None
         raise FontUnavailable(f"下載字型失敗（HTTP {error.code}）") from error
     except (urllib.error.URLError, TimeoutError, OSError) as error:
-        raise FontUnavailable("連不上 Google Fonts，請確認網路後再試。") from error
+        raise _offline() from error
 
 
 def _metadata(text):
@@ -108,6 +115,7 @@ def fetch(family, urlopen=urllib.request.urlopen):
             "path": f"{folder}/{chosen[0]}",
             "license": license_name,
             "variable": "[" in chosen[0],
+            "sha256": hashlib.sha256(data).hexdigest(),
             "source": f"https://fonts.google.com/specimen/{name.replace(' ', '+')}",
         }
         (target / "font.json").write_text(json.dumps(entry, ensure_ascii=False), encoding="utf-8")

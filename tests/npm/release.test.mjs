@@ -1,9 +1,9 @@
 import assert from 'node:assert/strict'
-import { cpSync, mkdtempSync, readFileSync } from 'node:fs'
+import { cpSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import test from 'node:test'
-import { PLACES, next, publishTag, write } from '../../scripts/release.mjs'
+import { PLACES, next, publishTag, theVersion, write } from '../../scripts/release.mjs'
 import { tagProblem } from '../../scripts/check-publish-tag.mjs'
 
 test('a release moves the version forward only', () => {
@@ -47,4 +47,15 @@ test('the version is written everywhere Clipen states it, and only when they agr
   cpSync('pyproject.toml', path.join(root, 'pyproject.toml'))
   assert.throws(() => write(root, '10.0.0'), /版本號不一致/)
   assert.match(readFileSync(path.join(root, 'package.json'), 'utf8'), /"version": "9\.9\.9"/)
+})
+
+test('the npm package and the desktop app are one version, and neither is packed where they differ', () => {
+  const root = mkdtempSync(path.join(tmpdir(), 'clipen-release-'))
+  for (const [file] of PLACES) cpSync(file, path.join(root, file), { recursive: true })
+  assert.equal(theVersion(root), JSON.parse(readFileSync('package.json', 'utf8')).version)
+  assert.ok(PLACES.some(([file]) => file === 'desktop/package.json'))
+  writeFileSync(path.join(root, 'desktop/package.json'), readFileSync('desktop/package.json', 'utf8').replace(/"version": "[^"]+"/, '"version": "0.0.1"'))
+  assert.throws(() => theVersion(root), /desktop\/package\.json=0\.0\.1/)
+  assert.match(JSON.parse(readFileSync('package.json', 'utf8')).scripts.prepack, /^node scripts\/release\.mjs --check && /)
+  assert.match(readFileSync('desktop/build.mjs', 'utf8'), /const version = theVersion\(REPO\)/)
 })

@@ -1,8 +1,12 @@
-"""Persistent Qwen3-ASR worker with confidence-based hallucination rejection."""
+"""Persistent worker for the Qwen speech recognizers, with confidence-based hallucination rejection.
+
+It runs whichever generation it is given: what the model is called and what it can do are read from its own files
+(model_config.py), and the runtime's modules are found by that name."""
 
 from __future__ import annotations
 
 import argparse
+import importlib
 import importlib.metadata
 import json
 import math
@@ -14,6 +18,11 @@ import wave
 from decimal import Decimal
 from pathlib import Path
 
+try:
+    import model_config  # Beside this file, which the speech runtime's own Python runs as a script.
+except ImportError:
+    from . import model_config
+
 _MAX_REQUEST_BYTES = 64 * 1024
 _MAX_CAPTURE_BYTES = 32 * 1024 * 1024
 _MAX_AUDIO_SECONDS = 5 * 60 + 1
@@ -21,22 +30,14 @@ _WINDOW_SECONDS = 12
 _MAX_NEW_TOKENS = 128
 _REVIEW_SCORE = 0.64
 _UNSURE_FLOOR = 0.6
+# Below this the model was guessing which language it heard, and what it wrote rests on that guess.
+_LANGUAGE_SURE = 0.8
 _MAX_ENHANCED_RETRIES = 4
 # MLX keeps freed buffers for reuse, and by default lets that cache grow to its whole memory limit
 # (most of the Mac's memory). Each window's prompt and cache are a different size, so the buffers
 # are rarely reused and the cache can keep growing. The model itself is about 2.6 GB; this bounds
 # what is kept beside it.
 _CACHE_LIMIT_BYTES = 512 * 1024 * 1024
-_MODEL_FILES = {
-    "chat_template.json",
-    "config.json",
-    "generation_config.json",
-    "merges.txt",
-    "model.safetensors",
-    "preprocessor_config.json",
-    "tokenizer_config.json",
-    "vocab.json",
-}
 
 
 def _arguments() -> argparse.Namespace:
@@ -61,14 +62,6 @@ def _regular(path: str, *, directory: bool = False) -> Path:
     if not expected or (not directory and info.st_nlink != 1):
         raise ValueError("unsafe path")
     return candidate.resolve(strict=True)
-
-
-def _model_files(model: Path) -> dict[str, Path]:
-    children = tuple(model.iterdir())
-    observed = {candidate.name for candidate in children if candidate.is_file()}
-    if observed != _MODEL_FILES or any(candidate.is_symlink() for candidate in children):
-        raise ValueError("unsafe model")
-    return {name: _regular(str(model / name)) for name in _MODEL_FILES}
 
 
 def _response(value: dict[str, object]) -> None:
@@ -346,11 +339,26 @@ def _plausible(text: str, score: float, *, ended: bool) -> bool:
 
 
 def _candidate(runtime, convert, audio) -> dict[str, object]:
-    text, probabilities, ended = _transcribe(runtime, audio)
-    text = convert(text).strip()
+    text, probabilities, ended, heard, sure, weak = _transcribe(runtime, audio)
+    language = _language if heard is None else heard
+    if heard == "":  # The model says that nobody speaks here.
+        text = ""
+    # Chinese is written in Traditional characters; other languages stay as recognised.
+    if language == "zh":
+        text, weak = convert(text), [convert(word) for word in weak]
+    text = text.strip()
     accepted, score = _accept_candidate(text, probabilities, ended=ended)
     plausible = not accepted and _plausible(text, score, ended=ended)
-    return {"text": text, "accepted": accepted, "score": score, "plausible": plausible}
+    if heard is not None and (sure < _LANGUAGE_SURE or language == model_config.OTHER):
+        score = min(score, _REVIEW_SCORE)
+    return {
+        "text": text,
+        "accepted": accepted,
+        "score": score,
+        "plausible": plausible,
+        "language": language,
+        "weak": weak,
+    }
 
 
 def _should_retry(candidate: dict[str, object], quality: dict[str, float | bool]) -> bool:
@@ -359,6 +367,17 @@ def _should_retry(candidate: dict[str, object], quality: dict[str, float | bool]
     # comparison pass.
     del candidate
     return bool(quality["needs_enhancement"])
+
+
+def _kept(record: dict[str, object], text: str) -> dict[str, object]:
+    """The reading of a window that was kept."""
+    return record["original"] if str(record["original"]["text"]) == text else record["enhanced"]  # type: ignore
+
+
+def _chosen_language(original: dict[str, object], enhanced: dict[str, object] | None, text: str) -> str:
+    """The language of the reading that was kept."""
+    kept = original if enhanced is None or str(original["text"]) == text else enhanced
+    return str(kept.get("language") or model_config.OTHER)
 
 
 def _choose_candidate(original: dict[str, object], enhanced: dict[str, object] | None) -> tuple[str, float] | None:
@@ -404,29 +423,25 @@ def _canonical_probability(value: float) -> str:
     return "0" if decimal == 0 else str(decimal)
 
 
-def _transcribe(runtime, audio) -> tuple[str, list[float], bool]:
+def _transcribe(runtime, audio) -> tuple[str, list[float], bool, str | None, float, list[str]]:
     if _backend == "torch":
         import qwen_torch
 
-        return qwen_torch.transcribe(runtime, audio, _SPOKEN[_language], _MAX_NEW_TOKENS)
+        return qwen_torch.transcribe(runtime, audio, _SPOKEN[_language], _MAX_NEW_TOKENS, _context)
     import mlx.core as mx
     import numpy as np
-    from mlx_speech.generation.qwen3_asr import (
-        _first_token_id,
-        parse_asr_output,
-        replace_audio_embeddings,
-    )
 
+    steps = _mlx_steps()
     features = runtime.processor.feature_extractor(audio, sample_rate=16_000)
     audio_length = int(features.audio_lengths.reshape(-1)[0])
-    prompt = runtime.processor.build_prompt(context="", audio_length=audio_length, language=_SPOKEN[_language])
+    prompt = runtime.processor.build_prompt(context=_context, audio_length=audio_length, language=_SPOKEN[_language])
     audio_features = runtime.model.get_audio_features(
         mx.array(features.input_features, dtype=mx.float32),
         feature_attention_mask=mx.array(features.feature_attention_mask, dtype=mx.int32),
     )
     mx.eval(audio_features)
     input_ids = mx.array([prompt.input_ids], dtype=mx.int32)
-    embeddings = replace_audio_embeddings(
+    embeddings = steps.replace_audio_embeddings(
         input_ids,
         runtime.model.embed_input_ids(input_ids),
         audio_features,
@@ -445,7 +460,7 @@ def _transcribe(runtime, audio) -> tuple[str, list[float], bool]:
     eos = set(runtime.eos_token_ids)
     ended = False
     for _ in range(_MAX_NEW_TOKENS):
-        token = _first_token_id(mx.argmax(logits[:, -1, :], axis=-1))
+        token = steps._first_token_id(mx.argmax(logits[:, -1, :], axis=-1))
         if token in eos:
             ended = True
             break
@@ -459,9 +474,16 @@ def _transcribe(runtime, audio) -> tuple[str, list[float], bool]:
         )
         mx.eval(step.logits)
         logits = step.logits
-    raw = runtime.processor.tokenizer.decode(tokens, skip_special_tokens=True).strip()
-    _, text = parse_asr_output(raw, user_language=prompt.language)
-    return text.strip(), probabilities, ended
+    tokenizer = runtime.processor.tokenizer
+    heard, sure = None, 1.0
+    if _SPOKEN[_language] is None:
+        heard, sure, said = model_config.told_apart(tokenizer.decode, tokens, probabilities)
+        tokens, probabilities = tokens[said:], probabilities[said:]
+    raw = tokenizer.decode(tokens, skip_special_tokens=True).strip()
+    # The language is off the front already, so what is left is the words alone, whichever language they are in.
+    _, text = steps.parse_asr_output(raw, user_language=_SPOKEN[_language] or "Chinese")
+    weak = model_config.weak_spots(lambda part: tokenizer.decode(part, skip_special_tokens=True), tokens, probabilities)
+    return text.strip(), probabilities, ended, heard, sure, weak
 
 
 def _result(runtime, convert, audio: Path) -> dict[str, object]:
@@ -504,7 +526,7 @@ def _result(runtime, convert, audio: Path) -> dict[str, object]:
         )
         record["enhanced"] = _candidate(runtime, convert, enhanced_audio)
 
-    selections: list[tuple[dict[str, object], str, float, bool]] = []
+    selections: list[tuple[dict[str, object], str, float, bool, str]] = []
     for record in windows:
         selected = _choose_candidate(
             record["original"],
@@ -523,13 +545,14 @@ def _result(runtime, convert, audio: Path) -> dict[str, object]:
                     record["enhanced"],  # type: ignore[arg-type]
                     record["quality"],  # type: ignore[arg-type]
                 ),
+                _chosen_language(record["original"], record["enhanced"], text),  # type: ignore[arg-type]
             )
         )
 
     # Only the phrase whose second reading disagreed is marked for review; the
     # rest of the recording keeps its own confidence.
     segments: list[dict[str, object]] = []
-    for record, text, score, needs_review in selections:
+    for record, text, score, needs_review, language in selections:
         if needs_review:
             score = min(score, _REVIEW_SCORE)
         start_sample = int(record["start"])
@@ -542,8 +565,10 @@ def _result(runtime, convert, audio: Path) -> dict[str, object]:
                 "start": start,
                 "end": end,
                 "text": text,
+                "language": language,
+                "weak": [word for word in _kept(record, text)["weak"] if word in text],
                 "no_speech_probability": None,
-                # Qwen3-ASR does not expose word timestamps. A single phrase
+                # The model does not expose word timestamps. A single phrase
                 # span retains confidence without inventing per-word timing.
                 "words": [
                     {
@@ -563,21 +588,45 @@ def _result(runtime, convert, audio: Path) -> dict[str, object]:
 
 
 # The language each request is recognised in; the worker serves one request at a time.
-_SPOKEN = {"zh": "Chinese", "en": "English"}
+_SPOKEN = {"zh": "Chinese", "en": "English", "ja": "Japanese", model_config.AUTO: None}
 _language = "zh"
+# Names and words likely to be said, from what is seen in the footage; the model reads them before it listens.
+_context = ""
 # Which runtime this worker was started with, set once in main.
 _backend = "mlx"
 _device = "metal"
+# What the model calls its generation, read from its config.json in main.
+_model_type = ""
+
+
+def _mlx_steps():
+    """mlx-speech's decoding steps for this generation; each has a module of its own, named as the model is."""
+    try:
+        steps = importlib.import_module(f"mlx_speech.generation.{_model_type}")
+    except ModuleNotFoundError as error:
+        raise model_config.Unsupported(f"the installed mlx-speech does not run {_model_type}") from error
+    if any(not hasattr(steps, name) for name in ("_first_token_id", "parse_asr_output", "replace_audio_embeddings")):
+        raise model_config.Unsupported(f"the installed mlx-speech runs {_model_type} in another way")
+    return steps
 
 
 def _load_runtime(model: Path):
     if _backend == "torch":
         import qwen_torch
 
-        return qwen_torch.load(str(model), _device)
+        return qwen_torch.load(str(model), _device, _model_type)
+    _mlx_steps()
     import mlx_speech
 
     return mlx_speech.asr.load(str(model))._runtime
+
+
+def _version() -> str:
+    name = "mlx-speech" if _backend == "mlx" else "qwen-asr"
+    try:
+        return f"{name}-{importlib.metadata.version(name)}" + ("" if _backend == "mlx" else f"-{_device}")
+    except importlib.metadata.PackageNotFoundError:
+        return name
 
 
 def _bound_memory() -> None:
@@ -598,16 +647,13 @@ def _release_memory() -> None:
 
 
 def _serve(model: Path) -> int:
-    global _language
+    global _language, _context
     from opencc import OpenCC
 
     _bound_memory()
     runtime = _load_runtime(model)
-    # Chinese is written in Traditional characters; other languages stay as recognised.
     traditional = OpenCC("s2twp").convert
-    _response(
-        {"type": "ready", "qwen3_asr_runtime": "mlx-speech-0.5.2" if _backend == "mlx" else f"qwen-asr-0.0.6-{_device}"}
-    )
+    _response({"type": "ready", "speech_runtime": _version()})
     while line := sys.stdin.buffer.readline(_MAX_REQUEST_BYTES + 1):
         if len(line) > _MAX_REQUEST_BYTES or not line.endswith(b"\n"):
             return 2
@@ -620,15 +666,14 @@ def _serve(model: Path) -> int:
                 "output",
             }:
                 raise ValueError("invalid request")
-            if request["language"] not in _SPOKEN or request["initial_prompt"] is not None:
+            if request["language"] not in _SPOKEN or not isinstance(request["initial_prompt"], (str, type(None))):
                 raise ValueError("unsupported request")
-            _language = request["language"]
-            convert = traditional if _language == "zh" else str
+            _language, _context = request["language"], request["initial_prompt"] or ""
             audio = _regular(request["audio"])
             output = _regular(request["output"])
             if output.stat().st_size != 0:
                 raise ValueError("unsafe output")
-            _write_result(output, _result(runtime, convert, audio))
+            _write_result(output, _result(runtime, traditional, audio))
             _response({"type": "result", "ok": True})
         except (KeyError, OSError, TypeError, ValueError, wave.Error):
             _response({"type": "result", "ok": False, "code": "asr_request_invalid"})
@@ -646,40 +691,50 @@ def _trial(model: Path) -> int:
 
     runtime = _load_runtime(model)
     qwen_torch.transcribe(runtime, np.zeros(16_000, dtype=np.float32), _SPOKEN["zh"], 8)
-    _response({"qwen3_asr_trial": qwen_torch.version(_device)})
+    _response({"speech_trial": qwen_torch.version(_device)})
     return 0
 
 
-def _torch_model_files(model: Path) -> None:
-    """A PyTorch model folder holds only regular files; Clipen's setup has checked each by size and SHA-256."""
+def _model_files(model: Path) -> None:
+    """A model folder holds only regular files; Clipen's setup has checked each by size and SHA-256. One may have a second
+    name, where the desktop app and npm's Clipen share it."""
     children = tuple(model.iterdir())
     if not any(candidate.name == "config.json" for candidate in children):
         raise ValueError("unsafe model")
-    for candidate in children:
-        _regular(str(candidate))
+    if any(candidate.is_symlink() or not candidate.is_file() for candidate in children):
+        raise ValueError("unsafe model")
 
 
 def main() -> int:
-    global _backend, _device
+    global _backend, _device, _model_type
     arguments = _arguments()
     _backend, _device = arguments.backend, arguments.device
     model = _regular(arguments.model, directory=True)
+    _model_files(model)
+    try:
+        _model_type = model_config.read(model, ("zh", "en")).model_type
+        return _run(arguments, model)
+    except model_config.Unsupported as error:
+        print(f"model unsupported: {error}", file=sys.stderr)
+        _response({"type": "error", "code": "asr_model_unsupported"})
+        return 3
+
+
+def _run(arguments: argparse.Namespace, model: Path) -> int:
     if _backend == "torch":
-        _torch_model_files(model)
         if arguments.probe:
             import qwen_torch
 
-            _response({"qwen3_asr_runtime": qwen_torch.version(_device)})
+            _response({"speech_runtime": qwen_torch.version(_device)})
             return 0
         if arguments.trial:
             return _trial(model)
         return _serve(model) if arguments.serve else 2
-    _model_files(model)
     if arguments.probe:
         mlx_version = importlib.metadata.version("mlx")
         speech_version = importlib.metadata.version("mlx-speech")
         opencc_version = importlib.metadata.version("opencc-python-reimplemented")
-        _response({"qwen3_asr_runtime": (f"mlx-speech-{speech_version}+mlx-{mlx_version}+opencc-{opencc_version}")})
+        _response({"speech_runtime": (f"mlx-speech-{speech_version}+mlx-{mlx_version}+opencc-{opencc_version}")})
         return 0
     if arguments.serve:
         return _serve(model)

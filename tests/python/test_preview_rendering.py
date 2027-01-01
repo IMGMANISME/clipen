@@ -175,12 +175,17 @@ class FfmpegPreviewRendererTests(unittest.TestCase):
                 return FakeProcess()
 
             edit = timeline("prj_" + "e" * 32)
-            with patch("sys.platform", "win32"), patch("clipen.rendering.hardware.os.name", "nt"), patch(
-                "clipen.rendering.hardware._windows_encoder", return_value="h264_nvenc"
-            ), patch(
-                # The stand-in media's descriptors are not real files; only the encoder is under test here.
-                "clipen.rendering.renderer.ffmpeg_input",
-                side_effect=lambda descriptor: f"pipe:{descriptor}",
+            with (
+                patch("sys.platform", "win32"),
+                patch("clipen.rendering.hardware.os.name", "nt"),
+                patch("clipen.rendering.hardware._windows_encoder", return_value="h264_nvenc"),
+                # A computer that is only called Windows here has no paths of that kind; the folder is there already.
+                patch("clipen.rendering.renderer.on_disk.folder"),
+                patch(
+                    # The stand-in media's descriptors are not real files; only the encoder is under test here.
+                    "clipen.rendering.renderer.ffmpeg_input",
+                    side_effect=lambda descriptor: f"pipe:{descriptor}",
+                ),
             ):
                 FfmpegPreviewRenderer(FakeMedia(), popen=popen, hardware_acceleration=True).render(
                     edit.project_id, edit, output, threading.Event(), lambda value: None
@@ -268,7 +273,9 @@ class FfmpegPreviewRendererTests(unittest.TestCase):
             edit.project_id, edit, output, threading.Event(), lambda value: None
         )
         filters = captured["command"][captured["command"].index("-filter_complex") + 1]
-        self.assertIn("scale=iw*1.1200:ih*1.1200", filters)
+        # Held closer, the shot is cut out of the footage's own size, not enlarged from the film's.
+        self.assertIn("scale=2150:1210:force_original_aspect_ratio=increase", filters)
+        self.assertNotIn("scale=iw*", filters)
         # The fractional scale skews the pixel aspect; each shot is squared again before concat joins them.
         self.assertIn("*TB),setsar=1[v0]", filters)
         self.assertIn("split=3[vr0a][vr0b][vr0c]", filters)
@@ -381,12 +388,12 @@ class FfmpegPreviewRendererTests(unittest.TestCase):
                 return FakeProcess()
 
             edit = timeline("prj_" + "8" * 32)
-            FfmpegPreviewRenderer(FakeMedia(), popen=popen, quality="standard").render(
+            FfmpegPreviewRenderer(FakeMedia(), popen=popen, quality="high").render(
                 edit.project_id, edit, output, threading.Event(), lambda value: None
             )
         (command,) = commands
-        self.assertEqual(command[command.index("-crf") + 1], "23")
-        self.assertEqual(command[command.index("-preset") + 1], "medium")
+        self.assertEqual(command[command.index("-crf") + 1], "18")
+        self.assertEqual(command[command.index("-preset") + 1], "slow")
 
     def test_camera_audio_follows_video_speed_ramp_without_duration_drift(self) -> None:
         temporary = tempfile.TemporaryDirectory()
@@ -459,7 +466,7 @@ class FfmpegPreviewRendererTests(unittest.TestCase):
         )
         command = captured["command"]
         filters = command[command.index("-filter_complex") + 1]
-        self.assertIn("[0:6]atrim=duration=2.000000", filters)
+        self.assertIn("[0:6]aresample=48000:async=1:min_hard_comp=0.005:first_pts=0,atrim=duration=2.000000", filters)
         self.assertNotIn("anullsrc", filters)
         self.assertIn("concat=n=1:v=0:a=1[asequence]", filters)
 
@@ -502,7 +509,7 @@ class FfmpegPreviewRendererTests(unittest.TestCase):
         command = captured["command"]
         filters = command[command.index("-filter_complex") + 1]
         self.assertIn("[0:0]trim=duration=2.000000", filters)
-        self.assertIn("[0:1]atrim=duration=2.000000", filters)
+        self.assertIn("[0:1]aresample=48000:async=1:min_hard_comp=0.005:first_pts=0,atrim=duration=2.000000", filters)
 
     def test_large_timeline_renders_bounded_batches_before_lossless_concat(self) -> None:
         temporary = tempfile.TemporaryDirectory()

@@ -13,8 +13,9 @@ from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Callable
 
-from clipen import places
+from clipen import app_window, places
 
+from . import mounts
 from .models import (
     DirectoryAvailability,
     DirectoryReference,
@@ -37,6 +38,9 @@ class NativeDirectoryPicker:
     def choose_folder(self, prompt: str) -> Path | None:
         raise NotImplementedError
 
+    def close(self) -> None:
+        """Takes away the dialog that is open, as if the person had picked nothing."""
+
 
 class MacOSDirectoryPicker(NativeDirectoryPicker):
     _PROMPTS = {
@@ -44,12 +48,48 @@ class MacOSDirectoryPicker(NativeDirectoryPicker):
         DirectoryRole.REFERENCE: "選擇參考作品資料夾",
     }
 
+    def __init__(self) -> None:
+        self._lock = threading.Lock()
+        self._open: set[subprocess.Popen] = set()
+        self._taken = 0  # How often a dialog was taken away.
+
     def choose(self, role: DirectoryRole) -> Path | None:
         from clipen.i18n import tr
 
         return self.choose_folder(tr(self._PROMPTS[role]))
 
+    def close(self) -> None:
+        with self._lock:
+            going, self._open, self._taken = self._open, set(), self._taken + 1
+        for process in going:
+            process.kill()
+
+    def _asked(self, command, **options) -> subprocess.CompletedProcess | None:
+        """What the program that shows the dialog came back with, or None when the dialog was taken away."""
+        pipes = {"stdin": subprocess.DEVNULL, "stdout": subprocess.PIPE, "stderr": subprocess.PIPE}
+        before = self._taken
+        with subprocess.Popen(command, **pipes, **options) as process:
+            with self._lock:
+                self._open.add(process)
+                if before != self._taken:
+                    process.kill()
+            try:
+                stdout, stderr = process.communicate(timeout=_PICKER_TIMEOUT_SECONDS)
+            except BaseException:
+                process.kill()
+                raise
+            finally:
+                with self._lock:
+                    self._open.discard(process)
+                    taken = before != self._taken
+        return None if taken else subprocess.CompletedProcess(command, process.returncode, stdout, stderr)
+
     def choose_folder(self, prompt: str) -> Path | None:
+        if app_window.there():
+            picked = app_window.folder(prompt)
+            if picked is not None and ("\x00" in picked or not places.absolute(picked)):
+                raise ProjectError("picker_failed", "資料夾選擇器回傳無效的路徑。", status_code=500)
+            return None if picked is None else Path(picked)
         if places.WINDOWS:
             return self._choose_on_windows(prompt)
         if sys.platform != "darwin":
@@ -69,18 +109,13 @@ class MacOSDirectoryPicker(NativeDirectoryPicker):
             "end try"
         )
         try:
-            completed = subprocess.run(
-                ("/usr/bin/osascript", "-e", script),
-                stdin=subprocess.DEVNULL,
-                stdout=subprocess.PIPE,
-                stderr=subprocess.PIPE,
-                check=False,
-                timeout=_PICKER_TIMEOUT_SECONDS,
-            )
+            completed = self._asked(("/usr/bin/osascript", "-e", script))
         except subprocess.TimeoutExpired as error:
             raise ProjectError("picker_timeout", "資料夾選擇已逾時，請再試一次。", status_code=408) from error
         except OSError as error:
             raise ProjectError("picker_unavailable", "無法開啟 macOS 資料夾選擇器。", status_code=500) from error
+        if completed is None:
+            return None
         if completed.returncode != 0:
             raise ProjectError("picker_failed", "無法完成資料夾選擇。", status_code=500)
         if len(completed.stdout) > _MAX_PICKER_OUTPUT_BYTES:
@@ -107,19 +142,16 @@ class MacOSDirectoryPicker(NativeDirectoryPicker):
             "if ($dialog.ShowDialog($owner) -eq [System.Windows.Forms.DialogResult]::OK) { $dialog.SelectedPath }"
         )
         try:
-            completed = subprocess.run(
+            completed = self._asked(
                 ("powershell.exe", "-NoProfile", "-NonInteractive", "-STA", "-Command", script),
-                stdin=subprocess.DEVNULL,
-                stdout=subprocess.PIPE,
-                stderr=subprocess.PIPE,
-                check=False,
-                timeout=_PICKER_TIMEOUT_SECONDS,
                 env={**os.environ, "CLIPEN_PICKER_PROMPT": prompt},
             )
         except subprocess.TimeoutExpired as error:
             raise ProjectError("picker_timeout", "資料夾選擇已逾時，請再試一次。", status_code=408) from error
         except OSError as error:
             raise ProjectError("picker_unavailable", "無法開啟 Windows 資料夾選擇器。", status_code=500) from error
+        if completed is None:
+            return None
         if completed.returncode != 0:
             raise ProjectError("picker_failed", "無法完成資料夾選擇。", status_code=500)
         if len(completed.stdout) > _MAX_PICKER_OUTPUT_BYTES:
@@ -212,7 +244,19 @@ def inspect_directory(
     )
 
 
-def refresh_availability(reference: DirectoryReference) -> DirectoryReference:
+def refresh_availability(reference: DirectoryReference, seen_in=mounts.Seen) -> DirectoryReference:
+    """The folder as it is now, wherever its disk stands. seen_in: asks what is known of it from when it was checked."""
+    said = _as_it_stands(reference, seen_in)
+    if said.availability in (DirectoryAvailability.OFFLINE, DirectoryAvailability.CHANGED):
+        if (there := mounts.elsewhere(reference.canonical_path, reference.inode, seen_in)) is not None:
+            return replace(reference, canonical_path=there, display_path=there)
+        # On a Mac a disk that was pulled out may leave its empty folder behind.
+        if mounts.is_away(reference.canonical_path):
+            return replace(reference, availability=DirectoryAvailability.OFFLINE)
+    return said
+
+
+def _as_it_stands(reference: DirectoryReference, seen_in) -> DirectoryReference:
     path = Path(reference.canonical_path)
     try:
         info = path.lstat()
@@ -229,6 +273,8 @@ def refresh_availability(reference: DirectoryReference) -> DirectoryReference:
     # every media file is still opened beneath this descriptor and checked
     # against its saved size, mtime and fingerprint before processing.
     if int(info.st_ino) != reference.inode:
+        return replace(reference, availability=DirectoryAvailability.CHANGED)
+    if mounts.root_of(path) is not None and mounts.another_disk(path, seen_in()):
         return replace(reference, availability=DirectoryAvailability.CHANGED)
     return replace(reference, availability=DirectoryAvailability.AVAILABLE)
 

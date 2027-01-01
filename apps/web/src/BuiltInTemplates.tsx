@@ -1,8 +1,10 @@
 import { useEffect, useId, useState } from 'react'
 import { createPortal } from 'react-dom'
-import { plural, t, useLocale } from './i18n'
+import { Seen } from './features'
+import { t, useLocale } from './i18n'
 import { getProductionSkills } from './api'
 import type { ProductionSkill, VideoTemplate } from './api'
+import { StudioIcon } from './StudioIcon'
 import { TemplateLibrary } from './TemplateLibrary'
 import type { TemplateChoice } from './templateChoice'
 
@@ -35,17 +37,10 @@ export function BuiltInTemplates({ defaultOpen = false, onStart }: { defaultOpen
     onStart({ name: template.name, skillId: gallery.skill_id, templateId: template.template_id,
       visualStyleId: template.visual_style_id, fontStyleId: template.font_style_id, aspectRatio: template.aspect_ratio })
   }
-  return <section className="home-templates" aria-label={t('內建樣板', 'Built-in templates')}>
-    <div className="home-templates-bar">
-      <div className="home-templates-meta">
-        <strong>{t('內建樣板', 'Built-in templates')}</strong>
-        <span className="home-templates-count">{t(`${templates.length} 套`, `${templates.length} ${plural(templates.length, 'template', 'templates')}`)}</span>
-        <span className="home-templates-note">{t('挑一套剪輯風格直接建立作品，或先看示例片段。', 'Pick an editing style to start a project, or preview samples.')}</span>
-      </div>
-      <button type="button" className="button secondary" aria-haspopup="dialog" aria-expanded={open} onClick={() => setOpen(!open)}>
-        {open ? t('收起樣板', 'Hide templates') : t('展開樣板', 'Browse templates')}
-      </button>
-    </div>
+  return <section className="works-templates" aria-label={t('樣板', 'Templates')}>
+    <button type="button" aria-haspopup="dialog" aria-expanded={open} onClick={() => setOpen(true)}>
+      <Seen of="template" /><strong>{t('樣板', 'Templates')}</strong><span className="works-count">{templates.length}</span><StudioIcon name="chevron" size={14} />
+    </button>
     {open && createPortal(
       <div className="skill-picker-modal-backdrop" role="presentation" onClick={(event) => {
         if (event.target === event.currentTarget) setOpen(false)
@@ -53,13 +48,12 @@ export function BuiltInTemplates({ defaultOpen = false, onStart }: { defaultOpen
         <div className="skill-picker-modal" role="dialog" aria-modal="true" aria-labelledby={`${id}-modal-title`}>
           <div className="skill-picker-modal-head">
             <div className="skill-picker-modal-title">
-              <h3 id={`${id}-modal-title`}>{t('內建樣板', 'Built-in templates')}</h3>
-              <p>{t(`共 ${templates.length} 套 · 挑一套風格建立作品，或先點封面看示例`, `${templates.length} templates · Start a project with one or preview samples`)}</p>
+              <h3 id={`${id}-modal-title`}>{t('樣板', 'Templates')}</h3>
             </div>
             <button type="button" className="button secondary" onClick={() => setOpen(false)}>{t('關閉', 'Close')}</button>
           </div>
           <div className="skill-picker-modal-body">
-            <TemplateLibrary skillId={gallery.skill_id} templates={templates} selectedId="" disabled onStart={start} />
+            <TemplateLibrary templates={templates} selectedId="" disabled onStart={start} />
           </div>
         </div>
       </div>,

@@ -8,7 +8,6 @@ import os
 import re
 import shutil
 import sqlite3
-import stat
 import threading
 import uuid
 from contextlib import AbstractContextManager
@@ -25,6 +24,8 @@ from .models import (
     validate_request_id,
     validate_revision,
 )
+
+_PROJECT = re.compile(r"prj_[0-9a-f]{32}")
 
 
 class ProjectStorage(Protocol):
@@ -81,6 +82,7 @@ class ProjectDeletion:
                     status_code=422,
                 )
             self._reject_active_project(project_id)
+            self._end_what_is_beside(project_id)
             self._validate_managed_tree(project_id)
             return self._remove_managed_directory(
                 project_id,
@@ -104,17 +106,12 @@ class ProjectDeletion:
             for name in (*directory_names, *file_names):
                 path = parent_path / name
                 info = path.lstat()
+                # A file with a second name elsewhere is fine: deleting takes this name away and leaves the other.
                 wrong_owner = expected_owner is not None and info.st_uid != expected_owner
                 if path.is_symlink() or wrong_owner:
                     raise ProjectError(
                         "storage_unsafe",
                         "作品資料包含不安全的檔案，Clipen 沒有進行刪除。",
-                        status_code=409,
-                    )
-                if stat.S_ISREG(info.st_mode) and info.st_nlink != 1:
-                    raise ProjectError(
-                        "storage_unsafe",
-                        "作品資料包含硬連結，Clipen 沒有進行刪除。",
                         status_code=409,
                     )
 
@@ -173,10 +170,16 @@ class ProjectDeletion:
         return project_id
 
     def _reject_active_project(self, project_id: str) -> None:
+        from clipen.editing import film_export
+
+        # What still works in a project makes its folders anew after they are gone.
+        if film_export.exporting(project_id):
+            raise ProjectError("project_busy", "這個作品正在匯出，請等它完成或先取消，再刪除。", status_code=409)
         active_states = ("queued", "running", "cancelling")
         queries = (
             "SELECT 1 FROM inventory_runs WHERE state IN (?, ?, ?) LIMIT 1",
             "SELECT 1 FROM preparation_runs WHERE state IN (?, ?, ?) LIMIT 1",
+            "SELECT 1 FROM edit_agent_runs WHERE state IN (?, ?, ?) LIMIT 1",
         )
         with self.storage.connect(project_id) as connection:
             active = any(connection.execute(query, active_states).fetchone() is not None for query in queries)
@@ -196,6 +199,32 @@ class ProjectDeletion:
                 "作品仍有分析或 AI 工作正在執行，請先停止後再刪除。",
                 status_code=409,
             )
+
+    def _end_what_is_beside(self, project_id: str) -> None:
+        """Nothing to ask the person about: the export dialog's own measuring ends, and so does what is made of this project alone (a
+        change by hand, an earlier version that is looked at, the captions' other language), since the project goes with all of it."""
+        from clipen.editing import earlier_film, film_elements, film_export, other_language
+
+        with self.storage.connect(project_id) as connection:
+            runs = [row[0] for row in connection.execute("SELECT run_id FROM edit_agent_runs")]
+        film_elements.end(runs)
+        for run_id in runs:
+            other_language.give_way(run_id)
+        earlier_film.end(project_id)
+        film_export.stop_beside()
+
+    def left_over(self, folder: Path) -> bool:
+        """Whether this is what something wrote after its project was deleted: a folder without a project in it, of one that is
+        known to have been deleted. Any other folder without one is a project that was damaged, and is not taken for this."""
+        if folder.is_symlink() or not folder.is_dir() or (folder / "project.sqlite3").exists():
+            return False
+        for receipt in self._receipts_root().glob("*.json"):
+            try:
+                if json.loads(receipt.read_text(encoding="utf-8"))["project_id"] == folder.name:
+                    return True
+            except (OSError, ValueError, KeyError, TypeError):
+                continue
+        return False
 
     def _receipts_root(self) -> Path:
         receipts = self.storage.root / ".delete-receipts"
@@ -247,9 +276,10 @@ class ProjectDeletion:
         except OSError:
             return
         for entry in entries:
-            if pattern.fullmatch(entry.name) is None or entry.is_symlink():
+            if entry.is_symlink():
                 continue
-            if entry.is_dir():
+            left_over = _PROJECT.fullmatch(entry.name) is not None and self.left_over(entry)
+            if left_over or (pattern.fullmatch(entry.name) is not None and entry.is_dir()):
                 try:
                     shutil.rmtree(entry)
                 except OSError:

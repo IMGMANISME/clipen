@@ -30,6 +30,7 @@ class OwnPythonTests(unittest.TestCase):
                 "PATH": "/usr/bin",
                 "HOME": "/Users/someone",
                 "PYTHONNOUSERSITE": "1",
+                "PYTHONSAFEPATH": "1",
                 "PIP_CONFIG_FILE": os.devnull,
                 "PIP_NO_CACHE_DIR": "1",
                 "PIP_DISABLE_PIP_VERSION_CHECK": "1",
@@ -66,7 +67,7 @@ class AlignmentRuntimeTests(unittest.TestCase):
             (root / "runtime" / "pyvenv.cfg").write_text("home = /Users/someone/.pyenv/bin\n", encoding="utf-8")
             home = Path(getattr(sys, "_base_executable", sys.executable)).parent
 
-            def build(destination, _cancel):
+            def build(destination, _cancel, _packages):
                 destination.mkdir()
                 (destination / "pyvenv.cfg").write_text(f"home = {home}\n", encoding="utf-8")
 

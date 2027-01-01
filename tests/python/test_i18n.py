@@ -84,18 +84,10 @@ class LanguageTest(unittest.TestCase):
             self.assertEqual(i18n.tr("製作畫面效果 3/12"), "Drawing custom graphic 3/12")
 
     def test_an_english_session_asks_the_ai_to_write_english(self):
-        from clipen.providers import editing_agent
+        from clipen.onefilm import turn
 
-        for prompt in (editing_agent._PRODUCTION_PROMPT, editing_agent._NEW_FILM_PROMPT):
-            english = editing_agent._in_english(prompt)
-            self.assertNotIn("Traditional Chinese", english)
-            self.assertIn("The person reads English", english)
-        designer = editing_agent._in_english(editing_agent._DESIGNER_PROMPT)
-        self.assertNotIn("Traditional Chinese", designer)
-        self.assertIn("The person reads English", designer)
-        arguments = editing_agent.mcp_server_arguments(Path("/projects"), "project", "run", None, "en")
-        self.assertEqual(arguments[-2:], ["--language", "en"])
-        self.assertNotIn("--language", editing_agent.mcp_server_arguments(Path("/projects"), "project", "run", None))
+        self.assertIn("are English", turn._LANGUAGE["en"])
+        self.assertIn("Traditional Chinese", turn._LANGUAGE["zh-TW"])
 
     def test_chinese_brief_stays_traditional_chinese_even_under_english_ui(self):
         from clipen.editing.agent_repository import _has_cjk

@@ -1,0 +1,80 @@
+/* The footage page: the folder, everything in it, and the way on. */
+.foot { box-sizing: border-box; width: 100%; max-width: 1840px; margin: 0 auto; padding: 4px 0 40px; }
+.foot-bar { display: flex; align-items: center; gap: 6px; min-height: 36px; margin-bottom: 14px; }
+.foot-bar > .ai-chip { margin-left: -8px; font-size: 17px; font-weight: 600; }
+.foot-bar > .ai-chip > svg { flex: none; color: var(--text-2); }
+.foot-on { display: flex; align-items: center; gap: 8px; margin-left: auto; }
+.foot-wait { display: inline-flex; align-items: center; gap: 8px; color: var(--text-2); font-size: var(--fs-aux); }
+.foot-tabs { display: flex; flex-wrap: wrap; gap: 4px; margin: 0 0 16px -8px; }
+.foot-tabs button { min-height: 32px; padding: 0 10px; border: 0; border-radius: 7px; background: transparent; color: var(--text-2); font: inherit; font-size: var(--fs-aux); cursor: pointer; }
+.foot-tabs button:hover { color: var(--text); background: var(--tone-19); }
+.foot-tabs button[aria-selected='true'] { background: var(--selected-bg); color: var(--text); font-weight: 500; }
+.foot-tabs span { color: var(--text-2); font-variant-numeric: tabular-nums; }
+.foot-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(168px, 1fr)); gap: 20px 14px; }
+@media (min-width: 1400px) { .foot-grid { grid-template-columns: repeat(auto-fill, minmax(196px, 1fr)); } }
+.foot-tile { display: grid; align-content: start; min-width: 0; }
+.foot-thumb { position: relative; display: grid; place-items: center; aspect-ratio: 16 / 9; overflow: hidden; border-radius: 8px; background: var(--surface-2); color: var(--text-2); }
+.foot-thumb img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; }
+/* Until it is there the place looks as every other that waits for its picture. */
+.foot-thumb img.is-there { background: var(--surface-0, #0c0b0a); }
+.foot-thumb .hover-film video { object-fit: contain; background: var(--surface-0, #0c0b0a); }
+.foot-tile strong { margin-top: 6px; overflow: hidden; font-size: var(--fs-aux); font-weight: 500; text-overflow: ellipsis; white-space: nowrap; }
+.foot-tile small { overflow: hidden; color: var(--text-2); font-size: 13px; text-overflow: ellipsis; white-space: nowrap; }
+.foot-tile.is-asking small { color: var(--warn); }
+.foot-add { min-width: 0; }
+.foot-add > button { display: grid; place-content: center; justify-items: center; gap: 2px; box-sizing: border-box; width: 100%; aspect-ratio: 16 / 9; padding: 6px; border: 1px dashed var(--line-input); border-radius: 8px; background: transparent; color: var(--text-2); font: inherit; font-size: 13px; cursor: pointer; }
+.foot-add > button strong { color: var(--text); font-size: var(--fs-aux); font-weight: 500; }
+.foot-add > button:hover:not(:disabled), .foot-add.is-over > button { border-color: var(--accent-line); background: var(--tone-19); }
+.foot-add > button:disabled { opacity: .5; cursor: not-allowed; }
+.foot-add ul { display: grid; gap: 4px; margin: 8px 0 0; padding: 0; list-style: none; font-size: 13px; }
+.foot-add li { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 8px; align-items: center; }
+.foot-add li span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.foot-add li small { color: var(--text-2); }
+.foot-add li.is-wrong { grid-template-columns: minmax(0, 1fr); }
+.foot-add li.is-wrong small { color: var(--danger); }
+.foot-add progress { width: 64px; accent-color: var(--accent-line); }
+.foot-says { display: flex; align-items: center; gap: 10px; min-height: 36px; margin: 0 0 14px; color: var(--text-2); font-size: var(--fs-aux); }
+.foot-says b { color: var(--text); font-weight: 500; font-variant-numeric: tabular-nums; }
+.foot-says.is-wrong { color: var(--danger); }
+.foot-choose { display: grid; justify-items: center; gap: 12px; }
+.foot-choose > button:first-child { display: grid; place-content: center; justify-items: center; gap: 8px; width: min(560px, 100%); min-height: 240px; margin-top: min(10vh, 90px); padding: 24px; border: 1px dashed var(--line-input); border-radius: 12px; background: transparent; color: var(--text-2); font: inherit; cursor: pointer; }
+.foot-choose > button:first-child:hover { border-color: var(--accent-line); background: var(--tone-19); }
+.foot-choose strong { color: var(--text); font-size: 17px; font-weight: 600; }
+.foot-skipped { display: grid; margin: 0; padding: 0; list-style: none; font-size: var(--fs-aux); }
+.foot-skipped li { display: flex; align-items: center; gap: 12px; min-height: 36px; border-bottom: 1px solid var(--line); }
+.foot-skipped strong { min-width: 0; overflow: hidden; font-weight: 500; text-overflow: ellipsis; white-space: nowrap; }
+.foot-skipped :is(span, small) { color: var(--text-2); font-size: 13px; }
+.foot-skipped small { margin-left: auto; }
+.foot-more { display: flex; margin: 20px auto 0; }
+.foot-music { margin-top: 28px; font-size: var(--fs-aux); }
+.foot-tabs + .foot-music, .foot-bar + .foot-music { margin-top: 0; }
+.foot-music h2 { margin: 0 0 10px; font-size: 15px; font-weight: 600; }
+/* The same columns the pictures stand in. */
+.foot-music > ul { display: grid; grid-template-columns: repeat(auto-fill, minmax(168px, 1fr)); gap: 10px 14px; margin: 0; padding: 0; list-style: none; }
+@media (min-width: 1400px) { .foot-music > ul { grid-template-columns: repeat(auto-fill, minmax(196px, 1fr)); } }
+.foot-music > ul > li { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: center; column-gap: 6px; min-width: 0; padding: 8px 10px 8px 6px; border-radius: 8px; background: var(--surface-2); }
+.foot-music > ul > li > :first-child { grid-row: 1 / 3; }
+.foot-music strong { overflow: hidden; font-weight: 500; text-overflow: ellipsis; white-space: nowrap; }
+.foot-music > ul > li > div { display: flex; align-items: center; gap: 8px; margin-top: 3px; }
+.foot-kind { flex: none; min-height: 24px; margin-left: -1px; padding: 0 9px; border: 1px solid var(--line-strong); border-radius: 999px; background: none; color: var(--text-2); font: inherit; font-size: 13px; cursor: pointer; }
+.foot-kind:hover { border-color: var(--line-input); color: var(--text); }
+.foot-music > ul > li.is-asking > svg { margin: 0 9px; color: var(--warn); }
+.foot-music > ul > li.is-asking > div { min-height: 24px; }
+.foot-music > ul > li.is-asking small { overflow: hidden; color: var(--warn); text-overflow: ellipsis; white-space: nowrap; }
+/* As tall as the sounds it stands behind. */
+.foot-music > ul > li.foot-music-add { display: block; padding: 0; background: none; }
+.foot-music-add > .foot-add { height: 100%; margin-top: 0; }
+.foot-music-add .foot-add > button { grid-template-columns: auto minmax(0, 1fr); place-content: center start; justify-items: start; align-items: center; gap: 3px 13px; height: 100%; min-height: 62px; padding: 8px 10px 8px 14px; aspect-ratio: auto; text-align: left; }
+.foot-music-add .foot-add > button > svg { grid-row: 1 / 3; }
+.foot-music-add .foot-add > button > span { max-width: 100%; overflow: hidden; font-size: 13px; text-overflow: ellipsis; white-space: nowrap; }
+.foot-music small { color: var(--text-2); font-size: 13px; font-variant-numeric: tabular-nums; }
+:is(.foot-tabs button, .foot-add > button, .foot-choose > button):focus-visible { outline: 2px solid var(--accent-line); outline-offset: 2px; }
+
+.project-settings { width: min(420px, calc(100vw - 32px)); }
+.project-settings label { display: grid; gap: 6px; color: var(--text-2); font-size: var(--fs-aux); }
+.project-settings input { box-sizing: border-box; width: 100%; height: 36px; padding: 0 10px; border: 1px solid var(--line-input); border-radius: 7px; background: var(--field); color: var(--text); font: inherit; }
+.project-settings p { margin: 0; }
+.project-delete { font-size: var(--fs-aux); }
+.project-delete summary { color: var(--text-2); cursor: pointer; }
+.project-delete[open] { display: grid; }
+.project-delete > :not(summary) { margin-top: 10px; }

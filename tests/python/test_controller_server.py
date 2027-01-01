@@ -9,6 +9,7 @@ import struct
 import sys
 import tempfile
 import unittest
+import uuid
 from pathlib import Path
 from unittest import mock
 
@@ -331,6 +332,69 @@ class ControllerServerTests(unittest.TestCase):
             lease.close()
         self.assertFalse((self.root / ".controller.json").exists())
 
+    def test_a_finished_film_is_there_without_an_ai_and_only_asking_one_is_refused(self) -> None:
+        from clipen.projects import ProjectWorkspace
+
+        static = self.root / "dist"
+        static.mkdir()
+        (static / "index.html").write_text("clipen", encoding="utf-8")
+        projects = self.root / "projects"
+        projects.mkdir()
+        project = ProjectWorkspace(projects).repository.create_project(str(uuid.uuid4()), "剪過的片")
+        lease = _InstanceLease.acquire(self.root)
+        assert lease is not None
+        gone = ProviderStatus("Codex", ProviderState.UNAVAILABLE, "找不到可用的 Codex CLI")
+
+        async def exercise():
+            from clipen.controller import server as module
+
+            ready, looked = asyncio.Event(), []
+            with (
+                mock.patch.object(module, "_bind_socket", side_effect=lambda: _bind_socket(0)),
+                mock.patch.object(module, "probe_codex", side_effect=lambda root: looked.append(root) or gone),
+                mock.patch.object(sys, "stdin", io.StringIO()),
+                mock.patch.object(sys, "stdout", io.StringIO()),
+            ):
+                serving = asyncio.create_task(
+                    _serve(ServerPaths(static, self.attempt_root, projects), gone, LocalSessionAuthority(), browser_open=lambda url: ready.set() or True, lease=lease)
+                )
+                await asyncio.wait_for(ready.wait(), 10)
+                port, secret = _read_instance_record(self.root / ".controller.json")
+                held = {"Host": f"localhost:{port}", "Origin": f"http://localhost:{port}", "Sec-Fetch-Site": "same-origin", "Content-Type": "application/json"}
+
+                def ask(method, path, body=None):
+                    connection = http.client.HTTPConnection("127.0.0.1", port, timeout=5)
+                    try:
+                        connection.request(method, path, None if body is None else json.dumps(body), held)
+                        response = connection.getresponse()
+                        if "set-cookie" in (headers := {k.lower(): v for k, v in response.getheaders()}):
+                            held["Cookie"] = headers["set-cookie"].split(";", 1)[0]
+                        return response.status, json.loads(response.read() or b"{}")
+                    finally:
+                        connection.close()
+
+                try:
+                    await asyncio.to_thread(ask, "POST", "/api/session/connect")
+                    _, status = await asyncio.to_thread(ask, "GET", "/api/status")
+                    held["X-Clipen-CSRF"] = status["session"]["csrf_token"]
+                    self.assertEqual(status["provider"]["state"], "unavailable")
+                    self.assertTrue(status["provider"]["next"])
+                    of = f"/api/projects/{project.project_id}"
+                    for path in ("/edit-agent", "/production/music", "/production/music/footage"):
+                        self.assertEqual((await asyncio.to_thread(ask, "GET", of + path))[0], 200, path)
+                    code, said = await asyncio.to_thread(ask, "POST", f"{of}/production/commands/resume/editrun_{'0' * 32}", {"consent": True})
+                    self.assertEqual((code, said["error"]["code"]), (503, "provider_not_ready"))
+                    self.assertTrue(looked, "the person may have put it right since the last look")
+                    self.assertEqual((await asyncio.to_thread(ask, "POST", "/api/provider/commands/look", {"surely": True}))[1]["provider"]["state"], "unavailable")
+                finally:
+                    await asyncio.to_thread(running._request_stop, port, secret)
+                    await asyncio.wait_for(serving, 20)
+
+        try:
+            asyncio.run(exercise())
+        finally:
+            lease.close()
+
     def test_record_names_the_process_and_its_ai_for_a_later_launch_or_stop(self) -> None:
         lease = _InstanceLease.acquire(self.root)
         assert lease is not None
@@ -374,6 +438,27 @@ class ControllerServerTests(unittest.TestCase):
                 path.write_text(json.dumps({"schema": 1, "port": port, "secret": "s" * 32}))
                 path.chmod(0o600)
                 self.assertIsNone(_read_instance_record(path))
+
+    def test_one_clipen_at_a_time_works_on_the_projects_of_a_folder(self) -> None:
+        projects = self.root / "films" / ".clipen" / "projects"
+        projects.mkdir(parents=True)
+        output, served = io.StringIO(), []
+
+        async def serve(paths, *_args, **_options):
+            served.append(paths.attempt_root)
+            # The other kind of Clipen, with its own things, is asked to open the same folder meanwhile.
+            if len(served) == 1:
+                other = ServerPaths(self.root, self.root / "other" / "attempts", projects_root=projects)
+                self.assertEqual(await asyncio.to_thread(run_server, other, ready, LocalSessionAuthority()), 1)
+
+        ready = ProviderStatus("Codex", ProviderState.READY, "AI 已連接")
+        with mock.patch("clipen.controller.server._serve", serve), mock.patch("sys.stdout", output), mock.patch("sys.stderr", output):
+            first = ServerPaths(self.root, self.attempt_root, projects_root=projects)
+            self.assertEqual(run_server(first, ready, LocalSessionAuthority()), 0)
+            self.assertEqual(len(served), 1)
+            self.assertIn("正由另一個 Clipen 開著", output.getvalue())
+            self.assertEqual(run_server(first, ready, LocalSessionAuthority()), 0)  # Closed: free again.
+        self.assertEqual(len(served), 2)
 
     def test_second_launch_reopens_the_authenticated_existing_controller(self) -> None:
         static = self.root / "dist"

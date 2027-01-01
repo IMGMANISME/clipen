@@ -52,8 +52,8 @@ export function PowerNotice({ csrf, compact = false }: { csrf: string; compact?:
   }, [open])
 
   const options: PowerOption[] = [
-    { value: 'plugged_in', label: t('接著電源時保持亮著', 'Keep on while plugged in') },
-    { value: 'always', label: t('一律保持亮著（較耗電）', 'Always keep on (uses more battery)') },
+    { value: 'plugged_in', label: t('接電源時亮著', 'On while plugged in') },
+    { value: 'always', label: t('一直亮著', 'Always on') },
     { value: 'system', label: t('照系統設定', 'Follow system settings') },
   ]
 
@@ -123,7 +123,7 @@ export function PowerNotice({ csrf, compact = false }: { csrf: string; compact?:
         aria-expanded={open}
         aria-controls={`${id}-listbox`}
         aria-invalid={failed || undefined}
-        data-tip={failed ? t('無法儲存這個設定，請再試一次。', 'Could not save this setting. Try again.') : compact && !open ? t(`製作期間的螢幕：${currentOption.label}`, `Screen during production: ${currentOption.label}`) : undefined}
+        data-tip={failed ? t('沒存到', 'Not saved') : compact && !open ? t(`製作期間的螢幕：${currentOption.label}`, `Screen during production: ${currentOption.label}`) : undefined}
         onClick={() => (open ? setOpen(false) : openMenu())}
         onKeyDown={onTriggerKeyDown}
       >
@@ -160,11 +160,10 @@ export function PowerNotice({ csrf, compact = false }: { csrf: string; compact?:
   return <>
     {power.on_battery && <p className="power-notice" role="note">
       <strong>{t(`使用電池（${power.percent !== null ? `${power.percent}%` : ''}）`, `On battery${power.percent !== null ? ` (${power.percent}%)` : ''}`)}</strong>
-      {t('：闔上螢幕會暫停製作，建議接上電源。', ': closing the lid pauses production; plug in if you can.')}
+      {t('：闔上螢幕會暫停，請接電源', ': closing the lid pauses it; plug in')}
     </p>}
     <label htmlFor={`${id}-screen`}>{t('製作期間的螢幕', 'Screen during production')}</label>
     {menuControl}
-    <p className="production-hint">{t('保持亮著可避免睡眠中斷，製作中也可隨時切換。', 'Prevents sleep during production; changeable anytime while running.')}</p>
-    {failed && <p className="production-hint is-error" role="alert">{t('無法儲存這個設定，請再試一次。', 'Could not save this setting. Try again.')}</p>}
+    {failed && <p className="production-hint is-error" role="alert">{t('沒存到', 'Not saved')}</p>}
   </>
 }

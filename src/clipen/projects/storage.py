@@ -14,6 +14,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Iterator, Mapping
 
+from clipen import errorlog, originals
 from clipen.filesystem import restrict_permissions
 from clipen.places import read_id, stored_id
 
@@ -50,6 +51,9 @@ def _stored_id(value: int) -> int:
 
 
 PROJECT_SCHEMA_VERSION = 20
+# Projects that were found damaged as Clipen started, or are another version's: {project_id: the code of why}. Nothing opens them, so
+# nothing is written into them (workspace.py).
+LEFT_ALONE: dict[str, str] = {}
 # Tables of the retired confirmed-plan flow, children before parents. Version 19
 # archives any rows they still hold beside the database and drops them.
 RETIRED_PLANNING_TABLES = ("current_plan", "plan_revisions", "planning_runs", "plan_command_receipts")
@@ -306,8 +310,11 @@ class ProjectRepository:
         self.root = projects_root.resolve(strict=True)
         if not self.root.is_dir():
             raise ProjectError("storage_unavailable", "Clipen 無法使用作品儲存位置。", status_code=500)
+        self._told_unreadable: set[tuple[str, str]] = set()
         restrict_permissions(self.root, 0o700)
+        originals.own(self.root, self.root.parent)
         self._deletion = ProjectDeletion(self)
+        self._folders: dict[str, set[str]] = {}  # The footage folders each project has had, as far as earlier checks tell.
 
     def create_project(self, request_id: object, name: object) -> ProjectSnapshot:
         normalized_request = validate_request_id(request_id)
@@ -357,19 +364,47 @@ class ProjectRepository:
             raise
 
     def list_projects(self) -> tuple[ProjectSnapshot, ...]:
+        return self.read_projects()[0]
+
+    def read_projects(self) -> tuple[tuple[ProjectSnapshot, ...], list[dict]]:
+        """(the projects, those that cannot be read: [{"project_id", "code", "changed_at"}]). One that is damaged stays where it is,
+        untouched, and keeps nobody from the others."""
         projects: list[ProjectSnapshot] = []
+        unreadable: list[dict] = []
         try:
             entries = tuple(self.root.iterdir())
         except OSError as error:
+            self._still_there()
             raise ProjectError("storage_unavailable", "Clipen 無法讀取作品列表。", status_code=500) from error
         for entry in entries:
             if _PROJECT_DIRECTORY.fullmatch(entry.name) is None:
                 continue
-            if entry.is_symlink() or not entry.is_dir():
-                raise ProjectError("storage_unsafe", "Clipen 偵測到不安全的作品資料。", status_code=500)
-            projects.append(self.with_standing(self.get_project(entry.name)))
+            if self._deletion.left_over(entry):
+                continue
+            try:
+                if entry.is_symlink() or not entry.is_dir():
+                    raise ProjectError("storage_unsafe", "Clipen 偵測到不安全的作品資料。", status_code=500)
+                projects.append(self.with_standing(self.get_project(entry.name)))
+            except ProjectError as error:
+                from clipen import trouble
+
+                if error.code in trouble.WORDS:
+                    raise  # Not this one: the disk they are all on.
+                if error.code != "project_not_found":  # Deleted just now.
+                    unreadable.append(self._unreadable(entry, error))
         projects.sort(key=lambda project: project.last_activity_at or project.updated_at, reverse=True)
-        return tuple(projects)
+        return tuple(projects), sorted(unreadable, key=lambda one: one["changed_at"] or "", reverse=True)
+
+    def _unreadable(self, entry: Path, error: ProjectError) -> dict:
+        try:
+            changed = datetime.fromtimestamp((entry / "project.sqlite3").stat().st_mtime, timezone.utc).isoformat(timespec="seconds")
+        except OSError:
+            changed = None
+        told = (entry.name, error.code)
+        if told not in self._told_unreadable:
+            self._told_unreadable.add(told)
+            errorlog.note(f"project {entry.name} cannot be read; it is left as it is", error)
+        return {"project_id": entry.name, "code": error.code, "changed_at": changed}
 
     def with_standing(self, project: ProjectSnapshot) -> ProjectSnapshot:
         """The project with its last activity and where it stands, as the project cards and footage page show it."""
@@ -392,6 +427,9 @@ class ProjectRepository:
             finished = (
                 db.execute("SELECT 1 FROM edit_agent_runs WHERE state='succeeded' LIMIT 1").fetchone() is not None
             )
+            film = db.execute(
+                "SELECT render_id FROM preview_renders WHERE state='succeeded' ORDER BY completed_at DESC LIMIT 1"
+            ).fetchone()
             duration_seconds: int | None = None
             template_name: str | None = None
             if run is not None:
@@ -427,12 +465,21 @@ class ProjectRepository:
                         templates = skill.get("templates") if isinstance(skill, dict) else None
                         if template_id and isinstance(templates, list):
                             matched = next(
-                                (item.get("name") for item in templates if isinstance(item, dict) and item.get("template_id") == template_id),
+                                (
+                                    item.get("name")
+                                    for item in templates
+                                    if isinstance(item, dict) and item.get("template_id") == template_id
+                                ),
                                 None,
                             )
                             if isinstance(matched, str) and matched.strip():
                                 template_name = matched.strip()
-                        if not template_name and isinstance(skill, dict) and isinstance(skill.get("name"), str) and skill["name"].strip():
+                        if (
+                            not template_name
+                            and isinstance(skill, dict)
+                            and isinstance(skill.get("name"), str)
+                            and skill["name"].strip()
+                        ):
                             template_name = skill["name"].strip()
                     except (ValueError, TypeError):
                         pass
@@ -443,6 +490,8 @@ class ProjectRepository:
         }
         if duration_seconds is not None:
             standing["duration_seconds"] = duration_seconds
+        if finished and film is not None:
+            standing["film_url"] = f"/api/projects/{project.project_id}/preview/{film['render_id']}/media"
         if template_name:
             standing["template_name"] = template_name
         return replace(
@@ -587,6 +636,8 @@ class ProjectRepository:
             )
             connection.execute("DELETE FROM current_inventory")
 
+        if reference.role is not DirectoryRole.ADDED:
+            originals.protect(reference.canonical_path)
         return self._mutate(
             project_id,
             request_id,
@@ -786,10 +837,24 @@ class ProjectRepository:
         restrict_permissions(database, 0o600)
         return snapshot
 
+    def _still_there(self) -> None:
+        """A project that is missing because the disk with all of them is: that is said, and not that it was lost."""
+        from clipen import trouble
+
+        if not self.root.is_dir():
+            raise trouble.said(self.root)
+
     @contextmanager
     def connect(self, project_id: str) -> Iterator[sqlite3.Connection]:
         project_dir = self._project_dir(project_id)
+        if project_id in LEFT_ALONE:
+            raise ProjectError(
+                LEFT_ALONE[project_id],
+                "這個作品由較新版本建立，更新 Clipen 後可開啟。" if LEFT_ALONE[project_id] == "migration_required" else "Clipen 無法讀取作品資料。",
+                status_code=500,
+            )
         if project_dir.is_symlink() or not project_dir.is_dir():
+            self._still_there()
             raise ProjectError("project_not_found", "找不到這個作品。", status_code=404)
         database = project_dir / "project.sqlite3"
         if database.is_symlink() or not database.is_file():
@@ -863,8 +928,19 @@ class ProjectRepository:
                     "這個作品需要其他版本的 Clipen。",
                     status_code=409,
                 )
+            # Whatever is done with a project, its footage is only read from here on.
+            originals.protect(*(row[0] for row in connection.execute("SELECT canonical_path FROM project_directories WHERE role<>'added'")))
+            if project_id not in self._folders:
+                # So is what a film was made of before the project was given another folder.
+                rows = connection.execute("SELECT DISTINCT roots_json FROM inventory_runs").fetchall()
+                self._folders[project_id] = {root["canonical_path"] for (roots,) in rows for root in json.loads(roots) if root["role"] != "added"}
+            originals.protect(*self._folders[project_id])
             yield connection
         except sqlite3.Error as error:
+            from clipen import trouble
+
+            if stood := trouble.said(self.root, error):
+                raise stood from error
             raise ProjectError("storage_corrupt", "Clipen 無法讀取作品資料。", status_code=500) from error
         finally:
             if "connection" in locals():
