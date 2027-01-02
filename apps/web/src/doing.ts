@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { getDoing } from './api'
-import type { AiCall, AiSigns, Doing, FilmElement } from './api'
+import type { AiCall, AiSigns, Doing, FilmEdit, FilmElement } from './api'
 import { editPlace, editText } from './filmFacts'
 
 type Say = (zh: string, en: string) => string
@@ -68,6 +68,11 @@ export function spotsOf(calls: readonly AiCall[], shots: readonly string[], elem
 /** One place of a call to go to and what to say there. here: the shot's number in the film on the page; null: over the whole film. */
 export type Stop = { key: string; here: number | null; kind: 'look' | 'edit' | 'made'; text: string
   /** It is of a shot that the film on the page does not have yet. */ away?: boolean }
+/** Where an edit is, by the film on the page: a shot that was put in or taken out has given the others another number in the AI's own. */
+function placeHere(edit: FilmEdit & { here: number | null }, t: Say): string {
+  return edit.here || edit.shot === null ? editPlace({ shot: edit.shot, n: edit.here, changes: [] }, t) : t('新加的鏡頭', 'A new shot')
+}
+const isNew = (edit: FilmEdit & { here: number | null }) => edit.here === null && edit.changes[0]?.what === 'shot' && edit.changes[0].is === 'new'
 /** The places of one call in the order of the film: a call can change many shots at once, and then says so. */
 export function stopsOf(call: AiCall, t: Say): Stop[] {
   if (call.is === 'made') return call.here ? [{ key: `${call.id}`, here: call.here, kind: 'made', text: t(`第 ${call.here} 顆換上新的了`, `Shot ${call.here}: the new one is here`) }] : []
@@ -77,10 +82,14 @@ export function stopsOf(call: AiCall, t: Say): Stop[] {
     const stops = here.map((n): Stop => ({ key: `${call.id}-${n}`, here: n, kind: 'look', text: t(`看第 ${n} 顆的毛片`, `Looking at the footage of shot ${n}`) }))
     return stops.length || !spare ? stops : [{ key: `${call.id}`, here: null, kind: 'look', text: t('在找別段毛片', 'Looking at other footage') }]
   }
+  // The first writing of a film is the film the page shows from then on: its numbers are the page's.
+  const whole = call.tool === 'write_film' && Boolean(call.edits?.every(isNew))
   return (call.edits ?? []).map((edit, n): Stop => {
-    const [first, ...more] = edit.changes
-    const said = first ? editText(first, t) : ''
-    return { key: `${call.id}-${n}`, here: edit.here, kind: 'edit', ...(edit.shot !== null && edit.here === null ? { away: true } : {}), text: t(`${editPlace(edit, t)}：${said}${more.length ? `，還有 ${more.length} 處` : ''}`, `${editPlace(edit, t)}: ${said}${more.length ? ` and ${more.length} more` : ''}`) }
+    const [first, ...more] = edit.changes, place = placeHere(whole ? { ...edit, here: edit.n } : edit, t)
+    const away = edit.shot !== null && edit.here === null
+    // That it is new is all there is to say of a new one.
+    const said = !first || (isNew(edit) && !whole) ? place : t(`${place}：${editText(first, t)}`, `${place}: ${editText(first, t)}`)
+    return { key: `${call.id}-${n}`, here: edit.here, kind: 'edit', ...(away ? { away } : {}), text: t(`${said}${more.length ? `，還有 ${more.length} 處` : ''}`, `${said}${more.length ? ` and ${more.length} more` : ''}`) }
   }).sort((a, b) => (a.here ?? 0) - (b.here ?? 0))
 }
 

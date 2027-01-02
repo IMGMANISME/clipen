@@ -1547,7 +1547,7 @@ export function ReviewNotes({ visible, projectId, csrf, runId, data, video, disa
               instead of going full screen. The player's own controls stay below it, full-screen button included;
               while the film is full screen a single Escape is kept for the edit where the browser allows it. */}
           {aiIs && !stage && <Pieces player={player} pieces={aiIs.pieces} now={now} />}
-          {aiIs?.stop && !stage && <p key={aiIs.stop.key} className="rv-at-say" data-kind={aiIs.stop.kind}>{aiHere ? '' : t('AI 在', 'AI at ')}{aiIs.stop.text}{aiIs.of > 1 && aiIs.stop.kind === 'edit' && <em>{t(`這次一起改了 ${aiIs.of} 處`, `${aiIs.of} places at once`)}</em>}</p>}
+          {aiIs?.stop && !stage && <p key={aiIs.stop.key} className="rv-at-say" data-kind={aiIs.stop.kind}>{aiHere || aiIs.stop.away ? '' : t('AI 在', 'AI at ')}{aiIs.stop.text}{aiIs.of > 1 && aiIs.stop.kind === 'edit' && <em>{t(`這次一起改了 ${aiIs.of} 處`, `${aiIs.of} places at once`)}</em>}</p>}
           {!ai && <div className="rv-hit" style={{ aspectRatio: `${timeline.canvas.width}/${timeline.canvas.height}`, width: `min(100%, calc(var(--review-frame-height, max(300px, 100vh - 350px)) * ${timeline.canvas.width / timeline.canvas.height}))` }}
             onClick={() => { const element = player.current; if (element) void (element.paused ? element.play().catch(() => undefined) : element.pause()) }} onDoubleClick={aimAt} />}
           {(paused || aim) && !scrubbing && !form && !ai && !disabled && !locked && pickable.length > 0 && <PickLayer projectId={projectId} runId={runId} revisionId={data.revision.revision_id} timeline={timeline} frame={frame} items={pickable} aim={aim} onAim={aimed} />}

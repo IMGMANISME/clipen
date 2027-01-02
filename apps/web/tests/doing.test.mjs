@@ -37,6 +37,21 @@ test('one call that changed many shots is told in the order of the film', () => 
   assert.deepEqual(stopsOf({ ...look, looks: [look.looks[1]] }, zh).map((stop) => stop.here), [null])
 })
 
+test('a shot has the number it has on the page, whatever the AI put in before it', () => {
+  // The AI put a shot in after the first: what was the third is its fourth now, and is the third on the page still.
+  const call = { id: 5, at: '', is: 'at', tool: 'change_film', edits: [
+    { shot: 'new', n: 2, here: null, changes: [{ what: 'shot', is: 'new' }] },
+    { shot: 'three', n: 4, here: 3, changes: [{ what: 'seconds', was: 1, now: 2 }] },
+    { shot: 'two', n: 2, here: 2, gone: true, changes: [{ what: 'shot', is: 'gone' }] }] }
+  assert.deepEqual(stopsOf(call, zh).map((stop) => [stop.here, stop.text, stop.away ?? false]), [[null, '新加的鏡頭', true], [2, '第 2 顆：拿掉了', false], [3, '第 3 顆：長度 1 → 2 秒', false]])
+  // One that is not on the page yet is changed once more.
+  const again = { ...call, edits: [{ shot: 'new', n: 2, here: null, changes: [{ what: 'seconds', was: 1, now: 2 }, { what: 'look', was: null, now: 'x' }] }] }
+  assert.deepEqual(stopsOf(again, zh).map((stop) => stop.text), ['新加的鏡頭：長度 1 → 2 秒，還有 1 處'])
+  assert.deepEqual(stopsOf({ ...call, edits: [{ shot: null, n: null, here: null, changes: [{ what: 'music' }] }] }, zh).map((stop) => [stop.text, stop.away ?? false]), [['整支：配樂改了', false]])
+  const first = { ...call, tool: 'write_film', edits: [1, 2].map((n) => ({ shot: `s${n}`, n, here: null, changes: [{ what: 'shot', is: 'new' }] })) }
+  assert.deepEqual(stopsOf(first, zh).map((stop) => stop.text), ['第 1 顆：新加的鏡頭', '第 2 顆：新加的鏡頭'])
+})
+
 test('its state is what its program says, with the seconds, and silence is said to be that', () => {
   const at = Date.parse('2026-12-29T00:00:00Z'), ai = (change) => ({ doing: 'thinking', since: new Date(at).toISOString(), at: new Date(at).toISOString(), speaks: true, ...change })
   assert.deepEqual(signText(ai(), at + 12_000, zh), { tone: 'working', text: 'AI 正在想 12 秒' })
