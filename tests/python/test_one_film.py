@@ -732,6 +732,29 @@ class OneFilmTests(unittest.TestCase):
         self.assertIn('seconds="1.5"', self.prompts[2])
         self.assertEqual(self.repository.current_revision(self.project, run.run_id).timeline.duration_frames, 75)
 
+    def test_handing_over_is_not_told_as_a_step_of_its_own(self):
+        """What is handed over may come back to be mended: the page would say that it is done and then that it is being written."""
+        told = []
+
+        def look(table):
+            time.sleep(1)  # Its calls are read every moment.
+            progress = self.coordinator.status(self.project)["production"]["progress"]
+            told.append((progress["activity"][-1]["label"], progress["now"]))
+
+        def refused(table):
+            table.told_of, table.broken = False, {"blue": ["blue: black"]}
+            with self.assertRaisesRegex(ProjectError, "Not handed over yet"):
+                table.call(*DONE)
+            table.broken = {}
+
+        change = ("change_film", {"changes": [{"find": 'seconds="1.5"', "replace": 'seconds="2"'}]})
+        run = self.start(("write_film", {"film": TWO}), look, refused, look, change, look, DONE)
+        self.assertEqual((run.state, run.error_code), ("succeeded", None))
+        self.assertEqual(told, [("寫整支片：鏡頭、字和動畫", 1)] * 3)
+        told.clear()
+        self.refine(run, "再長一點", ("change_film", {"changes": [{"find": 'seconds="2"', "replace": 'seconds="2.5"'}]}), look, refused, look, DONE)
+        self.assertEqual(told, [("改片", 1)] * 2)
+
     def test_what_became_different_is_told_from_the_film_and_not_from_what_the_ai_says(self):
         from clipen.editing import workbench
 

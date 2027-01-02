@@ -241,6 +241,8 @@ _IN_PASSING = frozenset(
         "validate_sequence",
         "read_mutation_receipt",
         "get_edit_history",
+        # It looks over what was written and may ask for more; once it is taken, Clipen's own work is what is told.
+        "hand_over",
     }
 )
 _STAGE_OF_LABEL = {
@@ -297,6 +299,8 @@ def _change_label(tool, called):
 
 
 def _change_stages(tools, finished):
+    # Handing over is no step of its own: what it finds is mended, and the film is changed on.
+    tools = [tool for tool in tools if tool != "hand_over"]
     steps = [3 if tool == "make_film" else {_LOOKING: 0, _CHANGING: 1, _CHECKING: 2}.get(_change_label(tool, tools[:n]), 2) for n, tool in enumerate(tools)]
     last = len(CHANGE_STAGES)
     # Before its first call it is looking: the film is before it from the start.
