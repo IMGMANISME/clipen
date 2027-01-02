@@ -4,7 +4,10 @@ Every write, rename, removal, link and change of permissions or dates that Clipe
 of Clipen asks for it and whenever it was written: Python tells of each of them before it happens (sys.addaudithook), and one that
 would touch a file that is already in a footage folder is refused there. New files may be put beside the footage (finished films go to
 「Clipen 匯出」), and what Clipen itself put there it may take away again. FFmpeg, which Clipen starts, is refused an original as its
-output the same way."""
+output the same way.
+
+Windows has ways of its own, each told of by another name: it copies by itself (shutil.copy2, and so copytree and a move to another
+disk), opens files without Python's open, and starts a program with one line in place of a list of words."""
 
 from __future__ import annotations
 
@@ -15,7 +18,14 @@ import tempfile
 import threading
 from pathlib import Path
 
-_WRITES = os.O_WRONLY | os.O_RDWR | os.O_TRUNC | os.O_APPEND | os.O_CREAT
+# The last is Windows': what is opened so goes when it is closed.
+_WRITES = os.O_WRONLY | os.O_RDWR | os.O_TRUNC | os.O_APPEND | os.O_CREAT | getattr(os, "O_TEMPORARY", 0)
+# What Windows is asked to open a file for that changes it (to write, to add, to change what is told of it, to remove), by which it
+# begins anew, and that it goes when it is closed.
+_WINDOWS_WRITES, _WINDOWS_ANEW, _WINDOWS_GOES = 0x40000000 | 0x10000000 | 0x10000 | 0x2 | 0x4 | 0x10 | 0x100, (2, 5), 0x04000000
+# Programs that change the files they are given.
+_CHANGERS = frozenset(("rm", "mv", "cp", "ln", "dd", "tee", "truncate", "ditto", "rsync", "xattr", "chmod", "chown", "chflags", "touch", "cmd", "xcopy", "robocopy", "attrib", "icacls", "powershell", "pwsh"))
+_SLASHES = re.compile(r"\\*")
 # What a stopped export left of its own beside a finished film.
 _LEFT = re.compile(r"\.(clipen-[0-9a-f]{12}|.+\.mp4\.part)")
 _guard = threading.Lock()
@@ -143,7 +153,7 @@ def _by_clipen() -> bool:
     frame = sys._getframe(3)
     while frame is not None:
         name = frame.f_globals.get("__name__", "")
-        if name.startswith("clipen.") and name != __name__:
+        if name.startswith("clipen.") and name not in (__name__, "clipen.in_use"):
             return True
         frame = frame.f_back
     return False
@@ -206,18 +216,73 @@ def _link(source, target, source_folder=-1, target_folder=-1):
     _put(target, target_folder)
 
 
+def _copied(source, target, *_):
+    _change("copying over it", target)
+    _put(target)
+
+
+def _opened_by_windows(path, access, share, disposition, flags, *_):
+    # A pipe has no folder, and asking about it would use it up.
+    if path.startswith("\\\\.\\") or not (access & _WINDOWS_WRITES or disposition in _WINDOWS_ANEW or flags & _WINDOWS_GOES):
+        return
+    _change("writing", path)
+    _put(path)
+
+
+def _words(line):
+    """The words of the one line a program is started with on Windows, as the program will read them: what
+    subprocess.list2cmdline() put together."""
+    words, word, quoted, n = [], None, False, 0
+    while n < len(line):
+        slashes = _SLASHES.match(line, n).end() - n
+        n += slashes
+        mark = line[n : n + 1]
+        if slashes:
+            word = (word or "") + "\\" * (slashes // 2 if mark == '"' else slashes)
+        if mark == '"':
+            if slashes % 2:
+                word += mark
+            elif quoted and line[n + 1 : n + 2] == '"':
+                word, n = word + mark, n + 1
+            else:
+                word, quoted = word or "", not quoted
+        elif mark in (" ", "\t") and not quoted:
+            if word is not None:
+                words.append(word)
+            word = None
+        elif mark:
+            word = (word or "") + mark
+        n += 1
+    return words if word is None else [*words, word]
+
+
 def _program(program, arguments, *_):
-    if isinstance(arguments, (str, bytes)) or not arguments:
+    if isinstance(arguments, (str, bytes)):
+        arguments = _words(os.fsdecode(arguments))
+    if not arguments:
         return
     words = [os.fsdecode(a) if isinstance(a, (str, bytes, os.PathLike)) else str(a) for a in arguments]
-    name = os.path.basename(words[0]).lower().removesuffix(".exe")
-    if name in ("rm", "mv", "cp", "ditto", "rsync", "xattr", "chmod", "touch"):
+    name = os.path.basename(words[0].replace("\\", "/")).lower().removesuffix(".exe")
+    if name in _CHANGERS:
         for word in words[1:]:
-            _change(f"{name}", word)
+            _change(name, word)
     if name == "ffmpeg":
         for before, word in zip(words, words[1:]):
+            word = word.removeprefix("file:")
             if before != "-i" and not word.startswith("-") and (os.sep in word or "/" in word) and len(word) < 4096 and original(word):
                 _refuse("writing over it with FFmpeg", word)
+
+
+def _database(name, *_):
+    # Clipen's own are opened all the time and are never footage.
+    if isinstance(name, int) or ".sqlite3" in (name := os.fsdecode(name)) or not name or name == ":memory:":
+        return
+    if name.startswith("file:"):
+        from urllib.parse import unquote, urlsplit
+
+        # An address has a stroke before Windows' disk: file:///C:/films/a.db
+        name = re.sub(r"^/+(?=[A-Za-z]:)", "", unquote(urlsplit(name).path))
+    _change("opening it as a database", name)
 
 
 _EVENTS = {
@@ -231,7 +296,15 @@ _EVENTS = {
     "os.chmod": lambda path, mode, folder=-1, *_: _change("changing its permissions", path, folder),
     "os.chown": lambda path, uid, gid, folder=-1, *_: _change("changing its owner", path, folder),
     "os.utime": lambda path, times, ns, folder=-1, *_: _change("changing its dates", path, folder),
+    "os.chflags": lambda path, *_: _change("changing it", path),
     "os.setxattr": lambda path, *_: _change("changing it", path),
     "os.removexattr": lambda path, *_: _change("changing it", path),
+    "_winapi.CopyFile2": _copied,
+    "_winapi.CreateFile": _opened_by_windows,
+    "sqlite3.connect": _database,
     "subprocess.Popen": _program,
+    "os.posix_spawn": _program,
+    "os.exec": _program,
+    "os.spawn": lambda mode, program, arguments, *_: _program(program, arguments),
+    "os.system": lambda line, *_: _program(None, line),
 }
