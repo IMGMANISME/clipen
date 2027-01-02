@@ -154,7 +154,10 @@ class TheRoom(Case):
         with socket.socket(socket.AF_UNIX) as line:
             line.settimeout(10)
             line.connect(room.where)
-            line.sendall((said if isinstance(said, str) else json.dumps(said)).encode() + b"\n")
+            try:
+                line.sendall((said if isinstance(said, str) else json.dumps(said)).encode() + b"\n")
+            except BrokenPipeError:
+                pass  # It hung up before the end of something long. Whatever it answered is read all the same.
             try:
                 return line.recv(4096)
             except ConnectionResetError:

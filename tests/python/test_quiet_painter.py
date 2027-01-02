@@ -11,7 +11,7 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-from clipen import beside
+from clipen import beside, places
 from clipen.onefilm import drawing as film_drawing
 from clipen.onefilm import elements
 from clipen.painting import drawing, quiet
@@ -80,6 +80,7 @@ class QuietPainterTests(unittest.TestCase):
         for one in (
             mock.patch.dict(os.environ, {"CLIPEN_PAINTER": str(self.app), "CLIPEN_DRAWING_ROOM": str(self.room.where)}),
             mock.patch("clipen.bootstrap.clipen_data_root", lambda: self.root / "data"),
+            mock.patch.object(places, "desktop_app", lambda: True),  # Only the app draws this way, whatever number this Clipen bears.
         ):
             one.start()
             self.addCleanup(one.stop)

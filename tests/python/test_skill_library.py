@@ -48,7 +48,7 @@ description: 把一個人對著鏡頭說話的素材剪成節奏清楚的口播�
 
 def write_skill(root: Path, *, skill_md=SKILL_MD, clipen=None, extra=None) -> Path:
     root.mkdir(parents=True, exist_ok=True)
-    (root / "SKILL.md").write_text(skill_md, encoding="utf-8")
+    (root / "SKILL.md").write_text(skill_md, encoding="utf-8", newline="\n")
     (root / "references").mkdir(exist_ok=True)
     (root / "references" / "pacing.md").write_text("跳剪不超過每 3 秒一次。", encoding="utf-8")
     (root / "assets").mkdir(exist_ok=True)

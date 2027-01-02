@@ -17,6 +17,8 @@ import json, re, sys
 from pathlib import Path
 sys.path.insert(0, {src!r})
 from clipen.providers.seen_pictures import number
+if "--json-schema" not in sys.argv:
+    sys.exit(1)  # On a Mac it is first tried whether the program starts at all: that is no question about the pictures.
 words = " ".join(sys.argv)
 for named in re.findall(r"\\S*provider-prompt-\\S+?\\.md", words):
     words += Path(named).read_text(encoding="utf-8")

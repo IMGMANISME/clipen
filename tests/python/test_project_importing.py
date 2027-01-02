@@ -101,7 +101,7 @@ class ImportingTests(ImportingFixture, unittest.TestCase):
         copy = self.repository.get_project(self.project_id)
         roles = {item.role.value: item.canonical_path for item in copy.directories}
         # The footage is where it was; footage added later is the copy's own.
-        self.assertEqual(roles["source"], str(self.projects.root.parent / "source"))
+        self.assertEqual(roles["source"], str(Path(self.temporary.name) / "source"))
         with self.repository.connect(self.project_id) as db:
             added = db.execute("SELECT canonical_path FROM project_directories WHERE role='added'").fetchone()[0]
         self.assertEqual(added, str(self.repository.root / self.project_id / "added-footage"))
@@ -202,6 +202,8 @@ class ImportingTests(ImportingFixture, unittest.TestCase):
     def test_what_the_ai_only_looked_at_and_films_no_longer_shown_stay_behind(self) -> None:
         earlier, latest = self.film("rev-1"), self.film("rev-2", 400_000)
         before = contents(self.old)
+        # A Mac's disk would share the contents, and the copy take nothing: that has a test of its own.
+        self.enterContext(mock.patch.object(cloning, "_clone", return_value=False))
         (found,) = self.importer.known()
         # The database, the film still shown and the AI's notes; about 4 MB more stays out.
         database = (self.source / "project.sqlite3").stat().st_size
@@ -230,6 +232,7 @@ class ImportingTests(ImportingFixture, unittest.TestCase):
 
     def test_an_import_that_would_fill_the_disk_is_refused(self) -> None:
         self.film("rev-1", 400_000)
+        self.enterContext(mock.patch.object(cloning, "_clone", return_value=False))  # Where nothing is shared, space is needed.
         (found,) = self.importer.known()
         with (
             mock.patch.object(importing, "_LITTLE_BYTES", 100_000),
