@@ -285,7 +285,11 @@ export function ProductionWorkbench({ visible, projectName, sourceFolderName = n
   // Note times are positions in the current version, so review only a film rendered from it.
   const revision = data?.revision.revision_id
   // A film made whole plays from its own file until its preview is made, and when that fails: never an earlier cut in its place.
-  const ready = previews.find((preview) => preview?.state === 'succeeded' && preview.revision_id === revision) ?? null
+  const made = previews.find((preview) => preview?.state === 'succeeded' && preview.revision_id === revision) ?? null
+  // What is in a version and its film come one after the other: until both are there, the film that was played goes on, with what is said of it.
+  const shownFilm = useRef<FilmPreview | null>(null)
+  if (made || !data || revision === revisionId) shownFilm.current = made
+  const ready = shownFilm.current
   // Its preview is the same film: what plays goes on playing.
   const playedFilm = useRef<FilmPreview | null>(null)
   if (!ready || ready.whole || playedFilm.current?.revision_id !== ready.revision_id) playedFilm.current = ready?.whole ? ready : null

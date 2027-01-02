@@ -46,6 +46,15 @@ class Speaks:
             time.sleep(0.1)
 coordinator.EditAgentCoordinator._one_film = lambda self, provider: one_film.OneFilm(self.repository, self.attempt_root, provider, self.local_runtime, adapter_factory=Speaks)
 """
+# The AI gives the first shot other footage and hands the film over.
+CHANGES = THINKS.replace("""        table.call("write_film", {"film": (work / "film.html").read_text(encoding="utf-8")})
+        while cancel is None or not cancel.is_set():
+            time.sleep(0.1)
+""", """        table.call("change_film", {"changes": [{"find": 'clip="c1" from="0" seconds="1"', "replace": 'clip="c2" from="0" seconds="1.5"'}]})
+        table.call("hand_over", {"says": "The blue one comes first.", "missing": []})
+        table.close()
+        return SimpleNamespace(payload={}, usage=None)
+""").replace("import time\n", "import time\nfrom types import SimpleNamespace\n")
 WORDS = '<layer name="{}"><p style="position:absolute;left:200px;top:{}px;font:900 120px sans-serif;color:#fff">{}</p></layer>'
 # Two cards at once, what the camera does and a look over all of it: five tracks with the main picture, the lowest.
 FIVE = f"""<film size="1920x1080" look="contrast: .1"><shot name="a" clip="c1" seconds="1.5" camera="zoom: 1 -> 1.1">{WORDS.format("title", 300, "Seaside Walk")}{WORDS.format("under", 600, "A calm day")}</shot></film>"""
@@ -167,6 +176,32 @@ class PagesOpenTests(unittest.TestCase):
         page.wait_for_timeout(1500)
         seen = page.evaluate("window.seen")
         self.assertEqual([one for one in seen if len(one) != 4 or not all(there for _, there in one)][:3], [])
+
+    def test_the_film_goes_on_until_the_next_version_is_all_there(self):
+        """That there is a new version is known before what is in it: nothing goes from the page in between."""
+        self.begin('<film size="1920x1080"><shot name="a" clip="c1" from="0" seconds="1">' + WORDS.format("t", 300, "Seaside Walk") + "</shot></film>")
+        self.seen(5)
+        page, here = self.opened_page(CHANGES)
+        page.set_viewport_size({"width": 1456, "height": 819})
+        page.goto(f"{here}?project={self.project}")
+        page.click("[data-stage=edit]")
+        page.wait_for_selector(".rv-stage video")
+        # What the AI says of the film stands beside the notes, or behind a tab.
+        page.wait_for_selector(".rv-report, .rv-panel [role=tab]", state="attached")
+
+        def later(route):
+            page.wait_for_timeout(700)
+            route.continue_()
+
+        page.route("**/workbench", later)
+        page.evaluate("""() => { window.seen = []; setInterval(() => { const q = (what) => document.querySelector(what)
+            window.seen.push([q('.is-shot .nle-clip')?.dataset.id, Boolean(q('.rv-stage video')), Boolean(q('.rv-still-wait')), Boolean(q('.rv-report, .rv-panel [role=tab]'))]) }, 10) }""")
+        page.fill(".rv-composer textarea", "another first shot")
+        page.click(".rv-composer .ask-foot button:last-child")
+        page.locator("dialog[open] button.primary").last.click()
+        page.wait_for_function("() => window.seen.at(-1)[0] && window.seen.at(-1)[0] !== window.seen[0][0]", timeout=90_000)
+        page.wait_for_timeout(2500)
+        self.assertEqual([one for one in page.evaluate("window.seen") if one[1:] != [True, False, True]][:3], [])
 
     def test_a_change_of_letters_is_drawn_at_once_and_goes_in_once_it_is_seen(self):
         page = self.editor()
