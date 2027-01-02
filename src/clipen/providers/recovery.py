@@ -11,7 +11,7 @@ from datetime import datetime, timezone
 from enum import Enum
 from pathlib import Path
 
-from clipen.places import open_to_others
+from clipen.places import WINDOWS, open_to_others
 
 _RECEIPT_SCHEMA = 1
 _MAX_RECEIPT_BYTES = 64 * 1024
@@ -247,11 +247,12 @@ class AttemptReceiptStore:
                 os.fsync(stream.fileno())
             os.replace(temporary, self.path)
             os.chmod(self.path, 0o600)
-            directory = os.open(self.workspace, os.O_RDONLY)
-            try:
-                os.fsync(directory)
-            finally:
-                os.close(directory)
+            if not WINDOWS:  # There a folder cannot be opened, and a rename is written by the disk itself.
+                directory = os.open(self.workspace, os.O_RDONLY)
+                try:
+                    os.fsync(directory)
+                finally:
+                    os.close(directory)
         finally:
             if temporary.exists() and not temporary.is_symlink():
                 temporary.unlink()
