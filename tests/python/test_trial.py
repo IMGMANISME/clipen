@@ -43,7 +43,7 @@ class TrialTests(unittest.TestCase):
             with self.subTest(version=version, desktop=desktop, mark=mark), tempfile.TemporaryDirectory() as folder:
                 program = Path(folder) / "src" / "clipen"
                 program.mkdir(parents=True)
-                for name in ("__init__.py", "programs.py", "trial.py", "places.py"):
+                for name in ("__init__.py", "in_use.py", "programs.py", "trial.py", "places.py"):
                     shutil.copyfile(SRC / name, program / name)
                 init = (program / "__init__.py").read_text(encoding="utf-8")
                 (program / "__init__.py").write_text(re.sub('__version__ = ".*"', f'__version__ = "{version}"', init), encoding="utf-8")

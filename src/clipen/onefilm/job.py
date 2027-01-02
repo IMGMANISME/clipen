@@ -9,7 +9,7 @@ from dataclasses import asdict, replace
 from fractions import Fraction
 from pathlib import Path
 
-from clipen import on_disk, originals
+from clipen import in_use, on_disk, originals
 
 from . import book, footage
 from .making import Maker
@@ -218,7 +218,8 @@ class Job:
 
     def read(self, name):
         try:
-            return (self.folder / name).read_text(encoding="utf-8")
+            # The AI's tools and Clipen write these for each other.
+            return in_use.read_text(self.folder / name)
         except FileNotFoundError:
             return ""
 
