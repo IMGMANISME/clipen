@@ -30,4 +30,15 @@ function workspaceFolder(videos) {
   return path.join(videos, 'Clipen App')
 }
 
-module.exports = { WINDOWS, MAC, dataRoot, payload, workspaceFolder }
+/** A folder as the app's windows name it: the last two names, with the disk it is on where that is another one, never the way there,
+ *  which holds the name of the person's account. The page says it the same way (apps/web/src/places.ts). */
+function placeName(folder, home = os.homedir(), t = (zh) => zh) {
+  const inside = folder === home || folder.startsWith(home + (home.includes('\\') ? '\\' : '/'))
+  const own = inside ? folder.slice(home.length) : folder, parts = own.split(/[\\/]/).filter(Boolean)
+  const on = own.startsWith('/Volumes/') ? parts.splice(0, 1) && parts[0] : /^[A-Za-z]:/.test(own) ? parts[0] : ''
+  if (!parts.length) return inside ? t('主資料夾', 'Home folder') : folder
+  const last = parts.slice(-2).join(' / '), between = parts.length - 2
+  return on && between > 0 ? [on, ...(between > 1 ? ['…'] : []), last].join(' / ') : last
+}
+
+module.exports = { WINDOWS, MAC, dataRoot, payload, placeName, workspaceFolder }

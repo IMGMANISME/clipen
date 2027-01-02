@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import { Seen } from './features'
 import { bringImport, findImports, projectSizes, tidyBeside, tidyImport, tidyProject, type FoundImports, type ImportableProject, type ProjectSizes } from './api'
 import { plural, t } from './i18n'
+import { placeName } from './places'
 
 /** A newer app: `ready` when it is downloaded and Clipen can put it in place by itself. */
 type AppUpdate = { version: string; ready?: boolean }
@@ -56,7 +57,6 @@ export function AppUpdateBanner() {
 }
 
 const errorMessage = (error: unknown) => (error instanceof Error ? error.message : String(error))
-const folderName = (path: string) => path.split(/[\\/]/).filter(Boolean).pop() ?? path
 const size = (bytes: number) => (bytes >= 1e9 ? `${(bytes / 1e9).toFixed(1)} GB` : `${Math.max(1, Math.round(bytes / 1e6))} MB`)
 const total = (projects: ImportableProject[], of: 'size_bytes' | 'reclaimable_bytes') => projects.reduce((sum, project) => sum + project[of], 0)
 /** What stays free after an import, as projects/importing.py asks for it. */
@@ -165,9 +165,9 @@ export function ImportProjects({ csrf, onImported, onClose }: { csrf: string; on
         <input type="checkbox" checked={chosen.has(project.token) || done.has(project.token)} disabled={!free || busy}
           onChange={(event) => setChosen((all) => { const next = new Set(all); if (event.target.checked) next.add(project.token); else next.delete(project.token); return next })} />
         <span className="import-name"><strong>{project.name}</strong>
-          <span data-tip={project.folder}>{project.problem === null && project.footage && !project.footage_here
-            ? t(`找不到毛片資料夾：${project.footage}`, `Footage folder not found: ${project.footage}`)
-            : t(`在 ${folderName(project.folder)}`, `In ${folderName(project.folder)}`)}</span></span>
+          <span data-tip={placeName(project.folder)}>{project.problem === null && project.footage && !project.footage_here
+            ? t(`找不到毛片資料夾：${placeName(project.footage)}`, `Footage folder not found: ${placeName(project.footage)}`)
+            : t(`在 ${placeName(project.folder, 1)}`, `In ${placeName(project.folder, 1)}`)}</span></span>
         <span className="import-state">{state(project)}</span>
       </label></li>
     })}</ul>}
@@ -175,7 +175,7 @@ export function ImportProjects({ csrf, onImported, onClose }: { csrf: string; on
       ? t('這裡沒有作品，請選上一層。', 'No projects here. Choose the folder above.')
       : t('沒找到，請選以前放毛片的資料夾。', 'None found. Choose the folder your footage is in.')}</p>}
     {found && open.length > 0 && <div className={`import-place${short ? ' is-short' : ''}`} role="status">
-      <p><span data-tip={found.place}>{t(`存到 ${found.place}`, `Saved in ${found.place}`)}</span>
+      <p><span>{t(`存到 ${placeName(found.place)}`, `Saved in ${placeName(found.place)}`)}</span>
         <span>{waiting.length > 0 && needed > 0 ? t(`會用掉 ${size(needed)}，這個磁碟還剩 ${size(found.free_bytes)}`, `Takes ${size(needed)}; ${size(found.free_bytes)} free on this disk`)
           : t(`這個磁碟還剩 ${size(found.free_bytes)}`, `${size(found.free_bytes)} free on this disk`)}{short && t('，放不下', '. Not enough room')}</span></p>
       <button type="button" className="button secondary" disabled={busy} onClick={() => desktop?.changeFolder('import')}>{t('換位置…', 'Change…')}</button>

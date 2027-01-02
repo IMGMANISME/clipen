@@ -10,6 +10,7 @@ import { binCounts } from './mediaBinCounts'
 import { Pop } from './Pop'
 import { clock } from './reviewModel'
 import { StudioIcon } from './StudioIcon'
+import { placeName } from './places'
 import { IconButton } from './Tip'
 
 const awayCopy: Record<DirectoryAvailability, string> = localized(() => ({
@@ -222,7 +223,7 @@ export function Footage({ projectId, csrf, source, summary, page, inventoryId, l
   return <div className="foot">
     <header className="foot-bar">
       <h1 className="sr-only">{t('素材', 'Media')}</h1>
-      {source && <Pop width={200} className="ai-chip" panelClass="pop-menu" label={t(`素材資料夾：${source.display_name}`, `Footage folder: ${source.display_name}`)} disabled={choosing} tip={source.display_path}
+      {source && <Pop width={200} className="ai-chip" panelClass="pop-menu" label={t(`素材資料夾：${source.display_name}`, `Footage folder: ${source.display_name}`)} disabled={choosing} tip={placeName(source.display_path)}
         face={<><StudioIcon name="folder" size={16} /><span className="ai-chip-text">{source.display_name}</span><span className="ai-caret"><StudioIcon name="chevron" size={12} /></span></>}>
         {(close) => <><button type="button" onClick={() => { close(); onChoose() }}>{t('換資料夾', 'Change folder')}</button>
           <button type="button" onClick={() => { close(); onRemove() }}>{t('不用這個資料夾', 'Stop using this folder')}</button></>}

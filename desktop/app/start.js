@@ -160,7 +160,7 @@ const screens = {
           el('b', { class: 'amount' }, size(part.bytes)),
           part.removable ? act(t('移除', 'Remove'), 'remove-part', part.id, 'small') : el('span', { class: 'fixed' }, t('必要', 'Needed')))
       })),
-      el('p', { class: 'total' }, t(`一共 ${size(total)}`, `${size(total)} in all`), folder ? el('button', { type: 'button', class: 'link', onclick: () => window.clipen.do('open-data'), title: folder }, t('打開資料夾', 'Open the folder')) : null),
+      el('p', { class: 'total' }, t(`一共 ${size(total)}`, `${size(total)} in all`), folder ? el('button', { type: 'button', class: 'link', onclick: () => window.clipen.do('open-data') }, t('打開資料夾', 'Open the folder')) : null),
       ...models.filter((model) => model.newer || model.before).map((model) => el('p', { class: 'total' },
         model.newer ? t(`${JOBS[model.job]?.() ?? ''}有新的模型：${model.newer.name}`, `Newer model for ${JOBS[model.job]?.() ?? ''}: ${model.newer.name}`) : t(`${JOBS[model.job]?.() ?? ''}使用 ${model.name}`, `${JOBS[model.job]?.() ?? ''} uses ${model.name}`),
         model.newer ? el('button', { type: 'button', class: 'link', onclick: () => window.clipen.do('upgrade-model', model.job) }, t(`換新，下載約 ${size(model.newer.download_bytes)}`, `Change, about ${size(model.newer.download_bytes)} to download`)) : null,

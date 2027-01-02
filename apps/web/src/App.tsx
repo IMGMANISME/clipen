@@ -63,6 +63,7 @@ import { Shortcuts } from './Shortcuts'
 import { UnsavedDialog } from './UnsavedDialog'
 import { type Told } from './Silence'
 import { knownTrouble } from './Trouble'
+import { placeName } from './places'
 import { Unreadable } from './Unreadable'
 
 type ApplicationState =
@@ -228,9 +229,8 @@ function ProjectHome({
     const timer = window.setTimeout(() => setToast(null), 4000)
     return () => window.clearTimeout(timer)
   }, [toast])
-  const folderName = (path: string) => path.split(/[\\/]/).filter(Boolean).pop() ?? path
   // The app always keeps projects in a folder called Clipen App, so the one above it says which.
-  const placeName = (path: string) => (desktop ? path.split(/[\\/]/).filter(Boolean).slice(-2).join(' › ') : folderName(path))
+  const placed = (path: string) => placeName(path, desktop ? 2 : 1, false).replaceAll(' / ', ' › ')
 
   const visibleProjects = useMemo(() => {
     const needle = query.trim().toLocaleLowerCase()
@@ -365,8 +365,8 @@ function ProjectHome({
               {(close) => <div className="pop-menu" role="menu" onKeyDown={(event) => listKeys(event, '[role="menuitem"]')}>
                 {desktop && <button type="button" role="menuitem" onClick={() => { close(false); setImporting(true) }}>{t('匯入舊作品', 'Import projects')}</button>}
                 <button type="button" role="menuitem" onClick={() => { close(false); setWeighing(true) }}>{t('占用空間', 'Space')}</button>
-                {location && <button type="button" role="menuitem" data-tip={location.path} onClick={() => { close(false); if (desktop) desktop.changeFolder(); else copyPath(location.path) }}>
-                  <span>{desktop ? t('換作品位置', 'Move projects') : t('複製作品位置', 'Copy location')}</span><small>{placeName(location.path)}</small></button>}
+                {location && <button type="button" role="menuitem" onClick={() => { close(false); if (desktop) desktop.changeFolder(); else copyPath(location.path) }}>
+                  <span>{desktop ? t('換作品位置', 'Move projects') : t('複製作品位置', 'Copy location')}</span><small>{placed(location.path)}</small></button>}
               </div>}
             </Pop>
             <button className="button primary" onClick={() => create(null)}><StudioIcon name="plus" size={14} />{t('建立作品', 'New project')}</button>
@@ -379,7 +379,7 @@ function ProjectHome({
           <h2 id="other-locations-title" data-tip={t('先關掉 Clipen，再到那個資料夾重新啟動', 'Quit Clipen and start it again in that folder')}>{t('其他資料位置還有作品', 'Projects in other locations')}</h2>
           <ul>{location.others.slice(0, 3).map((other) => (
             <li key={other.path}>
-              <strong data-tip={other.path}>{folderName(other.path) || other.path}</strong>
+              <strong data-tip={placeName(other.path)}>{placed(other.path)}</strong>
               <span>{t(`${other.project_count}`, `${other.project_count}`)}</span>
               <button type="button" className="button secondary" onClick={() => copyPath(other.path)}>{t('複製路徑', 'Copy path')}</button>
             </li>

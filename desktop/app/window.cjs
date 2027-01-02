@@ -6,7 +6,7 @@ const { pathToFileURL } = require('node:url')
 const drawing = require('./drawing-room.cjs')
 const { Engine, tidy } = require('./engine.cjs')
 const { terminalEnvironment, findPrograms } = require('./environment.cjs')
-const { MAC, WINDOWS, dataRoot, payload, workspaceFolder } = require('./places.cjs')
+const { MAC, WINDOWS, dataRoot, payload, placeName, workspaceFolder } = require('./places.cjs')
 const programs = require('./programs.cjs')
 const { PAGE: REPORT_PAGE, upToDate, writeReport } = require('./report.cjs')
 const selfUpdate = require('./selfupdate.cjs')
@@ -62,6 +62,8 @@ const remember = (changes) => {
   fs.renameSync(staging, CHOICE)
 }
 const rememberedProvider = () => { const { provider } = choices(); return Object.hasOwn(NAMES, provider) ? provider : null }
+/** A folder in words, without the way there. */
+const named = (folder) => placeName(folder, undefined, t)
 const workspaceNow = () => {
   const { workspace } = choices()
   return workspace ? { workspace, chosen: true } : { workspace: workspaceFolder(app.getPath('videos')), chosen: false }
@@ -182,7 +184,7 @@ async function chooseAI({ straight = false } = {}) {
   engine.environment = await terminalEnvironment()
   const found = findPrograms(engine.environment)
   const last = rememberedProvider()
-  if (engine.missing) return show({ name: 'no-folder', folder: engine.workspace })
+  if (engine.missing) return show({ name: 'no-folder', folder: named(engine.workspace) })
   if (straight && last && found[last]) return open(last)
   return show({
     name: 'choose',
@@ -237,7 +239,7 @@ async function open(provider, { anyway = false, model } = {}) {
     return showSetup()
   }
   if (engine.server && (!(await mayStop('switch')) || !(await mayLeavePage('switch')))) return false
-  if (engine.missing) return show({ name: 'no-folder', folder: engine.workspace })
+  if (engine.missing) return show({ name: 'no-folder', folder: named(engine.workspace) })
   try {
     await cleanMoved()
     await show({ name: 'starting', id: provider, title: NAMES[provider] })
@@ -408,8 +410,8 @@ async function changeFolder(then) {
       type: 'question',
       message: t(`把現在的 ${count} 個作品一起搬過去？`, `Move your ${count === 1 ? 'project' : `${count} projects`} there too?`),
       detail: t(
-        `搬到 ${folder}。\n\n每個作品都複製好、確認內容一樣之後，才會刪掉原來的那份。AI 看過就不再用的截圖和舊版預覽不會搬，會跟著刪掉。\n\n選「留在原處」的話，要把位置換回來才看得到它們。`,
-        `To ${folder}.\n\nEach project is copied and compared before the original is deleted. Stills and old previews the AI no longer uses are not moved, and go with the originals.\n\nIf you leave them, you will see them again only after changing back to this place.`),
+        `搬到 ${named(folder)}。\n\n每個作品都複製好、確認內容一樣之後，才會刪掉原來的那份。AI 看過就不再用的截圖和舊版預覽不會搬，會跟著刪掉。\n\n選「留在原處」的話，要把位置換回來才看得到它們。`,
+        `To ${named(folder)}.\n\nEach project is copied and compared before the original is deleted. Stills and old previews the AI no longer uses are not moved, and go with the originals.\n\nIf you leave them, you will see them again only after changing back to this place.`),
       buttons: [t('一起搬', 'Move them'), t('留在原處', 'Leave them'), t('取消', 'Cancel')],
       defaultId: 0,
       cancelId: 2,
@@ -421,12 +423,12 @@ async function changeFolder(then) {
   leaveWorkbench()
   place = then === 'import' ? '/?import=1' : '/'
   try {
-    await show({ name: 'moving', folder, percent: null })
+    await show({ name: 'moving', folder: named(folder), percent: null })
     await engine.stop()
     if (along) {
       await engine.move('desktop-move', from, folder, (percent) => {
         if (closing) return
-        view = { name: 'moving', folder, percent }
+        view = { name: 'moving', folder: named(folder), percent }
         tell()
       })
     } else await fs.promises.mkdir(folder, { recursive: true })
@@ -444,7 +446,7 @@ async function changeFolder(then) {
 async function cleanMoved() {
   const { leaving, workspace } = choices()
   if (!leaving || !workspace) return
-  await show({ name: 'moving', folder: workspace, percent: null, cleaning: true })
+  await show({ name: 'moving', folder: named(workspace), percent: null, cleaning: true })
   try { await engine.move('desktop-forget', leaving, workspace) } catch (error) { log(`${error.message}\n`); return }
   remember({ leaving: undefined })
 }
@@ -453,7 +455,7 @@ async function cleanMoved() {
 async function checkFolder() {
   if (closing || view.name !== 'workbench' || !engine?.missing) return
   leaveWorkbench()
-  await show({ name: 'no-folder', folder: engine.workspace })
+  await show({ name: 'no-folder', folder: named(engine.workspace) })
   await engine.stop()
 }
 
@@ -698,8 +700,8 @@ async function removeData() {
     type: 'warning',
     message: t('移除 Clipen app 下載的東西？', 'Remove everything the Clipen app downloaded?'),
     detail: t(
-      `會刪掉這個 app 的語音模型和執行程式，然後關閉。之後把 Clipen 從「應用程式」丟到垃圾桶就移除完成。\n\n作品會留在 ${engine?.workspace ?? '影片資料夾'}，用終端機安裝的 Clipen 也不受影響。`,
-      `This deletes the app's speech models and programs, then closes it. Drag Clipen from Applications to the Trash to finish removing it.\n\nYour projects stay in ${engine?.workspace ?? 'your Movies folder'}, and a Clipen installed from the terminal is not affected.`),
+      `會刪掉這個 app 的語音模型和執行程式，然後關閉。之後把 Clipen 從「應用程式」丟到垃圾桶就移除完成。\n\n作品會留在 ${engine ? named(engine.workspace) : '影片資料夾'}，用終端機安裝的 Clipen 也不受影響。`,
+      `This deletes the app's speech models and programs, then closes it. Drag Clipen from Applications to the Trash to finish removing it.\n\nYour projects stay in ${engine ? named(engine.workspace) : 'your Movies folder'}, and a Clipen installed from the terminal is not affected.`),
     buttons: [t('移除並關閉', 'Remove and close'), t('取消', 'Cancel')],
     defaultId: 1,
     cancelId: 1,

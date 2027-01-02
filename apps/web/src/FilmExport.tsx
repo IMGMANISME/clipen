@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { Seen } from './features'
 import { t, useLocale } from './i18n'
 import { fileSize, sizeRange } from './filmNames'
+import { placeName } from './places'
 import { addStyleSkill, cancelFilmExport, clearFilmExport, getFilmExport, placeFilmExport, revealFilmExport, startFilmExport } from './api'
 import type { FilmExportJob, FilmExportOptions, FilmExportPlace, FilmExportQuality, FilmIn4k } from './api'
 import { fileBrowser, inFileBrowser } from './system'
@@ -106,7 +107,7 @@ export function FilmExport({ projectId, runId, csrf, revisionId, sourceFolderNam
   }
 
   const beside = sourceFolderName ? `${sourceFolderName} / Clipen 匯出` : t('素材資料夾 / Clipen 匯出', 'Footage folder / Clipen 匯出')
-  const placed = place?.away ? t('匯出位置的磁碟未連接', 'Export disk not connected') : place?.chosen ? place.path : beside
+  const placed = place?.away ? t('匯出位置的磁碟未連接', 'Export disk not connected') : place?.chosen && place.path ? placeName(place.path) : beside
   const done = job?.state === 'succeeded' && !again
   // Told here once; it stays to be read until this is closed.
   const [lacksRead] = useState(() => lacksReadOf(projectId))
@@ -131,13 +132,13 @@ export function FilmExport({ projectId, runId, csrf, revisionId, sourceFolderNam
       </div>
     </> : done && job ? <>
       <p>{t('匯出好了', 'Exported')}</p>
-      {job.path && <p className="rv-path">{job.path}</p>}
+      {job.path && <p className="rv-path">{placeName(job.path, 3)}</p>}
       {job.cover && <p className="rv-export-estimate" role="status">{job.cover.lacks === 'picture' ? t('封面沒存成', 'The cover could not be saved; the film is fine') : job.cover.lacks === 'title' ? t('封面在旁邊，少了標題', 'The cover is beside it, without its title') : t('封面在旁邊', 'The cover is beside it')}</p>}
       {lacks && <p className="rv-export-estimate" role="status">{lacks.said}</p>}
       {job.in_4k?.shots !== undefined && <p className="rv-export-estimate">{realText(job.in_4k.shots, job.in_4k.real ?? [], job.in_4k.taken ?? [])}</p>}
       {job.style_path && <div className="rv-style-skill">
         <p>{t('剪輯風格也存在旁邊', 'Its editing style is saved beside it')}</p>
-        <p className="rv-path">{job.style_path}</p>
+        <p className="rv-path">{placeName(job.style_path, 3)}</p>
         {styleAdded ? <p role="status">{t('已加入', 'Added')}</p>
           : <button type="button" className="button secondary" onClick={() => void act(async () => setStyleAdded((await addStyleSkill(csrf, projectId, runId)).name))}>{t('加入我的剪輯樣板', 'Add to My templates')}</button>}
       </div>}
@@ -187,7 +188,7 @@ export function FilmExport({ projectId, runId, csrf, revisionId, sourceFolderNam
         </div>}
         <FilmCoverChoice projectId={projectId} runId={runId} csrf={csrf} revisionId={revisionId} onCover={onCover} />
         <div className="rv-export-place">
-          <span>{t('存到', 'Save to')}</span><span className="rv-path" data-tip={place?.path ?? undefined}>{placed}</span>
+          <span>{t('存到', 'Save to')}</span><span className="rv-path">{placed}</span>
           <button type="button" className="button ghost" disabled={choosing} onClick={() => void choosePlace(true)}>{t('換位置', 'Change')}</button>
           {place?.chosen && <button type="button" className="button ghost" disabled={choosing} onClick={() => void choosePlace(false)}>{t('改回素材旁邊', 'Back to beside the footage')}</button>}
         </div>

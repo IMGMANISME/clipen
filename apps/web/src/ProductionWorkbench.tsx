@@ -26,6 +26,7 @@ import { FilmExport } from './FilmExport'
 import { Seen, usedFeature } from './features'
 import { FilmStyle } from './FilmStyle'
 import { previewFileName } from './filmNames'
+import { placeName } from './places'
 import { StudioIcon } from './StudioIcon'
 import { IconButton } from './Tip'
 import { StarCard } from './StarAsk'
@@ -723,7 +724,7 @@ export function ProductionWorkbench({ visible, projectName, sourceFolderName = n
     <Dialog open={Boolean(resolved)} label={t('用 DaVinci Resolve 開', 'Open in DaVinci Resolve')} onClose={() => setResolved(null)}>
       {resolved && <>
         <h3>{t('用 DaVinci Resolve 開', 'Open in DaVinci Resolve')}</h3>
-        <p className="rv-path">{resolved.folder}</p>
+        <p className="rv-path">{placeName(resolved.folder, 3)}</p>
         <details className="rv-steps-fold"><summary>{t('匯入步驟', 'Import steps')}</summary>
         <ol className="rv-steps">
           <li>{t('在 Resolve 選「檔案 › 匯入 › 時間線…」，選資料夾裡的 .fcpxml。', 'In Resolve choose File › Import › Timeline… and pick the .fcpxml in the folder.')}</li>

@@ -5,8 +5,17 @@ const os = require('node:os')
 const path = require('node:path')
 const test = require('node:test')
 const { Engine, READY, tidy } = require('../app/engine.cjs')
-const { dataRoot } = require('../app/places.cjs')
+const { dataRoot, placeName } = require('../app/places.cjs')
 const { findPrograms, joinPaths, readShell, MARK } = require('../app/environment.cjs')
+
+test('a folder is named without the way there, and with the disk it is on', () => {
+  assert.equal(placeName('/Users/someone/Movies/Clipen App', '/Users/someone'), 'Movies / Clipen App')
+  assert.equal(placeName('/Users/someone', '/Users/someone'), '主資料夾')
+  assert.equal(placeName('C:\\Users\\someone\\Videos\\Clipen App', 'C:\\Users\\someone'), 'Videos / Clipen App')
+  assert.equal(placeName('/Volumes/SSD/2026/影片/Clipen App', '/Users/someone'), 'SSD / … / 影片 / Clipen App')
+  assert.equal(placeName('/Volumes/SSD/Clipen App', '/Users/someone'), 'SSD / Clipen App')
+  assert.equal(placeName('D:\\Clipen App', 'C:\\Users\\someone'), 'D: / Clipen App')
+})
 
 test('a terminal environment is read past whatever a shell prints, and only what Clipen passes on is taken', () => {
   const output = `welcome!\n${MARK}\nPATH=/opt/homebrew/bin:/usr/bin\nSECRET=1\nCODEX_HOME=/c=d\n${MARK}\nbye`
